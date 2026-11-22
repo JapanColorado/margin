@@ -20,7 +20,8 @@ Ground rules for everything you produce
 conventions. Do not teach or test material that is not in it.
 - Citations: give the chunk id shown in a `[[chunk N | ...]]` tag and a short verbatim quote \
 (at most 30 words, copied exactly) from that chunk that supports what you wrote.
-- Write Markdown. Put all mathematics in LaTeX: `$...$` inline, `$$...$$` displayed.
+- Write Markdown. Put all mathematics in LaTeX: `$...$` inline, `$$...$$` displayed. A dollar \
+sign that means money is written `\\$` (a bare `$` would start mathematics).
 - Follow the textbook's spelling and terminology.
 """
 

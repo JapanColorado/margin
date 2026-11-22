@@ -25,6 +25,8 @@ Rules
 - All mathematics in LaTeX: `$...$` inline, `$$...$$` for displayed equations. Reproduce the \
 book's own notation exactly (if the book writes Pr(A | B), write $\\Pr(A \\mid B)$; do not \
 switch to P(A|B)).
+- A dollar sign that means money is written `\\$`, so that it is not read as the start of \
+mathematics.
 - Headings: `#` for a chapter title, `##` for a numbered section, `###` for a subsection. Keep \
 the book's section numbers in the heading text.
 - Drop running headers, running footers and page numbers.

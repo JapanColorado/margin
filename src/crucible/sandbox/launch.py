@@ -77,8 +77,27 @@ def _limits(cpu_seconds: int, mem_bytes: int):
     return apply
 
 
+# Verification is CPU-bound (hundreds of thousands of simulated trials per item) while generation
+# only waits on the network, so a big build can queue far more checks than there are cores.
+_slots: dict[int, asyncio.Semaphore] = {}
+
+
+def _slot() -> asyncio.Semaphore:
+    """One semaphore per event loop, sized to the machine."""
+    loop_id = id(asyncio.get_running_loop())
+    if loop_id not in _slots:
+        _slots[loop_id] = asyncio.Semaphore(max(2, min(8, os.cpu_count() or 2)))
+    return _slots[loop_id]
+
+
 async def run_child(cmd: list[str], payload: dict, *, timeout: float = 30.0, mem_bytes: int = 4 << 30) -> dict:
-    """Run `cmd` with `payload` as JSON on stdin; parse JSON from stdout."""
+    """Run `cmd` with `payload` as JSON on stdin; parse JSON from stdout. The timeout covers
+    the child's own run time, not time spent waiting for a free slot."""
+    async with _slot():
+        return await _run_child(cmd, payload, timeout=timeout, mem_bytes=mem_bytes)
+
+
+async def _run_child(cmd: list[str], payload: dict, *, timeout: float, mem_bytes: int) -> dict:
     env = {
         "PATH": "/usr/local/bin:/usr/bin:/bin",
         "HOME": "/tmp",

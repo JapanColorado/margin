@@ -1,10 +1,7 @@
 [project]
 name = "crucible"
 version = "0.1.0"
-description = "Add your description here"
-authors = [
-    { name = "Claude", email = "noreply@anthropic.com" }
-]
+description = "A personal learning tool that turns a textbook into verified practice, built on the Claude Agent SDK."
 requires-python = ">=3.13"
 dependencies = [
     "beautifulsoup4>=4.15.0",

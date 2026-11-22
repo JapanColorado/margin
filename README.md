@@ -86,7 +86,9 @@ uv run crucible resume 3                        # continue a paused or failed jo
 uv run crucible usage                           # model usage by role
 ```
 
-Unnumbered chapters are addressed by position: `crucible build chapter 1 '#3'`.
+Unnumbered chapters are addressed by position: `crucible build chapter 1 '#3'`. Chapters come
+from the PDF's bookmarks; a PDF without any is read by a model instead (about a cent). If the
+listed chapters look wrong, `crucible add book.pdf --detect` forces that.
 
 ### Stage 0: running the experiment the design asks for
 

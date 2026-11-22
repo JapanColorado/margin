@@ -88,7 +88,10 @@ def doctor() -> None:
 
 
 @app.command()
-def add(path: Path) -> None:
+def add(
+    path: Path,
+    detect: bool = typer.Option(False, "--detect", help="Ignore the PDF's bookmarks and have a model find the chapters (use when the listed chapters look wrong)."),
+) -> None:
     """Register a PDF or EPUB and list its chapters."""
     _setup()
     from .db import get_db
@@ -97,8 +100,13 @@ def add(path: Path) -> None:
 
     db = get_db()
     book_id, needs_structure = add_book(path)
+    if detect and not needs_structure:
+        if db.val("SELECT COUNT(*) FROM chunks WHERE book_id = ?", [book_id], 0):
+            typer.echo("This book has already been processed; its chapters can no longer be re-detected.")
+            raise typer.Exit(1)
+        needs_structure = True
     if needs_structure:
-        typer.echo("No chapter bookmarks found; asking a model to locate the chapters ...")
+        typer.echo("Asking a model to locate the chapters ...")
         _run_job(create_job(db, "structure", book_id))
     _print_book(db, book_id)
 
