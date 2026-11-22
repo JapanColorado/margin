@@ -27,7 +27,7 @@ from ..ingest import transcribe as tr
 from ..ingest.chunk import chunk_chapter, render_for_prompt
 from ..ingest.structure import detect_chapters_with_model
 from ..llm import LLM, get_llm
-from ..util import jdump, jload, now_iso
+from ..util import jdump, jload, markdown_problem, now_iso
 from . import graphops, prompts, verify
 
 
@@ -272,7 +272,10 @@ class Builder:
             out = await self.llm.structured("smith", system, prompts.INSTRUCTION_TASK.format(feedback=feedback, **base), prompts.INSTRUCTION_SCHEMA, job_id=self.job_id)
             cites = verify.check_citations(out.get("citations") or [], chunk_text)
             n_words = len((out.get("explanation_md") or "").split())
-            if not cites:
+            text_problem = markdown_problem(out.get("explanation_md")) or markdown_problem(out.get("worked_example_md"))
+            if text_problem:
+                problem = f"the text {text_problem}"
+            elif not cites:
                 problem = "none of the quoted passages appears in the chunk it cites"
             elif not 20 <= n_words <= 420:
                 problem = f"the explanation is {n_words} words (limit 300)"

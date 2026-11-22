@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from ..llm import LLM
 from ..sandbox.jsrunner import run_sim
 from ..sandbox.pyrunner import run_calls, run_exact
-from ..util import quote_in_text, sha
+from ..util import markdown_problem, quote_in_text, sha
 from . import prompts
 
 SIM_BATCHES = 80
@@ -133,6 +133,8 @@ async def verify_numeric_local(p: dict, *, need_sim: bool) -> tuple[Report, dict
     if not p.get("exact_py"):
         rep.add("exact", False, "no exact_py")
         return rep, facts
+    if not check_markdown(p, rep):
+        return rep, facts
     if not check_params(params, rep) or not check_placeholders(p, rep):
         return rep, facts
     sets = param_sets(params, sha(p.get("setup_md"), p.get("question_md")))
@@ -218,7 +220,25 @@ def check_choice_static(p: dict) -> Report:
         rep.add("options", False, "correct_index is out of range")
     else:
         rep.add("options", True, f"{len(opts)} options")
+        check_markdown(p, rep)
     return rep
+
+
+# ------------------------------------------------------------------ text sanity
+
+MD_FIELDS = ("setup_md", "question_md", "solution_md", "explanation_md", "worked_example_md")
+
+
+def check_markdown(p: dict, rep: Report) -> bool:
+    """Every learner-facing text field must be renderable (no escape debris, balanced maths)."""
+    texts = [(k, p.get(k)) for k in MD_FIELDS] + [(f"options_md[{i}]", o) for i, o in enumerate(p.get("options_md") or [])]
+    if p.get("naive"):
+        texts.append(("naive.why_md", p["naive"].get("why_md")))
+    for name, text in texts:
+        problem = markdown_problem(text)
+        if problem:
+            return rep.add("text", False, f"{name} {problem}")
+    return True
 
 
 # ------------------------------------------------------------------ citations

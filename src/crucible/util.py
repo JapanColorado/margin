@@ -173,3 +173,96 @@ def jload(s: str | None, default: Any = None) -> Any:
     if s is None or s == "":
         return default
     return json.loads(s)
+
+
+# ---------------------------------------------------------------- double-escaped model output
+
+# Occasionally a model writes a JSON string field as if it were escaping it a second time:
+# newlines arrive as the two characters "\n" and every LaTeX backslash is doubled ("\\frac").
+# In such a field, single-backslash sequences are JSON escapes and double backslashes are the
+# real ones, so the cure is to decode it as a JSON string body once more. The danger is doing
+# that to healthy text, where "\neq" and "\times" are LaTeX: detection must be strict.
+
+_LATEX_N = {
+    "nabla", "natural", "ne", "nearrow", "neg", "neq", "newline", "nexists", "ngeq", "ni", "nleq", "nmid", "nolimits", "nonumber",
+    "normalsize", "not", "notin", "nparallel", "nrightarrow", "nleftarrow", "nsim", "nsubseteq", "nsupseteq", "nu", "nwarrow", "ncong",
+}
+_DOUBLED_CMD = re.compile(r"\\\\[A-Za-z]{2,}")
+_SINGLE_CMD = re.compile(r"(?<!\\)\\([A-Za-z]+)")
+
+
+def _escape_signals(s: str) -> tuple[int, int, int]:
+    """(doubled LaTeX commands, healthy single-backslash commands, literal newline escapes)."""
+    doubled = len(_DOUBLED_CMD.findall(s))
+    healthy = literal_nl = 0
+    for m in _SINGLE_CMD.finditer(s):
+        word = m.group(1)
+        if word[0] == "n" and not any(word.startswith(c) and (len(word) == len(c) or not word[len(c)].islower()) for c in _LATEX_N):
+            literal_nl += 1  # "\nThe", "\n" + digits/space ... : a newline escape, not a command
+        elif word[0] == "n" and word not in _LATEX_N and not any(word.startswith(c) for c in _LATEX_N):
+            literal_nl += 1
+        else:
+            healthy += 1
+    literal_nl += len(re.findall(r"(?<!\\)\\n(?![A-Za-z])", s))
+    return doubled, healthy, literal_nl
+
+
+def looks_double_escaped(s: str) -> bool:
+    if "\\" not in s:
+        return False
+    doubled, healthy, literal_nl = _escape_signals(s)
+    if literal_nl >= 2 and healthy == 0:
+        return True
+    return doubled >= 1 and healthy == 0 and (literal_nl >= 1 or doubled >= 2)
+
+
+def unescape_once(s: str) -> str:
+    """Decode one level of JSON string escaping, leaving unknown escapes untouched."""
+    out = []
+    i = 0
+    simple = {"n": "\n", "t": "\t", '"': '"', "/": "/", "\\": "\\", "r": ""}
+    while i < len(s):
+        c = s[i]
+        if c == "\\" and i + 1 < len(s) and s[i + 1] in simple:
+            out.append(simple[s[i + 1]])
+            i += 2
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def fix_text(s: str, code: bool = False) -> str:
+    """Repair a double-escaped string field; return healthy text unchanged."""
+    if code:
+        # Source code that arrived as one line with literal "\n" in it.
+        return unescape_once(s) if "\n" not in s and "\\n" in s else s
+    return unescape_once(s) if looks_double_escaped(s) else s
+
+
+_CODE_KEYS = {"exact_py", "sim_js", "naive_py", "solve_py"}
+
+
+def fix_strings(obj: Any, key: str | None = None) -> Any:
+    """Apply fix_text to every string in a JSON-like structure."""
+    if isinstance(obj, str):
+        return fix_text(obj, code=key in _CODE_KEYS)
+    if isinstance(obj, list):
+        return [fix_strings(x, key) for x in obj]
+    if isinstance(obj, dict):
+        return {k: fix_strings(v, k) for k, v in obj.items()}
+    return obj
+
+
+def markdown_problem(s: str | None) -> str | None:
+    """A reason this Markdown would render wrongly, or None."""
+    if not s:
+        return None
+    doubled, healthy, literal_nl = _escape_signals(s)
+    if literal_nl:
+        return "contains literal \\n sequences instead of line breaks"
+    if doubled and doubled >= max(2, healthy):
+        return "LaTeX backslashes are doubled (\\\\frac instead of \\frac)"
+    if s.count("$$") % 2:
+        return "unbalanced $$ display-math delimiters"
+    return None

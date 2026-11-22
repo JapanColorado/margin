@@ -25,7 +25,6 @@ DEFAULT_MODELS = {
     "smith": "claude-opus-5-5",  # scenarios, sims, items
     "solver": "claude-sonnet-5-5",  # independent blind solve (a different model on purpose)
     "tutor": "claude-sonnet-5-5",  # in-session bridge text
-    "adjudicator": "claude-fable-5-2",  # optional tie-break on verifier disagreements
 }
 
 DEFAULT_EFFORT = {
@@ -35,7 +34,6 @@ DEFAULT_EFFORT = {
     "smith": "high",
     "solver": "medium",
     "tutor": "low",
-    "adjudicator": "high",
 }
 
 DEFAULT_CONFIG_TOML = """\

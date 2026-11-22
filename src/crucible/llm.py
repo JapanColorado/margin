@@ -26,7 +26,7 @@ from typing import Any, Awaitable, Callable
 
 from .config import Settings, get_settings
 from .db import DB, get_db
-from .util import now_iso, sha
+from .util import fix_strings, now_iso, sha
 
 log = logging.getLogger("crucible.llm")
 
@@ -107,7 +107,7 @@ class AgentSDKLLM(LLM):
         out = await self._call(role, system, prompt, schema, job_id, docs, use_cache, salt)
         if not isinstance(out, dict):
             raise LLMError(f"{role}: expected a JSON object, got {type(out).__name__}")
-        return out
+        return fix_strings(out)  # undo the occasional double-escaped field (see util.fix_text)
 
     async def text(self, role, system, prompt, *, job_id=None, use_cache=True):
         out = await self._call(role, system, prompt, None, job_id, None, use_cache, "")
@@ -264,7 +264,7 @@ class FakeLLM(LLM):
         out = self.handler(role, system, prompt, schema, docs)
         if isinstance(out, Awaitable):
             out = await out
-        return out
+        return fix_strings(out)
 
     async def text(self, role, system, prompt, *, job_id=None, use_cache=True):
         self.calls.append((role, prompt))

@@ -173,8 +173,9 @@ async def cancel_job(job_id: int, request: Request) -> dict:
 async def resume_job(job_id: int, request: Request) -> dict:
     d = db()
     j = need(d.one("SELECT * FROM jobs WHERE id = ?", [job_id]), "job")
-    if j["status"] in ("paused", "error", "cancelled"):
-        runner(request).start(job_id)
+    r = runner(request)
+    if j["status"] in ("paused", "error", "cancelled") or (j["status"] == "queued" and not r.is_tracked(job_id)):
+        r.start(job_id)
     return job_view(d, d.one("SELECT * FROM jobs WHERE id = ?", [job_id]))
 
 

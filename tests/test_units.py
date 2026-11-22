@@ -263,3 +263,42 @@ def test_diagnostic_clears_only_what_is_known():
     assert len(wrongly_cleared) <= 0.1 * len(cleared), "clearing must be trustworthy"
     not_mastered = [v for v in ids if state_of(p[v]) == "not_mastered"]
     assert sum(v not in known for v in not_mastered) >= 0.9 * len(not_mastered)
+
+
+# ---------------------------------------------------------------- double-escaped model output
+
+
+def test_double_escaped_text_is_repaired_and_healthy_text_is_left_alone():
+    from crucible.util import fix_strings, fix_text, looks_double_escaped, markdown_problem
+
+    broken = "Settled near $1/11$.\\n\\nPairs: $(6,1),\\\\dots,(6,6)$ and\\n$$\\\\Pr(A \\\\mid B) = \\\\frac{1}{11} \\\\neq \\\\frac16$$\\nThe rule."
+    assert looks_double_escaped(broken) and markdown_problem(broken)
+    fixed = fix_text(broken)
+    assert "\n\nPairs: $(6,1),\\dots,(6,6)$" in fixed and "\\Pr(A \\mid B) = \\frac{1}{11} \\neq \\frac16" in fixed
+    assert markdown_problem(fixed) is None
+
+    healthy = [
+        "Two paragraphs.\n\nWith $\\Pr(A \\mid B) \\neq \\frac{1}{6}$, $a \\times b$, $\\nu$, $x \\notin S$, $\\neg A$.",
+        "$$\\begin{aligned} a &= b \\\\ c &= d \\end{aligned}$$",
+        "It costs \\$5, and $x \\ne y$.",
+        "No backslashes at all.",
+    ]
+    for text in healthy:
+        assert fix_text(text) == text and markdown_problem(text) is None, text
+    assert markdown_problem("An unbalanced $$x = 1 display")
+
+    code = "from fractions import Fraction\\ndef exact(params):\\n    return Fraction(1, 11)\\n"
+    assert fix_text(code, code=True).splitlines()[1] == "def exact(params):"
+    keeps = "def f():\n    return 'a\\nb'"
+    assert fix_text(keeps, code=True) == keeps
+
+    obj = {"explanation_md": broken, "exact_py": code, "variants": [{"solution_md": healthy[0]}], "n": 3}
+    out = fix_strings(obj)
+    assert out["explanation_md"] == fixed and out["exact_py"].count("\n") == 3 and out["variants"][0]["solution_md"] == healthy[0] and out["n"] == 3
+
+
+async def test_verifier_rejects_text_with_escape_debris():
+    item = _item("from fractions import Fraction\ndef exact(p):\n    return Fraction(1, 3)\n", "function trial(p, rng) { return rng.int(1, 6) > 4; }")
+    item["solution_md"] = "Count them.\\n\\nThen divide: $$\\\\frac{2}{6}$$"
+    rep, _ = await verify.verify_numeric_local(item, need_sim=True)
+    assert not rep.ok and "text" in rep.failures()

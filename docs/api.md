@@ -50,6 +50,9 @@ interface ItemView {                          // an item WITHOUT its answer
 }
 
 interface ScenarioView extends ItemView {     // a Predict-then-Run prediction item
+  // setup_md / question_md may contain {{name}} placeholders (name = a Param.name): the client
+  // substitutes the CURRENT value of that parameter (defaults first, live values once the
+  // sliders unlock). Integers print plainly, other values with at most 4 decimals.
   params: Param[];
   sim: { js: string; estimand: "mean" | "variance"; outcome: "bernoulli" | "numeric"; };
   tolerance: { abs: number; rel: number };
@@ -103,7 +106,7 @@ interface Job {
 | GET | `/api/jobs` | | `Job[]` newest first |
 | GET | `/api/jobs/{id}` | | `Job` |
 | POST | `/api/jobs/{id}/cancel` | | `Job` |
-| POST | `/api/jobs/{id}/resume` | | `Job` |
+| POST | `/api/jobs/{id}/resume` | | `Job` — for paused, failed or cancelled jobs; finished work is kept |
 | GET | `/api/books/{id}/pages/{n}/image` | | `image/png` render of PDF page `n` (404 for EPUB) |
 | GET | `/api/chunks/{id}` | | `{id, text_md, page_start, page_end, section}` |
 
@@ -161,6 +164,9 @@ interface AnswerResult {
 }
 ```
 
+Choice options are served in a fixed shuffled order per item (authors put the right answer in
+predictable positions); `choice_index` and `correct_index` always refer to the order served.
+
 `text` answers are parsed server-side: decimals, fractions (`3/10`), percentages (`30%`) and simple
 arithmetic (`1 - (5/6)^4`). Unparseable input returns `422` with a readable `detail`.
 
@@ -190,7 +196,7 @@ interface SealedTestSummary {
 |---|---|---|---|
 | GET | `/api/sealed-tests` | | `SealedTestSummary[]` |
 | POST | `/api/sealed-tests/{id}/start` | `{force?: boolean}` | `{session_id, items: ItemView[]}` — 403 if locked and not forced |
-| POST | `/api/sealed-tests/{id}/submit` | `{session_id, seconds, answers: {item_id, text?: string, choice_index?: number, confidence: Confidence, latency_ms}[]}` | `{score, n_correct, n_items, per_item: {item_id, correct: boolean}[]}` — no solutions |
+| POST | `/api/sealed-tests/{id}/submit` | `{session_id, seconds, answers: {item_id, text?: string, choice_index?: number, confidence: Confidence, latency_ms}[]}` | `{score, n_correct, n_items, per_item: {item_id, correct: boolean}[]}` — no solutions; a missing or unreadable answer is graded wrong rather than rejected; a test can be taken once (409 afterwards) |
 | GET | `/api/experiments` | | `ExperimentReport` |
 
 ```ts
@@ -211,11 +217,12 @@ interface ExperimentReport {
 
 ```ts
 interface AuditItem {
-  item_id: number; role: string; kind: "numeric" | "choice"; concept: string | null; chapter_title: string;
+  item_id: number; book_id: number; role: string; kind: "numeric" | "choice"; concept: string | null; chapter_title: string;
   title: string | null; setup_md: string; question_md: string;
   answer: AnswerSpec | null; options_md: string[] | null;
   exact: number | null; correct_index: number | null;
   params: Param[]; exact_py: string | null; sim_js: string | null;
+  sim: { estimand: "mean" | "variance"; outcome: "bernoulli" | "numeric" };
   explanation_md: string | null; worked_example_md: string | null; solution_md: string | null;
   citations: Citation[];
   verification: { checks: {name: string; ok: boolean; detail: string}[] };
@@ -264,6 +271,7 @@ interface ReviewStats { target: number; reviewed: number; correct: number; preci
 | GET | `/api/books/{id}/graph/review/stats` | | `ReviewStats` |
 
 Every graph edit is logged (`graph_edits`) and fed back into later extraction prompts.
+Jobs on one book run one at a time, in the order they were started (`queued` until their turn).
 
 ## Stage 1 — adaptive diagnostic
 

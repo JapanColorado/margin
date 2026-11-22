@@ -48,6 +48,19 @@ class JobRunner:
         self.db = db or get_db()
         self.tasks: dict[int, asyncio.Task] = {}
         self.timers: dict[int, asyncio.Task] = {}
+        # Jobs on the same book run one at a time: they share chapters, and two jobs
+        # extracting the same chapter's concepts at once would both write them.
+        self.book_locks: dict[int, asyncio.Lock] = {}
+        self.user_cancelled: set[int] = set()
+
+    def _on_cancel(self, job_id: int) -> None:
+        """A task was cancelled: by the user (final), or because the server is shutting down
+        (leave it queued so the next start picks it up)."""
+        if job_id in self.user_cancelled:
+            self.user_cancelled.discard(job_id)
+            self._set(job_id, status="cancelled")
+        else:
+            self._set(job_id, status="queued", detail="interrupted; will continue when the server restarts")
 
     def _set(self, job_id: int, **cols) -> None:
         self.db.update("jobs", job_id, updated_at=now_iso(), **cols)
@@ -55,8 +68,21 @@ class JobRunner:
     def start(self, job_id: int) -> None:
         if job_id in self.tasks and not self.tasks[job_id].done():
             return
-        self._set(job_id, status="running", error=None, resume_at=None, pid=os.getpid())
-        self.tasks[job_id] = asyncio.create_task(self._run(job_id))
+        self._set(job_id, status="queued", error=None, resume_at=None, pid=os.getpid())
+        self.tasks[job_id] = asyncio.create_task(self._run_locked(job_id))
+
+    async def _run_locked(self, job_id: int) -> None:
+        book_id = self.db.val("SELECT book_id FROM jobs WHERE id = ?", [job_id])
+        lock = self.book_locks.setdefault(book_id, asyncio.Lock())
+        try:
+            async with lock:
+                if self.db.val("SELECT status FROM jobs WHERE id = ?", [job_id]) != "queued":
+                    return  # cancelled while waiting its turn
+                self._set(job_id, status="running")
+                await self._run(job_id)
+        except asyncio.CancelledError:
+            self._on_cancel(job_id)
+            raise
 
     async def run_to_completion(self, job_id: int) -> str:
         """For the CLI: run in the foreground, waiting through rate-limit pauses."""
@@ -78,7 +104,7 @@ class JobRunner:
             await run_job(job_id, self.db)
             self._set(job_id, status="done", stage="done")
         except asyncio.CancelledError:
-            self._set(job_id, status="cancelled")
+            self._on_cancel(job_id)
             raise
         except RateLimited as e:
             resume = e.resets_at or (now() + timedelta(minutes=30))
@@ -101,6 +127,7 @@ class JobRunner:
     def cancel(self, job_id: int) -> None:
         t = self.tasks.get(job_id)
         if t and not t.done():
+            self.user_cancelled.add(job_id)
             t.cancel()
         timer = self.timers.pop(job_id, None)
         if timer and not timer.done():
@@ -115,8 +142,13 @@ class JobRunner:
         for row in self.db.all("SELECT id, pid FROM jobs WHERE status = 'running'"):
             if not _alive(row["pid"]):
                 self._set(row["id"], status="paused", error="Interrupted when its process stopped. Resume to continue; finished work is kept.")
-        for row in self.db.all("SELECT id FROM jobs WHERE status = 'queued' AND pid IS NULL"):
-            self.start(row["id"])
+        for row in self.db.all("SELECT id, pid FROM jobs WHERE status = 'queued' ORDER BY id"):
+            if not _alive(row["pid"]):  # queued by a process that is gone (or never started)
+                self.start(row["id"])
+
+    def is_tracked(self, job_id: int) -> bool:
+        t = self.tasks.get(job_id)
+        return t is not None and not t.done()
 
 
 def _alive(pid: int | None) -> bool:
