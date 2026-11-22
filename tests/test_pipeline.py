@@ -1,0 +1,216 @@
+"""The ingestion pipeline end to end, offline, against the scripted model."""
+
+from __future__ import annotations
+
+import json
+
+import pymupdf
+
+from crucible.ingest import epub as epub_mod
+from crucible.ingest import pdf as pdf_mod
+from crucible.ingest.structure import add_book
+from crucible.jobs import JobRunner, create_job
+from crucible.llm import BudgetExceeded, RateLimited
+from crucible.pipeline import graphops
+from crucible.pipeline.build import Builder, JobCtx, run_job
+
+from .conftest import make_pdf
+
+
+def test_pdf_structure_from_bookmarks(env, pdf_path):
+    _, db, _ = env
+    book_id, needs_model = add_book(pdf_path)
+    assert not needs_model
+    chapters = db.all("SELECT * FROM chapters WHERE book_id = ? ORDER BY ord", [book_id])
+    assert [(c["number"], c["title"], c["page_start"], c["page_end"]) for c in chapters] == [(1, "Counting Outcomes", 1, 1), (2, "Conditional Probability", 2, 2)]
+    assert db.val("SELECT COUNT(*) FROM pages WHERE book_id = ?", [book_id]) == 2
+    assert add_book(pdf_path)[0] == book_id  # same file, same book
+
+
+async def test_pdf_without_bookmarks_uses_the_model(env, tmp_path):
+    _, db, script = env
+    book_id, needs_model = add_book(make_pdf(tmp_path / "plain.pdf", bookmarks=False))
+    assert needs_model
+    job = create_job(db, "structure", book_id)
+    await run_job(job)
+    assert [c["title"] for c in db.all("SELECT title FROM chapters WHERE book_id = ? ORDER BY ord", [book_id])] == ["Counting Outcomes", "Conditional Probability"]
+    assert ("structure", "structure") in script.calls
+
+
+def test_page_needs_model_detects_maths(tmp_path):
+    doc = pymupdf.open()
+    plain = doc.new_page()
+    plain.insert_textbox(pymupdf.Rect(72, 72, 520, 400), "Plain prose about chance. " * 30, fontsize=10)
+    maths = doc.new_page()
+    maths.insert_textbox(pymupdf.Rect(72, 72, 520, 400), "Then Pr(A | B) = Pr(A & B) / Pr(B) = x_1^2, as the rule says in words. " * 6, fontsize=10)
+    blank = doc.new_page()
+    blank.insert_text((72, 72), "7")
+    assert not pdf_mod.page_needs_model(doc, 1)
+    assert pdf_mod.page_needs_model(doc, 2)
+    assert not pdf_mod.page_needs_model(doc, 3)
+
+
+def test_epub_structure_and_maths(env, epub_path):
+    _, db, _ = env
+    info = epub_mod.read_epub(epub_path)
+    assert [(c.number, c.title) for c in info.chapters] == [(1, "Counting Outcomes"), (2, "Conditional Probability")]
+    md = info.docs[1].markdown
+    assert md.startswith("# 2 Conditional Probability") and "## 2.2 Independence" in md
+    assert r"$\Pr(A \mid B) = \frac{\Pr(A \& B)}{\Pr(B)}$" in md  # TeX annotation used verbatim
+    assert r"$\frac{1}{6}$" in md  # bare MathML converted
+    book_id, needs_model = add_book(epub_path)
+    assert not needs_model and db.val("SELECT format FROM books WHERE id = ?", [book_id]) == "epub"
+    assert db.val("SELECT COUNT(*) FROM pages WHERE book_id = ? AND markdown IS NOT NULL", [book_id]) == 2
+
+
+async def test_chapter_build_verifies_repairs_and_seals(env, pdf_path):
+    s, db, script = env
+    book_id, _ = add_book(pdf_path)
+    ch = db.one("SELECT * FROM chapters WHERE book_id = ? AND number = 2", [book_id])
+    job = create_job(db, "chapter", book_id, chapter_ids=[ch["id"]], baseline=False)
+    await run_job(job)
+
+    ch = db.one("SELECT * FROM chapters WHERE id = ?", [ch["id"]])
+    assert ch["stage0_status"] == "ready" and ch["condition"] == "crucible"
+
+    # Text was cleaned locally (transcribe = none): running head and page number are gone.
+    text = "\n".join(r["text"] for r in db.all("SELECT text FROM chunks WHERE chapter_id = ? ORDER BY ord", [ch["id"]]))
+    assert "A Tiny Book of Chance" not in text and "Conditioning by Counting" in text
+    assert db.val("SELECT COUNT(*) FROM chunks WHERE chapter_id = ? AND kind = 'exercises'", [ch["id"]]) >= 1
+
+    # The component with no verifiable citation was dropped; the cycle edge was broken.
+    nodes = db.all("SELECT * FROM nodes WHERE chapter_id = ? ORDER BY ord", [ch["id"]])
+    assert [n["key"] for n in nodes] == ["k0", "k1", "k2"]
+    prereq = graphops.prerequisite_pairs(db, book_id)
+    assert len(prereq) == 2 and graphops.find_cycle(prereq) is None
+
+    # Every concept has a verified scenario with grounded instruction and three verified variants.
+    for n in nodes:
+        pred = db.one("SELECT * FROM items WHERE node_id = ? AND role = 'prediction'", [n["id"]])
+        assert pred["status"] == "verified" and abs(pred["exact"] - 1 / 11) < 1e-12
+        p = json.loads(pred["payload"])
+        assert p["explanation_md"] and p["citations"] and p["naive"]["value"] == 1 / 6 and p["outcome"] == "bernoulli"
+        names = [c["name"] for c in json.loads(pred["verification"])["checks"]]
+        assert names == ["exact", "simulation", "independent_solver", "citations", "explanation_length"]
+        assert db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'variant' AND status = 'verified'", [n["id"]]) == 3
+
+    # The first concept's first draft had a wrong answer; the verifier caught it and a repair fixed it.
+    assert script.calls.count(("smith", "repair")) == 1
+    first = db.one("SELECT verification FROM items WHERE node_id = ? AND role = 'prediction'", [nodes[0]["id"]])
+    assert json.loads(first["verification"])["repaired"] is True
+    assert db.val("SELECT COUNT(*) FROM items WHERE status = 'rejected'") == 0
+
+    # Sealed bank: held-out textbook exercises + one far-transfer item per concept, in one +7d form.
+    sealed = db.all("SELECT * FROM items WHERE chapter_id = ? AND role = 'sealed_test'", [ch["id"]])
+    assert all(i["sealed"] == 1 and i["status"] == "verified" for i in sealed)
+    assert {i["source"] for i in sealed} == {"textbook_exercise", "far_transfer"}
+    test = db.one("SELECT * FROM sealed_tests WHERE chapter_id = ?", [ch["id"]])
+    assert test["label"] == "+7d" and sorted(json.loads(test["item_ids"])) == sorted(i["id"] for i in sealed) and test["available_at"] is None
+
+    # Running the job again does nothing new: every step is idempotent.
+    n_calls = len(script.calls)
+    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch["id"]], baseline=False))
+    assert len(script.calls) == n_calls
+
+
+async def test_wrong_item_that_cannot_be_repaired_is_rejected(env, pdf_path):
+    _, db, script = env
+    from . import conftest
+
+    real = conftest.Scripted.__call__
+
+    def stubborn(self, role, system, prompt, schema, docs):
+        if role == "smith" and "The verifier rejected" in prompt:
+            self.calls.append((role, "repair"))
+            return {"prediction": conftest.PREDICTION, "variants": [conftest.GOOD_A, conftest.GOOD_B, conftest.BAD]}  # still wrong
+        return real(self, role, system, prompt, schema, docs)
+
+    conftest.Scripted.__call__ = stubborn
+    try:
+        book_id, _ = add_book(pdf_path)
+        ch = db.one("SELECT * FROM chapters WHERE book_id = ? AND number = 1", [book_id])
+        await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch["id"]], baseline=False))
+    finally:
+        conftest.Scripted.__call__ = real
+    rejected = db.all("SELECT * FROM items WHERE status = 'rejected'")
+    assert len(rejected) == 1 and rejected[0]["role"] == "variant"
+    assert "disagree" in json.dumps(json.loads(rejected[0]["verification"]))
+    # The rest of that concept still shipped.
+    assert db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND status = 'verified' AND role = 'variant'", [rejected[0]["node_id"]]) == 2
+
+
+async def test_baseline_build_makes_only_the_sealed_test(env, pdf_path):
+    _, db, script = env
+    book_id, _ = add_book(pdf_path)
+    ch = db.one("SELECT * FROM chapters WHERE book_id = ? AND number = 1", [book_id])
+    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch["id"]], baseline=True))
+    ch = db.one("SELECT * FROM chapters WHERE id = ?", [ch["id"]])
+    assert ch["condition"] == "baseline" and ch["stage0_status"] == "ready"
+    assert db.val("SELECT COUNT(*) FROM items WHERE chapter_id = ? AND role IN ('prediction', 'variant')", [ch["id"]]) == 0
+    assert db.val("SELECT COUNT(*) FROM sealed_tests WHERE chapter_id = ?", [ch["id"]]) == 1
+    assert ("smith", "concept") not in script.calls
+
+
+async def test_graph_and_diagnostic_bank(env, pdf_path):
+    _, db, script = env
+    book_id, _ = add_book(pdf_path)
+    await run_job(create_job(db, "graph", book_id, chapter_ids=[]))
+    nodes = db.all("SELECT * FROM nodes WHERE book_id = ? AND status = 'active'", [book_id])
+    assert len(nodes) == 6
+    # One cross-chapter prerequisite was added by reconciliation, from chapter 1 to chapter 2.
+    cross = db.all(
+        """SELECT e.* FROM edges e JOIN nodes a ON a.id = e.src JOIN nodes b ON b.id = e.dst
+           WHERE a.chapter_id != b.chapter_id AND e.status = 'active'"""
+    )
+    assert len(cross) == 1 and cross[0]["type"] == "prerequisite"
+    assert graphops.find_cycle(graphops.prerequisite_pairs(db, book_id)) is None
+    assert db.kv_get(f"reconciled:{book_id}") and script.calls.count(("cartographer", "reconcile")) == 1
+
+    await run_job(create_job(db, "diagnostic_bank", book_id))
+    for n in nodes:
+        roles = [r["role"] for r in db.all("SELECT role FROM items WHERE node_id = ? AND status = 'verified' ORDER BY id", [n["id"]])]
+        assert roles == ["diagnostic", "sealed_check"], roles
+    assert db.val("SELECT COUNT(*) FROM items WHERE role = 'sealed_check' AND sealed = 0") == 0
+    assert db.val("SELECT COUNT(*) FROM items WHERE kind = 'choice' AND correct_index = 0") >= 1
+
+
+async def test_model_transcription_path_and_fallback(env, pdf_path):
+    s, db, script = env
+    s.transcribe = "all"
+    book_id, _ = add_book(pdf_path)
+    ch = db.one("SELECT * FROM chapters WHERE book_id = ? AND number = 1", [book_id])
+    b = Builder(JobCtx(db, None))
+    await b.prepare_text([ch["id"]])
+    page = db.one("SELECT * FROM pages WHERE book_id = ? AND page_no = 1", [book_id])
+    assert page["source"] == "model" and "Model transcription of page 1" in page["markdown"]
+    assert ("transcribe", "transcribe") in script.calls
+
+
+async def test_job_runner_pauses_on_rate_limit_and_budget(env, pdf_path, monkeypatch):
+    _, db, _ = env
+    book_id, _ = add_book(pdf_path)
+    job = create_job(db, "graph", book_id, chapter_ids=[])
+    runner = JobRunner(db)
+
+    async def limited(job_id, db_=None):
+        raise RateLimited("usage limit", None)
+
+    monkeypatch.setattr("crucible.pipeline.build.run_job", limited)
+    await runner._run(job, auto_resume=False)
+    row = db.one("SELECT * FROM jobs WHERE id = ?", [job])
+    assert row["status"] == "paused" and row["resume_at"] and "Usage limit" in row["error"]
+
+    async def broke(job_id, db_=None):
+        raise BudgetExceeded("over budget")
+
+    monkeypatch.setattr("crucible.pipeline.build.run_job", broke)
+    await runner._run(job, auto_resume=False)
+    row = db.one("SELECT * FROM jobs WHERE id = ?", [job])
+    assert row["status"] == "paused" and "over budget" in row["error"]
+
+    async def crash(job_id, db_=None):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("crucible.pipeline.build.run_job", crash)
+    await runner._run(job, auto_resume=False)
+    assert db.one("SELECT status FROM jobs WHERE id = ?", [job])["status"] == "error"

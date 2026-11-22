@@ -1,0 +1,5 @@
+node_modules
+dist
+dist-mock
+e2e/shots
+*.tsbuildinfo

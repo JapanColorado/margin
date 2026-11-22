@@ -1,0 +1,163 @@
+"""Configuration: defaults <- $CRUCIBLE_HOME/config.toml <- environment.
+
+The one switch that matters most is the auth mode:
+
+    [auth]
+    mode = "subscription"      # or "api_key"
+
+or, for a single run, ``CRUCIBLE_AUTH_MODE=api_key``.
+"""
+
+from __future__ import annotations
+
+import os
+import tomllib
+from dataclasses import dataclass, field
+from functools import lru_cache
+from pathlib import Path
+
+# Role -> model. Roles follow the design doc's routing: Opus for offline generation where
+# quality matters, Sonnet where latency or independence matters, Haiku for cheap extraction.
+DEFAULT_MODELS = {
+    "structure": "claude-haiku-5-5",  # chapter detection when a PDF has no bookmarks
+    "transcribe": "claude-sonnet-5-5",  # page -> Markdown + LaTeX
+    "cartographer": "claude-opus-5-5",  # knowledge components + edges
+    "smith": "claude-opus-5-5",  # scenarios, sims, items
+    "solver": "claude-sonnet-5-5",  # independent blind solve (a different model on purpose)
+    "tutor": "claude-sonnet-5-5",  # in-session bridge text
+    "adjudicator": "claude-fable-5-2",  # optional tie-break on verifier disagreements
+}
+
+DEFAULT_EFFORT = {
+    "structure": "low",
+    "transcribe": "low",
+    "cartographer": "high",
+    "smith": "high",
+    "solver": "medium",
+    "tutor": "low",
+    "adjudicator": "high",
+}
+
+DEFAULT_CONFIG_TOML = """\
+# Crucible configuration. Delete any line to fall back to the built-in default.
+
+[auth]
+# "subscription": use the Claude plan you are signed in to with `claude` (personal use on
+#                 your own machine). Any ANTHROPIC_API_KEY in the environment is ignored.
+# "api_key":      bill a Console API key instead; reads ANTHROPIC_API_KEY.
+mode = "subscription"
+
+[limits]
+concurrency = 3          # parallel model calls during ingestion
+max_job_usd = 40.0       # stop a job once its list-price-equivalent cost passes this
+transcribe = "auto"      # "auto": only pages with math/tables/little text go to the model
+                         # "all": every page; "none": local text extraction only
+
+[stage0]
+target_concepts = 15     # concepts per chapter
+variants_per_concept = 3
+sealed_fraction = 0.25   # share of end-of-chapter problems held out
+sealed_delays_days = [7] # one disjoint sealed form per delay; the full protocol uses [1, 7, 28]
+
+[diagnostic]
+time_budget_min = 30
+max_items = 40
+items_per_node = 2       # 1 diagnostic item + 1 sealed check item
+
+# [models]               # override any role's model
+# smith = "claude-opus-5-5"
+# [effort]
+# smith = "high"
+"""
+
+
+@dataclass
+class Settings:
+    home: Path
+    auth_mode: str = "subscription"
+    models: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_MODELS))
+    effort: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_EFFORT))
+    concurrency: int = 3
+    max_job_usd: float = 40.0
+    transcribe: str = "auto"
+    target_concepts: int = 15
+    variants_per_concept: int = 3
+    sealed_fraction: float = 0.25
+    sealed_delays_days: list[int] = field(default_factory=lambda: [7])
+    diag_time_budget_min: int = 30
+    diag_max_items: int = 40
+    diag_items_per_node: int = 2
+
+    @property
+    def db_path(self) -> Path:
+        return self.home / "crucible.db"
+
+    @property
+    def books_dir(self) -> Path:
+        return self.home / "books"
+
+    @property
+    def config_path(self) -> Path:
+        return self.home / "config.toml"
+
+
+def default_home() -> Path:
+    if os.environ.get("CRUCIBLE_HOME"):
+        return Path(os.environ["CRUCIBLE_HOME"]).expanduser()
+    base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+    return Path(base) / "crucible"
+
+
+def load_settings(home: Path | None = None) -> Settings:
+    home = home or default_home()
+    s = Settings(home=home)
+    raw: dict = {}
+    if s.config_path.exists():
+        raw = tomllib.loads(s.config_path.read_text())
+    s.auth_mode = raw.get("auth", {}).get("mode", s.auth_mode)
+    s.models.update(raw.get("models", {}))
+    s.effort.update(raw.get("effort", {}))
+    lim = raw.get("limits", {})
+    s.concurrency = int(lim.get("concurrency", s.concurrency))
+    s.max_job_usd = float(lim.get("max_job_usd", s.max_job_usd))
+    s.transcribe = lim.get("transcribe", s.transcribe)
+    st0 = raw.get("stage0", {})
+    s.target_concepts = int(st0.get("target_concepts", s.target_concepts))
+    s.variants_per_concept = int(st0.get("variants_per_concept", s.variants_per_concept))
+    s.sealed_fraction = float(st0.get("sealed_fraction", s.sealed_fraction))
+    s.sealed_delays_days = [int(d) for d in st0.get("sealed_delays_days", s.sealed_delays_days)]
+    dg = raw.get("diagnostic", {})
+    s.diag_time_budget_min = int(dg.get("time_budget_min", s.diag_time_budget_min))
+    s.diag_max_items = int(dg.get("max_items", s.diag_max_items))
+    s.diag_items_per_node = int(dg.get("items_per_node", s.diag_items_per_node))
+
+    # Environment wins over the file.
+    if os.environ.get("CRUCIBLE_AUTH_MODE"):
+        s.auth_mode = os.environ["CRUCIBLE_AUTH_MODE"]
+    if os.environ.get("CRUCIBLE_CONCURRENCY"):
+        s.concurrency = int(os.environ["CRUCIBLE_CONCURRENCY"])
+    if os.environ.get("CRUCIBLE_MAX_JOB_USD"):
+        s.max_job_usd = float(os.environ["CRUCIBLE_MAX_JOB_USD"])
+    if s.auth_mode not in ("subscription", "api_key"):
+        raise ValueError(f"auth.mode must be 'subscription' or 'api_key', got {s.auth_mode!r}")
+    if s.transcribe not in ("auto", "all", "none"):
+        raise ValueError(f"limits.transcribe must be auto|all|none, got {s.transcribe!r}")
+    return s
+
+
+def ensure_home(s: Settings) -> None:
+    s.home.mkdir(parents=True, exist_ok=True)
+    s.books_dir.mkdir(parents=True, exist_ok=True)
+    if not s.config_path.exists():
+        s.config_path.write_text(DEFAULT_CONFIG_TOML)
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    s = load_settings()
+    ensure_home(s)
+    return s
+
+
+def reset_settings_cache() -> None:
+    get_settings.cache_clear()
