@@ -40,7 +40,9 @@ import {
 } from "./types";
 import { isCorrect, parseAnswer as parseTyped, predictionVerdict } from "../lib/grading";
 
-export const delay = <T>(v: T, ms = 110): Promise<T> => new Promise((r) => setTimeout(() => r(structuredClone(v)), ms));
+/** 0 while an offline session is being replayed (mock_offline.ts): its many calls should not each wait. */
+export const pace = { scale: 1 };
+export const delay = <T>(v: T, ms = 110): Promise<T> => new Promise((r) => setTimeout(() => r(structuredClone(v)), ms * pace.scale));
 export const fail = (status: number, detail: string): never => {
   throw new ApiError(status, detail);
 };
@@ -578,7 +580,7 @@ const concepts: Record<number, ConceptSummary[]> = {
   ],
 };
 
-export const sealedTests: (SealedTestSummary & { items: number[] })[] = [
+export const sealedTests: (SealedTestSummary & { items: number[]; delay_days?: number })[] = [
   { id: 1, kind: "chapter", book_id: 1, book_title: "Odds & Ends", chapter_id: 1, chapter_title: chapterTitles[0], condition: "crucible", label: "+7d", n_items: 4, available_at: null, status: "locked", score: null, n_correct: null, taken_at: null, items: [2001, 2002, 2003, 2004] },
   { id: 2, kind: "chapter", book_id: 1, book_title: "Odds & Ends", chapter_id: 2, chapter_title: chapterTitles[1], condition: "baseline", label: "+7d", n_items: 2, available_at: iso(DAY), status: "locked", score: null, n_correct: null, taken_at: null, items: [2101, 2102] },
 ];
@@ -1475,7 +1477,7 @@ export const mockCore = {
       chapter.study.running_since = null;
     }
     chapter.study.completed_at = iso();
-    for (const t of sealedTests) if (t.chapter_id === chapterId && !t.available_at) t.available_at = iso(7 * DAY);
+    for (const t of sealedTests) if (t.chapter_id === chapterId && !t.available_at) t.available_at = iso((t.delay_days ?? 7) * DAY);
     return delay(chapter);
   },
 

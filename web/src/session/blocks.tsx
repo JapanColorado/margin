@@ -4,10 +4,10 @@ import { api, ApiError, BlockItem, FreeGrade } from "../api";
 import { FreeGradeView, ItemAnswer } from "../components/answer";
 import { CONCEPT_STEPS, ConceptCore, ConceptPhase, ElapsedClock, StepsBar } from "../components/concept";
 import { Citations, ErrorNote, ItemPrompt, ReportButton, Spinner } from "../components/controls";
-import { typedSource } from "../components/transcript";
-import { errText, fmtClock } from "../lib/format";
+import { Markdown } from "../components/Markdown";
+import { speechSource } from "../components/transcript";
+import { errText, fmtClock, fmtNum } from "../lib/format";
 import { useActiveTimer, useAsync, useNow } from "../lib/hooks";
-import { defaultsOf, fillParams } from "../lib/params";
 import { BLOCK_NAME, BlockError, BlockHead, BlockProps, ReasonTag, useBlockDone } from "./common";
 
 // ---------- recall and practice: one retrieval at a time ----------
@@ -95,8 +95,8 @@ export function ConceptBlock(props: BlockProps) {
   return (
     <>
       <BlockHead
-        // The concept's name can give the answer away, so it appears only after the attempt.
-        detail={phase === "learn" ? block.title : null}
+        // The concept's name can give the answer away, so it appears only once the prediction is in.
+        detail={phase !== "predict" ? (block.node_name ?? null) : null}
         right={
           <>
             <ElapsedClock read={timer.read} />
@@ -148,7 +148,9 @@ function ReadingConcept(props: BlockProps) {
 export function SelfExplainBlock(props: BlockProps) {
   const { session, block } = props;
   const nodeId = block.node_id as number;
-  const scenario = useAsync(() => api.scenario(nodeId), [nodeId]);
+  // What is being explained: the scenario at its default values, what the learner predicted
+  // then, what was true, and the tempting answer. Nothing here relies on memory.
+  const context = useAsync(() => api.selfExplainContext(nodeId), [nodeId]);
   const [text, setText] = useState("");
   const [grade, setGrade] = useState<FreeGrade | null>(null);
   const [checked, setChecked] = useState(false);
@@ -173,20 +175,38 @@ export function SelfExplainBlock(props: BlockProps) {
     }
   };
 
-  if (scenario.loading && !scenario.data) return <Spinner label="Loading the scenario…" />;
-  if (scenario.error || !scenario.data) return <BlockError error={scenario.error} what="this scenario" onRetry={scenario.reload} onSkip={finish} busy={saving} />;
-  const sc = scenario.data;
-  const values = defaultsOf(sc.params);
+  if (context.loading && !context.data) return <Spinner label="Loading the scenario…" />;
+  if (context.error || !context.data) return <BlockError error={context.error} what="this scenario" onRetry={context.reload} onSkip={finish} busy={saving} />;
+  const cx = context.data;
+  const unit = cx.unit ? ` ${cx.unit}` : "";
   const mustScore = !!grade?.pending && !checked;
 
   return (
     <>
-      <BlockHead detail={grade ? block.title.replace(/^[^:]*:\s*/, "") : null} />
+      <BlockHead detail={grade ? (block.node_name ?? null) : null} />
       <div className="card" data-testid="self-explain">
         <p className="muted small" style={{ marginBottom: 12 }}>
           A scenario you have already predicted and seen run:
         </p>
-        <ItemPrompt item={{ title: sc.title, setup_md: fillParams(sc.setup_md, values), question_md: fillParams(sc.question_md, values) }} />
+        <ItemPrompt item={{ title: cx.title, setup_md: cx.setup_md, question_md: cx.question_md }} />
+        <dl className="kv explain-facts" data-testid="explain-facts">
+          <dt>You predicted</dt>
+          <dd>{cx.your_prediction !== null ? `${fmtNum(cx.your_prediction, 5)}${unit}` : <span className="muted">at other slider values, so it is not shown here</span>}</dd>
+          <dt>The true value</dt>
+          <dd>
+            <b>{fmtNum(cx.exact, 5)}</b>
+            {unit}
+          </dd>
+          {cx.tempting && (
+            <>
+              <dt>The tempting answer</dt>
+              <dd>
+                {fmtNum(cx.tempting.value, 5)}
+                {unit}
+              </dd>
+            </>
+          )}
+        </dl>
         <div className="commit">
           <div className="row row-between">
             <div className="block-label" style={{ margin: 0 }}>
@@ -197,7 +217,7 @@ export function SelfExplainBlock(props: BlockProps) {
               <span className="muted small"> of about {Math.round(block.est_minutes)} min</span>
             </span>
           </div>
-          <p style={{ marginTop: 8 }}>Why is the tempting answer to this wrong, and what is the right way to think about it?</p>
+          <p style={{ marginTop: 8 }}>{cx.tempting ? `Why is ${fmtNum(cx.tempting.value, 5)} tempting, why is it wrong, and what is the right way to think about it?` : "Why does the true value come out as it does, and what is the right way to think about it?"}</p>
           <textarea
             className="input"
             rows={7}
@@ -220,6 +240,15 @@ export function SelfExplainBlock(props: BlockProps) {
             </div>
           ) : (
             <>
+              {/* Why the tempting answer tempts is the first key point, so it is told only now. */}
+              {cx.tempting?.why_md && (
+                <div className="block" style={{ marginTop: 0 }}>
+                  <div className="block-label">Why {fmtNum(cx.tempting.value, 5)} is tempting</div>
+                  <div className="callout callout-misconception">
+                    <Markdown>{cx.tempting.why_md}</Markdown>
+                  </div>
+                </div>
+              )}
               <FreeGradeView grade={grade} modelLabel="The prepared explanation" onChecked={() => setChecked(true)} />
               {saveError && <div className="field-error">{saveError}</div>}
               <div className="actions">
@@ -238,9 +267,11 @@ export function SelfExplainBlock(props: BlockProps) {
 
 // ---------- oral explanation ----------
 
-// Typed for now. A speech-to-text source (components/transcript.tsx) drops in here.
-const ORAL_SOURCE = typedSource;
-
+/**
+ * Explain aloud for about `item.free.seconds`: the browser transcribes, the learner may fix
+ * what was misheard (or type instead), the examiner model grades against the rubric, and the
+ * learner checks that grade.
+ */
 export function OralBlock(props: BlockProps) {
   const { session, block } = props;
   const item = useAsync(() => api.item(block.item_id as number), [block.item_id]);
@@ -260,19 +291,14 @@ export function OralBlock(props: BlockProps) {
         <>
           <span>{BLOCK_NAME.oral}</span>
           <span className="row">
-            {!ORAL_SOURCE.spoken && (
-              <span className="tag" title="Speech input is not built yet: type what you would say.">
-                typed for now
-              </span>
-            )}
             <ReportButton itemId={item.data.item_id} onReported={() => void finish().catch(() => undefined)} />
           </span>
         </>
       }
-      conceptName={block.title.replace(/^[^:]*:\s*/, "")}
+      conceptName={block.node_name ?? null}
       nextLabel="Continue"
       onNext={finish}
-      source={ORAL_SOURCE}
+      source={speechSource}
     />
   );
 }

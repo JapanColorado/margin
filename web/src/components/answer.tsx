@@ -3,9 +3,10 @@
 // grades (rubric marks, the spot-check) and the quiet note on what an answer did to the
 // learner model.
 import { ReactNode, useRef, useState } from "react";
-import { AnswerContext, AnswerResult, api, Confidence, FreeGrade, ItemView, LearnerDelta } from "../api";
+import { AnswerContext, AnswerResult, api, Confidence, FreeGrade, ItemView, LearnerDelta, LearnerView, RubricMark } from "../api";
 import { errText, fmtDue, fmtNum, fmtPct } from "../lib/format";
 import { useKey } from "../lib/hooks";
+import { useOfflineMode } from "../lib/mode";
 import { AnswerInput, Badge, ChoiceList, Citations, ConfidenceTap, ItemPrompt, PercentInput } from "./controls";
 import { Markdown } from "./Markdown";
 import { TranscriptSource, typedSource } from "./transcript";
@@ -15,12 +16,17 @@ const PASS_MARK = 0.6;
 
 // ---------- what an answer did to the learner model ----------
 
-export function LearnerNote({ delta, name }: { delta: LearnerDelta | null | undefined; name?: string | null }) {
+/**
+ * `delta.node_name` is shown unless `anonymous` is set: naming the concept can give the method
+ * away (the first situation of a mission), so the caller says when it must stay unnamed.
+ */
+export function LearnerNote({ delta, name, anonymous }: { delta: LearnerDelta | null | undefined; name?: string | null; anonymous?: boolean }) {
   if (!delta) return null;
   const moved = Math.round(delta.p_mastery * 100) - Math.round(delta.p_before * 100);
+  const shownName = anonymous ? null : (name ?? delta.node_name ?? null);
   return (
     <div className="learner-note" data-testid="learner-note">
-      {name && <span className="learner-name">{name}</span>}
+      {shownName && <span className="learner-name">{shownName}</span>}
       <span className="learner-bar" aria-hidden="true">
         <i style={{ width: `${Math.round(delta.p_mastery * 100)}%` }} />
         <b style={{ left: `${Math.round(delta.p_before * 100)}%` }} />
@@ -35,6 +41,23 @@ export function LearnerNote({ delta, name }: { delta: LearnerDelta | null | unde
   );
 }
 
+/** The node's state after a corrected grade was replayed through the learner model. */
+function LearnerStateNote({ state }: { state: LearnerView }) {
+  return (
+    <div className="learner-note" data-testid="learner-after-check">
+      <span className="learner-bar" aria-hidden="true">
+        <i style={{ width: `${Math.round(state.p_mastery * 100)}%` }} />
+      </span>
+      <span>
+        With your score counted: mastery {fmtPct(state.p_mastery)}
+        {state.recall !== null ? ` · recall now ${fmtPct(state.recall)}` : ""}
+      </span>
+      {state.mastered && <span>· mastered</span>}
+      {state.due_at && <span>· next review {fmtDue(state.due_at)}</span>}
+    </div>
+  );
+}
+
 // ---------- a model-graded answer ----------
 
 /**
@@ -42,11 +65,12 @@ export function LearnerNote({ delta, name }: { delta: LearnerDelta | null | unde
  * grader could not be reached (`pending`), because then there is no grade but their own.
  */
 export function SpotCheck({ attemptId, pending, onDone }: { attemptId: number; pending: boolean; onDone?: (score: number) => void }) {
+  const offline = useOfflineMode();
   const [mode, setMode] = useState<"ask" | "own">(pending ? "own" : "ask");
   const [own, setOwn] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState<{ agree: boolean; score: number } | null>(null);
+  const [saved, setSaved] = useState<{ agree: boolean; score: number; learner: LearnerView | null } | null>(null);
 
   const send = async (agree: boolean) => {
     if (busy || (!agree && own === null)) return;
@@ -54,7 +78,7 @@ export function SpotCheck({ attemptId, pending, onDone }: { attemptId: number; p
     setError(null);
     try {
       const r = await api.spotCheck(attemptId, agree ? { agree: true } : { agree: false, score: (own as number) / 100 });
-      setSaved({ agree, score: r.score });
+      setSaved({ agree, score: r.score, learner: r.learner ?? null });
       onDone?.(r.score);
     } catch (e) {
       setError(errText(e));
@@ -66,7 +90,12 @@ export function SpotCheck({ attemptId, pending, onDone }: { attemptId: number; p
   if (saved) {
     return (
       <div className="spot-check is-done" data-testid="spot-check-done">
-        {saved.agree ? "Recorded: you agree with the grade." : `Recorded: your score of ${fmtPct(saved.score)} ${pending ? "is the grade" : "replaces the grade"}.`}
+        {saved.agree
+          ? "Recorded: you agree with the grade."
+          : offline
+            ? `Recorded: your own score of ${fmtPct(saved.score)}. It is provisional; the grader's score is set beside it when this session is synced.`
+            : `Recorded: your score of ${fmtPct(saved.score)} ${pending ? "is the grade" : "replaces the grade"}.`}
+        {saved.learner && <LearnerStateNote state={saved.learner} />}
       </div>
     );
   }
@@ -74,7 +103,15 @@ export function SpotCheck({ attemptId, pending, onDone }: { attemptId: number; p
     <div className={`spot-check${pending ? " is-required" : ""}`} data-testid="spot-check">
       {pending ? (
         <p className="spot-check-lead">
-          <b>The grader could not be reached, so this answer has no grade yet.</b> Compare what you wrote with the model answer and the key points, and score it yourself.
+          {offline ? (
+            <>
+              <b>Free-text answers cannot be graded without the server.</b> Compare what you wrote with the model answer and the key points, and give it a provisional score. The real grade arrives when you sync.
+            </>
+          ) : (
+            <>
+              <b>The grader could not be reached, so this answer has no grade yet.</b> Compare what you wrote with the model answer and the key points, and score it yourself.
+            </>
+          )}
         </p>
       ) : (
         mode === "ask" && (
@@ -111,26 +148,15 @@ export function SpotCheck({ attemptId, pending, onDone }: { attemptId: number; p
   );
 }
 
-/** Rubric marks, wrong claims, feedback, the model answer and the spot-check. */
-export function FreeGradeView({ grade, modelLabel = "Model answer", onChecked }: { grade: FreeGrade; modelLabel?: string; onChecked?: (score: number) => void }) {
-  const passed = grade.score !== null && grade.score >= PASS_MARK;
+/** Key points met or missed, wrong claims, and the grader's feedback: whatever a model graded against a rubric. */
+export function RubricMarks({ points, wrongClaims, feedback }: { points: RubricMark[]; wrongClaims: string[]; feedback: string }) {
   return (
-    <div className="free-grade" data-testid="free-grade">
-      {grade.pending ? (
-        <div className="result-line is-pending" data-testid="answer-result">
-          Not graded
-        </div>
-      ) : (
-        <div className={`result-line ${passed ? "is-right" : "is-wrong"}`} data-testid="answer-result">
-          Score {fmtPct(grade.score)}
-          <span className="muted">{passed ? "counts as correct" : `below the ${fmtPct(PASS_MARK)} pass mark`}</span>
-        </div>
-      )}
-      {grade.points.length > 0 && (
+    <>
+      {points.length > 0 && (
         <div className="block" style={{ marginTop: 0 }}>
           <div className="block-label">Key points</div>
           <ul className="rubric">
-            {grade.points.map((p, i) => (
+            {points.map((p, i) => (
               <li key={i} className={p.met === null ? "is-open" : p.met ? "is-met" : "is-missed"}>
                 <span className="rubric-mark" aria-label={p.met === null ? "not graded" : p.met ? "met" : "not met"}>
                   {p.met === null ? "–" : p.met ? "✓" : "✗"}
@@ -144,22 +170,44 @@ export function FreeGradeView({ grade, modelLabel = "Model answer", onChecked }:
           </ul>
         </div>
       )}
-      {grade.wrong_claims.length > 0 && (
+      {wrongClaims.length > 0 && (
         <div className="block">
           <div className="block-label">Wrong in your answer</div>
           <ul className="wrong-claims">
-            {grade.wrong_claims.map((w, i) => (
+            {wrongClaims.map((w, i) => (
               <li key={i}>{w}</li>
             ))}
           </ul>
         </div>
       )}
-      {grade.feedback_md && (
+      {feedback && (
         <div className="block">
           <div className="block-label">Feedback</div>
-          <Markdown>{grade.feedback_md}</Markdown>
+          <Markdown>{feedback}</Markdown>
         </div>
       )}
+    </>
+  );
+}
+
+/** Rubric marks, wrong claims, feedback, the model answer and the spot-check. */
+export function FreeGradeView({ grade, modelLabel = "Model answer", onChecked }: { grade: FreeGrade; modelLabel?: string; onChecked?: (score: number) => void }) {
+  // In a session run from an offline bundle the real grade comes when it is synced.
+  const offline = useOfflineMode();
+  const passed = grade.score !== null && grade.score >= PASS_MARK;
+  return (
+    <div className="free-grade" data-testid="free-grade">
+      {grade.pending ? (
+        <div className="result-line is-pending" data-testid="answer-result">
+          {offline ? "Graded when you sync" : "Not graded"}
+        </div>
+      ) : (
+        <div className={`result-line ${passed ? "is-right" : "is-wrong"}`} data-testid="answer-result">
+          Score {fmtPct(grade.score)}
+          <span className="muted">{passed ? "counts as correct" : `below the ${fmtPct(PASS_MARK)} pass mark`}</span>
+        </div>
+      )}
+      <RubricMarks points={grade.points} wrongClaims={grade.wrong_claims} feedback={grade.feedback_md} />
       {grade.model_answer_md && (
         <div className="block">
           <div className="block-label">{modelLabel}</div>
@@ -204,7 +252,10 @@ interface ItemAnswerProps {
 }
 
 export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName, nextLabel, onNext, source = typedSource }: ItemAnswerProps) {
+  const offline = useOfflineMode();
   const [text, setText] = useState("");
+  // Whether the text in the field is a speech transcript (a speech source says so as it goes).
+  const [spoken, setSpoken] = useState(false);
   const [choice, setChoice] = useState<number | null>(null);
   const [confidence, setConfidence] = useState<Confidence | null>(null);
   const [res, setRes] = useState<AnswerResult | null>(null);
@@ -215,6 +266,8 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
   const [moving, setMoving] = useState(false);
   const shownAt = useRef(performance.now());
   const kind = item.kind;
+  // A micro answer states no confidence: none is asked for and none is sent.
+  const askConfidence = context !== "micro";
   const answered = kind === "choice" ? choice !== null : text.trim().length > 0;
   // A pending free-text answer has no grade until the learner gives one.
   const mustScore = !!res?.pending && !selfScored;
@@ -225,7 +278,7 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
       setError(kind === "choice" ? "Pick an option first." : kind === "free" ? "Write an answer first." : "Enter an answer first.");
       return;
     }
-    if (confidence === null) {
+    if (askConfidence && confidence === null) {
       // Leave the field so 1/2/3 pick a confidence instead of typing digits.
       (document.activeElement as HTMLElement | null)?.blur();
       setNudge(true);
@@ -237,10 +290,11 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
       const r = await api.answer(item.item_id, {
         ...(sessionId !== undefined ? { session_id: sessionId } : {}),
         ...(kind === "choice" ? { choice_index: choice as number } : { text: text.trim() }),
-        confidence,
+        ...(askConfidence && confidence !== null ? { confidence } : {}),
         latency_ms: Math.round(performance.now() - shownAt.current),
         context,
-        ...(kind === "free" ? { spoken: source.spoken } : {}),
+        // true only when the text is a speech transcript
+        ...(kind === "free" ? { spoken: source.spoken && spoken } : {}),
       });
       setRes(r);
     } catch (e) {
@@ -290,6 +344,7 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
             disabled={!!res || busy}
             seconds={item.free?.seconds ?? null}
             onSubmit={() => void check()}
+            onSpoken={setSpoken}
             autoFocus
           />
         ) : (
@@ -307,23 +362,25 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
           />
         )}
         {kind !== "numeric" && error && !res && <div className="field-error">{error}</div>}
-        <ConfidenceTap
-          value={confidence}
-          onChange={(c) => {
-            setConfidence(c);
-            setNudge(false);
-          }}
-          disabled={!!res || busy}
-          hotkeys={!res}
-        />
+        {askConfidence && (
+          <ConfidenceTap
+            value={confidence}
+            onChange={(c) => {
+              setConfidence(c);
+              setNudge(false);
+            }}
+            disabled={!!res || busy}
+            hotkeys={!res}
+          />
+        )}
         {nudge && !res && <div className="field-hint">How sure are you? Press 1, 2 or 3, then Enter.</div>}
 
         {!res ? (
           <div className="actions">
-            <button className="btn btn-primary btn-large" disabled={busy || !answered || confidence === null} onClick={() => void check()}>
+            <button className="btn btn-primary btn-large" disabled={busy || !answered || (askConfidence && confidence === null)} onClick={() => void check()}>
               {busy ? (kind === "free" ? "Grading…" : "Checking…") : "Check"}
             </button>
-            {busy && kind === "free" && (
+            {busy && kind === "free" && !offline && (
               <span className="muted small" role="status" data-testid="grading">
                 A separate model is reading your answer against the key points. This takes a few seconds.
               </span>

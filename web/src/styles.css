@@ -26,6 +26,13 @@
   --chart-prediction: #a8481f;
   --chart-exact: #2a7347;
   --chart-bar: #8eaac6;
+  /* Curves of a drawn scene: four hues in a fixed order. Lines cross, so every pair was checked
+     (not only neighbours) for separation under colour-vision deficiency and for contrast with
+     the card, in both schemes; the legend names each curve as well. A fifth curve is neutral ink. */
+  --scene-1: #075a8e;
+  --scene-2: #8d2661;
+  --scene-3: #957f23;
+  --scene-4: #8572bb;
   --map-cleared: #9fd3b3;
   --map-borderline: #ecd08c;
   --map-not-mastered: #eba79e;
@@ -74,6 +81,10 @@
     --chart-prediction: #e39063;
     --chart-exact: #74c493;
     --chart-bar: #5f7d9b;
+    --scene-1: #4299dc;
+    --scene-2: #e15e8e;
+    --scene-3: #9a6a17;
+    --scene-4: #8c54c3;
     --map-cleared: #2f6b47;
     --map-borderline: #7a5f1f;
     --map-not-mastered: #7c352d;
@@ -1195,6 +1206,109 @@ th.num {
 .swatch-dot-exact {
   background: var(--chart-exact);
 }
+/* ---------- a drawn scene ---------- */
+.chart-scene {
+  height: 320px;
+}
+@media (max-width: 640px) {
+  .chart-scene {
+    height: 270px;
+  }
+}
+.scene-what {
+  font-family: var(--font-ui);
+  font-size: 0.85rem;
+}
+.scene-swatch {
+  border-top-width: 2px;
+  border-top-style: solid;
+  width: 22px;
+}
+.scene-swatch.is-dashed {
+  border-top-style: dashed;
+}
+.scene-swatch.is-ghost {
+  border-top-color: var(--muted);
+  border-top-width: 1px;
+  opacity: 0.6;
+}
+.scene-key {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 12px 28px;
+  align-items: start;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.scene-key[hidden] {
+  display: none;
+}
+.scene-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+.scene-table th,
+.scene-table td {
+  padding: 3px 0 3px 12px;
+  border: 0;
+  text-align: left;
+  vertical-align: baseline;
+  background: none;
+  font-weight: 400;
+  font-size: inherit;
+  text-transform: none;
+  letter-spacing: 0;
+  white-space: normal;
+  color: var(--text);
+}
+.scene-table th:first-child {
+  padding-left: 0;
+}
+.scene-table thead th {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+  vertical-align: bottom;
+  padding-bottom: 5px;
+}
+.scene-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.scene-table td.num {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.scene-table tr.is-answer th,
+.scene-table tr.is-answer td {
+  font-weight: 600;
+  color: var(--text);
+}
+.scene-dot,
+.scene-patch {
+  display: inline-block;
+  margin-right: 8px;
+  vertical-align: middle;
+  position: relative;
+  top: -1px;
+}
+.scene-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text);
+}
+.scene-table tr.is-answer .scene-dot {
+  background: var(--chart-exact);
+}
+.scene-patch {
+  width: 12px;
+  height: 10px;
+  background: var(--chart-band);
+  border: 1px solid var(--chart-estimate);
+}
+
 .curve-lower {
   padding-top: 12px;
   border-top: 1px solid var(--border);

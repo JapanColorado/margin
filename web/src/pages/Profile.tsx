@@ -195,9 +195,10 @@ function ImportCard({ profile, onChanged }: { profile: Profile; onChanged: () =>
   const pending = profile.imports.find((i) => i.status === "redacted") ?? null;
   const extracting = profile.imports.find((i) => i.status === "extracting") ?? null;
   const finished = profile.imports.filter((i) => i.status === "done");
-  // A ProfileImport does not name its job, so the running extraction is found by its kind.
-  const job = (jobs.data ?? []).find((j) => j.kind === "profile" && isActive(j)) ?? null;
-  const failed = !job && extracting ? ((jobs.data ?? []).find((j) => j.kind === "profile" && j.status === "error") ?? null) : null;
+  // The import names its extraction job; an older server does not, so fall back to the kind.
+  const named = extracting?.job_id != null ? ((jobs.data ?? []).find((j) => j.id === extracting.job_id) ?? null) : null;
+  const job = named && isActive(named) ? named : ((jobs.data ?? []).find((j) => j.kind === "profile" && isActive(j)) ?? null);
+  const failed = !job && extracting ? (named && named.status === "error" ? named : ((jobs.data ?? []).find((j) => j.kind === "profile" && j.status === "error") ?? null)) : null;
 
   useInterval(
     () => {
@@ -427,7 +428,7 @@ function ImportReview({
         <div>
           <p>
             <b>Names are only caught when something marks them as names.</b> The account holder's name from the export, names you list here, and names given away by context (“my name is…”, “Dr …”, a signature, “my friend …”) are replaced by
-            <span className="mono"> [name]</span>. A name that appears with no such cue is <b>not</b> caught. Read the excerpts below, and add any name you see.
+            <span className="mono"> [name]</span>. A name that appears with no such cue is <b>not</b> caught. Read what would be sent (the sample below shows only its opening; the full text is under it), and add any name you see.
           </p>
           <RedactNames onSaved={onNamesSaved} />
           {stale && (
@@ -442,12 +443,12 @@ function ImportReview({
       </div>
 
       <div className="block">
-        <div className="block-label">{partial ? "A sample of what would be sent" : "What would be sent"}</div>
-        <p className="muted small">
+        <div className="block-label">A sample of what would be sent</div>
+        <p className="muted small" data-testid="import-sample-note">
           {partial
-            ? `Shown here: the opening of ${preview.length} of the ${s.selected_conversations} selected conversations (${shownChars.toLocaleString()} of ${s.chars_selected.toLocaleString()} characters). The rest of the selection has been through the same redaction, but it is not shown.`
-            : "This is the whole selection, exactly as it would be sent."}
-          {s.other_titles > 0 ? ` The ${s.other_titles.toLocaleString()} titles are not shown either.` : ""}
+            ? `This is a sample, not the whole: the opening of ${preview.length} of the ${s.selected_conversations} selected conversations (${shownChars.toLocaleString()} of ${s.chars_selected.toLocaleString()} characters).`
+            : "This is a sample. For this file it happens to cover the whole selection."}
+          {s.other_titles > 0 ? ` The ${s.other_titles.toLocaleString()} other titles are not in the sample.` : ""} Everything has been through the same redaction, and you can read all of it below before deciding.
         </p>
         {preview.length === 0 ? (
           <p className="muted">The server sent no excerpts for this import.</p>
@@ -463,6 +464,8 @@ function ImportReview({
         )}
       </div>
 
+      <FullSelection imp={imp} stale={stale} />
+
       <div className="actions import-actions">
         <button className="btn btn-primary btn-large" disabled={busy || stale} onClick={onSend} data-testid="import-send">
           Send the redacted excerpts to Claude
@@ -474,6 +477,94 @@ function ImportReview({
       <p className="muted small" style={{ marginTop: 8 }}>
         Sending lets a Claude model read the redacted selection once, to extract interests, things you can already do, and recurring confusions, each with a quote as evidence. Discarding deletes the selection; nothing is sent.
       </p>
+    </div>
+  );
+}
+
+/**
+ * Every character that would be sent: all the selected conversations in full, then the titles
+ * of the others. Fetched only when asked for (it can be long), shown in its own scrolling box.
+ */
+function FullSelection({ imp, stale }: { imp: ProfileImport; stale: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [full, setFull] = useState<ProfileImport | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // A new upload is a new import: what was fetched for the old one no longer applies.
+  useEffect(() => {
+    setOpen(false);
+    setFull(null);
+    setError(null);
+  }, [imp.id]);
+
+  const show = async () => {
+    setOpen(true);
+    if (full || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      setFull(await api.importDetail(imp.id));
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const conversations = full?.conversations ?? [];
+  const titles = full?.other_titles ?? [];
+  const chars = conversations.reduce((n, c) => n + c.text.length, 0);
+  return (
+    <div className="block full-selection" data-testid="import-full">
+      <div className="block-label">Everything that would be sent</div>
+      {!open ? (
+        <div className="actions" style={{ marginTop: 0 }}>
+          <button type="button" className="btn" onClick={() => void show()} data-testid="import-read-all">
+            Read everything that would be sent
+          </button>
+          <span className="muted small">
+            All {plural(imp.stats.selected_conversations, "conversation")} in full{imp.stats.other_titles > 0 ? `, then the ${imp.stats.other_titles.toLocaleString()} other titles` : ""}.
+          </span>
+        </div>
+      ) : (
+        <>
+          {busy && <Spinner label="Loading the whole selection…" />}
+          {error && <ErrorNote error={error} onRetry={() => void show()} />}
+          {full && (
+            <>
+              <p className="muted small" data-testid="import-full-count">
+                {plural(conversations.length, "conversation")}, {chars.toLocaleString()} characters{titles.length > 0 ? `, and ${plural(titles.length, "other title")}` : ""}. This is exactly and completely what the model would read.
+                {stale ? " It was made before the list of names changed." : ""}
+              </p>
+              <div className="full-scroll" tabIndex={0} role="region" aria-label="Everything that would be sent" data-testid="import-full-text">
+                {conversations.map((c, i) => (
+                  <figure key={i} className="excerpt">
+                    <figcaption>
+                      {i + 1}. {c.title}
+                    </figcaption>
+                    <pre>{c.text}</pre>
+                  </figure>
+                ))}
+                {titles.length > 0 && (
+                  <div className="other-titles">
+                    <div className="block-label">The other titles (titles only, no text)</div>
+                    <ol>
+                      {titles.map((t, i) => (
+                        <li key={i}>{t}</li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+          <div className="actions">
+            <button type="button" className="btn btn-small" onClick={() => setOpen(false)}>
+              Fold it away
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

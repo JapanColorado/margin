@@ -3,6 +3,7 @@ import { api, AuditCategory, AuditItem, AuditStats, AuditVerdict, SimSpec } from
 import { Badge, ChoiceList, Citations, ErrorNote, ItemPrompt, Meter, Spinner, Stat } from "../components/controls";
 import { Markdown } from "../components/Markdown";
 import { CurveView } from "../components/CurveView";
+import { SceneView } from "../components/SceneView";
 import { SimView } from "../components/SimView";
 import { errText, fmtNum, fmtPct } from "../lib/format";
 import { useAsync, useKey } from "../lib/hooks";
@@ -120,6 +121,7 @@ function AuditCard({ item, bookId, onSubmitted }: { item: AuditItem; bookId: num
   const citeBook = item.book_id ?? bookId;
   const spec = item.sim_js ? simSpec(item, item.sim_js) : null;
   const isModel = spec?.kind === "model";
+  const isScene = spec?.kind === "scene";
   const sweepParam = spec && isModel ? pickSweepParam(spec, item.params) : null;
 
   const submit = async (v: AuditVerdict | null = verdict) => {
@@ -210,14 +212,17 @@ function AuditCard({ item, bookId, onSubmitted }: { item: AuditItem; bookId: num
         <div className="block">
           <div className="row row-between">
             <div className="block-label" style={{ margin: 0 }}>
-              {isModel ? "Model" : "Simulation"}
+              {isScene ? "Scene" : isModel ? "Model" : "Simulation"}
             </div>
             <button className="btn btn-small" onClick={() => setRunSim((n) => n + 1)}>
-              {isModel ? (runSim ? "Draw again" : "Draw the response curve") : runSim ? "Run again" : "Run the simulation"}
+              {isScene ? (runSim ? "Draw again" : "Draw the scene") : isModel ? (runSim ? "Draw again" : "Draw the response curve") : runSim ? "Run again" : "Run the simulation"}
             </button>
           </div>
           {runSim > 0 &&
-            (isModel ? (
+            (isScene ? (
+              // An auditor sees the whole drawing at once, answer included.
+              <SceneView key={`audit-${runSim}`} sim={spec} params={item.params} values={defaults} mode="plain" exact={item.exact} />
+            ) : isModel ? (
               <CurveView
                 sim={spec}
                 params={item.params}
@@ -232,7 +237,7 @@ function AuditCard({ item, bookId, onSubmitted }: { item: AuditItem; bookId: num
               <SimView sim={spec} params={defaults} runKey={`audit-${runSim}`} prediction={null} exact={item.exact} totalTrials={100_000} />
             ))}
           <details style={{ marginTop: 8 }}>
-            <summary>{isModel ? "Model code (JavaScript, deterministic)" : "Simulation code (JavaScript, one trial)"}</summary>
+            <summary>{isScene ? "Scene code (JavaScript, returns a drawing)" : isModel ? "Model code (JavaScript, deterministic)" : "Simulation code (JavaScript, one trial)"}</summary>
             <pre>{item.sim_js}</pre>
           </details>
         </div>
@@ -324,7 +329,7 @@ function simSpec(item: AuditItem, js: string): SimSpec {
     js,
     kind,
     estimand: sent?.estimand ?? inferredEstimand,
-    outcome: kind === "model" ? "deterministic" : (sent?.outcome ?? (item.answer?.kind === "probability" ? "bernoulli" : "numeric")),
+    outcome: kind === "model" || kind === "scene" ? "deterministic" : (sent?.outcome ?? (item.answer?.kind === "probability" ? "bernoulli" : "numeric")),
     sweep_param: sent?.sweep_param ?? null,
   };
 }

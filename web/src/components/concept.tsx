@@ -10,7 +10,10 @@ import { pickSweepParam, simDrawable, simKindOf } from "../lib/sim";
 import { AnswerInput, Citations, ConfidenceTap, ErrorNote, ItemPrompt, Spinner } from "./controls";
 import { CurveView } from "./CurveView";
 import { Markdown } from "./Markdown";
+import { SceneView } from "./SceneView";
 import { SimView } from "./SimView";
+import { ApiError } from "../api";
+import { useOfflineMode } from "../lib/mode";
 
 export type ConceptPhase = "predict" | "collide" | "explain" | "learn";
 
@@ -61,11 +64,18 @@ export function ConceptCore({ scenario: sc, sessionId, bookId, continueLabel, bu
   };
   const prompt = { title: sc.title, setup_md: fillParams(sc.setup_md, values), question_md: fillParams(sc.question_md, values) };
   const drawable = simDrawable(sc.sim);
+  const kind = simKindOf(sc.sim);
 
   return (
     <div className="card">
       <ItemPrompt item={prompt} />
       {sc.params.length > 0 && phase !== "learn" && <ParamSliders params={sc.params} values={values} disabled />}
+
+      {/* A scene is part of the question: it is on show before the prediction, with the answer
+          held back, and the same drawing then reveals it. */}
+      {kind === "scene" && (phase === "predict" || phase === "collide") && (
+        <SceneView sim={sc.sim} params={sc.params} values={values} mode={phase === "predict" ? "predict" : "reveal"} prediction={result?.value ?? null} exact={result?.exact ?? null} onDone={() => setSimDone(true)} />
+      )}
 
       {phase === "predict" && (
         <PredictForm
@@ -85,7 +95,7 @@ export function ConceptCore({ scenario: sc, sessionId, bookId, continueLabel, bu
             <div className="note" data-testid="sim-unsupported">
               <span>This scenario comes with a drawing that this version of the app cannot show yet. Your prediction is checked against the exact value all the same.</span>
             </div>
-          ) : simKindOf(sc.sim) === "model" ? (
+          ) : kind === "scene" ? null : kind === "model" ? (
             <CurveView
               sim={sc.sim}
               params={sc.params}
@@ -382,6 +392,8 @@ function ExplainForm({ result, onDone }: { result: PredictResult; onDone: (text:
 
 // ---------- 4. Learn ----------
 
+const EXACT_NEEDS_SERVER = "The exact check for this setting needs the server, which cannot be reached. The number shown is the simulation's own.";
+
 function LearnPanel({
   scenario,
   sessionId,
@@ -424,13 +436,18 @@ function LearnPanel({
 
   // --- exploration: sliders unlock here ---
   const defaults = useMemo(() => defaultsOf(scenario.params), [scenario.params]);
-  const isModel = simKindOf(scenario.sim) === "model";
+  const kind = simKindOf(scenario.sim);
+  const isModel = kind === "model";
+  const isScene = kind === "scene";
+  // Offline there is no server to ask for the exact value at a new slider setting.
+  const offline = useOfflineMode();
+  const [exactUnavailable, setExactUnavailable] = useState(false);
   const sweepParam = isModel ? pickSweepParam(scenario.sim, scenario.params) : null;
   const [runParams, setRunParams] = useState(values);
   const [runKey, setRunKey] = useState(0);
-  // A model's curve is cheap and deterministic, so it is simply there; a random simulation
-  // only re-runs when asked.
-  const [exploring, setExploring] = useState(isModel);
+  // A model's curve and a scene are cheap and deterministic, so they are simply there; a random
+  // simulation only re-runs when asked.
+  const [exploring, setExploring] = useState(isModel || isScene);
   const [exact, setExact] = useState<number | null>(result.exact);
   const debounce = useRef<number | null>(null);
   const reqSeq = useRef(0);
@@ -442,21 +459,29 @@ function LearnPanel({
     if (!isModel) setRunKey((k) => k + 1);
     setExploring(true);
     if (sameParams(next, defaults)) {
+      ++reqSeq.current;
       setExact(result.exact);
+      setExactUnavailable(false);
       return;
     }
     setExact(null);
     const mine = ++reqSeq.current;
     api.exact(scenario.item_id, { session_id: sessionId, params: next }).then(
-      (r) => mine === reqSeq.current && setExact(r.exact),
-      () => undefined,
+      (r) => {
+        if (mine !== reqSeq.current) return;
+        setExact(r.exact);
+        setExactUnavailable(false);
+      },
+      // No answer at all (status 0: offline, or the server is down): say so; the simulation's
+      // own value stands in.
+      (e) => mine === reqSeq.current && setExactUnavailable(offline || (e instanceof ApiError && e.status === 0)),
     );
   };
 
   const onSlide = (name: string, v: number) => {
     const next = { ...values, [name]: v };
     setValues(next);
-    if (isModel) setExact(null); // the number for the new setting is on its way
+    if (isModel || isScene) setExact(null); // the number for the new setting is on its way
     if (debounce.current !== null) window.clearTimeout(debounce.current);
     debounce.current = window.setTimeout(() => launch(next), 350);
   };
@@ -513,20 +538,32 @@ function LearnPanel({
           {scenario.params.length > 0 ? (
             <>
               <p className="muted small" style={{ marginBottom: 0 }}>
-                {isModel && sweepParam
-                  ? scenario.params.length > 1
-                    ? `The sliders are unlocked. Move “${sweepParam.label}” to travel along the curve; changing another value redraws it. The wording above follows the sliders.`
-                    : `The slider is unlocked. Move it to travel along the curve; the wording above follows it.`
-                  : "The sliders are unlocked. Change a value and the simulation re-runs; the wording above follows the sliders."}
+                {isScene
+                  ? `${scenario.params.length > 1 ? "The sliders are unlocked. Move one" : "The slider is unlocked. Move it"} and the drawing follows; the faint lines show where it started. The wording above follows too.`
+                  : isModel && sweepParam
+                    ? scenario.params.length > 1
+                      ? `The sliders are unlocked. Move “${sweepParam.label}” to travel along the curve; changing another value redraws it. The wording above follows the sliders.`
+                      : `The slider is unlocked. Move it to travel along the curve; the wording above follows it.`
+                    : "The sliders are unlocked. Change a value and the simulation re-runs; the wording above follows the sliders."}
               </p>
               <ParamSliders params={scenario.params} values={values} onChange={onSlide} />
             </>
           ) : (
             <p className="muted small">
-              {isModel ? "This scenario has no adjustable values." : "This scenario has no adjustable parameters. You can run it again with fresh random trials."}
+              {isModel || isScene ? "This scenario has no adjustable values." : "This scenario has no adjustable parameters. You can run it again with fresh random trials."}
             </p>
           )}
-          {isModel ? (
+          {isScene ? (
+            <SceneView
+              sim={scenario.sim}
+              params={scenario.params}
+              values={values}
+              mode="explore"
+              prediction={sameParams(values, defaults) ? result.value : null}
+              exact={exact}
+              exactNote={exactUnavailable ? EXACT_NEEDS_SERVER : null}
+            />
+          ) : isModel ? (
             <CurveView
               sim={scenario.sim}
               params={scenario.params}
@@ -553,6 +590,11 @@ function LearnPanel({
                 Run the simulation again
               </button>
             </div>
+          )}
+          {exactUnavailable && !isScene && (
+            <p className="muted small" data-testid="exact-unavailable">
+              {EXACT_NEEDS_SERVER}
+            </p>
           )}
         </div>
       )}

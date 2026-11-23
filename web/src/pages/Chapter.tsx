@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, ChapterDetail, SealedTestSummary } from "../api";
 import { Badge, ErrorNote, Spinner } from "../components/controls";
+import { CapstoneCard } from "../components/Capstone";
 import { BuildBadge } from "../components/JobCard";
 import { errText, fmtDate, fmtDuration, fmtPct, fmtUntil } from "../lib/format";
 import { useAsync, useInterval, useNow } from "../lib/hooks";
@@ -127,6 +128,7 @@ export function ChapterPage() {
             </ol>
           </div>
           <CompletePanel chapter={c} busy={busy} run={run} />
+          <CapstoneCard chapterId={c.id} bookId={c.book_id} />
         </>
       )}
 

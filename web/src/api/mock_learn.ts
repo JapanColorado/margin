@@ -38,6 +38,7 @@ import {
   delay,
   dueAtOf,
   fail,
+  firstPrediction,
   freeAttempts,
   gradeFree,
   graphs,
@@ -114,8 +115,30 @@ function cloneItem(fromItem: number, itemId: number, nodeId: number, role: ItemV
   addItem({ ...src, view: { ...src.view, item_id: itemId, node_id: nodeId, role } });
 }
 cloneScenario(103, 43, 10043); // "Expected waiting time"
+
+// A concept whose scenario is a drawing (sim.kind "scene"). The fixture map has no economics
+// node, so one is added: it is the third choice of what to learn next on the Today page.
+export const SCENE_NODE = 49;
+graphs[1].nodes.push({
+  id: SCENE_NODE,
+  chapter_id: 12,
+  chapter_number: 12,
+  name: "The tax wedge",
+  kind: "representation",
+  description: "A per-unit tax separates the price buyers pay from the price sellers keep, and shrinks the quantity traded.",
+  p_mastery: null,
+  state: "unknown",
+  n_items: 1,
+  studied_at: null,
+  learner: null,
+});
+graphs[1].citations[SCENE_NODE] = [cite(490, 232, "12.5 A tax in the diagram", "…a specific tax shifts the supply curve up by the amount of the tax…")];
+cloneScenario(108, SCENE_NODE, 10049);
 cloneScenario(101, 3, 10003); // "Informative evidence": studied last week
 predictedEver.add(10003);
+// What was predicted then (the tempting answer), for the self-explanation block to show.
+const PAST_PREDICTIONS: Record<number, { value: number; params: Record<string, number> }> = { 10003: { value: 0.5, params: { doors: 3 } } };
+const defaultsOf = (params: { name: string; default: number }[]) => Object.fromEntries(params.map((p) => [p.name, p.default]));
 
 cloneItem(1101, 5001, 3); // three cards
 cloneItem(1201, 5101, 21); // two dice, sum at least 10
@@ -417,7 +440,7 @@ const activePrepare = (bookId: number) => jobs.find((j) => j.book_id === bookId 
 /** Candidates for "what to learn next": [node id, has a verified scenario]. */
 function frontierIds(bookId: number): number[] {
   if (!prepared.has(bookId)) return [];
-  if (bookId === 1) return [21, 43, 22].filter((id) => !nodeOf(id).studied_at);
+  if (bookId === 1) return [21, 43, SCENE_NODE].filter((id) => !nodeOf(id).studied_at);
   return nodesOf(bookId)
     .filter((n) => n.state === "unknown" && !n.studied_at)
     .slice(0, 2)
@@ -450,7 +473,7 @@ function compose(bookId: number, opts: { minutes: number; light: boolean; prefer
   const blocks: Block[] = [{ type: "forecast", title: "Forecast your score", est_minutes: 0.3, done: false }];
   const conceptBlock = (id: number): Block => {
     const n = nodeOf(id);
-    return { type: "concept", title: n.name, node_id: id, chapter_id: n.chapter_id, est_minutes: scenarios[id] ? MINUTES_PER_CONCEPT : 4, done: false, reading: !scenarios[id] };
+    return { type: "concept", title: "New concept", node_id: id, node_name: n.name, chapter_id: n.chapter_id, est_minutes: scenarios[id] ? MINUTES_PER_CONCEPT : 4, done: false, reading: !scenarios[id] };
   };
   const options = frontierIds(bookId);
   if (bookId !== 1) {
@@ -471,29 +494,68 @@ function compose(bookId: number, opts: { minutes: number; light: boolean; prefer
       // A/B. This fixture session has both arms' activities so every block type is on show.
       const episodeId = EPISODE_FOR[chosen];
       if (opts.minutes >= 25 && episodeId !== undefined && !episodes[episodeId].used) {
-        blocks.push({ type: "apprentice", title: `Flawed Apprentice: ${nodeOf(chosen).name}`, node_id: chosen, episode_id: episodeId, est_minutes: 6, done: false });
+        blocks.push({ type: "apprentice", title: "Flawed Apprentice", node_id: chosen, node_name: nodeOf(chosen).name, episode_id: episodeId, est_minutes: 6, done: false });
       }
       // A second new concept with no verified scenario: learned from the book's own passages.
       if (opts.minutes >= 40 && chosen !== 23 && !nodeOf(23).studied_at) blocks.push(conceptBlock(23));
     }
     if (opts.minutes >= 25 && !exposedSelfExplain.has(SELF_EXPLAIN.node)) {
-      blocks.push({ type: "self_explain", title: `Explain it yourself: ${nodeOf(SELF_EXPLAIN.node).name}`, node_id: SELF_EXPLAIN.node, item_id: SELF_EXPLAIN.item, est_minutes: 5, done: false });
+      blocks.push({ type: "self_explain", title: "Explain it yourself", node_id: SELF_EXPLAIN.node, node_name: nodeOf(SELF_EXPLAIN.node).name, item_id: SELF_EXPLAIN.item, est_minutes: 5, done: false });
     }
     const practice = (chosen !== undefined ? (PRACTICE[chosen] ?? [{ id: 5001, reason: "due" as BlockReason }]) : []).map((p) => blockItem(p.id, p.reason));
     if (practice.length) blocks.push({ type: "practice", title: "Practice", est_minutes: practice.length * 1.5, items: practice, done: false });
   }
   if ((opts.light || opts.minutes >= 30) && !missions[MISSION_ID].used) {
-    blocks.push({ type: "mission", title: "Transfer mission", mission_id: MISSION_ID, node_id: missions[MISSION_ID].node_id, est_minutes: 5, done: false });
+    blocks.push({ type: "mission", title: "Transfer mission", mission_id: MISSION_ID, node_id: missions[MISSION_ID].node_id, node_name: nodeOf(missions[MISSION_ID].node_id).name, est_minutes: 5, done: false });
   }
   if (!opts.light && opts.minutes >= 40 && !answered.has(ORAL_ITEM)) {
     const nodeId = items[ORAL_ITEM].view.node_id as number;
-    blocks.push({ type: "oral", title: `Explain aloud: ${nodeOf(nodeId).name}`, item_id: ORAL_ITEM, node_id: nodeId, est_minutes: 3, done: false });
+    blocks.push({ type: "oral", title: "Explain aloud", item_id: ORAL_ITEM, node_id: nodeId, node_name: nodeOf(nodeId).name, est_minutes: 3, done: false });
   }
   blocks.push({ type: "close", title: "Close", est_minutes: 1, done: false });
   return blocks;
 }
 
 const nothingToDo = (blocks: Block[]) => blocks.every((b) => b.type === "forecast" || b.type === "close");
+
+/**
+ * What the next `n` sessions would contain, for the offline bundle: no apprentice blocks (they
+ * need the referee), and every session after the first is provisional, composed as if the
+ * earlier ones went well.
+ */
+export function offlineSessions(bookId: number, n: number): { minutes: number; provisional: boolean; blocks: Block[] }[] {
+  bookOf(bookId);
+  const minutes = planOf(bookId).daily_minutes;
+  const out: { minutes: number; provisional: boolean; blocks: Block[] }[] = [];
+  const first = compose(bookId, { minutes, light: false }).filter((b) => b.type !== "apprentice");
+  if (!nothingToDo(first)) out.push({ minutes, provisional: false, blocks: first });
+  if (out.length && n >= 2 && bookId === 1 && !nodeOf(SCENE_NODE).studied_at) {
+    // The day after: two reviews that the first session does not use, and the next concept.
+    const warm = [blockItem(5501, "due"), blockItem(5504, "due")];
+    out.push({
+      minutes,
+      provisional: true,
+      blocks: [
+        { type: "forecast", title: "Forecast your score", est_minutes: 0.3, done: false },
+        { type: "recall", title: "Warm recall", est_minutes: warm.length * 1.5, items: warm, done: false },
+        { type: "concept", title: "New concept", node_id: SCENE_NODE, node_name: nodeOf(SCENE_NODE).name, chapter_id: nodeOf(SCENE_NODE).chapter_id, est_minutes: MINUTES_PER_CONCEPT, done: false, reading: false },
+        { type: "close", title: "Close", est_minutes: 1, done: false },
+      ],
+    });
+  }
+  return out;
+}
+
+/** A session done offline arrives with its own blocks and start time (offline-sync replays into it). */
+export function adoptOffline(bookId: number, log: { started_at: string; minutes: number; blocks: Block[] }): DailySession {
+  bookOf(bookId);
+  const session_id = newId();
+  sessions.add(session_id);
+  const blocks = structuredClone(log.blocks).map((b) => ({ ...b, done: false, ...(b.items ? { items: b.items.map((i) => ({ ...i, done: false })) } : {}) }));
+  const d: DailySession = { id: newId(), book_id: bookId, session_id, day: log.started_at.slice(0, 10), status: "active", minutes: log.minutes, light: false, blocks, forecast: null, actual: null, n_graded: null, summary: null, started_at: log.started_at, ended_at: null };
+  dailies.push(d);
+  return d;
+}
 const daily = (id: number): DailySession => dailies.find((d) => d.id === id) ?? fail(404, "Session not found");
 const activeDaily = (bookId: number) => dailies.find((d) => d.book_id === bookId && d.status === "active") ?? null;
 
@@ -647,14 +709,17 @@ function calibrationLedger(bookId?: number): CalibrationLedger {
 const PREPARE_STAGES = ["review problems", "study material", "apprentice episodes", "missions", "oral prompts"];
 
 export const mockLearn = {
-  today: (bookId) => {
+  today: (bookId, opts) => {
     tickJobs();
     bookOf(bookId);
     const plan = planView(bookId);
     const c = learnerCounts(bookId);
     const all = nodesOf(bookId);
     const front = frontier(bookId);
-    const preview = compose(bookId, { minutes: plan.daily_minutes, light: false });
+    // The three options only shape the preview: what a session started with them would contain.
+    const light = !!opts?.light;
+    const want = opts?.minutes ? Math.min(240, Math.max(3, opts.minutes)) : light ? 10 : plan.daily_minutes;
+    const preview = compose(bookId, { minutes: want, light, prefer: opts?.prefer_node_id });
     const done = dailies.filter((d) => d.book_id === bookId && d.status === "done");
     const needs = stockNeeds[bookId] ?? { review: 0, study: 0 };
     const waiting = prepared.has(bookId) ? (bookId === 1 ? needs.study : 0) : all.length ? 3 : 0;
@@ -673,7 +738,7 @@ export const mockLearn = {
       },
       session: activeDaily(bookId),
       done_today: done.length ? done[done.length - 1] : null,
-      preview: { est_minutes: Number(preview.reduce((s, b) => s + b.est_minutes, 0).toFixed(1)), blocks: preview.map((b) => ({ type: b.type, title: b.title, est_minutes: b.est_minutes, n_items: b.items?.length ?? null })) },
+      preview: { minutes: want, est_minutes: Number(preview.reduce((s, b) => s + b.est_minutes, 0).toFixed(1)), blocks: preview.map((b) => ({ type: b.type, title: b.title, est_minutes: b.est_minutes, n_items: b.items?.length ?? null })) },
       frontier: front,
       micro: { n: bookId === 1 ? microQueue.filter((id) => !answered.has(id)).length : 0 },
       presleep: { n: bookId === 1 ? presleepQueue.filter((q) => !answered.has(q.id)).length : 0 },
@@ -759,6 +824,26 @@ export const mockLearn = {
     return delay(d);
   },
 
+  selfExplainContext: (nodeId) => {
+    const sc = scenarios[nodeId] ?? fail(404, "Scenario not found");
+    const itemId = sc.scenario.item_id;
+    if (!predictedEver.has(itemId)) fail(403, "Predict first: this explanation comes after the scenario.");
+    const defaults = defaultsOf(sc.scenario.params);
+    const first = firstPrediction.get(itemId) ?? PAST_PREDICTIONS[itemId] ?? null;
+    const atDefaults = first !== null && Object.keys(defaults).every((k) => Math.abs((first.params[k] ?? NaN) - defaults[k]) < 1e-12);
+    const fill = (md: string) => md.replace(/\{\{\s*(\w+)\s*\}\}/g, (whole, name: string) => (name in defaults ? String(defaults[name]) : whole));
+    return delay({
+      item_id: itemId,
+      title: sc.scenario.title,
+      setup_md: fill(sc.scenario.setup_md),
+      question_md: fill(sc.scenario.question_md),
+      exact: (sc.exact as (p: Record<string, number>) => number)(defaults),
+      unit: sc.scenario.answer?.unit ?? null,
+      your_prediction: first !== null && atDefaults ? first.value : null,
+      tempting: sc.misconception ? { value: sc.misconception.value(defaults), why_md: sc.misconception.md } : null,
+    });
+  },
+
   selfExplain: (nodeId, body) => {
     const sc = scenarios[nodeId] ?? fail(404, "Scenario not found");
     if (!sessions.has(body.session_id)) fail(404, "Session not found");
@@ -770,7 +855,7 @@ export const mockLearn = {
     const g = gradeFree({ points }, body.text);
     const attempt_id = newId();
     // A self-explanation is logged for the A/B; it does not move the learner model.
-    freeAttempts.set(attempt_id, { nodeId: null, source: "practice", score: g.score, pending: g.pending, sessionId: null });
+    freeAttempts.set(attempt_id, { nodeId: null, source: "practice", score: g.score, modelScore: g.score, pending: g.pending, sessionId: null });
     exposedSelfExplain.add(nodeId);
     const out: SelfExplainResult = { attempt_id, pending: g.pending, score: g.score, points: g.points, wrong_claims: g.wrong_claims, feedback_md: g.feedback_md, model_answer_md: sc.explanation_md };
     return delay(out, 1500);

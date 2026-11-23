@@ -21,6 +21,7 @@ import {
   ProfilePrior,
 } from "./types";
 import { DAY, MockRubric, PASS_SCORE, delay, fail, freeAttempts, gradeFree, iso, logGraded, newId, parseAnswer, recentAnswers, recordLearner, sessions, startJob, wilson } from "./mock";
+import { isCorrect } from "../lib/grading";
 
 // ================================================================ Flawed Apprentice
 
@@ -169,6 +170,7 @@ function episodeView(ep: MockEpisode): ApprenticeEpisode {
     max_turns: MAX_TURNS,
     turns_left: st.turnsLeft,
     turns: ep.turns.map(turnView),
+    convinced_steps: ep.bugs.filter((b) => st.convinced.has(b.id)).map((b) => b.step).sort((a, b) => a - b),
     done: st.done,
     score: st.done ? st.score : null,
     reveal: st.done ? reveal(ep) : null,
@@ -321,6 +323,7 @@ const imports: ProfileImport[] = [
     status: "done",
     stats: { conversations: 187, messages: 2760, selected_conversations: 6, chars_selected: 4020, other_titles: 181, redactions: { email: 2, url: 7, name: 5, home_dir: 1 }, names_redacted: ["Sam Rivera"], extracted: { interest: 1, competence: 1, confusion: 1, dropped: 2, priors: 3 } },
     created_at: iso(-21 * DAY),
+    job_id: null,
   },
 ];
 
@@ -365,14 +368,40 @@ function buildImport(filename: string): ProfileImport {
   if (notes) preview = preview.slice(0, 1).map((p) => ({ title: filename, text: p.text }));
   const stats = notes ? { conversations: 1, messages: 1, selected_conversations: 1, chars_selected: preview.reduce((n, p) => n + p.text.length, 0), other_titles: 0 } : { ...baseStats };
   const redactions: Record<string, number> = notes ? { name: 1 + caught.length } : { name: 2 + caught.length, email: 1, url: 1, phone: 1, home_dir: 1, secret: 1, handle: 1, long_token: 1 };
-  return {
+  const imp: ProfileImport = {
     id: newId(),
     filename,
     status: "redacted",
     stats: { ...stats, redactions, names_redacted: ["Sam Rivera", ...(notes ? [] : ["Okafor"]), ...caught] },
     created_at: iso(),
+    job_id: null,
     preview,
   };
+  // The count is of the whole selection, which is longer than the sample in `preview`.
+  imp.stats.chars_selected = fullSelection(imp).conversations.reduce((n, c) => n + c.text.length, 0);
+  return imp;
+}
+
+// The whole selection (what GET /api/profile/imports/{id} serves): each previewed conversation
+// continues past its opening, and the conversations the preview leaves out are there in full.
+const MORE_CONVERSATIONS: { title: string; text: string }[] = [
+  { title: "Expected value of a raffle ticket", text: "Human: A raffle sells 500 tickets at 2 each, one prize of 400. I get EV = 400/500 - 2 = -1.2 per ticket. Is that right, and is it ever rational to buy one?\n\nHuman: So the EV is negative but the variance is what people are paying for." },
+  { title: "Why did my simulation disagree with the formula", text: "Human: I simulated two dice 10,000 times and got 0.168 for a sum of 7 but the formula says 1/6. Is 0.168 close enough or is my code wrong?\n\nHuman: Got it, the standard error is about 0.004 so that is well within noise." },
+  { title: "Monty Hall with four doors", text: "Human: With four doors and the host opening one goat door, I think switching wins 3/8 of the time. My flatmate says 1/3. Who is right?\n\nHuman: 3/4 times 1/2. Thanks." },
+  { title: "Kotlin coroutine cancellation", text: "Human: My viewModelScope job keeps running after the fragment is destroyed. The log is at /home/[user]/logs/transit.log.\n\nHuman: It was a GlobalScope.launch I had forgotten about." },
+  { title: "Elasticity homework, question 3", text: "Human: Demand is Q = 120 - 4P. At P = 10 I get elasticity -0.5. Does that mean a price rise increases revenue?\n\nHuman: Inelastic, so yes. I had the sign backwards at first." },
+  { title: "Base rates again", text: "Human: 2% of emails are phishing, the filter flags 90% of phishing and 5% of normal mail. A flagged email is phishing with probability 0.018 / (0.018 + 0.049), about 27%. I keep wanting to say 90%.\n\nHuman: Writing out the 1000 emails helps." },
+  { title: "Sunk cost on the bouldering membership", text: "Human: I paid for a year at the gym and have a finger injury. I feel I should keep going to get my money's worth. That is the sunk cost fallacy, isn't it?" },
+  { title: "Conditional probability notation", text: "Human: Is P(A|B) read as 'A given B' or 'B given A'? I mix them up in every problem set, and Tomasz from my study group does the same." },
+];
+
+function fullSelection(imp: ProfileImport): { conversations: { title: string; text: string }[]; other_titles: string[] } {
+  const scrub = (text: string) => redactNames().filter((n) => n.trim().length >= 2).reduce((t, n) => t.replace(new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi"), "[name]"), text);
+  const opened = (imp.preview ?? []).map((p, i) => ({ title: p.title, text: `${p.text}\n\nHuman: ${["Can you check my working once more before I hand it in?", "One more thing: the same bug shows up on the tablet layout.", "And what changes if the bet can be repeated a hundred times?", "I will rewrite the paragraph around who bears the tax.", "Could you give me one example of each, so I stop mixing them up?", "Noted. I rotated the key afterwards."][i % 6]}` }));
+  const single = imp.stats.selected_conversations <= 1;
+  const conversations = single ? opened : [...opened, ...MORE_CONVERSATIONS.map((c) => ({ title: c.title, text: scrub(c.text) }))];
+  const other_titles = Array.from({ length: imp.stats.other_titles }, (_v, i) => `${["Recipe for a weeknight curry", "Cover letter draft", "Trip to [name]'s wedding", "Regex for log lines", "Birthday present ideas", "Tenancy agreement question", "Translate a menu", "Git rebase gone wrong"][i % 8]}${i >= 8 ? ` (${Math.floor(i / 8) + 1})` : ""}`);
+  return { conversations, other_titles };
 }
 
 const profileView = (): Profile => ({
@@ -489,9 +518,8 @@ export const mockStage3 = {
     if (!sessions.has(body.session_id)) fail(404, "Session not found");
     if (c.attempt) fail(409, "This situation has already been answered.");
     if (!(body.tool_index >= 0 && body.tool_index < m.order.length)) fail(422, "Choose which idea applies.");
-    const value = parseAnswer(body.text);
-    if (c.answer.kind === "probability" && (value < 0 || value > 1)) fail(422, "A probability must be between 0 and 1.");
-    const numericOk = Math.abs(value - c.exact) <= Math.max(0.01, Math.abs(c.exact) * 0.02);
+    const value = parseAnswer(body.text, c.answer.kind);
+    const numericOk = isCorrect(value, c.exact);
     c.attempt = { chosen: m.order[body.tool_index], value, numeric_ok: numericOk };
     m.used = true;
     const both = numericOk && c.attempt.chosen === c.correct_tool;
@@ -509,7 +537,7 @@ export const mockStage3 = {
     const g = gradeFree(m.boundary.rubric, body.text);
     const attempt_id = newId();
     // The boundary answer is logged but does not move the learner model by itself.
-    freeAttempts.set(attempt_id, { nodeId: null, source: "mission", score: g.score, pending: g.pending, sessionId: null });
+    freeAttempts.set(attempt_id, { nodeId: null, source: "mission", score: g.score, modelScore: g.score, pending: g.pending, sessionId: null });
     m.boundary.result = { attempt_id, pending: g.pending, score: g.score, points: g.points, wrong_claims: g.wrong_claims, feedback_md: g.feedback_md, model_answer_md: m.boundary.model_answer_md };
     return delay(m.boundary.result, 1500);
   },
@@ -526,6 +554,11 @@ export const mockStage3 = {
     const imp = buildImport(file.name);
     imports.push(imp);
     return delay(imp, 700);
+  },
+  importDetail: (importId) => {
+    const imp = imports.find((x) => x.id === importId) ?? fail(404, "Import not found");
+    if (imp.status !== "redacted") return delay(imp);
+    return delay({ ...imp, ...fullSelection(imp) }, 300);
   },
   extractImport: (importId) => {
     const imp = imports.find((x) => x.id === importId) ?? fail(404, "Import not found");
@@ -552,6 +585,7 @@ export const mockStage3 = {
         );
       },
     });
+    imp.job_id = job.id;
     return delay({ job_id: job.id });
   },
   deleteImport: (importId) => {

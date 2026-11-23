@@ -232,3 +232,91 @@ function startSweep(msg, post) {
   }
   return function cancel() {};
 }
+
+/*
+ * Scenes ("a drawing the page redraws as the sliders move"). One evaluation per message:
+ * SimCore.evaluateScene(SimCore.compileScene(code), params) validates and normalises what
+ * scene(params) returned. The compiled function is kept between messages, because a slider
+ * drag asks for the same code at many settings.
+ *
+ * startScene(msg, post) -> cancel()
+ *
+ * msg:  {type:"scene", runId, code, params, withhold}
+ * post: receives {type:"scene", runId, scene, withheld, hidden: {points, regions}}
+ *       or {type:"error", runId, message}
+ *
+ * With `withhold` (before the learner has committed a prediction) the answer never leaves the
+ * sandbox: `scene.answer` and `scene.derived.from_picture` are null, and whatever in the
+ * drawing would let the answer be read straight off is removed (see withholdAnswer).
+ */
+var __sceneCache = { code: null, fn: null };
+
+function startScene(msg, post) {
+  "use strict";
+  var runId = msg.runId;
+  try {
+    if (__sceneCache.code !== msg.code || !__sceneCache.fn) {
+      __sceneCache = { code: msg.code, fn: SimCore.compileScene(msg.code) };
+    }
+    var scene = SimCore.evaluateScene(__sceneCache.fn, msg.params || {});
+    var hidden = msg.withhold ? withholdAnswer(scene) : { points: 0, regions: 0 };
+    post({ type: "scene", runId: runId, scene: scene, withheld: !!msg.withhold, hidden: hidden });
+  } catch (err) {
+    post({ type: "error", runId: runId, message: String((err && err.message) || err) });
+  }
+  return function cancel() {};
+}
+
+/*
+ * Strip the answer out of a normalised scene, in place. What goes, by what answer_from names:
+ *   a point's coordinate  that point; every other marked point that shares one of its
+ *                         coordinates (it would mark the same height or position); and every
+ *                         region with a corner at the answer's coordinate (its edge would
+ *                         draw a line at the answer)
+ *   a region's area       nothing is removed: the region is drawn, its area is not stated
+ *   a curve's height      marked points standing at that x
+ * Returns how many points and regions were removed.
+ */
+function withholdAnswer(scene) {
+  "use strict";
+  var af = scene.answer_from;
+  var sx = scene.x.max - scene.x.min;
+  var sy = scene.y.max - scene.y.min;
+  var near = function (a, b, span) {
+    return Math.abs(a - b) <= 1e-6 * Math.max(Math.abs(span), 1e-12);
+  };
+  var nPoints = scene.points.length;
+  var nRegions = scene.regions.length;
+  if (af && typeof af.point === "string") {
+    var target = null;
+    for (var i = 0; i < scene.points.length; i++) if (scene.points[i].id === af.point) target = scene.points[i];
+    if (target) {
+      var tx = target.x;
+      var ty = target.y;
+      scene.points = scene.points.filter(function (q) {
+        return q.id !== af.point && !near(q.x, tx, sx) && !near(q.y, ty, sy);
+      });
+      var axis = af.coord === "x" ? 0 : 1;
+      var value = axis === 0 ? tx : ty;
+      var span = axis === 0 ? sx : sy;
+      scene.regions = scene.regions.filter(function (r) {
+        for (var k = 0; k < r.polygon.length; k++) if (near(r.polygon[k][axis], value, span)) return false;
+        return true;
+      });
+    }
+  } else if (af && typeof af.curve === "string") {
+    scene.points = scene.points.filter(function (q) {
+      return !near(q.x, af.at_x, sx);
+    });
+  }
+  var kept = {};
+  for (var j = 0; j < scene.points.length; j++) kept[scene.points[j].id] = true;
+  scene.answer = null;
+  scene.derived = {
+    from_picture: null,
+    on: scene.derived.on.filter(function (o) {
+      return kept[o.point];
+    }),
+  };
+  return { points: nPoints - scene.points.length, regions: nRegions - scene.regions.length };
+}

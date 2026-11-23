@@ -222,6 +222,92 @@
   color: var(--warn);
 }
 
+/* ---------- speaking an answer ---------- */
+
+.speech-control {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin: 4px 0 12px;
+}
+.speech-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 56px;
+  min-width: 190px;
+  padding: 10px 22px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 1.05rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.speech-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.speech-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.speech-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+.speech-btn.is-on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.speech-btn.is-on .speech-dot {
+  border-radius: 3px;
+  background: var(--accent-ink);
+  animation: speech-pulse 1.4s ease-in-out infinite;
+}
+@keyframes speech-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .speech-btn.is-on .speech-dot {
+    animation: none;
+  }
+}
+.speech-privacy {
+  flex: 1 1 240px;
+  margin: 0;
+}
+.transcript-label {
+  display: block;
+  font-size: 0.82rem;
+  color: var(--muted);
+  margin: 10px 0 4px;
+}
+.transcript-speech textarea.is-live {
+  border-style: dashed;
+  background: var(--surface-2);
+}
+@media (max-width: 640px) {
+  .speech-btn {
+    width: 100%;
+  }
+}
+
+/* ---------- what a self-explanation is about ---------- */
+
+.explain-facts {
+  margin: 14px 0 0;
+}
+
 /* ---------- small things ---------- */
 
 .linkrow {

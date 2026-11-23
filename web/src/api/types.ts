@@ -1073,6 +1073,8 @@ export interface OfflineSyncEvent {
   error?: string;
   attempt_id?: number;
   correct?: boolean | null;
+  /** mission_case only (the server sends it; the contract's list leaves it out). */
+  tool_correct?: boolean;
   score?: number | null;
   points?: RubricMark[];
   feedback_md?: string;

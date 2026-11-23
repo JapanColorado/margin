@@ -1,5 +1,5 @@
-// Canvas helpers shared by the two simulation views (SimView: random trials; CurveView:
-// deterministic response curves).
+// Canvas helpers shared by the simulation views (SimView: random trials; CurveView:
+// deterministic response curves; SceneView: drawn scenes).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export interface Theme {
@@ -11,6 +11,10 @@ export interface Theme {
   prediction: string;
   exact: string;
   bar: string;
+  /** The card the chart sits on (rings around marks that overlap, label backing). */
+  surface: string;
+  /** Categorical hues for the curves of a scene, in fixed order (see styles.css, --scene-N). */
+  series: string[];
 }
 
 export function readTheme(el: Element): Theme {
@@ -25,6 +29,8 @@ export function readTheme(el: Element): Theme {
     prediction: v("--chart-prediction", "#b4532a"),
     exact: v("--chart-exact", "#2f7d4f"),
     bar: v("--chart-bar", "#8fa9c4"),
+    surface: v("--surface", "#fff"),
+    series: [v("--scene-1", "#075a8e"), v("--scene-2", "#8d2661"), v("--scene-3", "#957f23"), v("--scene-4", "#8572bb")],
   };
 }
 

@@ -44,9 +44,9 @@ export function ApprenticeBlock(props: BlockProps) {
   if (loaded.error || !episode) return <BlockError error={loaded.error} what="this exchange" onRetry={loaded.reload} onSkip={() => void done(turnTimer.read()).catch(() => undefined)} busy={saving} />;
   const ep = episode;
 
-  // Which steps the apprentice has given up. The turn response says so; after a reload the
-  // episode does not, so a concession is only attributed when a single step had been flagged.
-  const concededSteps = conceded ?? ep.turns.filter((t) => (t.verdict === "convinced" || t.verdict === "convinced_all") && t.flagged_steps.length === 1).map((t) => t.flagged_steps[0]);
+  // Which steps the apprentice has given up: the latest turn response says so, and on a resume
+  // the episode itself does.
+  const concededSteps = conceded ?? ep.convinced_steps ?? [];
 
   const send = async (noBug: boolean) => {
     if (busy) return;
@@ -67,7 +67,7 @@ export function ApprenticeBlock(props: BlockProps) {
         seconds: Math.round(turnTimer.read()),
       });
       turnTimer.reset();
-      setEpisode({ ...ep, turns: [...ep.turns, r.turn], turns_left: r.turns_left, done: r.done, score: r.score, reveal: r.reveal });
+      setEpisode({ ...ep, turns: [...ep.turns, r.turn], convinced_steps: r.convinced_steps, turns_left: r.turns_left, done: r.done, score: r.score, reveal: r.reveal });
       setConceded(r.convinced_steps);
       if (r.learner) setLearner(r.learner);
       setFlagged([]);
@@ -94,7 +94,8 @@ export function ApprenticeBlock(props: BlockProps) {
 
   return (
     <>
-      <BlockHead detail={ep.done ? "exchange over" : `${plural(ep.turns_left, "turn")} left`} />
+      {/* The concept's name would point at the planted error, so it is shown only afterwards. */}
+      <BlockHead detail={ep.done ? `exchange over${block.node_name ? ` · ${block.node_name}` : ""}` : `${plural(ep.turns_left, "turn")} left`} />
       <div className="card apprentice" data-testid="apprentice" data-done={ep.done}>
         <ItemPrompt item={ep} />
         <p className="muted small apprentice-brief">

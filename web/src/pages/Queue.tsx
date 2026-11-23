@@ -133,9 +133,9 @@ export function QueuePage({ kind }: { kind: Kind }) {
 }
 
 /**
- * One-tap multiple choice: tapping an option is the answer. Confidence is not asked (it is
- * sent as 2), so the whole thing is one tap and a glance. Anything that is not multiple
- * choice falls back to the ordinary answer card.
+ * One-tap multiple choice: tapping an option is the answer. A micro answer states no
+ * confidence (none is asked, none is sent), so the whole thing is one tap and a glance.
+ * Anything that is not multiple choice falls back to the ordinary answer card, also without one.
  */
 function MicroCard({ item, last, onNext }: { item: ItemView; last: boolean; onNext: (correct: boolean | null) => void }) {
   const [picked, setPicked] = useState<number | null>(null);
@@ -150,7 +150,7 @@ function MicroCard({ item, last, onNext }: { item: ItemView; last: boolean; onNe
     setBusy(true);
     setError(null);
     try {
-      setRes(await api.answer(item.item_id, { choice_index: i, confidence: 2, latency_ms: Math.round(performance.now() - shownAt.current), context: "micro" }));
+      setRes(await api.answer(item.item_id, { choice_index: i, latency_ms: Math.round(performance.now() - shownAt.current), context: "micro" }));
     } catch (e) {
       setError(errText(e));
       setPicked(null);

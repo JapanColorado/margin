@@ -40,7 +40,8 @@ export function MissionBlock(props: BlockProps) {
   const m = mission;
   const nextOpen = m.cases.findIndex((c) => c.result === null);
   const at = showing !== null ? showing : nextOpen;
-  const head = <BlockHead detail={m.theme} />;
+  // The concept is named once both situations are answered (the server then says which it was).
+  const head = <BlockHead detail={m.node_id !== null && block.node_name ? `${m.theme} · ${block.node_name}` : m.theme} />;
 
   if (at !== -1) {
     const c = m.cases[at];
@@ -54,6 +55,8 @@ export function MissionBlock(props: BlockProps) {
           position={at + 1}
           sessionId={session.session_id}
           delta={deltas[c.item_id] ?? null}
+          // Naming the concept after the first situation would give the second one away.
+          nameConcept={m.cases.every((x) => x.result !== null)}
           onAnswered={(next, delta, seconds) => {
             credited.current += seconds;
             setMission(next);
@@ -118,6 +121,7 @@ function CaseCard({
   position,
   sessionId,
   delta,
+  nameConcept,
   onAnswered,
   onStale,
   onNext,
@@ -128,6 +132,7 @@ function CaseCard({
   position: number;
   sessionId: number;
   delta: LearnerDelta | null;
+  nameConcept: boolean;
   onAnswered: (m: Mission, delta: LearnerDelta | null, seconds: number) => void;
   onStale: () => void;
   onNext: () => void;
@@ -225,7 +230,7 @@ function CaseCard({
               <div className="block-label">Solution</div>
               <Markdown>{res.solution_md}</Markdown>
             </div>
-            <LearnerNote delta={delta} />
+            <LearnerNote delta={delta} anonymous={!nameConcept} />
             <div className="actions">
               <button className="btn btn-primary btn-large" onClick={onNext}>
                 {nextLabel}

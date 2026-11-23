@@ -2,8 +2,8 @@
 //
 //   app page ──postMessage──▶ <iframe sandbox="allow-scripts" srcdoc> ──▶ Blob Web Worker
 //
-// Two kinds of work go through it: random-trial runs (run) and deterministic response curves
-// (sweep). Both execute the model-written code only inside the sandbox.
+// Three kinds of work go through it: random-trial runs (run), deterministic response curves
+// (sweep) and drawn scenes (scene). All execute the model-written code only inside the sandbox.
 //
 // The iframe has an opaque origin (no allow-same-origin): no cookies, no storage, no access
 // to this page's DOM, and requests it makes to /api are cross-origin without credentials.
@@ -11,7 +11,7 @@
 
 import simCoreSrc from "@simcore?raw";
 import runnerSrc from "./runner_src.js?raw";
-import type { SimSpec } from "../api/types";
+import type { Scene, SimSpec } from "../api/types";
 
 export interface SimSample {
   value: number | null;
@@ -73,10 +73,39 @@ export interface SweepHandlers {
   onError: (message: string) => void;
 }
 
+/**
+ * A scene as the sandbox hands it over. With `withheld` (before a prediction is committed) the
+ * answer has been removed inside the sandbox: `answer` and `derived.from_picture` are null, and
+ * the marked points and regions that would give it away are not in the lists.
+ */
+export type DrawnScene = Omit<Scene, "answer"> & { answer: number | null };
+
+export interface SceneFrame {
+  type: "scene";
+  runId: number;
+  scene: DrawnScene;
+  withheld: boolean;
+  /** How many marked points and regions were removed to keep the answer out of the drawing. */
+  hidden: { points: number; regions: number };
+}
+
+export interface SceneRequest {
+  code: string;
+  params: Record<string, number>;
+  /** Keep the answer inside the sandbox (the learner has not predicted yet). */
+  withhold: boolean;
+}
+
+export interface SceneHandlers {
+  onScene: (f: SceneFrame) => void;
+  onError: (message: string) => void;
+}
+
 type FrameMsg =
   | { type: "ready"; mode: "worker" | "inline" }
   | (Omit<SimSnapshot, "type"> & { type: "progress" | "done" })
   | SimCurve
+  | SceneFrame
   | { type: "error"; runId: number; message: string };
 
 const workerBootstrap = `
@@ -84,9 +113,9 @@ var __cancel = null;
 self.postMessage({ type: "boot" });
 self.onmessage = function (e) {
   var msg = e.data;
-  if (msg && (msg.type === "run" || msg.type === "sweep")) {
+  if (msg && (msg.type === "run" || msg.type === "sweep" || msg.type === "scene")) {
     if (__cancel) __cancel();
-    __cancel = (msg.type === "sweep" ? startSweep : startSimRun)(msg, function (m) { self.postMessage(m); });
+    __cancel = (msg.type === "scene" ? startScene : msg.type === "sweep" ? startSweep : startSimRun)(msg, function (m) { self.postMessage(m); });
   }
 };
 `;
@@ -101,9 +130,24 @@ function buildSrcdoc(): string {
   var RUNNER = ${embed(runnerSrc)};
   var BOOT = ${embed(workerBootstrap)};
   var worker = null;
+  var busy = false;
   var inlineCancel = null;
   var mode = "worker";
   var send = function (m) { parent.postMessage(m, "*"); };
+  var starters = function (type) { return type === "scene" ? self.startScene : type === "sweep" ? self.startSweep : self.startSimRun; };
+
+  // Forward what the worker says; a message that ends a piece of work leaves the worker idle.
+  function attach(w, runId) {
+    w.onmessage = function (ev) {
+      var m = ev.data;
+      if (m && (m.type === "scene" || m.type === "curve" || m.type === "done" || m.type === "error")) busy = false;
+      send(m);
+    };
+    w.onerror = function (ev) {
+      busy = false;
+      send({ type: "error", runId: runId, message: ev.message || "simulation worker failed" });
+    };
+  }
 
   function makeWorker() {
     var blob = new Blob([CORE, "\\n", RUNNER, "\\n", BOOT], { type: "text/javascript" });
@@ -133,19 +177,21 @@ function buildSrcdoc(): string {
   window.addEventListener("message", function (e) {
     if (e.source !== parent) return;
     var msg = e.data;
-    if (!msg || (msg.type !== "run" && msg.type !== "sweep")) return;
+    if (!msg || (msg.type !== "run" && msg.type !== "sweep" && msg.type !== "scene")) return;
     if (worker) {
-      // One worker per run: terminating is the only way to stop a tight loop.
-      worker.terminate();
-      try { worker = makeWorker(); } catch (err) { send({ type: "error", runId: msg.runId, message: String(err) }); return; }
-      worker.onmessage = function (ev) { send(ev.data); };
-      worker.onerror = function (ev) {
-        send({ type: "error", runId: msg.runId, message: ev.message || "simulation worker failed" });
-      };
+      // One worker per run: terminating is the only way to stop a tight loop. A scene is a
+      // single quick evaluation, asked for again and again as a slider moves, so a worker that
+      // is idle is kept for it (and with it the compiled scene function).
+      if (!(msg.type === "scene" && !busy)) {
+        worker.terminate();
+        try { worker = makeWorker(); } catch (err) { send({ type: "error", runId: msg.runId, message: String(err) }); return; }
+      }
+      attach(worker, msg.runId);
+      busy = true;
       worker.postMessage(msg);
     } else {
       stop();
-      inlineCancel = (msg.type === "sweep" ? self.startSweep : self.startSimRun)(msg, send);
+      inlineCancel = starters(msg.type)(msg, send);
     }
   });
   probe(function (w) {
@@ -173,6 +219,7 @@ export class SimSandbox {
   private activeRun = 0;
   private handlers: SimHandlers | null = null;
   private sweepHandlers: SweepHandlers | null = null;
+  private sceneHandlers: SceneHandlers | null = null;
   /** "worker" or "inline" once the frame has reported in; useful for diagnostics/tests. */
   mode: "worker" | "inline" | null = null;
 
@@ -202,7 +249,8 @@ export class SimSandbox {
         }
         if (msg.runId !== this.activeRun) return;
         if (msg.type === "curve") this.sweepHandlers?.onCurve(msg);
-        else if (msg.type === "error") (this.sweepHandlers ?? this.handlers)?.onError(msg.message);
+        else if (msg.type === "scene") this.sceneHandlers?.onScene(msg);
+        else if (msg.type === "error") (this.sceneHandlers ?? this.sweepHandlers ?? this.handlers)?.onError(msg.message);
         else if (msg.type === "progress") this.handlers?.onProgress(msg as SimSnapshot);
         else if (msg.type === "done") this.handlers?.onDone(msg as SimSnapshot);
       };
@@ -218,6 +266,7 @@ export class SimSandbox {
     this.activeRun = runId;
     this.handlers = handlers;
     this.sweepHandlers = null;
+    this.sceneHandlers = null;
     try {
       await this.ensureFrame();
     } catch (err) {
@@ -252,6 +301,7 @@ export class SimSandbox {
     this.activeRun = runId;
     this.handlers = null;
     this.sweepHandlers = handlers;
+    this.sceneHandlers = null;
     try {
       await this.ensureFrame();
     } catch (err) {
@@ -263,11 +313,33 @@ export class SimSandbox {
     return runId;
   }
 
+  /**
+   * Evaluate a scene at one parameter setting. Same isolation as run(): scene(params) only ever
+   * executes inside the sandbox, and with `withhold` its answer does not leave it either.
+   */
+  async scene(req: SceneRequest, handlers: SceneHandlers): Promise<number> {
+    const runId = nextRunId++;
+    this.activeRun = runId;
+    this.handlers = null;
+    this.sweepHandlers = null;
+    this.sceneHandlers = handlers;
+    try {
+      await this.ensureFrame();
+    } catch (err) {
+      if (this.activeRun === runId) handlers.onError(err instanceof Error ? err.message : String(err));
+      return runId;
+    }
+    if (this.activeRun !== runId || !this.frame?.contentWindow) return runId;
+    this.frame.contentWindow.postMessage({ type: "scene", runId, code: req.code, params: req.params, withhold: req.withhold }, "*");
+    return runId;
+  }
+
   /** Stop everything by destroying the frame (and with it the worker). */
   dispose(): void {
     this.activeRun = 0;
     this.handlers = null;
     this.sweepHandlers = null;
+    this.sceneHandlers = null;
     if (this.listener) window.removeEventListener("message", this.listener);
     this.listener = null;
     if (this.frame) this.frame.remove();

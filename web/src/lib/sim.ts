@@ -1,28 +1,34 @@
-// Helpers for the two simulation contracts (see docs/api.md, ScenarioView.sim):
+// Helpers for the three simulation contracts (see docs/api.md, ScenarioView.sim):
 //   "trial": one random trial, averaged over many runs (SimView)
 //   "model": a deterministic model, drawn as a response curve (CurveView)
+//   "scene": a drawing that follows the sliders (SceneView)
 import type { Param, SimSpec } from "../api";
 import { fmtParam } from "./params";
 import { fmtNum } from "./format";
 
 /** Scenarios stored before `kind` existed omit it: a missing kind means "trial". */
-export function simKindOf(sim: Pick<SimSpec, "kind"> | null | undefined): "trial" | "model" {
-  return sim?.kind === "model" ? "model" : "trial";
+export function simKindOf(sim: Pick<SimSpec, "kind"> | null | undefined): "trial" | "model" | "scene" {
+  return sim?.kind === "model" ? "model" : sim?.kind === "scene" ? "scene" : "trial";
 }
 
 /**
- * Can this build run the simulation? "trial" and "model" (and a missing kind), yes. "scene" (a
- * drawing) is a later change: until then such a scenario is taken through without its picture.
+ * Can this build show the simulation? All three kinds it knows, and a missing kind (a trial).
+ * A kind a newer server might add is taken through without its picture.
  */
 export function simDrawable(sim: Pick<SimSpec, "kind"> | null | undefined): boolean {
-  const kind = sim?.kind;
-  return kind === undefined || kind === "trial" || kind === "model";
+  const kind = sim?.kind as string | undefined;
+  return kind === undefined || kind === "trial" || kind === "model" || kind === "scene";
 }
 
-/** What the code itself declares, for payloads that carry code but no spec (audit, old servers). */
-export function simKindOfCode(js: string | null | undefined): "trial" | "model" {
+/**
+ * What the code itself declares, for payloads that carry code but no spec (audit, old servers).
+ * The same order as SimCore.simKind: trial, then scene, then model.
+ */
+export function simKindOfCode(js: string | null | undefined): "trial" | "model" | "scene" {
   const code = js ?? "";
-  return /function\s+model\s*\(/.test(code) && !/function\s+trial\s*\(/.test(code) ? "model" : "trial";
+  if (/function\s+trial\s*\(/.test(code)) return "trial";
+  if (/function\s+scene\s*\(/.test(code)) return "scene";
+  return /function\s+model\s*\(/.test(code) ? "model" : "trial";
 }
 
 /** The parameter a model scenario sweeps: the author's choice, else the first slider, else none. */
