@@ -643,6 +643,20 @@ class Builder:
 
         return await material.build_mission(self, node_id, system, chunk_text)
 
+    async def run_capstone_job(self, chapter_ids: list[int]) -> None:
+        from . import material
+
+        self.ctx.stage("capstone", len(chapter_ids))
+        await self.prepare_text(chapter_ids)
+        for cid in chapter_ids:
+            await material.build_capstone(self, cid)
+            self.ctx.tick(1)
+
+    async def run_cumulative_exam_job(self, book_id: int, n_items: int) -> None:
+        from . import material
+
+        await material.build_cumulative_exam(self, book_id, n_items)
+
     async def run_profile_job(self, import_id: int) -> None:
         from .. import profile
 
@@ -910,5 +924,9 @@ async def run_job(job_id: int, db: DB | None = None, llm: LLM | None = None, set
         await b.run_prepare_job(job["book_id"], bool(params.get("force")))
     elif job["kind"] == "profile":
         await b.run_profile_job(int(params["import_id"]))
+    elif job["kind"] == "capstone":
+        await b.run_capstone_job(params.get("chapter_ids", []))
+    elif job["kind"] == "cumulative_exam":
+        await b.run_cumulative_exam_job(job["book_id"], int(params.get("n_items") or 12))
     else:
         raise ValueError(f"unknown job kind {job['kind']!r}")

@@ -167,6 +167,14 @@ async def predict(item_id: int, body: PredictBody) -> dict:
     d = db()
     row = _item(item_id, ("prediction",))
     need(d.one("SELECT id FROM sessions WHERE id = ?", [body.session_id]), "session")
+    return await commit_prediction(d, row, body)
+
+
+async def commit_prediction(d, row, body: PredictBody, *, when=None) -> dict:
+    """Record one prediction. `when` is set by the offline sync, which replays predictions made
+    on the phone with their original timestamps."""
+    item_id = row["id"]
+    ts = when.isoformat(timespec="seconds") if when else now_iso()
     p = jload(row["payload"], {})
     ans = p.get("answer") or {}
     value = parse_answer(body.text, ans)
@@ -178,7 +186,7 @@ async def predict(item_id: int, body: PredictBody) -> dict:
     aid = d.insert(
         "attempts",
         session_id=body.session_id, item_id=item_id, phase="predict", response=body.text, value=value, params=jdump(params),
-        exact=exact, correct=int(verdict == "hit"), verdict=verdict, confidence=conf, latency_ms=body.latency_ms, ts=now_iso(),
+        exact=exact, correct=int(verdict == "hit"), verdict=verdict, confidence=conf, latency_ms=body.latency_ms, ts=ts,
     )
     learner = None
     if first:  # only the first, uninstructed prediction is evidence about what the learner already had
@@ -187,7 +195,7 @@ async def predict(item_id: int, body: PredictBody) -> dict:
             err = "naive" if _matches_naive(p, value, params) else ("confident_miss" if conf == 3 and verdict == "miss" else None)
         learner = lm.record(
             d, row["node_id"], source="predict", correct=None, verdict=verdict, item=row, attempt_id=aid, session_id=body.session_id,
-            confidence=conf, latency_ms=body.latency_ms, error_type=err,
+            confidence=conf, latency_ms=body.latency_ms, error_type=err, when=when,
         )
     return {
         "attempt_id": aid, "value": value, "exact": exact, "verdict": verdict, "abs_error": abs(value - exact),

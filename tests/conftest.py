@@ -380,6 +380,24 @@ class Scripted:
             self.calls.append((role, "transfer"))
             keys = re.findall(r"^- ([a-z0-9-]+): ", prompt, re.M)
             return {"items": [{"node": k, "problem": [GOOD_A, COUNT, GOOD_B][i % 3]} for i, k in enumerate(keys)]}
+        if "Design the capstone" in prompt:
+            self.calls.append((role, "capstone"))
+            cid, text = _chunks(system)[1]
+            blank = {"params": [], "starter_js": "", "reference_js": "", "exact_py": "", "hint_md": "", "points": [], "model_answer_md": "", "wrong_answer_md": "", "citations": []}
+            if getattr(self, "capstone_kind", "sim") == "sim":
+                return {
+                    **blank, "kind": "sim", "title": "Three Dice Instead of Two", "brief_md": "The starter counts ordered outcomes of two dice with {{n}} sides. Change it to count the outcomes of three.",
+                    "params": [{"name": "n", "label": "Sides", "min": 2, "max": 8, "step": 1, "default": 6, "integer": True}],
+                    "starter_js": "function model(params) { return params.n * params.n; }",
+                    "reference_js": "function model(params) { let c = 0; for (let a = 0; a < params.n; a++) for (let b = 0; b < params.n; b++) for (let d = 0; d < params.n; d++) c++; return c; }",
+                    "exact_py": "def exact(params):\n    return int(params['n']) ** 3\n", "hint_md": "Each extra die multiplies the count by the number of sides.",
+                }
+            return {**blank, "kind": "memo", "title": "A Memo on Conditioning", "brief_md": "Write a short memo explaining to a colleague how conditioning changes a probability.",
+                    "points": RECALL_POINTS, "model_answer_md": RECALL["model_answer_md"], "wrong_answer_md": RECALL["wrong_answer_md"], "citations": [{"chunk": cid, "quote": _quote(text)}]}
+        if "for a cumulative exam" in prompt:
+            self.calls.append((role, "cumulative"))
+            keys = re.findall(r"^- ([a-z0-9-]+): ", prompt, re.M)
+            return {"items": [{"node": k, "problem": [GOOD_A, COUNT, GOOD_B][i % 3]} for i, k in enumerate(keys)]}
         if "Write one Flawed Apprentice episode" in prompt:
             self.calls.append((role, "apprentice"))
             clean = "This episode is a CLEAN one" in prompt

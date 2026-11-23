@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from .. import __version__
 from ..db import get_db
 from ..jobs import JobRunner
-from . import books, graph, learn, stage3, study, tests
+from . import books, graph, learn, stage3, stage4, study, tests
 
 
 def web_dist() -> Path | None:
@@ -30,17 +30,30 @@ def web_dist() -> Path | None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    import asyncio
+
     app.state.runner = JobRunner(get_db())
     app.state.runner.recover()
+    pusher = asyncio.create_task(stage4.push_loop())
     yield
+    pusher.cancel()
     for t in list(app.state.runner.tasks.values()) + list(app.state.runner.timers.values()):
         t.cancel()
 
 
 def create_app() -> FastAPI:
     app = FastAPI(title="Crucible", version=__version__, lifespan=lifespan)
-    for r in (books.router, study.router, tests.router, graph.router, learn.router, stage3.router):
+    for r in (books.router, study.router, tests.router, graph.router, learn.router, stage3.router, stage4.router):
         app.include_router(r)
+
+    @app.middleware("http")
+    async def require_token(request, call_next):
+        # With server.token set (anything beyond 127.0.0.1 should), every API call needs it,
+        # as a cookie (set by POST /api/auth) or a Bearer header. The page shell itself is public.
+        path = request.url.path
+        if path.startswith("/api/") and path != "/api/auth" and not stage4.token_ok(request):
+            return JSONResponse({"detail": "This server needs its access token."}, status_code=401)
+        return await call_next(request)
 
     @app.get("/api/{rest:path}", include_in_schema=False)
     def api_not_found(rest: str):

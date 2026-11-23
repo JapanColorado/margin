@@ -890,3 +890,81 @@ are wrong.
 """
 
 ADJUDICATOR_SCHEMA = _obj({"solve_py": STR, "verdict": {"type": "string", "enum": ["first", "second", "ambiguous", "neither"]}, "reason": STR})
+
+# ------------------------------------------------------------------ capstones and the cumulative exam (Stage 4)
+
+CAPSTONE_TASK = """\
+Design the capstone for this chapter: one piece of work, done after all its concepts have been \
+studied, that makes the learner use several of them together and leaves them with something \
+they made. Choose the ONE kind that suits this chapter best:
+
+- "sim": the learner modifies a small simulation. You give working JavaScript (`starter_js`, \
+defining `function model(params)` that returns one number) for one situation, and a brief that \
+asks for a specific change in the situation it models (a different kind of tax, a second \
+buyer group, a cap, a different starting state), so that the learner must rewrite part of the \
+model. `reference_js` is your own correct `model(params)` for the changed situation, \
+`exact_py` its closed form (`def exact(params):`), `params` 1 to 3 sliders valid for BOTH \
+versions. The learner's model is accepted when it agrees with the exact answer across the \
+parameter ranges, so the brief must pin the changed situation down completely. The starter \
+must be correct for the original situation and give a different number from the reference.
+- "memo": a short memo (at most 300 words) to a named non-expert reader who must decide \
+something, in a realistic setting; it must apply at least three of the chapter's components and \
+commit to a recommendation.
+- "derivation": derive one of the chapter's central results from stated assumptions, in the \
+learner's own steps, saying where each assumption is used.
+
+Components of this chapter:
+{nodes}
+
+Return `kind`, a `title` (3 to 7 words), and `brief_md`: the task as the learner reads it, \
+complete and specific (for "sim", describe the changed situation exactly and say what the \
+function must return; do not reveal the reference).
+For "sim" also return `params`, `starter_js`, `reference_js`, `exact_py`, and `hint_md` (one \
+sentence, shown after a failed attempt); set `points`, `model_answer_md`, `wrong_answer_md` to \
+empty and `citations` to an empty list.
+For "memo" and "derivation" return the rubric as 4 to 6 `points`, a `model_answer_md`, a \
+`wrong_answer_md` and `citations` (rules below); set `params` to an empty list and the code \
+fields and `hint_md` to empty strings.
+
+{free_rules}
+{code_rules}"""
+
+CAPSTONE_SCHEMA = _obj(
+    {
+        "kind": {"type": "string", "enum": ["sim", "memo", "derivation"]},
+        "title": STR,
+        "brief_md": STR,
+        "params": _arr(PARAM_SCHEMA),
+        "starter_js": STR,
+        "reference_js": STR,
+        "exact_py": STR,
+        "hint_md": STR,
+        "points": _arr(STR),
+        "model_answer_md": STR,
+        "wrong_answer_md": STR,
+        "citations": _arr(CITATION),
+    }
+)
+
+CUMULATIVE_ITEMS_TASK = """\
+Write one far-transfer item for each knowledge component listed below, for a cumulative exam \
+taken at the end of the course. These are sealed: the learner never sees them before the exam \
+and never sees their solutions.
+
+Each item:
+- is set in a context that appears nowhere in the chapter and in none of the component's \
+existing problems (listed under it: do not reuse their settings, objects or numbers);
+- does not name the component, the rule, or the chapter's vocabulary for it: recognising that \
+the component applies is part of the task;
+- has exactly one defensible answer and needs this component to reach it;
+- is harder than a practice problem: where it is natural, the component has to be combined with \
+earlier material the book has already covered.
+Numeric where possible.
+
+Components:
+{nodes}
+
+Return one entry per component, with `node` set to its key.
+
+{code_rules}
+{problem_fields}"""

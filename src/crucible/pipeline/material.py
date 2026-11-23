@@ -238,3 +238,127 @@ async def build_mission(b, node_id: int, system: str, chunk_text: dict[int, str]
         )
     b.ctx.log(f"{node['name']}: transfer mission ({pair_type.replace('_', ' ')}) " + ("verified" if rep.ok else f"REJECTED: {rep.failures()}"))
     return rep.ok
+
+
+# ------------------------------------------------------------------ capstones (Stage 4)
+
+
+async def build_capstone(b, chapter_id: int) -> bool:
+    """One capstone for a chapter. A simulation capstone is checked the way scenarios are (its
+    reference model against exact code, and its starter must NOT already solve the task); a
+    written one the way free-text prompts are (its rubric must tell right from wrong)."""
+    from ..sandbox.jsrunner import run_model
+
+    db = b.db
+    ch, _book, system, chunk_text = b.chapter_context(chapter_id)
+    nodes = b.active_nodes(chapter_id)
+    if not nodes or not chunk_text:
+        return False
+    n_prev = db.val("SELECT COUNT(*) FROM capstones WHERE chapter_id = ?", [chapter_id], 0)
+    task = prompts.CAPSTONE_TASK.format(
+        nodes="\n".join(f"- {n['name']} ({n['kind']}): {n['description']}" for n in nodes), free_rules=prompts.FREE_RULES, code_rules=prompts.CODE_RULES
+    )
+    out = await b.llm.structured("smith", system, task, prompts.CAPSTONE_SCHEMA, job_id=b.job_id, salt=f"try{n_prev}")
+    rep = verify.Report()
+    kind = out.get("kind")
+    payload: dict = {"title": out.get("title"), "brief_md": out.get("brief_md")}
+    problem = markdown_problem(out.get("brief_md"))
+    if problem or not (out.get("brief_md") or "").strip():
+        rep.add("text", False, f"the brief {problem or 'is empty'}")
+    elif kind == "sim":
+        params = out.get("params") or []
+        if verify.check_params(params, rep) and rep.add("params", 1 <= len(params) <= 3, f"{len(params)} parameter(s)"):
+            sets = verify.param_sets(params, f"capstone-{chapter_id}-{n_prev}")
+            ex = await run_exact(out.get("exact_py") or "", sets)
+            ref = await run_model(out.get("reference_js") or "", sets)
+            start = await run_model(out.get("starter_js") or "", sets)
+            bad = next((r.error for r in ex if not r.ok), None) or next((r.error for r in ref if not r.ok), None)
+            if bad:
+                rep.add("reference", False, f"the reference does not run: {bad}")
+            else:
+                gaps = [abs(r.value - e.value) > max(verify.MODEL_ABS_TOL, verify.MODEL_REL_TOL * abs(e.value)) for r, e in zip(ref, ex)]
+                rep.add("reference", not any(gaps), f"the reference model agrees with the exact code at {len(sets)} setting(s)" if not any(gaps) else "the reference model and the exact code disagree")
+                if any(not r.ok for r in start):
+                    rep.add("starter", False, f"the starter does not run: {next(r.error for r in start if not r.ok)}")
+                else:
+                    differs = sum(abs(r.value - e.value) > max(1e-9, 1e-3 * abs(e.value)) for r, e in zip(start, ex))
+                    rep.add("starter", differs >= max(1, len(sets) // 2), f"the starter gives a different answer from the task's at {differs} of {len(sets)} setting(s)" + ("" if differs else ": there is nothing left to do"))
+        payload.update({"params": params, "starter_js": out.get("starter_js"), "reference_js": out.get("reference_js"), "exact_py": out.get("exact_py"), "hint_md": out.get("hint_md") or ""})
+    elif kind in ("memo", "derivation"):
+        f = {"prompt_md": out.get("brief_md"), "points": out.get("points"), "model_answer_md": out.get("model_answer_md"), "wrong_answer_md": out.get("wrong_answer_md"), "citations": out.get("citations")}
+        ((frep, facts),) = await verify.verify_free(b.llm, [f], chunk_text, max_points=6, job_id=b.job_id)
+        rep.checks += frep.checks
+        payload.update({"points": [p.strip() for p in out.get("points") or [] if p and p.strip()], "model_answer_md": out.get("model_answer_md"), "citations": facts.get("citations") or []})
+    else:
+        rep.add("kind", False, f"unknown capstone kind {kind!r}")
+    db.insert(
+        "capstones", book_id=ch["book_id"], chapter_id=chapter_id, kind=kind or "memo", status="verified" if rep.ok else "rejected",
+        payload=jdump(payload), verification=jdump(rep.as_json()), created_at=now_iso(),
+    )
+    b.ctx.log(f"{ch['title']}: capstone ({kind}) " + ("verified" if rep.ok else f"REJECTED: {rep.failures()}"))
+    return rep.ok
+
+
+# ------------------------------------------------------------------ the cumulative far-transfer exam (Stage 4)
+
+
+async def build_cumulative_exam(b, book_id: int, n_items: int = 12) -> int | None:
+    """New sealed far-transfer items across everything studied so far, as one exam."""
+    from ..learner import model as lm
+    from ..learner import scheduler as sch
+    from .build import _insert_item, _problem_payload
+
+    db, s = b.db, b.s
+    g = sch.load_graph(db, book_id)
+    states = lm.states_for_book(db, book_id)
+    studied = [nid for nid in g.order if nid not in g.excluded and g.nodes[nid]["studied_at"] is not None and states[nid].learned]
+    if len(studied) < 4:
+        raise ValueError("A cumulative exam needs at least four studied concepts.")
+    n_exams = db.val("SELECT COUNT(*) FROM sealed_tests WHERE book_id = ? AND kind = 'cumulative'", [book_id], 0)
+    rnd = random.Random(f"cumulative-{book_id}-{n_exams}")
+    by_ch: dict[int, list[int]] = {}
+    for nid in studied:
+        by_ch.setdefault(g.nodes[nid]["chapter_id"], []).append(nid)
+    for ids in by_ch.values():
+        rnd.shuffle(ids)
+    picked: list[int] = []
+    while len(picked) < min(n_items, len(studied)):  # round-robin over chapters
+        for ids in by_ch.values():
+            if ids and len(picked) < n_items:
+                picked.append(ids.pop())
+    b.ctx.stage("cumulative exam", len(picked))
+    await b.prepare_text(sorted({g.nodes[n]["chapter_id"] for n in picked}))
+    item_ids: list[int] = []
+
+    async def chapter_items(cid: int, ids: list[int]) -> None:
+        _ch, _bk, system, _ct = b.chapter_context(cid)
+        nodes = [db.one("SELECT * FROM nodes WHERE id = ?", [i]) for i in ids]
+        by_key = {n["key"]: n for n in nodes}
+        listing = "\n".join(f"- {n['key']}: {n['name']}. {n['description']}\n  existing problems:\n{b._surfaces(n['id'])}" for n in nodes)
+        task = prompts.CUMULATIVE_ITEMS_TASK.format(nodes=listing, code_rules=prompts.CODE_RULES, problem_fields=prompts.PROBLEM_FIELDS)
+        out = await b.llm.structured("smith", system, task, prompts.NODE_ITEMS_SCHEMA, job_id=b.job_id, salt=f"exam{n_exams}")
+        got = [(by_key[it["node"]], it["problem"]) for it in out.get("items", []) if it.get("node") in by_key]
+        checked = await verify.verify_problems(b.llm, [p for _, p in got], solver_model=s.models["solver"], job_id=b.job_id)
+        with db.tx() as con:
+            for (node, p), (rep, facts) in zip(got, checked):
+                iid = _insert_item(con, node, "sealed_test", p.get("kind", "numeric"), "far_transfer", 1, rep.ok, _problem_payload(p, facts), facts.get("exact"), facts.get("correct_index"), rep.as_json(), difficulty=1.0)
+                con.execute("UPDATE items SET form = 'cumulative' WHERE id = ?", [iid])
+                if rep.ok:
+                    item_ids.append(iid)
+        b.ctx.tick(len(ids))
+
+    groups: dict[int, list[int]] = {}
+    for nid in picked:
+        groups.setdefault(g.nodes[nid]["chapter_id"], []).append(nid)
+    import asyncio
+
+    await asyncio.gather(*(chapter_items(cid, ids[i : i + 5]) for cid, ids in groups.items() for i in range(0, len(ids), 5)))
+    if not item_ids:
+        b.ctx.log("cumulative exam: no item survived verification")
+        return None
+    rnd.shuffle(item_ids)
+    test_id = db.insert(
+        "sealed_tests", kind="cumulative", book_id=book_id, label=f"cumulative exam {n_exams + 1}", delay_days=0, item_ids=jdump(item_ids), available_at=now_iso(),
+    )
+    b.ctx.log(f"cumulative exam: {len(item_ids)} of {len(picked)} item(s) verified, across {len(groups)} chapter(s)")
+    return test_id

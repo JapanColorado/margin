@@ -7,6 +7,8 @@
     crucible build chapter 1 7 --baseline   sealed test only (the textbook-only arm)
     crucible build graph 1               Stage 1: knowledge graph for the whole book
     crucible build diagnostic 1          Stage 1: placement items for every node
+    crucible prepare 1                   write the material the next sessions need
+    crucible today 1                     what is due and what comes next
     crucible resume 3                    continue a paused / failed job
     crucible usage                       model usage by role
     crucible serve                       web UI + API on http://127.0.0.1:8000
@@ -179,6 +181,35 @@ def build_diagnostic(book_id: int) -> None:
 
 
 @app.command()
+def prepare(book_id: int) -> None:
+    """Write the material the next sessions need (study material, fresh review problems,
+    apprentice episodes, missions). Ignores the daily budget for background preparation."""
+    _setup()
+    from .db import get_db
+    from .jobs import create_job
+
+    _run_job(create_job(get_db(), "prepare", book_id, force=True))
+
+
+@app.command()
+def today(book_id: int) -> None:
+    """What is due and what comes next for a book."""
+    from .db import get_db
+    from .learner import plan as plan_mod
+    from .learner import scheduler
+
+    db = get_db()
+    g = scheduler.load_graph(db, book_id)
+    cands = scheduler.candidates(db, book_id, g=g)
+    f = plan_mod.forecast(db, book_id)
+    typer.echo(f"learned {f['n_learned']} of {f['n_path']} on the path, {f['n_mastered']} mastered; forecast: {f['date'] or 'done'} ({f['sessions_left']} session(s) left)")
+    for c in cands[:12]:
+        flag = "" if c.ready else "  [needs material: run `crucible prepare`]"
+        recall = f" recall {c.recall:.0%}" if c.recall is not None else ""
+        typer.echo(f"  {c.kind:<6} {g.nodes[c.node_id]['name'][:60]:<60} {c.reason}{recall}{flag}")
+
+
+@app.command()
 def resume(job_id: int) -> None:
     """Continue a paused, failed or cancelled job. Finished work is kept."""
     _setup()
@@ -208,4 +239,11 @@ def serve(host: str = "127.0.0.1", port: int = 8000, reload: bool = False) -> No
     import uvicorn
 
     _setup()
+    from .config import get_settings
+
+    if host not in ("127.0.0.1", "localhost", "::1") and not get_settings().server_token:
+        typer.echo(
+            "warning: serving beyond this machine without an access token. Anyone who can reach this port can read your books and "
+            "spend your Claude usage. Set [server] token in config.toml (or CRUCIBLE_TOKEN), or keep the default host and use `tailscale serve`."
+        )
     uvicorn.run("crucible.api.app:app", host=host, port=port, reload=reload, log_level="info")

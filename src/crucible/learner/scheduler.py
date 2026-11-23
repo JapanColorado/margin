@@ -151,8 +151,12 @@ def _learned(g: Graph, states: dict[int, lm.State_], nid: int) -> bool:
     return states[nid].learned
 
 
-def candidates(db: DB, book_id: int, when: datetime | None = None, path: set[int] | None = None, g: Graph | None = None, states: dict[int, lm.State_] | None = None) -> list[Candidate]:
+def candidates(
+    db: DB, book_id: int, when: datetime | None = None, path: set[int] | None = None, g: Graph | None = None,
+    states: dict[int, lm.State_] | None = None, assume_studied: set[int] | None = None,
+) -> list[Candidate]:
     when = when or _now()
+    assume_studied = assume_studied or set()
     s = get_settings()
     g = g or load_graph(db, book_id)
     states = states or lm.states_for_book(db, book_id)
@@ -176,7 +180,7 @@ def candidates(db: DB, book_id: int, when: datetime | None = None, path: set[int
             lift = (lm.retrievability(s_good, HORIZON_DAYS) or 0) - (lm.retrievability(st.stability, elapsed + HORIZON_DAYS) or 0)
             over = max(0.0, (st.calib_conf - st.calib_hit) / st.calib_n) if st.calib_n >= 3 else 0.0
             gain = w * st.p * max(0.0, lift) * (1 + OVERCONFIDENCE_BOOST * over)
-            shaky = n["studied_at"] is not None and not st.learned
+            shaky = (n["studied_at"] is not None or nid in assume_studied) and not st.learned
             if shaky:
                 gain += w * 0.5 * (lm.LEARNED - st.p)
             due = recall < s.target_retention or shaky

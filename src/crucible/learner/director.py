@@ -31,17 +31,28 @@ def _title(row, fallback: str) -> str:
     return jload(row["payload"], {}).get("title") or fallback
 
 
-def compose(db: DB, book_id: int, *, minutes: int, light: bool = False, prefer_node: int | None = None, when: datetime | None = None) -> dict:
-    """Returns {"blocks": [...], "needs": {...}}. Each block has type, title, est_minutes, done."""
+def compose(
+    db: DB, book_id: int, *, minutes: int, light: bool = False, prefer_node: int | None = None, when: datetime | None = None,
+    exclude_items: set[int] | None = None, assume_learned: set[int] | None = None,
+) -> dict:
+    """Returns {"blocks": [...], "needs": {...}}. Each block has type, title, est_minutes, done.
+
+    `exclude_items` and `assume_learned` let a second session be composed before the first has
+    been done (the phone caches two): it leaves out what the first uses and supposes the first
+    one's new concepts were learned."""
     when = when or _now()
     s = get_settings()
     g = sch.load_graph(db, book_id)
     states = lm.states_for_book(db, book_id)
+    for nid in assume_learned or ():
+        if nid in states and not states[nid].learned:
+            states[nid].p = lm.LEARNED + 0.05
+            states[nid].stability, states[nid].difficulty, states[nid].last_review_at = float(lm._DEFAULTS[2]), 5.0, when - timedelta(days=1)
     path = plan_mod.path_set(db, book_id, g)
-    cands = sch.candidates(db, book_id, when, path, g, states)
+    cands = sch.candidates(db, book_id, when, path, g, states, assume_studied=assume_learned)
     pool = sch.unseen_items(db, book_id, ("variant", "recall", "oral"))
     c_min, r_min = sch.concept_minutes(db, book_id), sch.review_minutes(db)
-    used: set[int] = set()
+    used: set[int] = set(exclude_items or ())
     blocks: list[dict] = [{"type": "forecast", "title": "Forecast your score", "est_minutes": 0.3, "done": False}]
     spent = 0.0
     name = lambda nid: g.nodes[nid]["name"]  # noqa: E731
