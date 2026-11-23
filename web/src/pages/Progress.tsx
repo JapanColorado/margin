@@ -283,7 +283,54 @@ function LevelsTable({ levels, stated }: { levels: CalibrationLevel[]; stated: r
 
 function CalibrationTab({ bookId }: { bookId: number }) {
   const ledger = useAsync(() => api.calibration(bookId), [bookId]);
-  return <Loaded state={ledger}>{(c) => <CalibrationView c={c} />}</Loaded>;
+  return (
+    <>
+      <Loaded state={ledger}>{(c) => <CalibrationView c={c} />}</Loaded>
+      <GradingCard />
+    </>
+  );
+}
+
+/**
+ * The record of the learner's checks on model grades (all books together): how far the
+ * grader of free-text answers can be trusted, measured against the learner's own judgement.
+ */
+function GradingCard() {
+  const grading = useAsync(() => api.grading(), []);
+  const g = grading.data;
+  if (!g) return null; // still loading, or a server without the record: nothing to show
+  const none = g.n_graded === 0 && g.n_self_graded === 0;
+  return (
+    <div className="card card-flat" data-testid="grading-card">
+      <div className="card-head">
+        <h2>Checks on the grader</h2>
+        <Badge>all books</Badge>
+      </div>
+      <p className="muted small">
+        Free-text answers are graded by a model, and you can check any grade. This is the record of those checks: if you often disagree, or by a lot, treat its scores with more caution.
+      </p>
+      {none ? (
+        <p className="muted" data-testid="grading-empty">
+          No free-text answer has been graded yet.
+        </p>
+      ) : (
+        <div className="measures">
+          <Measure label={g.n_graded === 1 ? "answer graded by the model" : "answers graded by the model"} value={String(g.n_graded)}>
+            {g.n_checked === 0 ? "You have not checked any of them yet." : `You checked ${g.n_checked} of them${g.n_graded > 0 ? ` (${fmtPct(Math.min(1, g.n_checked / g.n_graded))})` : ""}.`}
+          </Measure>
+          <Measure label="agreement" value={g.agreement === null ? "–" : fmtPct(g.agreement)}>
+            {g.agreement === null ? "Shown once you have checked a grade." : `${g.n_agree} of the ${plural(g.n_checked, "grade")} you checked looked right to you.`}
+          </Measure>
+          <Measure label="average difference" value={g.mean_abs_difference === null ? "–" : `${Math.round(g.mean_abs_difference * 100)} pts`}>
+            How far your own score was from the model's, on average, over the grades you checked. Agreeing counts as no difference.
+          </Measure>
+          <Measure label="self-graded" value={String(g.n_self_graded)}>
+            {g.n_self_graded === 1 ? "Answer" : "Answers"} you scored yourself because the grader could not be reached.
+          </Measure>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function CalibrationView({ c }: { c: CalibrationLedger }) {
