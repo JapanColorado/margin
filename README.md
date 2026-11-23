@@ -2,54 +2,68 @@
 
 A personal learning tool that turns a textbook into verified practice. The textbook is treated
 as a specification: Crucible compiles it into knowledge components, simulations you predict
-against, practice problems, and sealed tests it never trains you on.
+against, a flawed fellow student you have to argue with, disguised situations in which you must
+recognise the idea, and sealed tests it never trains you on. A learner model decides what you
+do each day.
 
 The design and the evidence behind it are in [`docs/design.md`](docs/design.md). This repository
-implements its **Stage 0** and **Stage 1**. What comes next is in
-[`docs/REMAINING.md`](docs/REMAINING.md).
+implements its Stages 0 to 4. What was verified, what was not, and what is left are in
+[`docs/REMAINING.md`](docs/REMAINING.md); read that before trusting any part of it.
 
 | | What you get |
 |---|---|
-| **Stage 0** | One chapter → ~15 concepts → for each: a Predict-then-Run scenario with a simulation, compact instruction grounded in the book, and 3 practice variants. A sealed test (held-out textbook exercises + far-transfer items) for a delayed check. A textbook-only "baseline" mode, an item audit, and an experiment report, so you can measure the speed-up yourself. |
-| **Stage 1** | The whole book → a prerequisite graph of knowledge components you can review and edit → an adaptive diagnostic that works out what you already know, and a sealed check of whether its "cleared" calls can be trusted. |
+| **Stage 0** | One chapter → ~15 concepts → for each: a Predict-then-Run scenario with a simulation, compact instruction grounded in the book, and 3 practice variants. A sealed test for a delayed check, a textbook-only "baseline" mode, an item audit. |
+| **Stage 1** | The whole book → a prerequisite graph you can review and edit → an adaptive diagnostic, and a sealed check of whether its "cleared" calls can be trusted. |
+| **Stage 2** | A learner model per concept (mastery, memory, transfer), a scheduler, a plan with a forecast date, and a daily session composed across chapters. Reviews are always problems you have not seen. One-tap micro-retrieval and the pre-sleep "hardest five". An installable phone app (PWA) that works offline. The pre-registered self-experiment. |
+| **Stage 3** | The Flawed Apprentice, transfer missions written from your interests, a calibration ledger, a profile (typed, or derived from a locally redacted chat export), and an in-app A/B of the apprentice against plain self-explanation. |
+| **Stage 4** | Scenarios as drawn diagrams with moving parts, QuTiP-checked quantum items, an oral examiner, capstones, a cumulative far-transfer exam, push notifications. |
 
 ## How it stays honest
 
 The main risk in a tool like this is a model confidently teaching something wrong. Nothing
-reaches you unless it passes the Verifier:
+reaches you unless it passes the Verifier.
 
-1. **Exact code.** The author model writes closed-form Python for the answer. It runs in a sandbox.
-2. **Simulation.** The author model also writes a JavaScript simulation of the situation, in one
-   of two forms. For situations with chance in them it is *one random trial*: it is run
-   headlessly for up to 400,000 trials at the default values and at every corner of the slider
-   ranges, and must agree with the exact answer within 5 standard errors. For deterministic
-   situations (a market, a cost curve) it is a *model* that computes the answer the long way
-   round (bisection, finite differences) and must agree numerically with the exact code at
-   every corner and along the parameter it is plotted against. The browser runs the same file
-   ([`sim_core.js`](src/crucible/sandbox/sim_core.js)) the verifier ran: random scenarios show
-   an estimate converging, deterministic ones show a response curve.
-3. **Blind solver.** A different model sees only the question text, as you would, writes its own
-   code, and must reach the same number. Ambiguous wording fails here.
-4. **Grounding.** Explanations and knowledge components must quote the book; every quote is
-   checked against the chunk it cites.
+**Numeric items** need three independent computations to agree:
 
-A failed item gets one repair attempt with the verifier's report, then is rejected. Two
-server-side rules back this up: no answer or explanation is returned before you have committed an
-attempt, and sealed items are served only inside their test, never with solutions.
+1. **Exact code.** The author model writes closed-form Python for the answer; it runs in a sandbox.
+2. **Simulation.** The author also writes JavaScript for the situation, in one of three forms.
+   A *trial* (one random trial, for chance) is run for up to 400,000 trials at every corner of
+   the slider ranges and must agree within 5 standard errors. A *model* (one number, no chance)
+   computes the answer the long way round and must agree numerically. A *scene* (a drawing:
+   curves, marked points, shaded regions) must agree numerically, its answer must be readable
+   off the drawing, every marked point must lie on the curves it names, and every marked point
+   must match independent closed-form coordinates. The browser runs the same file
+   ([`sim_core.js`](src/crucible/sandbox/sim_core.js)) the verifier ran.
+3. **Blind solver.** A different model sees only the question text, writes its own code, and
+   must reach the same number. On drawn scenes and quantum items a dispute goes to a third model,
+   which must rule for the author *and* reproduce the number with its own code.
 
-Verification is strong for numeric answers. It is weaker for prose (an explanation can pass with
-a subtly wrong sentence), which is what the audit screen is for.
+**Free-text prompts** (recall, oral, "when would this not apply") have no number to recompute.
+Their rubric must quote the book, accept the author's model answer, and reject the answer of
+someone holding the misconception. This is weaker, and the audit and your own spot-checks are
+the backstop.
+
+**Apprentice episodes**: the problem passes the numeric checks; the apprentice's final number is
+recomputed from its own reasoning and must differ from the truth exactly when an error was
+planted; and a reviewer that sees only the steps must find the first faulty one where the author
+says it is (or none, for a clean solution).
+
+**Missions**: for each situation a blind solver must pick the same tool and reach the same number.
+
+A failed item gets one repair attempt (study material) or is rejected. Server-side rules back
+this up: no answer or explanation before you have committed an attempt; sealed items are served
+only inside their test, never with solutions; and sealed results are measurement only, never
+fed back into what you are taught or when.
 
 ## Setup
 
 Requirements: Python 3.13+, [uv](https://docs.astral.sh/uv/), Node 20+ (to build the UI, and to
-verify simulations). Optional but recommended: `bubblewrap` (`sudo apt install bubblewrap`), which
-gives the code sandbox real network and filesystem isolation.
+verify simulations). Optional but recommended: `bubblewrap` (`sudo apt install bubblewrap`).
 
 ```bash
 uv sync
 (cd web && npm install && npm run build)
-uv run crucible doctor      # checks auth mode, Node, the sandbox
+uv run crucible doctor      # auth mode, Node, the sandbox, the memory model, push, access token
 uv run crucible serve       # http://127.0.0.1:8000
 ```
 
@@ -59,89 +73,126 @@ Crucible talks to Claude only through the Claude Agent SDK ([`llm.py`](src/cruci
 
 - **`subscription` (default).** Uses the Claude plan you are signed in to on this machine. Sign in
   once by running `claude` and using `/login`. Any `ANTHROPIC_API_KEY` in the environment is
-  deliberately ignored in this mode, because it would otherwise silently take precedence and
-  bill the API.
+  deliberately ignored in this mode.
 - **`api_key`.** Bills a Console API key from `ANTHROPIC_API_KEY`.
 
-Switch with one line in `~/.local/share/crucible/config.toml`:
-
-```toml
-[auth]
-mode = "api_key"
-```
-
-or per run: `CRUCIBLE_AUTH_MODE=api_key uv run crucible serve`.
-
-Subscription mode is for a single-user tool on your own machine, signed in as yourself. Do not
-distribute a build that logs in with a subscription, and do not relay the login token to another
-service; Anthropic's terms direct products to API keys. Policies in this area have changed more
-than once, so keep the API-key path working: `crucible doctor` reports which mode is active.
+Switch in `~/.local/share/crucible/config.toml` (`[auth] mode = "api_key"`) or per run with
+`CRUCIBLE_AUTH_MODE=api_key`. Subscription mode is for a single-user tool on your own machine,
+signed in as yourself. Do not distribute a build that logs in with a subscription.
 
 ## Using it
 
-Everything below can be done from the web UI; the CLI runs the same jobs in the foreground.
-
 ```bash
-uv run crucible add ~/books/probability.pdf     # PDF or EPUB; lists the chapters it found
-uv run crucible build chapter 1 6               # Stage 0 for chapter 6 of book 1
-uv run crucible build chapter 1 7 --baseline    # sealed test only: the textbook-only arm
-uv run crucible build graph 1                   # Stage 1: knowledge graph for the whole book
-uv run crucible build diagnostic 1              # Stage 1: placement items for every node
+uv run crucible add ~/books/micro.pdf           # PDF or EPUB; lists the chapters it found
+uv run crucible build graph 1                   # the whole book's knowledge graph (Stage 1)
+uv run crucible build diagnostic 1              # placement items, then take the diagnostic in the UI
+uv run crucible build chapter 1 2               # Stage 0 material for chapter 2 (optional: prepare does this as you go)
+uv run crucible prepare 1                       # write what the next sessions need, now
+uv run crucible today 1                         # what is due and what comes next
 uv run crucible resume 3                        # continue a paused or failed job
 uv run crucible usage                           # model usage by role
 ```
 
-Some e-book PDFs have every page magnified and clipped, so the right edge and the bottom of
-each page are missing from both the picture and the text. `crucible add` detects this and
-restores the hidden content in its library copy (it says so when it does).
+### Every day
 
-Unnumbered chapters are addressed by position: `crucible build chapter 1 '#3'`. Chapters come
-from the PDF's bookmarks; a PDF without any is read by a model instead (about a cent). If the
-listed chapters look wrong, `crucible add book.pdf --detect` forces that.
+Open **Today** for a book. It shows what is due, what you can learn next (pick among up to three
+frontier concepts), the forecast completion date of your plan, and a preview of the session.
+A session runs: forecast your score → warm recall → Predict-then-Run and instruction for new
+concepts → the Flawed Apprentice (or, for concepts in the control arm, a time-matched
+self-explanation) → practice interleaved with reviews → a transfer mission → an oral
+explanation → close.
 
-### Stage 0: running the experiment the design asks for
+Material is written ahead of time by the **prepare** job: study material for the next concepts,
+fresh review problems, recall and oral prompts, one-tap questions, apprentice episodes and
+missions. With `prepare.auto = true` (the default) it starts by itself when a session ends, up to
+`prepare.max_usd_per_day` (list-price equivalent). The Today page shows it, and has a button to
+run it now.
 
-1. Pick two chapters of similar difficulty. Build one normally and one with `--baseline`.
-2. **Crucible chapter:** open it and study. Each concept goes Predict → watch the simulation →
-   explain the gap in your own words → read the instruction → three practice problems. Time is
-   logged per concept.
-3. **Baseline chapter:** study from the book however you normally would, no AI, with the
-   chapter page's timer running.
-4. Press **Mark study complete** on each. Its sealed test unlocks 7 days later.
-5. **Audit** 50 generated items (`/audit`). The target in the design is an error rate under 2%.
-6. `/experiment` shows study time, minutes per concept, sealed scores, and score per hour for
-   each arm. With one pair this is a pilot reading; the design's full protocol needs 8-12 units.
+Set a **plan** (goal chapters, minutes per day, days per week, optional exam date) to get a
+path and a forecast. The **map** can be coloured by memory ("weather": how likely each concept
+is to be retrievable right now) and can dim everything off the plan's path.
 
-### Stage 1
+### On your phone
 
-1. Build the graph, then open the map (`/books/<id>/graph`). **Review** walks you through a
-   random sample of 50 edges (correct / wrong / wrong direction / wrong type) and reports
-   precision with a confidence interval. Your corrections are applied immediately and fed back
-   into later extraction prompts.
-2. Build the diagnostic bank, then take the diagnostic (`/books/<id>/diagnostic`). It gives no
-   right/wrong feedback; "I don't know" is a useful answer.
-3. When it finishes, the map is coloured by what it concluded, and a **diagnostic check** quiz
-   appears under sealed tests: sealed items on nodes it cleared, mostly ones it cleared by
-   inference rather than by asking. Your score on that quiz is the measure of whether clearing
-   can be trusted.
+The web UI is an installable app. Serve it over HTTPS on your tailnet and set a token first:
+
+```toml
+# ~/.local/share/crucible/config.toml
+[server]
+token = "something long and random"
+```
+
+```bash
+uv run crucible serve                       # stays on 127.0.0.1
+tailscale serve --bg 8000                   # https://<machine>.<tailnet>.ts.net, tailnet only
+```
+
+Open that URL in Chrome on Android, enter the token once, and use "Add to Home screen". From
+Today you can download the next two sessions for offline use; answers given offline are synced
+(and free-text ones graded) when you are back in reach. Turn on notifications in Settings for
+content-free pings at your micro-retrieval times and before bed.
+
+### The self-experiment
+
+`/books/<id>/experiment`: choose untouched chapters in matched pairs, edit the pre-registration
+text, and register. Registration freezes the text (hash and time), *then* randomises each pair
+(one unit to Crucible, one to the textbook-only baseline) and builds every unit with sealed
+forms at +1, +7 and +28 days. Study Crucible units through Today; study baseline units from the
+book with the chapter page's timer. The report gives each pair's speed-up, the geometric mean
+with a bootstrap interval, and the kill rule (1.3x at 8 weeks on 28-day tests).
+
+The older `/experiment` page still reports unpaired chapters, as a pilot reading.
+
+### Your profile
+
+`/profile`: type in interests, projects and background (missions are set in them), or import a
+chat export. An export is parsed and redacted **on your machine** (secrets, contact details,
+names with a recognisable cue, names you list), the upload is deleted, and you are shown exactly
+what would be sent. Only if you approve is the redacted selection read by a model; what it
+derives needs a real quote, becomes at most a 0.6 prior on a concept, and can be deleted.
+Names that appear with no cue are not caught: read the preview.
+
+### Stage 0 and Stage 1 on their own
+
+Building one chapter and studying it from its chapter page (Predict → Collide → Explain →
+instruction → practice), the item audit (`/audit`), the graph review, and the adaptive
+diagnostic all work as before; see the previous sections of [`docs/REMAINING.md`](docs/REMAINING.md)
+for their measures.
 
 ## Cost and limits
 
-Costs below are list-price equivalents measured on a 237-page probability text; on a subscription
-they draw on your plan's limits instead. See [`docs/REMAINING.md`](docs/REMAINING.md) for the
-measured figures from the verification runs.
+List-price equivalents; on a subscription they draw on your plan's limits instead. Measured
+figures are in [`docs/REMAINING.md`](docs/REMAINING.md).
 
-- Model routing follows the design: Opus 5.5 writes (concepts, items), Sonnet 5.5 transcribes
-  pages, solves blind and tutors, Haiku 5.5 finds chapters in PDFs without bookmarks. Change any
-  role in `config.toml` under `[models]` / `[effort]`.
+- Model routing: Opus 5.5 writes (concepts, items, episodes, missions), Sonnet 5.5 transcribes,
+  solves blind, tutors, referees arguments, examines oral answers and plays the apprentice,
+  Haiku 5.5 grades short free-text answers, Fable 5.2 adjudicates disputes on scene and quantum
+  items only. Change any role under `[models]` / `[effort]`.
+- Rules of thumb at medium effort: fresh review material about $0.30 per concept; an apprentice
+  episode or a mission about $0.50; study material for a concept about $1; a whole live session's
+  in-session calls (tutor, grading, referee) a few cents.
 - Every model call is cached by a hash of its full input. Re-running or resuming a job repeats
   nothing that already succeeded.
-- When the plan's usage window runs out, the job pauses and resumes by itself when the window
-  resets. `limits.max_job_usd` (default 40) stops a runaway job.
-- Any role's model or effort can also be set for one run from the environment, e.g.
-  `CRUCIBLE_EFFORT_SMITH=medium uv run crucible build diagnostic 1`.
-- `limits.transcribe = "auto"` sends only pages with maths, tables or no text layer to the model
-  (about 2 cents a page); the rest are cleaned up locally.
+- When the plan's usage window runs out, a job pauses and resumes by itself at the reset.
+  `limits.max_job_usd` stops a runaway job; `prepare.max_usd_per_day` caps background preparation.
+
+## Configuration
+
+`~/.local/share/crucible/config.toml` (created with comments on first run). Beyond `[auth]`,
+`[limits]`, `[stage0]`, `[diagnostic]`, `[models]` and `[effort]`:
+
+| Section | Keys |
+|---|---|
+| `[review]` | `target_retention` (0.9), `warm_recall` (5), `stock` (fresh items kept per studied concept, 2) |
+| `[session]` | `minutes` (45), `days_per_week` (5): defaults for a book without a plan |
+| `[prepare]` | `auto` (true), `max_usd_per_day` (3.0), `lookahead_days` (3) |
+| `[apprentice]` | `clean_share` (0.25), `max_turns` (3) |
+| `[calibration]` | `levels` ([0.4, 0.7, 0.95]): the probability each confidence tap stands for |
+| `[verify]` | `adjudicate`: `"rich"` (scene and quantum items), `"all"`, or `"off"` |
+| `[server]` | `token`: required before serving beyond 127.0.0.1 |
+
+Time zone, micro-retrieval times, bedtime, notifications and extra names to redact are set in
+the UI (Settings) and stored in the database.
 
 ## Layout
 
@@ -149,19 +200,27 @@ measured figures from the verification runs.
 src/crucible/
   llm.py            the only place that calls Claude: auth switch, cache, metering
   ingest/           PDF + EPUB intake, page transcription, chunking with page anchors
-  pipeline/         prompts, build orchestration, the Verifier, graph operations
+  pipeline/         prompts, build orchestration, the Verifier, graph operations,
+                    material.py (apprentice episodes, missions, capstones, the cumulative exam)
   sandbox/          sandboxed Python and Node runners; sim_core.js (shared with the browser)
-  diagnostic/       the learner model and the adaptive diagnostic
+  diagnostic/       the adaptive diagnostic
+  learner/          model.py (mastery, memory, transfer; replayable event log), scheduler.py,
+                    plan.py, director.py (composes sessions), stock.py, measures.py
+  grader.py         free-text grading against a rubric
+  redact.py, profile.py   local redaction; chat-export import and the Profiler
+  experiment.py     the self-experiment proper
+  push.py           Web Push pings
   api/              FastAPI routes (contract: docs/api.md)
   jobs.py, cli.py   resumable jobs, command line
-web/                React + Vite + TypeScript UI (see web/README.md)
+web/                React + Vite + TypeScript UI, installable (see web/README.md)
 tests/              offline test suite: a generated fixture book and a scripted model
 ```
 
 ## Tests
 
 ```bash
-uv run pytest                       # no model calls, about 3 minutes
+uv run pytest                       # no model calls; about 20 minutes on 4 cores
+uv run pytest tests/test_learner.py # the learner model, scheduler and Director alone: seconds
 (cd web && npm run e2e)             # UI smoke tests against in-memory fixtures
 BASE=http://127.0.0.1:8000 CHAPTER=<id> node web/e2e/real.cjs   # UI against a running server
 ```
@@ -169,6 +228,9 @@ BASE=http://127.0.0.1:8000 CHAPTER=<id> node web/e2e/real.cjs   # UI against a r
 ## Data and privacy
 
 Books, the database and all generated material live in `~/.local/share/crucible/` (override with
-`CRUCIBLE_HOME`). Nothing is written into this repository. Page content is sent to Claude for
-transcription and generation; in subscription mode that traffic falls under your consumer plan's
-data settings, in API-key mode under the commercial terms.
+`CRUCIBLE_HOME`). Nothing is written into this repository; do not commit a book or a database to
+a public one. Page content is sent to Claude for transcription and generation; in subscription
+mode that traffic falls under your consumer plan's data settings, in API-key mode under the
+commercial terms. A chat export is never sent unredacted and never stored raw. Push messages
+carry a kind and a count, nothing else, and pass through your browser vendor's push service.
+The server has no user accounts: one token, and whatever your tailnet allows.

@@ -337,3 +337,17 @@ def test_clock_shift_moves_now():
     finally:
         util.shift_clock(None)
     assert abs((util.now() - before).total_seconds()) < 5
+
+
+def test_merging_nodes_carries_the_learner_history_across(book):
+    from crucible.pipeline import graphops
+
+    d, n = book["db"], book["nodes"]
+    study(book, "a", day(0))
+    study(book, "b", day(0.1), n_correct=1)
+    events_b = d.val("SELECT COUNT(*) FROM learner_events WHERE node_id = ?", [n["b"]])
+    graphops.merge_nodes(d, n["b"], n["a"])
+    assert d.val("SELECT COUNT(*) FROM learner_events WHERE node_id = ?", [n["b"]]) == 0
+    assert d.val("SELECT COUNT(*) FROM learner_state WHERE node_id = ?", [n["b"]]) == 0
+    merged = lm.get_state(d, n["a"])
+    assert merged.reps == 4 and merged.learned and events_b > 0

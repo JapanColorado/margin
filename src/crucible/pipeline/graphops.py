@@ -100,6 +100,17 @@ def merge_nodes(db: DB, node_id: int, into_id: int) -> None:
         con.execute("UPDATE node_citations SET node_id = ? WHERE node_id = ?", [into_id, node_id])
         con.execute("UPDATE items SET node_id = ? WHERE node_id = ?", [into_id, node_id])
         con.execute("UPDATE nodes SET status = 'merged', merged_into = ? WHERE id = ?", [into_id, node_id])
+        # What the learner did on the merged node is evidence about the surviving one.
+        moved = con.execute("UPDATE learner_events SET node_id = ? WHERE node_id = ?", [into_id, node_id]).rowcount
+        con.execute("DELETE FROM learner_state WHERE node_id = ?", [node_id])
+        for table in ("apprentice_episodes", "missions"):
+            con.execute(f"UPDATE {table} SET node_id = ? WHERE node_id = ?", [into_id, node_id])
+        con.execute("DELETE FROM ab_assignments WHERE node_id = ? AND EXISTS (SELECT 1 FROM ab_assignments a WHERE a.node_id = ? AND a.experiment = ab_assignments.experiment)", [node_id, into_id])
+        con.execute("UPDATE ab_assignments SET node_id = ? WHERE node_id = ?", [into_id, node_id])
+    if moved:
+        from ..learner import model as lm
+
+        lm.rebuild_node(db, into_id)
 
 
 def resolve_merged(db: DB, node_id: int) -> int | None:
