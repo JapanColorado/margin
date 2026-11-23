@@ -4,6 +4,7 @@
 // stdout: {"ok": true, "results": [{ok, estimate, se, n, accepted, min, max, samples} | {ok: false, error}]}
 //
 // With "mode": "model" the code defines `function model(params)` instead and each run returns {ok, value}.
+// With "mode": "scene" it defines `function scene(params)` and each run returns {ok, scene}.
 //
 // The trial code executes inside a vm context that contains SimCore and nothing else: no
 // require, no process, no filesystem, no network. Each run has a wall-clock timeout.
@@ -21,6 +22,24 @@ function main(input) {
   const context = vm.createContext(sandbox, { codeGeneration: { strings: true, wasm: false } });
   vm.runInContext(core, context, { filename: "sim_core.js" });
   const results = [];
+  if (job.mode === "scene") {
+    // Scene contract: evaluate scene(params) once per parameter set; returns the normalised scene.
+    for (const run of job.runs) {
+      try {
+        context.__job = JSON.stringify({ code: job.code, params: run.params });
+        const out = vm.runInContext(
+          "(function () { const j = JSON.parse(__job); return JSON.stringify(SimCore.evaluateScene(SimCore.compileScene(j.code), j.params)); })()",
+          context,
+          { timeout: run.timeoutMs || 5000 }
+        );
+        results.push({ ok: true, scene: JSON.parse(out) });
+      } catch (e) {
+        results.push({ ok: false, error: String((e && e.message) || e).slice(0, 400) });
+      }
+    }
+    process.stdout.write(JSON.stringify({ ok: true, results: results }));
+    return;
+  }
   if (job.mode === "model") {
     // Deterministic contract: evaluate model(params) once per parameter set.
     for (const run of job.runs) {

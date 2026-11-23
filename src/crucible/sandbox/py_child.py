@@ -14,6 +14,7 @@ import sys
 ALLOWED_IMPORTS = {
     "math", "fractions", "itertools", "functools", "collections", "statistics", "decimal",
     "random", "operator", "sympy", "numpy", "scipy", "mpmath", "typing", "dataclasses", "cmath",
+    "qutip",  # quantum mechanics: states, operators, time evolution
 }
 BANNED_NAMES = {"open", "exec", "eval", "compile", "__import__", "input", "breakpoint", "exit", "quit", "globals", "locals", "vars", "getattr", "setattr", "delattr", "memoryview"}
 
@@ -82,7 +83,15 @@ def main() -> None:
                 out["results"].append({"ok": False, "error": f"code does not define {call['fn']}()"})
                 continue
             try:
-                value, text = to_number(fn(*call.get("args", [])))
+                got = fn(*call.get("args", []))
+                if call.get("points"):
+                    # {name: (x, y)}: the closed-form coordinates of a scene's marked points
+                    if not isinstance(got, dict):
+                        raise TypeError("expected a dict of {point id: (x, y)}")
+                    data = {str(k): [to_number(v[0])[0], to_number(v[1])[0]] for k, v in got.items()}
+                    out["results"].append({"ok": True, "value": 0.0, "text": None, "data": data})
+                    continue
+                value, text = to_number(got)
                 out["results"].append({"ok": True, "value": value, "text": text})
             except Exception as e:  # noqa: BLE001 - reported to the parent verbatim
                 out["results"].append({"ok": False, "error": f"{type(e).__name__}: {e}"})

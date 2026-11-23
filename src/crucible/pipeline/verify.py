@@ -18,8 +18,8 @@ import re
 from dataclasses import dataclass, field
 
 from ..llm import LLM
-from ..sandbox.jsrunner import run_model, run_sim, sim_kind
-from ..sandbox.pyrunner import run_calls, run_exact
+from ..sandbox.jsrunner import run_model, run_scene, run_sim, sim_kind
+from ..sandbox.pyrunner import run_calls, run_exact, run_points
 from ..util import markdown_problem, quote_in_text, sha
 from . import prompts
 
@@ -30,6 +30,9 @@ MIN_ACCEPTED = 2000
 SWEEP_POINTS = 9  # extra checks along a deterministic model's swept parameter
 MODEL_REL_TOL = 1e-4  # a model computes the long way round (bisection, finite differences)
 MODEL_ABS_TOL = 1e-7
+PICTURE_REL_TOL = 0.01  # an area or a value read off a polyline is only as fine as the polyline
+ON_CURVE_TOL = 0.01  # a marked point may be this far from its curve, as a share of the plot
+POINT_REL_TOL = 1e-3  # marked points against their closed-form coordinates, as a share of the axis
 
 
 @dataclass
@@ -143,7 +146,9 @@ async def verify_numeric_local(p: dict, *, need_sim: bool) -> tuple[Report, dict
     if not check_params(params, rep) or not check_placeholders(p, rep):
         return rep, facts
     sets = param_sets(params, sha(p.get("setup_md"), p.get("question_md")))
-    is_model = bool(p.get("sim_js")) and sim_kind(p["sim_js"]) == "model"
+    kind_ = sim_kind(p["sim_js"]) if p.get("sim_js") else None
+    is_model = kind_ == "model"
+    is_scene = kind_ == "scene"
     n_corner = len(sets)
     sweep_name = None
     if is_model and params:
@@ -178,6 +183,10 @@ async def verify_numeric_local(p: dict, *, need_sim: bool) -> tuple[Report, dict
     facts["exact_text"] = ex[0].text
     shown = ex[0].text or f"{values[0]:.6g}"
     rep.add("exact", True, f"exact() = {shown} at the default values; valid at {len(sets)} parameter setting(s)")
+
+    if is_scene:
+        await _verify_scene(p, sets, values, rep, facts, need_sim)
+        return rep, facts
 
     if is_model:
         if need_sim and not params:
@@ -244,6 +253,90 @@ async def verify_numeric_local(p: dict, *, need_sim: bool) -> tuple[Report, dict
     else:
         rep.add("simulation", True, "no simulation: the answer is not a long-run average (checked by exact code and the independent solver)")
     return rep, facts
+
+
+async def _verify_scene(p: dict, sets: list[dict], values: list[float], rep: Report, facts: dict, need_sim: bool) -> None:
+    """A scene is a drawing with a number attached. Four things must hold at every parameter
+    setting: the number agrees with the exact code; the number can be read off the drawing
+    (`answer_from`); every marked point lies on the curves it claims to lie on; and every
+    marked point is where an independent closed form (`exact_points`) says it should be.
+    And the drawing has to respond to the sliders, or there is nothing to explore."""
+    params = p.get("params") or []
+    if need_sim and not params:
+        rep.add("simulation", False, "a scene scenario needs at least one parameter: the picture has to move")
+        return
+    scs = await run_scene(p["sim_js"], sets)
+    worst_pic = worst_on = 0.0
+    for s, e, r in zip(sets, values, scs):
+        if not r.ok:
+            rep.add("simulation", False, f"scene() failed at {s}: {r.error}")
+            return
+        sc = r.scene
+        if abs(sc["answer"] - e) > max(MODEL_ABS_TOL, MODEL_REL_TOL * abs(e)):
+            rep.add("simulation", False, f"scene and exact disagree at {s}: scene.answer {sc['answer']:.8g}, exact {e:.8g}")
+            return
+        if sc["answer_from"] is None or sc["derived"]["from_picture"] is None:
+            rep.add("simulation", False, "the scene does not say where its answer is on the drawing (answer_from)")
+            return
+        loose = "point" not in sc["answer_from"]
+        gap = abs(sc["derived"]["from_picture"] - sc["answer"])
+        tol = max(1e-9, (PICTURE_REL_TOL if loose else 1e-6) * abs(sc["answer"]))
+        if gap > tol:
+            rep.add("simulation", False, f"at {s} the drawing shows {sc['derived']['from_picture']:.6g} where the answer is {sc['answer']:.6g} ({sc['answer_from']})")
+            return
+        worst_pic = max(worst_pic, gap / max(abs(sc["answer"]), 1e-12))
+        for o in sc["derived"]["on"]:
+            if o["distance"] > ON_CURVE_TOL:
+                rep.add("simulation", False, f"at {s} the point {o['point']} is not on the curve {o['curve']} (off by {o['distance']:.1%} of the plot)")
+                return
+            worst_on = max(worst_on, o["distance"])
+    first = scs[0].scene
+    if first["points"]:
+        pts = await run_points(p["exact_py"], sets)
+        for s, r, sc in zip(sets, pts, scs):
+            if not r.ok:
+                rep.add("points", False, f"exact_points(params) failed at {s}: {r.error}" + (" (a scene with marked points needs exact_points in exact_py)" if "does not define" in (r.error or "") else ""))
+                return
+            sx = sc.scene["x"]["max"] - sc.scene["x"]["min"]
+            sy = sc.scene["y"]["max"] - sc.scene["y"]["min"]
+            for q in sc.scene["points"]:
+                ref = (r.data or {}).get(q["id"])
+                if ref is None:
+                    rep.add("points", False, f"exact_points() gives no coordinates for the marked point {q['id']}")
+                    return
+                if abs(ref[0] - q["x"]) > max(1e-9, POINT_REL_TOL * sx) or abs(ref[1] - q["y"]) > max(1e-9, POINT_REL_TOL * sy):
+                    rep.add("points", False, f"at {s} the scene puts {q['id']} at ({q['x']:.6g}, {q['y']:.6g}); the closed form says ({ref[0]:.6g}, {ref[1]:.6g})")
+                    return
+        rep.add("points", True, f"{len(first['points'])} marked point(s) match their closed-form coordinates at {len(sets)} setting(s)")
+
+    def shape(sc: dict) -> str:
+        return repr([(c["id"], [(round(x, 9), round(y, 9)) for x, y in c["points"]]) for c in sc["curves"]]) + repr([(q["id"], round(q["x"], 9), round(q["y"], 9)) for q in sc["points"]])
+
+    if params and len({shape(r.scene) for r in scs}) < 2:
+        rep.add("simulation", False, "moving the sliders does not change the drawing")
+        return
+    facts["sim_kind"] = "scene"
+    facts["outcome"] = "deterministic"
+    facts["sim_range"] = [min(values), max(values)]
+    facts["scene"] = {
+        "x_label": first["x"]["label"], "y_label": first["y"]["label"], "curves": [c["label"] for c in first["curves"]],
+        "points": [q["label"] for q in first["points"]], "regions": [r["label"] for r in first["regions"]], "answer_from": first["answer_from"],
+    }
+    rep.add(
+        "simulation",
+        True,
+        f"scene agrees with exact at {len(sets)} setting(s); the answer can be read off the drawing ({_from_text(first)}); "
+        f"marked points lie on their curves (largest gap {worst_on:.2%} of the plot)",
+    )
+
+
+def _from_text(sc: dict) -> str:
+    af = sc["answer_from"]
+    if "point" in af:
+        return f"the {af['coord']}-coordinate of {af['point']}"
+    if "region" in af:
+        return f"the area of {af['region']}"
+    return f"curve {af['curve']} at x = {af['at_x']:.6g}"
 
 
 async def check_naive(p: dict, exact: float, tol: dict) -> dict | None:
@@ -348,7 +441,7 @@ async def blind_solve(llm: LLM, problems: list[dict], job_id: int | None = None)
             results.append({"ok": False, "error": "solver returned no code"})
         else:
             r = (await run_calls(a["solve_py"], [("solve", [])]))[0]
-            results.append({"ok": r.ok, "value": r.value, "note": a.get("note", ""), "error": None if r.ok else f"solver code failed: {r.error}"})
+            results.append({"ok": r.ok, "value": r.value, "note": a.get("note", ""), "code": a["solve_py"], "error": None if r.ok else f"solver code failed: {r.error}"})
     return results
 
 
@@ -450,3 +543,41 @@ def check_micro(m: dict, rep: Report) -> bool:
     if any(len(o.split()) > 18 for o in opts):
         return rep.add("brevity", False, "an option is longer than 12 words")
     return True
+
+
+# ------------------------------------------------------------------ adjudication (scene / quantum items)
+
+
+def is_rich(p: dict) -> bool:
+    """Items where a sign or normalisation dispute is likeliest and a lost scenario costs most:
+    drawn scenes, and anything computed with QuTiP."""
+    return (bool(p.get("sim_js")) and sim_kind(p["sim_js"]) == "scene") or "qutip" in (p.get("exact_py") or "")
+
+
+async def adjudicate(llm: LLM, p: dict, exact: float, solved: dict, rep: Report, model: str, job_id: int | None = None) -> bool:
+    """The author and the independent solver disagree. A third, stronger model reads the
+    question as the learner would, sees both computations, and writes its own. The author's
+    answer is restored only if the adjudicator sides with the author AND its own code reproduces
+    the author's number: two of three independent computations, plus a ruling that the wording
+    admits one reading. Returns True if the item is restored."""
+    if not solved.get("ok") or solved.get("value") is None or p.get("kind") == "choice":
+        return False
+    task = prompts.ADJUDICATOR_TASK.format(
+        problem=solver_view(p), first_code=p.get("exact_py") or "", first_value=f"{exact:.10g}",
+        second_code=solved.get("code") or "", second_value=f"{solved['value']:.10g}", second_note=solved.get("note") or "",
+    )
+    out = await llm.structured("adjudicator", prompts.ADJUDICATOR_SYSTEM, task, prompts.ADJUDICATOR_SCHEMA, job_id=job_id)
+    verdict = out.get("verdict")
+    own = (await run_calls(out.get("solve_py") or "", [("solve", [])]))[0] if out.get("solve_py") else None
+    agrees = own is not None and own.ok and answers_match(own.value, exact, bool((p.get("answer") or {}).get("integer")))
+    restored = verdict == "first" and agrees
+    detail = f"{model} ruled for the {'author' if verdict == 'first' else 'independent solver' if verdict == 'second' else verdict}"
+    detail += f" and its own computation gave {own.value:.6g}" if own is not None and own.ok else " but its own code did not run"
+    detail += f": {out.get('reason', '')}"
+    if restored:
+        for c in rep.checks:
+            if c["name"] == "independent_solver" and not c["ok"]:
+                c["ok"] = True
+                c["detail"] += " [overruled by adjudication]"
+    rep.add("adjudication", restored, detail)
+    return restored

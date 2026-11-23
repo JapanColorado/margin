@@ -26,6 +26,20 @@
  *
  * The harness evaluates it at the current parameter values, and sweeps one parameter across
  * its range to draw how the answer responds ("response curve").
+ *
+ * Situations that are a picture with several moving parts (a supply-and-demand cross with a
+ * curve shifting, a state evolving in time) use a third contract:
+ *
+ *   function scene(params) { ... }
+ *   // returns {answer, x: {label, min?, max?}, y: {...}, curves: [{id, label, points: [[x, y], ...],
+ *   //          style?: "solid" | "dashed", group?: string}],
+ *   //          points?: [{id, label, x, y, on?: [curve ids]}],
+ *   //          regions?: [{id, label, polygon: [[x, y], ...]}],
+ *   //          answer_from: {point, coord: "x" | "y"} | {region} | {curve, at_x}}
+ *
+ * The page draws it and redraws it as the sliders move. `answer_from` ties the number to the
+ * drawing, so the picture and the answer cannot disagree: evaluateScene() recomputes the answer
+ * from the geometry and reports how far every marked point is from the curves it claims to lie on.
  */
 (function (root) {
   "use strict";
@@ -245,11 +259,14 @@
 
   // ---- deterministic models ----
 
-  // Which contract does this code use? "model" if it defines model() and not trial().
+  // Which contract does this code use? "trial" if it defines trial(); otherwise "scene" if it
+  // defines scene(), "model" if it defines model().
   function simKind(code) {
-    const hasModel = /function\s+model\s*\(/.test(code);
-    const hasTrial = /function\s+trial\s*\(/.test(code);
-    return hasModel && !hasTrial ? "model" : "trial";
+    code = code || "";
+    if (/function\s+trial\s*\(/.test(code)) return "trial";
+    if (/function\s+scene\s*\(/.test(code)) return "scene";
+    if (/function\s+model\s*\(/.test(code)) return "model";
+    return "trial";
   }
 
   function compileModel(code) {
@@ -285,7 +302,214 @@
     return { xs: values.slice(), ys: ys };
   }
 
+  // ---- scenes ----
+
+  function compileScene(code) {
+    const factory = new Function(
+      '"use strict";\n' + code + '\n;if (typeof scene !== "function") { throw new Error("scene code must define function scene(params)"); }\nreturn scene;'
+    );
+    return factory();
+  }
+
+  function fin(v) {
+    return typeof v === "number" && isFinite(v);
+  }
+
+  function pairs(raw, what, minLen, maxLen) {
+    if (!Array.isArray(raw) || raw.length < minLen || raw.length > maxLen) {
+      throw new Error(what + " needs between " + minLen + " and " + maxLen + " [x, y] pairs");
+    }
+    const out = [];
+    for (let i = 0; i < raw.length; i++) {
+      const q = raw[i];
+      if (!Array.isArray(q) || q.length !== 2 || !fin(q[0]) || !fin(q[1])) throw new Error(what + " has a point that is not a finite [x, y] pair");
+      out.push([q[0], q[1]]);
+    }
+    return out;
+  }
+
+  // y on a polyline at a given x (linear interpolation on the first segment that spans x).
+  function curveAt(points, x) {
+    for (let i = 0; i + 1 < points.length; i++) {
+      const a = points[i];
+      const b = points[i + 1];
+      const lo = Math.min(a[0], b[0]);
+      const hi = Math.max(a[0], b[0]);
+      if (x >= lo && x <= hi) {
+        if (b[0] === a[0]) return a[1];
+        return a[1] + ((x - a[0]) / (b[0] - a[0])) * (b[1] - a[1]);
+      }
+    }
+    return null;
+  }
+
+  // Shoelace area of a simple polygon.
+  function polygonArea(poly) {
+    let s2 = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      s2 += a[0] * b[1] - b[0] * a[1];
+    }
+    return Math.abs(s2) / 2;
+  }
+
+  // Distance from (x, y) to a polyline, with each axis scaled by its range, so that 0.01 means
+  // "one percent of the plot" whatever the units.
+  function distanceToCurve(points, x, y, sx, sy) {
+    let best = Infinity;
+    for (let i = 0; i + 1 < points.length; i++) {
+      const ax = points[i][0] / sx;
+      const ay = points[i][1] / sy;
+      const bx = points[i + 1][0] / sx;
+      const by = points[i + 1][1] / sy;
+      const px = x / sx;
+      const py = y / sy;
+      const dx = bx - ax;
+      const dy = by - ay;
+      const len2 = dx * dx + dy * dy;
+      let t = len2 === 0 ? 0 : ((px - ax) * dx + (py - ay) * dy) / len2;
+      t = Math.max(0, Math.min(1, t));
+      const ex = ax + t * dx - px;
+      const ey = ay + t * dy - py;
+      best = Math.min(best, Math.sqrt(ex * ex + ey * ey));
+    }
+    return best;
+  }
+
+  function axis(raw, lo, hi, fallback) {
+    raw = raw && typeof raw === "object" ? raw : {};
+    let min = fin(raw.min) ? raw.min : lo;
+    let max = fin(raw.max) ? raw.max : hi;
+    if (!(max > min)) {
+      const pad = Math.abs(min) > 0 ? Math.abs(min) * 0.5 : 1;
+      min -= pad;
+      max += pad;
+    } else if (!fin(raw.min) || !fin(raw.max)) {
+      const pad = (max - min) * 0.06;
+      if (!fin(raw.min)) min -= pad;
+      if (!fin(raw.max)) max += pad;
+    }
+    return { label: typeof raw.label === "string" && raw.label ? raw.label.slice(0, 60) : fallback, min: min, max: max };
+  }
+
+  // Run a compiled scene and return it validated and normalised, together with what the
+  // geometry itself says: `derived.from_picture` (the answer read off the drawing through
+  // answer_from) and `derived.on` (how far each marked point is from each curve it names).
+  function evaluateScene(scene, params) {
+    const raw = scene(params);
+    if (!raw || typeof raw !== "object") throw new Error("scene must return an object");
+    if (!fin(raw.answer)) throw new Error("scene.answer is not a finite number: " + String(raw.answer));
+    if (!Array.isArray(raw.curves) || raw.curves.length < 1 || raw.curves.length > 8) throw new Error("scene needs 1 to 8 curves");
+    const ids = {};
+    const claim = function (id, what) {
+      if (typeof id !== "string" || !id || ids[id]) throw new Error(what + " needs a unique string id");
+      ids[id] = true;
+    };
+    const curves = raw.curves.map(function (c, i) {
+      claim(c && c.id, "curve " + i);
+      return {
+        id: c.id,
+        label: String(c.label === undefined ? c.id : c.label).slice(0, 60),
+        points: pairs(c.points, "curve " + c.id, 2, 600),
+        style: c.style === "dashed" ? "dashed" : "solid",
+        group: typeof c.group === "string" ? c.group.slice(0, 30) : null,
+      };
+    });
+    const byId = {};
+    curves.forEach(function (c) {
+      byId[c.id] = c;
+    });
+    const rawPoints = Array.isArray(raw.points) ? raw.points : [];
+    if (rawPoints.length > 12) throw new Error("scene has more than 12 marked points");
+    const points = rawPoints.map(function (q, i) {
+      claim(q && q.id, "point " + i);
+      if (!fin(q.x) || !fin(q.y)) throw new Error("point " + q.id + " is not finite");
+      const on = Array.isArray(q.on) ? q.on.slice(0, 4) : [];
+      on.forEach(function (cid) {
+        if (!byId[cid]) throw new Error("point " + q.id + " names a curve that does not exist: " + String(cid));
+      });
+      return { id: q.id, label: String(q.label === undefined ? q.id : q.label).slice(0, 60), x: q.x, y: q.y, on: on };
+    });
+    const rawRegions = Array.isArray(raw.regions) ? raw.regions : [];
+    if (rawRegions.length > 6) throw new Error("scene has more than 6 regions");
+    const regions = rawRegions.map(function (r, i) {
+      claim(r && r.id, "region " + i);
+      return { id: r.id, label: String(r.label === undefined ? r.id : r.label).slice(0, 60), polygon: pairs(r.polygon, "region " + r.id, 3, 600) };
+    });
+
+    let xlo = Infinity;
+    let xhi = -Infinity;
+    let ylo = Infinity;
+    let yhi = -Infinity;
+    const see = function (q) {
+      if (q[0] < xlo) xlo = q[0];
+      if (q[0] > xhi) xhi = q[0];
+      if (q[1] < ylo) ylo = q[1];
+      if (q[1] > yhi) yhi = q[1];
+    };
+    curves.forEach(function (c) {
+      c.points.forEach(see);
+    });
+    points.forEach(function (q) {
+      see([q.x, q.y]);
+    });
+    regions.forEach(function (r) {
+      r.polygon.forEach(see);
+    });
+    const x = axis(raw.x, xlo, xhi, "x");
+    const y = axis(raw.y, ylo, yhi, "y");
+    const sx = x.max - x.min;
+    const sy = y.max - y.min;
+
+    const af = raw.answer_from && typeof raw.answer_from === "object" ? raw.answer_from : null;
+    let fromPicture = null;
+    let answerFrom = null;
+    if (af && typeof af.point === "string") {
+      const q = points.filter(function (z) {
+        return z.id === af.point;
+      })[0];
+      if (!q) throw new Error("answer_from names a point that does not exist: " + af.point);
+      const coord = af.coord === "x" ? "x" : "y";
+      answerFrom = { point: af.point, coord: coord };
+      fromPicture = q[coord];
+    } else if (af && typeof af.region === "string") {
+      const r = regions.filter(function (z) {
+        return z.id === af.region;
+      })[0];
+      if (!r) throw new Error("answer_from names a region that does not exist: " + af.region);
+      answerFrom = { region: af.region };
+      fromPicture = polygonArea(r.polygon);
+    } else if (af && typeof af.curve === "string") {
+      if (!byId[af.curve] || !fin(af.at_x)) throw new Error("answer_from needs an existing curve and a finite at_x");
+      answerFrom = { curve: af.curve, at_x: af.at_x };
+      fromPicture = curveAt(byId[af.curve].points, af.at_x);
+      if (fromPicture === null) throw new Error("answer_from.at_x lies outside curve " + af.curve);
+    }
+
+    const on = [];
+    points.forEach(function (q) {
+      q.on.forEach(function (cid) {
+        on.push({ point: q.id, curve: cid, distance: distanceToCurve(byId[cid].points, q.x, q.y, sx, sy) });
+      });
+    });
+    return {
+      answer: raw.answer,
+      x: x,
+      y: y,
+      curves: curves,
+      points: points,
+      regions: regions,
+      answer_from: answerFrom,
+      derived: { from_picture: fromPicture, on: on },
+    };
+  }
+
   root.SimCore = {
+    compileScene: compileScene,
+    evaluateScene: evaluateScene,
+    curveAt: curveAt,
+    polygonArea: polygonArea,
     simKind: simKind,
     compileModel: compileModel,
     evaluateModel: evaluateModel,

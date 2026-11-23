@@ -96,12 +96,41 @@ async def run_sim(
 
 _MODEL_RE = re.compile(r"function\s+model\s*\(")
 _TRIAL_RE = re.compile(r"function\s+trial\s*\(")
+_SCENE_RE = re.compile(r"function\s+scene\s*\(")
 
 
 def sim_kind(code: str | None) -> str:
-    """"model" for the deterministic contract (defines model(), not trial()), else "trial"."""
+    """Which contract the code follows (the same rule as SimCore.simKind): "trial" if it defines
+    trial(); otherwise "scene" (a drawn picture) or "model" (one number); "trial" by default."""
     code = code or ""
-    return "model" if _MODEL_RE.search(code) and not _TRIAL_RE.search(code) else "trial"
+    if _TRIAL_RE.search(code):
+        return "trial"
+    if _SCENE_RE.search(code):
+        return "scene"
+    return "model" if _MODEL_RE.search(code) else "trial"
+
+
+@dataclass
+class SceneResult:
+    ok: bool
+    scene: dict | None = None
+    error: str | None = None
+
+
+async def run_scene(code: str, param_sets: list[dict], *, timeout: float = 30.0) -> list[SceneResult]:
+    """Evaluate a `scene(params)` at each parameter set; returns the validated, normalised scene."""
+    node = node_path()
+    if not node:
+        return [SceneResult(False, error="node is not installed; simulations cannot be verified") for _ in param_sets]
+    payload = {"mode": "scene", "code": code, "runs": [{"params": p, "timeoutMs": 5000} for p in param_sets]}
+    cmd = [node, "--max-old-space-size=256", *_permission_flags(), str(HERE / "node_runner.js")]
+    try:
+        out = await run_child(cmd, payload, timeout=timeout, mem_bytes=0)
+    except SandboxError as e:
+        return [SceneResult(False, error=str(e)) for _ in param_sets]
+    if not out.get("ok"):
+        return [SceneResult(False, error=out.get("error", "unknown error")) for _ in param_sets]
+    return [SceneResult(True, r.get("scene")) if r.get("ok") else SceneResult(False, error=r.get("error")) for r in out["results"]]
 
 
 @dataclass

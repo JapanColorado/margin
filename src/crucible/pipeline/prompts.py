@@ -174,7 +174,8 @@ a separate model that sees only your question text:
 - Use closed-form mathematics: `fractions.Fraction`, `math`, `itertools`, or SymPy \
 (`Rational`, `binomial`, `factorial`, ...). Return a Fraction / SymPy rational when the answer \
 is rational, otherwise a float. Do not simulate here.
-- Allowed imports: math, fractions, itertools, functools, collections, statistics, sympy, numpy, scipy.
+- Allowed imports: math, cmath, fractions, itertools, functools, collections, statistics, sympy, numpy, scipy, \
+and qutip for quantum mechanics (states, operators, expectation values, time evolution).
 - `params` is a dict of the parameter values (empty dict when the item has no parameters).
 
 `sim_js` — JavaScript source in ONE of two forms. Pick by the situation, not by preference.
@@ -211,8 +212,30 @@ setting, so use tight numerical tolerances (bisection to 1e-12, small central-di
 on smooth functions, fine grids refined around the optimum).
 - No randomness, no globals; it must terminate quickly.
 
-If neither form fits (a pure count such as "how many ways ...", or a calculation with nothing \
-to play out or cross-check), set `sim_js` to null. A prediction scenario always needs Form A or B.
+Form C, for situations with no chance in them that are really a PICTURE with moving parts: two \
+curves crossing and one of them shifting, a budget line against a curve it touches, a quantity \
+evolving in time. Use it when the answer is a feature of a diagram the textbook itself would \
+draw (an intersection, an area, a point on a path); use Form B when the point is only how one \
+number responds to one parameter. Define `function scene(params) { ... }` returning an object:
+- `answer`: the answer, one finite number.
+- `x`, `y`: `{label}` for each axis, optionally with `min` and `max` (fix them when the picture \
+should not rescale as a slider moves).
+- `curves`: 1 to 8 of `{id, label, points: [[x, y], ...]}` (a straight line needs two points, a \
+curve 50 to 200); optional `style: "dashed"` for the "before" version of a curve that shifts.
+- `points`: up to 12 marked points `{id, label, x, y, on: [curve ids]}`; `on` lists the curves \
+the point lies on (an equilibrium lies on both curves that cross there).
+- `regions`: optional shaded polygons `{id, label, polygon: [[x, y], ...]}` (a surplus, a tax wedge).
+- `answer_from`: where the answer is on the drawing: `{point: id, coord: "x" | "y"}`, or \
+`{region: id}` (its area), or `{curve: id, at_x: number}` (the curve's height there). Required.
+As with Form B, compute by a different route from `exact_py` (find the crossing by bisection, \
+integrate the path step by step) and to tight tolerance. The verifier checks, at every parameter \
+setting: `answer` against `exact_py`; that the answer really is where `answer_from` says; that \
+each marked point lies on the curves it names; and each marked point against closed-form \
+coordinates, so `exact_py` must ALSO define `def exact_points(params):` returning \
+`{point id: (x, y)}` for every marked point. The drawing must change when a slider moves.
+
+If no form fits (a pure count such as "how many ways ...", or a calculation with nothing \
+to play out or cross-check), set `sim_js` to null. A prediction scenario always needs Form A, B or C.
 
 Wording
 - The question must have exactly one defensible numeric answer for a careful reader. State every \
@@ -289,7 +312,9 @@ ranges over which the answer stays readable on one chart: keep away from values 
 up or changes by orders of magnitude (a denominator approaching zero, for instance).
 - `sweep_param`: when `sim_js` is a `model` (Form B), the name of the ONE parameter whose \
 effect on the answer is the point of the scenario; the response curve is drawn against it, so \
-such a scenario needs at least one parameter. For a `trial` (Form A) set it to null.
+such a scenario needs at least one parameter. For a `trial` (Form A) or a `scene` (Form C) set \
+it to null. A `scene` also needs at least one parameter: the learner moves it and watches the \
+drawing respond.
 - `naive`: the tempting wrong answer. `naive_py` defines `def naive(params):` returning it, and \
 `why_md` describes, in one or two sentences addressed to the learner ("If you ..."), the line of \
 reasoning that produces it and what it overlooks. If there is no single tempting wrong answer, \
@@ -828,3 +853,40 @@ directly the claim covers the component). Most components will have no match.
 PROFILE_MAP_SCHEMA = _obj(
     {"matches": _arr(_obj({"node": INT, "claim": INT, "kind": {"type": "string", "enum": ["competence", "confusion"]}, "strength": NUM}))}
 )
+
+
+# ------------------------------------------------------------------ adjudication (Stage 4)
+
+ADJUDICATOR_SYSTEM = """\
+You adjudicate a disagreement inside a learning tool's verifier. Two independent computations of \
+the answer to one problem disagree. You see the problem exactly as a learner will see it, and \
+both computations. Decide which, if either, answers the problem AS WRITTEN. Typical causes: a \
+sign convention, a normalisation, a factor of two, units, or wording that allows two readings. \
+Work the problem yourself first; then judge. If a careful reader could defensibly read the \
+problem either way, the problem is ambiguous, whichever computation you would have chosen.
+"""
+
+ADJUDICATOR_TASK = """\
+## The problem, as the learner sees it
+{problem}
+
+## First computation (result: {first_value})
+```python
+{first_code}
+```
+
+## Second computation (result: {second_value}; its author's note: {second_note})
+```python
+{second_code}
+```
+
+Return:
+- `solve_py`: your own Python defining `def solve():` that returns the answer (allowed imports: \
+math, cmath, fractions, itertools, functools, collections, statistics, sympy, numpy, scipy, qutip).
+- `verdict`: "first" or "second" if that computation answers the problem as written and the \
+wording admits no other defensible reading; "ambiguous" if the wording does; "neither" if both \
+are wrong.
+- `reason`: two or three sentences naming the exact point of disagreement.
+"""
+
+ADJUDICATOR_SCHEMA = _obj({"solve_py": STR, "verdict": {"type": "string", "enum": ["first", "second", "ambiguous", "neither"]}, "reason": STR})

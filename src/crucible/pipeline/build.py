@@ -271,6 +271,14 @@ class Builder:
                 if sp
                 else ""
             )
+        elif facts.get("sim_kind") == "scene":
+            sc = facts.get("scene") or {}
+            saw = (
+                f"What the learner saw: a diagram ({sc.get('y_label')} against {sc.get('x_label')}) with the curves {', '.join(sc.get('curves') or [])}"
+                + (f" and the marked points {', '.join(sc.get('points') or [])}" if sc.get("points") else "")
+                + (f", shaded: {', '.join(sc.get('regions') or [])}" if sc.get("regions") else "")
+                + ". It redraws as they move the sliders. Refer to these by the names shown.\n"
+            )
         else:
             saw = "What the learner saw: a simulation of many random trials whose running average settled on the verified answer.\n"
         base = dict(
@@ -325,12 +333,23 @@ class Builder:
                 batch.append(variants[i])
                 where.append(("var", i))
         solved = await verify.blind_solve(self.llm, batch, job_id=self.job_id)
+        disputes = []
         for (kind, i), s in zip(where, solved):
             if kind == "pred":
-                verify.judge_solver(pred, pred_facts.get("exact"), s, pred_rep, solver_model)
+                if not verify.judge_solver(pred, pred_facts.get("exact"), s, pred_rep, solver_model):
+                    disputes.append((pred, pred_facts.get("exact"), s, pred_rep))
             else:
                 rep, facts = var_res[i]
-                verify.judge_solver(variants[i], facts.get("exact"), s, rep, solver_model)
+                if not verify.judge_solver(variants[i], facts.get("exact"), s, rep, solver_model):
+                    disputes.append((variants[i], facts.get("exact"), s, rep))
+        # Author against solver: on drawn scenes and quantum items (or everywhere, by config) a
+        # third model adjudicates instead of the item being dropped outright.
+        for item, exact, s, rep in disputes:
+            if self.s.adjudicate == "all" or (self.s.adjudicate == "rich" and verify.is_rich(item)):
+                try:
+                    await verify.adjudicate(self.llm, item, exact, s, rep, self.s.models["adjudicator"], job_id=self.job_id)
+                except Exception as e:  # adjudication is a rescue attempt; its failure leaves the rejection standing
+                    self.ctx.log(f"adjudication failed ({type(e).__name__}: {e})")
 
         naive = None
         if pred_rep.ok:
@@ -375,6 +394,7 @@ class Builder:
             "sweep_param": facts.get("sweep_param"),
             "sim_range": facts.get("sim_range"),
             "has_labels": facts.get("has_labels", False),
+            "scene": facts.get("scene"),
         }
         ver = pred_rep.as_json()
         ver["repaired"] = repaired
