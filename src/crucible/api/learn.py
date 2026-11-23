@@ -178,13 +178,21 @@ def active_prepare_job(d, book_id: int) -> int | None:
 def maybe_prepare(request: Request, d, book_id: int, force: bool = False) -> int | None:
     """Start the background job that writes upcoming material, if any is needed and today's
     budget for it is not spent. Returns the job id (also when one is already running)."""
-    running = active_prepare_job(d, book_id)
-    if running:
-        return running
     s = get_settings()
+    within_budget = force or prepare_spend_today(d) < s.prepare_max_usd_per_day
+    row = d.one("SELECT id, status, resume_at FROM jobs WHERE book_id = ? AND kind = 'prepare' AND status IN ('queued', 'running', 'paused') ORDER BY id DESC LIMIT 1", [book_id])
+    if row is not None:
+        # A job that stopped at yesterday's budget, or was left queued by a restart, is picked up
+        # again rather than left to block every later one.
+        runner = request.app.state.runner
+        stopped_at_budget = row["status"] == "paused" and row["resume_at"] is None
+        orphaned = row["status"] == "queued" and not runner.is_tracked(row["id"])
+        if (stopped_at_budget or orphaned) and within_budget and (force or s.prepare_auto):
+            runner.start(row["id"])
+        return row["id"]
     if not force and not s.prepare_auto:
         return None
-    if not force and prepare_spend_today(d) >= s.prepare_max_usd_per_day:
+    if not within_budget:
         return None
     from ..learner import stock
 

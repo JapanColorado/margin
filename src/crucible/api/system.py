@@ -51,6 +51,31 @@ def health_checks() -> list[dict]:
         checks.append({"name": "pdf", "ok": True, "detail": f"PyMuPDF {pymupdf.__version__}"})
     except Exception as e:  # pragma: no cover
         checks.append({"name": "pdf", "ok": False, "detail": str(e)})
+
+    try:
+        import fsrs  # noqa: F401
+        from importlib.metadata import version
+
+        checks.append({"name": "memory model", "ok": True, "detail": f"fsrs {version('fsrs')} (default parameters, target retention {s.target_retention:.0%})"})
+    except Exception as e:  # pragma: no cover
+        checks.append({"name": "memory model", "ok": False, "detail": str(e)})
+    db = get_db()
+    n_dev = db.val("SELECT COUNT(*) FROM push_subscriptions", default=0)
+    checks.append(
+        {
+            "name": "prepare",
+            "ok": True,
+            "detail": (f"automatic after sessions, up to ${s.prepare_max_usd_per_day:.2f} a day (list-price equivalent)" if s.prepare_auto else "manual only (`crucible prepare`, or the Prepare button)"),
+        }
+    )
+    checks.append({"name": "push", "ok": True, "detail": f"{n_dev} device(s) subscribed" + ("" if n_dev else "; subscribe from the installed app on your phone (needs HTTPS, e.g. `tailscale serve`)")})
+    checks.append(
+        {
+            "name": "access token",
+            "ok": True,
+            "detail": "set: every API call needs it" if s.server_token else "not set: fine on 127.0.0.1; set [server] token before serving beyond this machine",
+        }
+    )
     return checks
 
 
