@@ -17,6 +17,7 @@ from ..pipeline import prompts
 from ..util import now_iso
 from . import epub as epub_mod
 from . import pdf as pdf_mod
+from . import pdf_repair
 from .pdf import ChapterSpan
 
 
@@ -47,7 +48,14 @@ def add_book(path: str | Path, db: DB | None = None, settings: Settings | None =
     if not dest.exists():
         shutil.copyfile(src, dest)
 
+    notes: list[str] = []
     if fmt == "pdf":
+        n_fixed = pdf_repair.unclip(dest)
+        if n_fixed:
+            notes.append(
+                f"This PDF's pages were magnified and clipped (the right edge and bottom of each page were cut off); "
+                f"restored the hidden content on {n_fixed} pages of the library copy."
+            )
         info = pdf_mod.pdf_info(dest)
         with pdf_mod.open_pdf(dest) as doc:
             spans = pdf_mod.chapters_from_toc(info.toc, info.n_pages, doc)
@@ -74,6 +82,8 @@ def add_book(path: str | Path, db: DB | None = None, settings: Settings | None =
             [(book_id, *row) for row in page_rows],
         )
         _insert_chapters(con, book_id, spans)
+    if notes:
+        db.kv_set(f"book_notes:{book_id}", notes)
     return book_id, len(spans) == 0
 
 

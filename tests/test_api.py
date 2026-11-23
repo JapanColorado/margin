@@ -57,6 +57,7 @@ def test_study_flow_enforces_attempt_before_answer(built):
     sc = client.get(f"/api/concepts/{node}/scenario").json()
     item = sc["item_id"]
     assert "{{n}}" in sc["setup_md"] and sc["params"][0]["name"] == "n" and "function trial" in sc["sim"]["js"]
+    assert sc["sim"]["kind"] == "trial" and sc["sim"]["outcome"] == "bernoulli" and sc["sim"]["sweep_param"] is None
     assert "exact" not in sc and "explanation_md" not in sc and "exact_py" not in json.dumps(sc)
 
     # Nothing is revealed before a prediction is committed.

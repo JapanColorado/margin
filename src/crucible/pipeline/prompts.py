@@ -177,9 +177,12 @@ is rational, otherwise a float. Do not simulate here.
 - Allowed imports: math, fractions, itertools, functools, collections, statistics, sympy, numpy, scipy.
 - `params` is a dict of the parameter values (empty dict when the item has no parameters).
 
-`sim_js` — JavaScript source defining `function trial(params, rng) { ... }` that plays out ONE \
-random trial of the situation, literally, the way you would act it out with physical dice, \
-cards or people. It must NOT use the formula from `exact_py`; its value is that it is independent.
+`sim_js` — JavaScript source in ONE of two forms. Pick by the situation, not by preference.
+
+Form A, for situations with chance in them (dice, draws, arrivals, tests, anything random): \
+define `function trial(params, rng) { ... }` that plays out ONE random trial of the situation, \
+literally, the way you would act it out with physical dice, cards or people. It must NOT use \
+the formula from `exact_py`; its value is that it is independent.
 - Return `true`/`false` (or 1/0) for "the event happened", or a number for a numeric outcome. \
 The verifier averages many trials: the mean of 0/1 outcomes estimates a probability, the mean of \
 numbers estimates an expected value. With `"estimand": "variance"` it takes the variance instead.
@@ -194,8 +197,22 @@ prediction scenarios.
 `rng.uniform(lo, hi)`; `rng.normal(mu, sigma)`; `rng.exponential(rate)`; `rng.binomial(n, p)`; \
 `rng.geometric(p)`; `rng.poisson(lambda)`. No Math.random, no globals, no state kept between trials.
 - A trial must always terminate, quickly (it runs hundreds of thousands of times).
-- If the answer is not the long-run average of anything random (a pure count such as "how many \
-ways ...", or a deterministic calculation), set `sim_js` to null.
+
+Form B, for situations with no chance in them (a market, a budget, a cost curve, a growth path): \
+define `function model(params) { ... }` that returns the answer as ONE finite number. The \
+learner sees this as a response curve: the model is evaluated across the range of one parameter.
+- Compute the answer by a DIFFERENT ROUTE from `exact_py`. Where `exact_py` uses the solved \
+closed form, `model` works it out the long way from the situation itself: find an equilibrium \
+by bisection on excess demand instead of the solved formula; get a slope or an elasticity from a \
+central finite difference; add up an area numerically; search for an optimum. Two transcriptions \
+of the same formula check nothing.
+- The verifier requires `model` and `exact_py` to agree to within 0.01% at every parameter \
+setting, so use tight numerical tolerances (bisection to 1e-12, small central-difference steps \
+on smooth functions, fine grids refined around the optimum).
+- No randomness, no globals; it must terminate quickly.
+
+If neither form fits (a pure count such as "how many ways ...", or a calculation with nothing \
+to play out or cross-check), set `sim_js` to null. A prediction scenario always needs Form A or B.
 
 Wording
 - The question must have exactly one defensible numeric answer for a careful reader. State every \
@@ -256,13 +273,17 @@ The learner sees a situation, commits to a numeric prediction and a confidence B
 instruction, then watches a simulation settle on the truth. Design it so that:
 - it is answerable in principle from earlier knowledge plus thought, but the intuitive answer of \
 someone who lacks this component is wrong, and the gap is large enough to notice;
-- the surface is concrete and plain (dice, cards, urns, tests, queues, everyday choices), \
-and it does not name the component or the rule;
+- the surface is concrete and plain, in the kind of setting this chapter itself uses (for a \
+probability chapter: dice, cards, urns, tests; for an economics chapter: one specific market, a \
+household's budget, a firm's costs), and it does not name the component or the rule;
 - it has 0 to 3 `params`, each a slider the learner can move afterwards to see how the answer \
 responds. Every combination of values inside the ranges must be a valid situation for which both \
 `exact_py` and `sim_js` work. Refer to a parameter in `setup_md` / `question_md` as `{{{{name}}}}` \
 (double braces); it is replaced by the current value. Do not write any number that depends on a \
 parameter as a literal.
+- `sweep_param`: when `sim_js` is a `model` (Form B), the name of the ONE parameter whose \
+effect on the answer is the point of the scenario; the response curve is drawn against it, so \
+such a scenario needs at least one parameter. For a `trial` (Form A) set it to null.
 - `naive`: the tempting wrong answer. `naive_py` defines `def naive(params):` returning it, and \
 `why_md` describes, in one or two sentences addressed to the learner ("If you ..."), the line of \
 reasoning that produces it and what it overlooks. If there is no single tempting wrong answer, \
@@ -289,6 +310,7 @@ CONCEPT_SCHEMA = _obj(
                 "estimand": {"type": "string", "enum": ["mean", "variance"]},
                 "exact_py": STR,
                 "sim_js": STR,
+                "sweep_param": NSTR,
                 "naive": {"anyOf": [_obj({"naive_py": STR, "why_md": STR}), {"type": "null"}]},
             }
         ),
@@ -309,9 +331,9 @@ Scenario (at its default parameter values)
 {scenario}
 
 Verified answer: {exact}
-{naive}
+{naive}{shown}
 Produce:
-- `explanation_md`: at most 300 words. Explain why the simulation came out as it did, using this \
+- `explanation_md`: at most 300 words. Explain why the result came out as it did, using this \
 scenario as the running example, then state the component the way the textbook states it (its \
 rule, its notation). Write for a learner who just got this wrong. No preamble, no praise.
 - `worked_example_md`: the scenario's answer derived step by step at the default values, ending \

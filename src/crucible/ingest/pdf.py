@@ -40,6 +40,12 @@ class PdfInfo:
     toc: list[TocEntry]
 
 
+def _tidy(title: str | None) -> str:
+    """Bookmark titles often carry control characters and runs of padding."""
+    t = re.sub(r"[\x00-\x1f\u00ad\u200b-\u200f\u2028-\u202f\ufeff]", " ", title or "")
+    return re.sub(r"\s+", " ", t).strip()
+
+
 def open_pdf(path: str | Path) -> pymupdf.Document:
     return pymupdf.open(str(path))
 
@@ -47,7 +53,7 @@ def open_pdf(path: str | Path) -> pymupdf.Document:
 def pdf_info(path: str | Path) -> PdfInfo:
     with open_pdf(path) as doc:
         meta = doc.metadata or {}
-        toc = [TocEntry(lv, (t or "").strip(), max(1, min(p, doc.page_count))) for lv, t, p in doc.get_toc() if p > 0]
+        toc = [TocEntry(lv, _tidy(t), max(1, min(p, doc.page_count))) for lv, t, p in doc.get_toc() if p > 0]
         title = (meta.get("title") or "").strip() or Path(path).stem.replace("_", " ")
         return PdfInfo(title=title, author=(meta.get("author") or "").strip() or None, n_pages=doc.page_count, toc=toc)
 
@@ -106,15 +112,29 @@ def render_page_png(path: str | Path, page_no: int, zoom: float = 1.6) -> bytes:
 _PART = re.compile(r"^\s*(part|section|unit|book)\b", re.I)
 _NUM_TITLE = re.compile(r"^\s*(?:chapter\s+)?(\d{1,3})[\s.:\-–—]+\S", re.I)
 _FRONT_BACK = re.compile(
-    r"^\s*(contents|table of contents|preface|foreword|acknowledge?ments?|index|bibliography|references|"
-    r"copyright|dedication|about the author|glossary|list of (figures|tables)|notation|title page|cover|"
-    r"half title|colophon|solutions?\b.*|answers?\b.*)\s*$",
+    r"^\s*(the\s+)?(front\s+|back\s+)?(cover|half[\s-]*title|title|copyright|(brief\s+|table\s+of\s+|detailed\s+)?contents|preface|foreword|"
+    r"acknowledge?ments?|dedication|about\s+the\s+authors?|index|bibliography|references|glossary|definitions|credits|colophon|"
+    r"notation|list\s+of\s+(figures|tables)|answers?\b.*|solutions?\b.*|sources?\s+for\b.*)(\s+page)?\s*$",
     re.I,
 )
 
 
 def is_front_or_back_matter(title: str) -> bool:
     return bool(_FRONT_BACK.match(title or ""))
+
+
+def drop_dangling(toc: list[TocEntry]) -> list[TocEntry]:
+    """Bookmarks must move forward through the book. An excerpt keeps the bookmarks of the
+    chapters that were cut, all pointing at page 1; an entry that jumps back to the very start
+    after later entries have moved on is such a leftover and is dropped."""
+    out: list[TocEntry] = []
+    high = 0
+    for e in toc:
+        if e.page < high and e.page <= 2:
+            continue
+        high = max(high, e.page)
+        out.append(e)
+    return out
 
 
 def _chapter_level(toc: list[TocEntry], n_pages: int) -> int:
@@ -137,6 +157,7 @@ def _chapter_level(toc: list[TocEntry], n_pages: int) -> int:
 def chapters_from_toc(toc: list[TocEntry], n_pages: int, doc: pymupdf.Document | None = None) -> list[ChapterSpan]:
     """Turn PDF bookmarks into chapter spans. Units are the bookmark entries at the chapter
     level, plus shallower entries that have no children (a Preface beside Part I/II/III)."""
+    toc = drop_dangling(toc)
     if not toc:
         return []
     lv = _chapter_level(toc, n_pages)

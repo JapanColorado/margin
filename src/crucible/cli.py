@@ -105,6 +105,8 @@ def add(
             typer.echo("This book has already been processed; its chapters can no longer be re-detected.")
             raise typer.Exit(1)
         needs_structure = True
+    for note in db.kv_get(f"book_notes:{book_id}", []):
+        typer.echo(f"note: {note}")
     if needs_structure:
         typer.echo("Asking a model to locate the chapters ...")
         _run_job(create_job(db, "structure", book_id))

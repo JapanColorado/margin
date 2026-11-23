@@ -262,9 +262,20 @@ class Builder:
         exact = facts["exact"]
         shown = f"{facts['exact_text']} (= {exact:.6g})" if facts.get("exact_text") and facts["exact_text"] != f"{exact:.6g}" else f"{exact:.6g}"
         naive_txt = f"The tempting wrong answer is {naive['value']:.6g}: {naive['why_md']}\n" if naive else ""
+        if facts.get("sim_kind") == "model":
+            sp = next((x for x in pred.get("params") or [] if x["name"] == facts.get("sweep_param")), None)
+            saw = (
+                f"What the learner saw: a response curve of the answer as \"{sp['label']}\" runs from {verify.fmt_value(sp['min'])} "
+                f"to {verify.fmt_value(sp['max'])}; over that range the answer goes from {facts['sim_range'][0]:.6g} to {facts['sim_range'][1]:.6g} "
+                "(lowest to highest value). They can move the sliders afterwards.\n"
+                if sp
+                else ""
+            )
+        else:
+            saw = "What the learner saw: a simulation of many random trials whose running average settled on the verified answer.\n"
         base = dict(
             name=node["name"], kind=node["kind"], description=node["description"],
-            scenario=verify.solver_view({**pred, "kind": "numeric"}), exact=shown, naive=naive_txt,
+            scenario=verify.solver_view({**pred, "kind": "numeric"}), exact=shown, naive=naive_txt, shown=saw,
         )
         feedback = ""
         out, cites, problem = None, [], "no attempt"
@@ -360,6 +371,8 @@ class Builder:
             "citations": (instruction or {}).get("citations") or [],
             "exact_text": facts.get("exact_text"),
             "outcome": facts.get("outcome", "numeric"),
+            "sim_kind": facts.get("sim_kind", "trial"),
+            "sweep_param": facts.get("sweep_param"),
             "sim_range": facts.get("sim_range"),
             "has_labels": facts.get("has_labels", False),
         }

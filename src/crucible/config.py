@@ -136,6 +136,11 @@ def load_settings(home: Path | None = None) -> Settings:
         s.concurrency = int(os.environ["CRUCIBLE_CONCURRENCY"])
     if os.environ.get("CRUCIBLE_MAX_JOB_USD"):
         s.max_job_usd = float(os.environ["CRUCIBLE_MAX_JOB_USD"])
+    for role in list(s.models):  # e.g. CRUCIBLE_EFFORT_SMITH=medium, CRUCIBLE_MODEL_SOLVER=claude-haiku-5-5
+        if os.environ.get(f"CRUCIBLE_MODEL_{role.upper()}"):
+            s.models[role] = os.environ[f"CRUCIBLE_MODEL_{role.upper()}"]
+        if os.environ.get(f"CRUCIBLE_EFFORT_{role.upper()}"):
+            s.effort[role] = os.environ[f"CRUCIBLE_EFFORT_{role.upper()}"]
     if s.auth_mode not in ("subscription", "api_key"):
         raise ValueError(f"auth.mode must be 'subscription' or 'api_key', got {s.auth_mode!r}")
     if s.transcribe not in ("auto", "all", "none"):

@@ -54,7 +54,16 @@ interface ScenarioView extends ItemView {     // a Predict-then-Run prediction i
   // substitutes the CURRENT value of that parameter (defaults first, live values once the
   // sliders unlock). Integers print plainly, other values with at most 4 decimals.
   params: Param[];
-  sim: { js: string; estimand: "mean" | "variance"; outcome: "bernoulli" | "numeric"; };
+  sim: {
+    js: string;
+    // "trial": js defines trial(params, rng), one random trial; the harness averages many.
+    // "model": js defines model(params), a deterministic model returning one number; the
+    //          harness sweeps `sweep_param` across its slider range to draw a response curve.
+    kind: "trial" | "model";
+    estimand: "mean" | "variance";                       // trial only
+    outcome: "bernoulli" | "numeric" | "deterministic"; // "deterministic" iff kind is "model"
+    sweep_param: string | null;                          // model only: the Param.name to sweep
+  };
   tolerance: { abs: number; rel: number };
 }
 ```
@@ -222,7 +231,7 @@ interface AuditItem {
   answer: AnswerSpec | null; options_md: string[] | null;
   exact: number | null; correct_index: number | null;
   params: Param[]; exact_py: string | null; sim_js: string | null;
-  sim: { estimand: "mean" | "variance"; outcome: "bernoulli" | "numeric" };
+  sim: { kind: "trial" | "model"; estimand: "mean" | "variance"; outcome: "bernoulli" | "numeric" | "deterministic"; sweep_param: string | null };
   explanation_md: string | null; worked_example_md: string | null; solution_md: string | null;
   citations: Citation[];
   verification: { checks: {name: string; ok: boolean; detail: string}[] };

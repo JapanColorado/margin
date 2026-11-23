@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass, field
@@ -86,3 +87,36 @@ async def run_sim(
         else:
             res.append(SimResult(False, error=r.get("error")))
     return res
+
+
+_MODEL_RE = re.compile(r"function\s+model\s*\(")
+_TRIAL_RE = re.compile(r"function\s+trial\s*\(")
+
+
+def sim_kind(code: str | None) -> str:
+    """"model" for the deterministic contract (defines model(), not trial()), else "trial"."""
+    code = code or ""
+    return "model" if _MODEL_RE.search(code) and not _TRIAL_RE.search(code) else "trial"
+
+
+@dataclass
+class ModelResult:
+    ok: bool
+    value: float | None = None
+    error: str | None = None
+
+
+async def run_model(code: str, param_sets: list[dict], *, timeout: float = 30.0) -> list[ModelResult]:
+    """Evaluate a deterministic `model(params)` at each parameter set."""
+    node = node_path()
+    if not node:
+        return [ModelResult(False, error="node is not installed; simulations cannot be verified") for _ in param_sets]
+    payload = {"mode": "model", "code": code, "runs": [{"params": p, "timeoutMs": 5000} for p in param_sets]}
+    cmd = [node, "--max-old-space-size=256", *_permission_flags(), str(HERE / "node_runner.js")]
+    try:
+        out = await run_child(cmd, payload, timeout=timeout, mem_bytes=0)
+    except SandboxError as e:
+        return [ModelResult(False, error=str(e)) for _ in param_sets]
+    if not out.get("ok"):
+        return [ModelResult(False, error=out.get("error", "unknown error")) for _ in param_sets]
+    return [ModelResult(True, r.get("value")) if r.get("ok") else ModelResult(False, error=r.get("error")) for r in out["results"]]

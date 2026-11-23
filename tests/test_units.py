@@ -302,3 +302,146 @@ async def test_verifier_rejects_text_with_escape_debris():
     item["solution_md"] = "Count them.\\n\\nThen divide: $$\\\\frac{2}{6}$$"
     rep, _ = await verify.verify_numeric_local(item, need_sim=True)
     assert not rep.ok and "text" in rep.failures()
+
+
+# ---------------------------------------------------------------- deterministic "model" simulations
+
+
+def _market(model_js, exact_py=None, sweep="b", with_params=True):
+    """Buyers' price rise from a per-unit tax t on sellers, with demand Q = 100 - b p and supply Q = 10 + 3 p."""
+    return {
+        "kind": "numeric", "setup_md": "Demand is $Q = 100 - {{b}}p$, supply is $Q = 10 + 3p$, and sellers pay a tax of {{t}} per unit.",
+        "question_md": "By how much does the price buyers pay rise?", "answer": {"kind": "number", "unit": "dollars", "integer": False},
+        "params": [
+            {"name": "b", "label": "Demand slope", "min": 1, "max": 9, "step": 1, "default": 2, "integer": True},
+            {"name": "t", "label": "Tax per unit", "min": 1, "max": 5, "step": 1, "default": 2, "integer": True},
+        ] if with_params else [],
+        "estimand": "mean", "sweep_param": sweep,
+        "exact_py": exact_py or "from fractions import Fraction\ndef exact(p):\n    return Fraction(3 * p['t'], p['b'] + 3)\n",
+        "sim_js": model_js,
+    }
+
+
+BISECTION = """
+function model(p) {
+  // Equilibrium by bisection on excess demand, with and without the tax; no solved formula.
+  function price(tax) {
+    let lo = 0, hi = 200;
+    for (let i = 0; i < 200; i++) {
+      const mid = (lo + hi) / 2;
+      const excess = (100 - p.b * mid) - (10 + 3 * (mid - tax));
+      if (excess > 0) lo = mid; else hi = mid;
+    }
+    return (lo + hi) / 2;
+  }
+  return price(p.t) - price(0);
+}
+"""
+
+
+async def test_verifier_accepts_a_deterministic_model_and_checks_it_along_the_sweep():
+    from crucible.sandbox.jsrunner import sim_kind
+
+    assert sim_kind(BISECTION) == "model" and sim_kind("function trial(p, rng) { return 1; }") == "trial" and sim_kind(None) == "trial"
+    rep, facts = await verify.verify_numeric_local(_market(BISECTION), need_sim=True)
+    assert rep.ok, rep.failures()
+    assert facts["sim_kind"] == "model" and facts["outcome"] == "deterministic" and facts["sweep_param"] == "b"
+    assert facts["exact"] == pytest.approx(6 / 5)
+    assert "along `b`" in rep.checks[-1]["detail"]
+
+    # An unknown sweep parameter falls back to the first one rather than failing the item.
+    rep, facts = await verify.verify_numeric_local(_market(BISECTION, sweep="nope"), need_sim=True)
+    assert rep.ok and facts["sweep_param"] == "b"
+
+
+async def test_verifier_rejects_a_model_that_disagrees_or_cannot_be_swept():
+    # Right at the defaults (b = 2, t = 2: 6/5) but wrong elsewhere: caught along the sweep.
+    fragile = _market("function model(p) { return 1.2; }")
+    rep, _ = await verify.verify_numeric_local(fragile, need_sim=True)
+    assert not rep.ok and "model and exact disagree" in rep.failures()
+
+    wrong_formula = _market(BISECTION, exact_py="def exact(p):\n    return p['b'] * p['t'] / (p['b'] + 3)\n")  # the sellers' share, not the buyers'
+    assert not (await verify.verify_numeric_local(wrong_formula, need_sim=True))[0].ok
+
+    crashes = _market("function model(p) { if (p.b > 6) throw new Error('no equilibrium'); return 3 * p.t / (p.b + 3); }")
+    rep, _ = await verify.verify_numeric_local(crashes, need_sim=True)
+    assert not rep.ok and "model() failed" in rep.failures()
+
+    # A prediction scenario with a model needs a slider to draw the curve against ...
+    fixed = _market("function model(p) { return 1.2; }", exact_py="def exact(p):\n    return 1.2\n", with_params=False)
+    fixed["setup_md"] = "Demand is $Q = 100 - 2p$, supply is $Q = 10 + 3p$, and sellers pay a tax of 2 per unit."
+    rep, _ = await verify.verify_numeric_local(fixed, need_sim=True)
+    assert not rep.ok and "needs at least one parameter" in rep.failures()
+    # ... but as a plain practice problem a parameter-free model is a fine cross-check.
+    assert (await verify.verify_numeric_local(fixed, need_sim=False))[0].ok
+
+
+def test_api_reports_simulation_kind_from_the_code():
+    from crucible.api.common import sim_meta
+
+    model_item = _market(BISECTION)
+    assert sim_meta(model_item) == {"kind": "model", "estimand": "mean", "outcome": "deterministic", "sweep_param": "b"}
+    assert sim_meta({**model_item, "sweep_param": None})["sweep_param"] == "b"  # falls back to the first slider
+    trial_item = {"sim_js": "function trial(p, rng) { return rng() < 0.5; }", "answer": {"kind": "probability"}, "params": []}
+    assert sim_meta(trial_item) == {"kind": "trial", "estimand": "mean", "outcome": "bernoulli", "sweep_param": None}
+
+
+# ---------------------------------------------------------------- excerpts and clipped PDFs
+
+
+def test_dangling_bookmarks_of_cut_chapters_are_ignored():
+    toc = [TocEntry(1, "Cover", 1), TocEntry(1, "Half-Title Page", 2), TocEntry(1, "Brief Contents", 6), TocEntry(1, "Preface", 15)]
+    toc += [TocEntry(1, f"Chapter {i} Topic {i}", 26 + 40 * (i - 1)) for i in range(1, 5)]
+    toc += [TocEntry(2, "A section", 30)]
+    toc += [TocEntry(1, f"Chapter {i} Cut {i}", 1) for i in range(5, 9)] + [TocEntry(1, "Index", 1)]  # not in this file
+    spans = chapters_from_toc(toc, 200)
+    numbered = [(s.number, s.title, s.page_start, s.page_end) for s in spans if s.number]
+    assert numbered == [(1, "Topic 1", 26, 65), (2, "Topic 2", 66, 105), (3, "Topic 3", 106, 145), (4, "Topic 4", 146, 200)]
+    assert not any("Cut" in s.title for s in spans)
+    for title in ("Cover", "Half-Title Page", "Title Page", "Copyright Page", "Brief Contents", "Contents", "Answers to Selected Exercises", "Sources for Applications and Challenges", "Definitions", "Credits"):
+        assert is_front_or_back_matter(title), title
+    for title in ("Supply and Demand", "Title Insurance Markets", "Indexing and Inflation", "Calculus Appendix"):
+        assert not is_front_or_back_matter(title), title
+
+
+def test_magnified_and_clipped_pdf_is_restored(tmp_path):
+    import pymupdf
+
+    from crucible.ingest import pdf_repair
+
+    def make(path, clipped):
+        doc = pymupdf.open()
+        for n in range(8):
+            page = doc.new_page(width=300, height=300)
+            page.insert_text((20, 150), f"Page {n} begins here and its line continues far to the right EDGEWORD{n}", fontsize=7)
+            page.insert_text((20, 285), f"bottom line LASTLINE{n}", fontsize=7)
+            if clipped:
+                # Two zoom layers, each a clip to the old page box plus a scale-up; the outer one
+                # in a content stream of its own, the way the e-book export writes them.
+                page.clean_contents()  # merge the page's content into one stream
+                inner = page.get_contents()[0]
+                doc.update_stream(inner, b"q 0 0 300 300 re W* n 1.15 0 0 1.15 0 -30 cm " + doc.xref_stream(inner) + b" Q")
+                outer = doc.get_new_xref()
+                doc.update_object(outer, "<<>>")
+                doc.update_stream(outer, b"q 0 0 300 300 re W* n 1.1 0 0 1.1 0 -20 cm ")
+                doc.xref_set_key(page.xref, "Contents", f"[{outer} 0 R {inner} 0 R]")
+        doc.save(str(path))
+        doc.close()
+        return path
+
+    def text(path):
+        with pymupdf.open(str(path)) as d:
+            return "\n".join(p.get_text() for p in d)
+
+    healthy = make(tmp_path / "healthy.pdf", clipped=False)
+    assert not pdf_repair.needs_unclip(healthy) and pdf_repair.unclip(healthy) == 0
+    assert "EDGEWORD3" in text(healthy)
+
+    clipped = make(tmp_path / "clipped.pdf", clipped=True)
+    before = text(clipped)
+    assert "EDGEWORD3" not in before and "LASTLINE3" not in before  # cut off, as in the real file
+    assert pdf_repair.needs_unclip(clipped)
+    assert pdf_repair.unclip(clipped) == 8
+    after = text(clipped)
+    assert all(f"EDGEWORD{n}" in after and f"LASTLINE{n}" in after for n in range(8))
+    assert pdf_repair.unclip(clipped) == 0  # idempotent

@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from ..util import jload, now_iso, wilson
-from .common import answer_spec, citation_views, db, grade_lenient, item_view, need, node_citations, option_order, sealed_test_view
+from .common import answer_spec, citation_views, db, grade_lenient, item_view, need, node_citations, option_order, sealed_test_view, sim_meta
 
 router = APIRouter(prefix="/api")
 
@@ -212,7 +212,7 @@ def _audit_item(d, row) -> dict:
         "params": p.get("params") or [],
         "exact_py": p.get("exact_py"),
         "sim_js": p.get("sim_js"),
-        "sim": {"estimand": p.get("estimand") or "mean", "outcome": p.get("outcome") or ("bernoulli" if (p.get("answer") or {}).get("kind") == "probability" else "numeric")},
+        "sim": sim_meta(p),
         "explanation_md": p.get("explanation_md"),
         "worked_example_md": p.get("worked_example_md"),
         "solution_md": p.get("solution_md"),

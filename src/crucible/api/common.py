@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from ..db import DB, get_db
 from ..diagnostic.model import state_of
 from ..grading import is_correct, prediction_tolerance
+from ..sandbox.jsrunner import sim_kind
 from ..util import NumberParseError, jload, parse_number
 
 
@@ -72,11 +73,23 @@ def scenario_view(row) -> dict:
     v.update(
         {
             "params": p.get("params") or [],
-            "sim": {"js": p.get("sim_js") or "", "estimand": p.get("estimand") or "mean", "outcome": p.get("outcome") or "numeric"},
+            "sim": {"js": p.get("sim_js") or "", **sim_meta(p)},
             "tolerance": prediction_tolerance(p.get("answer") or {}),
         }
     )
     return v
+
+
+def sim_meta(p: dict) -> dict:
+    """{kind, estimand, outcome, sweep_param} for an item payload. The kind is read off the code
+    itself, so items stored before the deterministic contract existed still report correctly."""
+    kind = sim_kind(p.get("sim_js"))
+    if kind == "model":
+        names = [x["name"] for x in p.get("params") or []]
+        sweep = p.get("sweep_param") if p.get("sweep_param") in names else (names[0] if names else None)
+        return {"kind": "model", "estimand": "mean", "outcome": "deterministic", "sweep_param": sweep}
+    default = "bernoulli" if (p.get("answer") or {}).get("kind") == "probability" else "numeric"
+    return {"kind": "trial", "estimand": p.get("estimand") or "mean", "outcome": p.get("outcome") or default, "sweep_param": None}
 
 
 def grade(row, text: str | None, choice_index: int | None) -> dict:

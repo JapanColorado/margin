@@ -19,6 +19,13 @@
  *
  * The harness estimates either the mean of accepted outcomes (a probability when
  * outcomes are 0/1, an expectation otherwise) or their variance.
+ *
+ * Deterministic situations (no randomness: a market, a cost curve) use a second contract:
+ *
+ *   function model(params) { ... }     // returns one finite number
+ *
+ * The harness evaluates it at the current parameter values, and sweeps one parameter across
+ * its range to draw how the answer responds ("response curve").
  */
 (function (root) {
   "use strict";
@@ -226,7 +233,53 @@
     return s;
   }
 
+  // ---- deterministic models ----
+
+  // Which contract does this code use? "model" if it defines model() and not trial().
+  function simKind(code) {
+    const hasModel = /function\s+model\s*\(/.test(code);
+    const hasTrial = /function\s+trial\s*\(/.test(code);
+    return hasModel && !hasTrial ? "model" : "trial";
+  }
+
+  function compileModel(code) {
+    const factory = new Function(
+      '"use strict";\n' + code + '\n;if (typeof model !== "function") { throw new Error("model code must define function model(params)"); }\nreturn model;'
+    );
+    return factory();
+  }
+
+  // Evaluate a compiled model; throws unless the result is one finite number.
+  function evaluateModel(model, params) {
+    const v = model(params);
+    if (typeof v !== "number" || !isFinite(v)) {
+      throw new Error("model returned a non-finite or non-numeric value: " + String(v));
+    }
+    return v;
+  }
+
+  // The response curve: the model's value as params[name] takes each of `values`, the other
+  // parameters held fixed. A point where the model fails is null (the curve has a gap there).
+  function sweep(code, params, name, values) {
+    const model = compileModel(code);
+    const ys = [];
+    for (let i = 0; i < values.length; i++) {
+      const p = Object.assign({}, params);
+      p[name] = values[i];
+      try {
+        ys.push(evaluateModel(model, p));
+      } catch (e) {
+        ys.push(null);
+      }
+    }
+    return { xs: values.slice(), ys: ys };
+  }
+
   root.SimCore = {
+    simKind: simKind,
+    compileModel: compileModel,
+    evaluateModel: evaluateModel,
+    sweep: sweep,
     makeRng: makeRng,
     compileTrial: compileTrial,
     normalise: normalise,

@@ -3,7 +3,9 @@
 A numeric item is accepted only if three independent computations agree:
   1. the author's closed-form `exact_py`, run in the sandbox;
   2. the author's simulation `sim_js`, run headlessly through the same sim core the browser
-     uses, at every corner of the parameter ranges (skipped only for non-stochastic answers);
+     uses, at every corner of the parameter ranges: a Monte Carlo `trial` must agree
+     statistically, a deterministic `model` numerically (and along its swept parameter);
+     skipped only for answers with nothing to simulate;
   3. a blind solve by a different model that sees only the question text and writes its own code.
 A choice item is accepted only if the blind solver picks the same option.
 """
@@ -16,7 +18,7 @@ import re
 from dataclasses import dataclass, field
 
 from ..llm import LLM
-from ..sandbox.jsrunner import run_sim
+from ..sandbox.jsrunner import run_model, run_sim, sim_kind
 from ..sandbox.pyrunner import run_calls, run_exact
 from ..util import markdown_problem, quote_in_text, sha
 from . import prompts
@@ -25,6 +27,9 @@ SIM_BATCHES = 80
 SIM_BATCH_SIZE = 5000
 Z_MAX = 5.0
 MIN_ACCEPTED = 2000
+SWEEP_POINTS = 9  # extra checks along a deterministic model's swept parameter
+MODEL_REL_TOL = 1e-4  # a model computes the long way round (bisection, finite differences)
+MODEL_ABS_TOL = 1e-7
 
 
 @dataclass
@@ -138,6 +143,23 @@ async def verify_numeric_local(p: dict, *, need_sim: bool) -> tuple[Report, dict
     if not check_params(params, rep) or not check_placeholders(p, rep):
         return rep, facts
     sets = param_sets(params, sha(p.get("setup_md"), p.get("question_md")))
+    is_model = bool(p.get("sim_js")) and sim_kind(p["sim_js"]) == "model"
+    n_corner = len(sets)
+    sweep_name = None
+    if is_model and params:
+        # A deterministic model is shown as a response curve over one parameter: check it along
+        # that whole range, not only at the corners.
+        names = [x["name"] for x in params]
+        sweep_name = p.get("sweep_param") if p.get("sweep_param") in names else names[0]
+        sp = next(x for x in params if x["name"] == sweep_name)
+        base = default_params(params)
+        seen = {tuple(sorted(x.items())) for x in sets}
+        for k in range(SWEEP_POINTS):
+            point = {**base, sweep_name: _snap(sp, sp["min"] + (sp["max"] - sp["min"]) * k / (SWEEP_POINTS - 1))}
+            key = tuple(sorted(point.items()))
+            if key not in seen:
+                seen.add(key)
+                sets.append(point)
 
     ex = await run_exact(p["exact_py"], sets)
     bad = [(s, r) for s, r in zip(sets, ex) if not r.ok]
@@ -156,6 +178,33 @@ async def verify_numeric_local(p: dict, *, need_sim: bool) -> tuple[Report, dict
     facts["exact_text"] = ex[0].text
     shown = ex[0].text or f"{values[0]:.6g}"
     rep.add("exact", True, f"exact() = {shown} at the default values; valid at {len(sets)} parameter setting(s)")
+
+    if is_model:
+        if need_sim and not params:
+            rep.add("simulation", False, "a model scenario needs at least one parameter to draw its response curve against")
+            return rep, facts
+        ms = await run_model(p["sim_js"], sets)
+        worst = 0.0
+        for s, e, r in zip(sets, values, ms):
+            if not r.ok:
+                rep.add("simulation", False, f"model() failed at {s}: {r.error}")
+                return rep, facts
+            gap = abs(r.value - e)
+            if gap > max(MODEL_ABS_TOL, MODEL_REL_TOL * abs(e)):
+                rep.add("simulation", False, f"model and exact disagree at {s}: model {r.value:.8g}, exact {e:.8g}")
+                return rep, facts
+            worst = max(worst, gap / max(abs(e), 1e-12))
+        facts["sim_kind"] = "model"
+        facts["outcome"] = "deterministic"
+        facts["sweep_param"] = sweep_name
+        facts["sim_range"] = [min(values), max(values)]
+        along = f" and {len(sets) - n_corner} more point(s) along `{sweep_name}`" if len(sets) > n_corner else ""
+        rep.add(
+            "simulation",
+            True,
+            f"deterministic model agrees with exact at {n_corner} setting(s){along}; largest relative gap {worst:.1e} (default: {ms[0].value:.6g} vs {values[0]:.6g})",
+        )
+        return rep, facts
 
     if p.get("sim_js"):
         sims = await run_sim(p["sim_js"], sets, estimand=p.get("estimand") or "mean", batches=SIM_BATCHES, batch_size=SIM_BATCH_SIZE, keep_samples=12)
@@ -180,6 +229,7 @@ async def verify_numeric_local(p: dict, *, need_sim: bool) -> tuple[Report, dict
                 return rep, facts
         first = sims[0]
         vals = [x.get("value") for x in first.samples if x.get("value") is not None]
+        facts["sim_kind"] = "trial"
         facts["outcome"] = "bernoulli" if first.min in (0, 1) and first.max in (0, 1) and all(v in (0, 1) for v in vals) else "numeric"
         facts["sim_range"] = [first.min, first.max]
         facts["has_labels"] = any(x.get("label") for x in first.samples)
