@@ -1,0 +1,109 @@
+"""SQLite access. One short-lived connection per operation keeps this safe to call from the
+API event loop, job tasks and worker threads alike; WAL mode keeps readers unblocked."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from contextlib import closing, contextmanager
+from importlib import resources
+from pathlib import Path
+from typing import Any, Iterable, Iterator
+
+
+class DB:
+    def __init__(self, path: Path | str):
+        self.path = str(path)
+        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        with closing(self.connect()) as con:
+            con.execute("PRAGMA journal_mode=WAL")
+            con.executescript(resources.files("crucible").joinpath("schema.sql").read_text())
+            self._migrate(con)
+
+    # Columns added after a table first shipped. CREATE TABLE IF NOT EXISTS will not add them
+    # to an existing database, so they are listed here too.
+    _ADDED_COLUMNS = [("llm_calls", "usage", "TEXT"), ("jobs", "pid", "INTEGER")]
+
+    def _migrate(self, con: sqlite3.Connection) -> None:
+        for table, column, decl in self._ADDED_COLUMNS:
+            have = {r["name"] for r in con.execute(f"PRAGMA table_info({table})")}
+            if column not in have:
+                con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+
+    def connect(self) -> sqlite3.Connection:
+        con = sqlite3.connect(self.path, timeout=30, isolation_level=None)
+        con.row_factory = sqlite3.Row
+        con.execute("PRAGMA foreign_keys=ON")
+        con.execute("PRAGMA synchronous=NORMAL")
+        return con
+
+    def all(self, sql: str, params: Iterable[Any] = ()) -> list[sqlite3.Row]:
+        with closing(self.connect()) as con:
+            return con.execute(sql, tuple(params)).fetchall()
+
+    def one(self, sql: str, params: Iterable[Any] = ()) -> sqlite3.Row | None:
+        with closing(self.connect()) as con:
+            return con.execute(sql, tuple(params)).fetchone()
+
+    def val(self, sql: str, params: Iterable[Any] = (), default: Any = None) -> Any:
+        row = self.one(sql, params)
+        return default if row is None or row[0] is None else row[0]
+
+    def run(self, sql: str, params: Iterable[Any] = ()) -> int:
+        """Execute one statement; returns lastrowid."""
+        with closing(self.connect()) as con:
+            cur = con.execute(sql, tuple(params))
+            return cur.lastrowid or 0
+
+    def insert(self, table: str, **cols: Any) -> int:
+        names = ", ".join(cols)
+        marks = ", ".join("?" for _ in cols)
+        return self.run(f"INSERT INTO {table} ({names}) VALUES ({marks})", list(cols.values()))
+
+    def update(self, table: str, id_: int, **cols: Any) -> None:
+        if not cols:
+            return
+        sets = ", ".join(f"{k} = ?" for k in cols)
+        self.run(f"UPDATE {table} SET {sets} WHERE id = ?", [*cols.values(), id_])
+
+    @contextmanager
+    def tx(self) -> Iterator[sqlite3.Connection]:
+        con = self.connect()
+        try:
+            con.execute("BEGIN IMMEDIATE")
+            yield con
+            con.execute("COMMIT")
+        except BaseException:
+            con.execute("ROLLBACK")
+            raise
+        finally:
+            con.close()
+
+    # tiny key/value store for things like "which items are in the audit sample"
+    def kv_get(self, key: str, default: Any = None) -> Any:
+        v = self.val("SELECT value FROM kv WHERE key = ?", [key])
+        return default if v is None else json.loads(v)
+
+    def kv_set(self, key: str, value: Any) -> None:
+        self.run(
+            "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [key, json.dumps(value)],
+        )
+
+
+_db: DB | None = None
+
+
+def get_db() -> DB:
+    global _db
+    if _db is None:
+        from .config import get_settings
+
+        _db = DB(get_settings().db_path)
+    return _db
+
+
+def set_db(db: DB | None) -> None:
+    """Tests point the app at a temporary database."""
+    global _db
+    _db = db

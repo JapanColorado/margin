@@ -1,0 +1,362 @@
+import { ReactNode, useEffect, useRef, useState } from "react";
+import { api, AnswerSpec, Citation, Confidence, ItemView } from "../api";
+import { errText } from "../lib/format";
+import { useKey } from "../lib/hooks";
+import { Markdown } from "./Markdown";
+
+// ---------- small building blocks ----------
+
+export function Spinner({ label }: { label?: string }) {
+  return (
+    <div className="spinner" role="status">
+      <span className="spinner-dot" />
+      {label ?? "Loading…"}
+    </div>
+  );
+}
+
+export function ErrorNote({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+  if (!error) return null;
+  return (
+    <div className="note note-bad" role="alert">
+      <span>{errText(error)}</span>
+      {onRetry && (
+        <button className="btn btn-small" onClick={onRetry}>
+          Retry
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "ok" | "warn" | "bad" | "info" | "accent"; children: ReactNode }) {
+  return <span className={`badge badge-${tone}`}>{children}</span>;
+}
+
+export function Stat({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
+  return (
+    <div className="stat">
+      <div className="stat-value">{value}</div>
+      <div className="stat-label">{label}</div>
+      {sub && <div className="stat-sub">{sub}</div>}
+    </div>
+  );
+}
+
+export function Meter({ value, max, tone = "accent" }: { value: number; max: number; tone?: string }) {
+  const pct = max > 0 ? Math.min(100, Math.max(0, (value / max) * 100)) : 0;
+  return (
+    <div className="meter" role="progressbar" aria-valuenow={value} aria-valuemin={0} aria-valuemax={max}>
+      <div className={`meter-fill meter-${tone}`} style={{ width: `${pct}%` }} />
+    </div>
+  );
+}
+
+export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className={`modal${wide ? " modal-wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}>
+        <div className="modal-head">
+          <h3>{title}</h3>
+          <button className="btn btn-ghost btn-small" onClick={onClose} aria-label="Close">
+            Close
+          </button>
+        </div>
+        <div className="modal-body">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+// ---------- confidence: one tap, three levels ----------
+
+const CONF_LABELS: Record<Confidence, string> = { 1: "Guessing", 2: "Fairly sure", 3: "Certain" };
+
+export function ConfidenceTap({
+  value,
+  onChange,
+  disabled,
+  hotkeys = true,
+}: {
+  value: Confidence | null;
+  onChange: (c: Confidence) => void;
+  disabled?: boolean;
+  hotkeys?: boolean;
+}) {
+  useKey(
+    (e) => {
+      if (!hotkeys || disabled || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "1" || e.key === "2" || e.key === "3") {
+        e.preventDefault();
+        onChange(Number(e.key) as Confidence);
+      }
+    },
+    [hotkeys, disabled, onChange],
+  );
+  return (
+    <div className="confidence" role="radiogroup" aria-label="How confident are you?">
+      <span className="confidence-label">Confidence</span>
+      {([1, 2, 3] as Confidence[]).map((c) => (
+        <button
+          key={c}
+          type="button"
+          role="radio"
+          aria-checked={value === c}
+          className={`conf-btn${value === c ? " is-on" : ""}`}
+          disabled={disabled}
+          onClick={(e) => {
+            onChange(c);
+            // Hand focus back to the page so the next Enter commits instead of re-pressing this.
+            e.currentTarget.blur();
+          }}
+        >
+          <kbd>{c}</kbd>
+          {CONF_LABELS[c]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ---------- numeric answer entry ----------
+
+export function AnswerInput({
+  spec,
+  value,
+  onChange,
+  onEnter,
+  disabled,
+  error,
+  autoFocus,
+  placeholder,
+}: {
+  spec: AnswerSpec | null;
+  value: string;
+  onChange: (v: string) => void;
+  onEnter?: () => void;
+  disabled?: boolean;
+  error?: string | null;
+  autoFocus?: boolean;
+  placeholder?: string;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (autoFocus) ref.current?.focus();
+  }, [autoFocus]);
+  const isProb = spec?.kind === "probability";
+  return (
+    <div className="answer-input">
+      <div className="answer-row">
+        <input
+          ref={ref}
+          type="text"
+          inputMode="text"
+          autoComplete="off"
+          spellCheck={false}
+          className={`input input-answer${error ? " is-bad" : ""}`}
+          value={value}
+          disabled={disabled}
+          placeholder={placeholder ?? (isProb ? "e.g. 0.25, 1/4 or 25%" : "your answer")}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && onEnter) {
+              e.preventDefault();
+              onEnter();
+            }
+          }}
+          aria-invalid={!!error}
+        />
+        {spec?.unit && <span className="answer-unit">{spec.unit}</span>}
+      </div>
+      {error ? (
+        <div className="field-error">{error}</div>
+      ) : (
+        <div className="field-hint">
+          {spec?.hint ?? (isProb ? "A probability between 0 and 1. Fractions and percentages are fine." : "Decimals, fractions and simple arithmetic are fine.")}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------- choice answers ----------
+
+export function ChoiceList({
+  options,
+  value,
+  onChange,
+  disabled,
+  correctIndex,
+}: {
+  options: string[];
+  value: number | null;
+  onChange: (i: number) => void;
+  disabled?: boolean;
+  correctIndex?: number | null;
+}) {
+  return (
+    <div className="choices" role="radiogroup">
+      {options.map((opt, i) => {
+        const letter = String.fromCharCode(65 + i);
+        let cls = "choice";
+        if (value === i) cls += " is-on";
+        if (correctIndex !== null && correctIndex !== undefined) {
+          if (i === correctIndex) cls += " is-right";
+          else if (value === i) cls += " is-wrong";
+        }
+        return (
+          <button key={i} type="button" role="radio" aria-checked={value === i} className={cls}
+            disabled={disabled}
+            onClick={(e) => {
+              onChange(i);
+              e.currentTarget.blur();
+            }}
+          >
+            <span className="choice-letter">{letter}</span>
+            <Markdown inline>{opt}</Markdown>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// ---------- the question itself ----------
+
+export function ItemPrompt({ item, showTitle = true }: { item: Pick<ItemView, "title" | "setup_md" | "question_md">; showTitle?: boolean }) {
+  return (
+    <div className="item-prompt">
+      {showTitle && item.title && <h2 className="item-title">{item.title}</h2>}
+      <Markdown>{item.setup_md}</Markdown>
+      <div className="item-question">
+        <Markdown>{item.question_md}</Markdown>
+      </div>
+    </div>
+  );
+}
+
+// ---------- citations ----------
+
+export function Citations({ citations, bookId }: { citations: Citation[]; bookId: number | null }) {
+  const [open, setOpen] = useState<Citation | null>(null);
+  if (!citations?.length) return null;
+  return (
+    <div className="citations">
+      <span className="citations-label">From the textbook</span>
+      {citations.map((c, i) => (
+        <button key={`${c.chunk_id}-${i}`} type="button" className="cite" onClick={() => setOpen(c)} title={c.quote}>
+          {c.page !== null ? `p. ${c.page}` : "source"}
+          {c.section ? ` · ${c.section}` : ""}
+        </button>
+      ))}
+      {open && <CitationModal citation={open} bookId={bookId} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+function CitationModal({ citation, bookId, onClose }: { citation: Citation; bookId: number | null; onClose: () => void }) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const [chunk, setChunk] = useState<string | null>(null);
+  const showImage = citation.page !== null && bookId !== null && !imgFailed;
+  // When there is no page image (EPUB, or the render failed) show the surrounding text instead.
+  useEffect(() => {
+    if (showImage) return;
+    let live = true;
+    api.chunk(citation.chunk_id).then(
+      (c) => live && setChunk(c.text_md),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [showImage, citation.chunk_id]);
+  const title = `${citation.section ?? "Source"}${citation.page !== null ? ` — page ${citation.page}` : ""}`;
+  return (
+    <Modal title={title} onClose={onClose} wide>
+      <blockquote className="cite-quote">{citation.quote}</blockquote>
+      {showImage ? (
+        <img
+          className="cite-page"
+          src={api.pageImageUrl(bookId as number, citation.page as number)}
+          alt={`Textbook page ${citation.page}`}
+          onError={() => setImgFailed(true)}
+        />
+      ) : chunk ? (
+        <div className="cite-chunk">
+          <Markdown>{chunk}</Markdown>
+        </div>
+      ) : null}
+    </Modal>
+  );
+}
+
+// ---------- report error ----------
+
+export function ReportButton({ itemId, onReported }: { itemId: number; onReported?: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("wrong_answer");
+  const [note, setNote] = useState("");
+  const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
+  const [error, setError] = useState<string | null>(null);
+  // a new item gets a fresh button
+  useEffect(() => {
+    setState("idle");
+    setOpen(false);
+    setNote("");
+  }, [itemId]);
+  if (state === "sent") return <span className="muted small">Reported — this item is retired.</span>;
+  const send = async () => {
+    setState("sending");
+    setError(null);
+    try {
+      await api.reportItem(itemId, { reason, note: note.trim() || undefined });
+      setState("sent");
+      setOpen(false);
+      onReported?.();
+    } catch (e) {
+      setError(errText(e));
+      setState("idle");
+    }
+  };
+  return (
+    <>
+      <button type="button" className="btn btn-ghost btn-small" onClick={() => setOpen(true)}>
+        Report error
+      </button>
+      {open && (
+        <Modal title="Report an error in this item" onClose={() => setOpen(false)}>
+          <p className="muted">Reporting retires the item so it is never shown again, and flags its siblings for review.</p>
+          <label className="field">
+            <span>What is wrong?</span>
+            <select className="input" value={reason} onChange={(e) => setReason(e.target.value)}>
+              <option value="wrong_answer">The answer is wrong</option>
+              <option value="ambiguous">The question is ambiguous</option>
+              <option value="bad_sim">The simulation does not match the question</option>
+              <option value="bad_explanation">The explanation is wrong or misleading</option>
+              <option value="off_topic">Not about this concept</option>
+              <option value="other">Something else</option>
+            </select>
+          </label>
+          <label className="field">
+            <span>Note (optional)</span>
+            <textarea className="input" rows={3} value={note} onChange={(e) => setNote(e.target.value)} />
+          </label>
+          {error && <div className="field-error">{error}</div>}
+          <div className="actions">
+            <button className="btn" onClick={() => setOpen(false)}>
+              Cancel
+            </button>
+            <button className="btn btn-primary" disabled={state === "sending"} onClick={send}>
+              Report and retire
+            </button>
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}

@@ -1,0 +1,23 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+
+# Web
+node_modules/
+web/dist/
+web/dist-mock/
+web/test-results/
+web/playwright-report/
+
+# Local data: books and the database never belong in the repository
+*.db
+*.db-wal
+*.db-shm
+/books/
+.env
