@@ -117,7 +117,7 @@ def put_settings(body: SettingsBody) -> dict:
 
 def plan_view(d, book_id: int) -> dict:
     p = plan_mod.get_plan(d, book_id)
-    return {**p, "forecast": plan_mod.forecast(d, book_id)}
+    return {**p, "path_node_ids": plan_mod.path_nodes(d, book_id), "forecast": plan_mod.forecast(d, book_id)}
 
 
 class PlanBody(BaseModel):

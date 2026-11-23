@@ -358,6 +358,8 @@ interface Plan {
   daily_minutes: number; days_per_week: number;
   exam_date: string | null;                    // ISO date
   is_default: boolean;                         // true until the learner saves a plan
+  path_node_ids: number[] | null;              // the goal nodes and what they rest on, prerequisites
+                                               // first; null when the goal is the whole book
   forecast: PlanForecast;
 }
 interface PlanForecast {
