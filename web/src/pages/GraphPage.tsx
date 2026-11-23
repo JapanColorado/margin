@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, EdgeType, Graph, GraphEdge, GraphNode, MasteryState, NodeDetail, NodeKind, ReviewNext, ReviewStats, ReviewVerdict } from "../api";
+import { api, EdgeType, Graph, GraphEdge, GraphNode, LearnerView, MasteryState, NodeDetail, NodeKind, ReviewNext, ReviewStats, ReviewVerdict, Weather } from "../api";
 import { Badge, Citations, ErrorNote, Meter, Modal, Spinner, Stat } from "../components/controls";
-import { chapterColor, GraphCanvas, GraphFilters, GraphLayoutMode } from "../components/GraphCanvas";
-import { errText, fmtPct } from "../lib/format";
+import { chapterColor, GraphCanvas, GraphColorMode, GraphFilters, GraphLayoutMode, WEATHER_WORD } from "../components/GraphCanvas";
+import { rememberBook } from "../lib/book";
+import { errText, fmtDate, fmtDue, fmtPct, fmtPoints } from "../lib/format";
 import { useAsync, useKey } from "../lib/hooks";
+import "../styles/progress.css";
+
+const WEATHERS: Weather[] = ["clear", "cloudy", "rain", "storm"];
 
 const EDGE_TYPES: EdgeType[] = ["prerequisite", "part_of", "contrasts_with", "confused_with"];
 const EDGE_LABEL: Record<EdgeType, string> = {
@@ -50,6 +54,13 @@ export function GraphPage() {
   const [selected, setSelected] = useState<number | null>(null);
   const [fit, setFit] = useState(0);
   const [modeChoice, setModeChoice] = useState<GraphLayoutMode | null>(null);
+  const [colorMode, setColorMode] = useState<GraphColorMode>("mastery");
+  const [pathOnly, setPathOnly] = useState(false);
+  // The plan's path, if the goal is narrower than the whole book. A server without plans is fine.
+  const plan = useAsync(() => api.plan(bookId).catch(() => null), [bookId]);
+  const path = plan.data?.path_node_ids ?? null;
+  const pathIds = useMemo(() => (path && pathOnly ? new Set(path) : null), [path, pathOnly]);
+  useEffect(() => rememberBook(bookId), [bookId]);
   const [filters, setFilters] = useState<GraphFilters>({
     chapterId: null,
     search: "",
@@ -78,6 +89,18 @@ export function GraphPage() {
   const counts = useMemo(() => {
     const c: Record<MasteryState, number> = { unknown: 0, cleared: 0, borderline: 0, not_mastered: 0 };
     for (const n of g?.nodes ?? []) c[n.state]++;
+    return c;
+  }, [g]);
+  const memory = useMemo(() => {
+    const c = { clear: 0, cloudy: 0, rain: 0, storm: 0, fog: 0, unknown: 0, mastered: 0, verified: 0 };
+    for (const n of g?.nodes ?? []) {
+      if (!n.learner) c.unknown++;
+      else {
+        c[n.learner.weather]++;
+        if (n.learner.mastered) c.mastered++;
+        if (n.learner.transfer.verified) c.verified++;
+      }
+    }
     return c;
   }, [g]);
 
@@ -113,6 +136,9 @@ export function GraphPage() {
           </button>
         </div>
         <span style={{ flex: 1 }} />
+        <Link className="btn btn-small" to={`/books/${bookId}/today`}>
+          Today
+        </Link>
         <Link className="btn btn-small" to={`/books/${bookId}/diagnostic`}>
           Diagnostic
         </Link>
@@ -159,6 +185,20 @@ export function GraphPage() {
               By chapter
             </button>
           </div>
+          <div className="tabs" role="group" aria-label="Colour by">
+            <button className={colorMode === "mastery" ? "is-on" : ""} aria-pressed={colorMode === "mastery"} onClick={() => setColorMode("mastery")} title="Colour by the belief that you have the concept">
+              Mastery
+            </button>
+            <button className={colorMode === "memory" ? "is-on" : ""} aria-pressed={colorMode === "memory"} onClick={() => setColorMode("memory")} title="Colour by memory weather: the chance you could retrieve it right now">
+              Memory
+            </button>
+          </div>
+          {path && (
+            <label className="check" title="Dim everything that is not on the path to your plan's goal">
+              <input type="checkbox" checked={pathOnly} onChange={(e) => setPathOnly(e.target.checked)} />
+              Plan path <span className="muted">{path.length}</span>
+            </label>
+          )}
           <button className="btn btn-small" onClick={() => setFit((n) => n + 1)}>
             Fit
           </button>
@@ -194,18 +234,43 @@ export function GraphPage() {
               No knowledge graph yet. Build it from the <Link to="/">library</Link>.
             </div>
           ) : (
-            <GraphCanvas graph={g} selectedId={selected} filters={filters} mode={mode} chapterLabel={chapterTitle} onSelect={setSelected} fitSignal={fit} />
+            <GraphCanvas graph={g} selectedId={selected} filters={filters} mode={mode} colorMode={colorMode} pathIds={pathIds} chapterLabel={chapterTitle} onSelect={setSelected} fitSignal={fit} />
           )}
-          <div className="graph-legend">
-            {(Object.keys(STATE_LABEL) as MasteryState[]).map((s) => (
-              <span key={s}>
-                <i className={`legend-dot state-${s}`} />
-                {STATE_LABEL[s]} {counts[s]}
+          {colorMode === "mastery" ? (
+            <div className="graph-legend" data-testid="graph-legend" data-mode="mastery">
+              {(Object.keys(STATE_LABEL) as MasteryState[]).map((s) => (
+                <span key={s}>
+                  <i className={`legend-dot state-${s}`} />
+                  {STATE_LABEL[s]} {counts[s]}
+                </span>
+              ))}
+              <span>border colour = chapter</span>
+              <span>scroll to zoom · hover for names</span>
+            </div>
+          ) : (
+            <div className="graph-legend" data-testid="graph-legend" data-mode="memory">
+              {WEATHERS.map((w) => (
+                <span key={w} title={`Predicted recall ${w === "clear" ? "90% or better" : w === "cloudy" ? "75 to 90%" : w === "rain" ? "50 to 75%" : "below 50%"}`}>
+                  <i className={`legend-dot weather-${w}`} />
+                  {w} {memory[w]}
+                </span>
+              ))}
+              <span title="Placed by the diagnostic, never retrieved since">
+                <i className="legend-dot legend-pale" />
+                no memory yet {memory.fog}
               </span>
-            ))}
-            <span>border colour = chapter</span>
-            <span>scroll to zoom · hover for names</span>
-          </div>
+              <span title="No evidence of any kind">
+                <i className="legend-dot legend-fog" />
+                fogged {memory.unknown}
+              </span>
+              <span>
+                <i className="legend-dot legend-ring" />
+                mastered {memory.mastered}
+              </span>
+              <span>✓ transfer verified {memory.verified}</span>
+              {pathIds && <span>faint = off the plan's path</span>}
+            </div>
+          )}
         </div>
       </div>
       <aside className="graph-side">
@@ -224,7 +289,7 @@ export function GraphPage() {
             }}
           />
         ) : (
-          <Overview graph={g} counts={counts} chapters={chapters} chapterTitle={chapterTitle} dark={dark} matches={searchMatches} onSelect={setSelected} />
+          <Overview graph={g} counts={counts} memory={colorMode === "memory" ? memory : null} chapters={chapters} chapterTitle={chapterTitle} dark={dark} matches={searchMatches} onSelect={setSelected} />
         )}
       </aside>
     </div>
@@ -236,6 +301,7 @@ export function GraphPage() {
 function Overview({
   graph,
   counts,
+  memory,
   chapters,
   chapterTitle,
   dark,
@@ -244,6 +310,8 @@ function Overview({
 }: {
   graph: Graph;
   counts: Record<MasteryState, number>;
+  /** Set while the map is coloured by memory: the weather counts take the place of the mastery ones. */
+  memory: (Record<Weather, number> & { unknown: number; mastered: number; verified: number }) | null;
   chapters: { id: number; number: number | null; count: number }[];
   chapterTitle: (id: number) => string;
   dark: boolean;
@@ -259,25 +327,50 @@ function Overview({
           {graph.stats.n_nodes} concepts, {graph.stats.n_edges} links. An arrow A → B means A must be understood before B. Foundations sit at the top.
         </p>
       </div>
-      <div>
-        <h4>What you have shown</h4>
-        <div className="state-bar">
-          {(["cleared", "borderline", "not_mastered", "unknown"] as MasteryState[]).map((s) => (
-            <span key={s} className={`state-${s}`} style={{ width: `${(counts[s] / total) * 100}%` }} />
-          ))}
-        </div>
-        <div className="state-legend">
-          {(["cleared", "borderline", "not_mastered", "unknown"] as MasteryState[]).map((s) => (
-            <span key={s}>
-              <i className={`legend-dot state-${s}`} />
-              {STATE_LABEL[s]} <b>{counts[s]}</b>
+      {memory ? (
+        <div data-testid="overview-memory">
+          <h4>Memory weather</h4>
+          <div className="weather-bar">
+            {WEATHERS.map((w) => (memory[w] ? <span key={w} className={`weather-${w}`} style={{ width: `${(memory[w] / total) * 100}%` }} /> : null))}
+            {memory.fog + memory.unknown > 0 && <span className="weather-fog" style={{ width: `${((memory.fog + memory.unknown) / total) * 100}%` }} />}
+          </div>
+          <div className="state-legend">
+            {WEATHERS.map((w) => (
+              <span key={w}>
+                <i className={`legend-dot weather-${w}`} />
+                {w} <b>{memory[w]}</b>
+              </span>
+            ))}
+            <span>
+              <i className="legend-dot weather-fog" />
+              never retrieved <b>{memory.fog + memory.unknown}</b>
             </span>
-          ))}
+          </div>
+          <p className="muted small" style={{ marginTop: 8 }}>
+            The weather is the chance you could retrieve a concept right now: clear is 90% or better, storm is below 50%. {memory.mastered} mastered (double ring), {memory.verified} transfer verified (✓).
+          </p>
         </div>
-        <p className="muted small" style={{ marginTop: 8 }}>
-          Fogged concepts are ones you have given no evidence about yet. The diagnostic lifts the fog; nothing else does.
-        </p>
-      </div>
+      ) : (
+        <div>
+          <h4>What you have shown</h4>
+          <div className="state-bar">
+            {(["cleared", "borderline", "not_mastered", "unknown"] as MasteryState[]).map((s) => (
+              <span key={s} className={`state-${s}`} style={{ width: `${(counts[s] / total) * 100}%` }} />
+            ))}
+          </div>
+          <div className="state-legend">
+            {(["cleared", "borderline", "not_mastered", "unknown"] as MasteryState[]).map((s) => (
+              <span key={s}>
+                <i className={`legend-dot state-${s}`} />
+                {STATE_LABEL[s]} <b>{counts[s]}</b>
+              </span>
+            ))}
+          </div>
+          <p className="muted small" style={{ marginTop: 8 }}>
+            Fogged concepts are ones you have given no evidence about yet. The diagnostic lifts the fog, and so does studying a concept.
+          </p>
+        </div>
+      )}
       {matches.length > 0 && (
         <div>
           <h4>Search results</h4>
@@ -391,10 +484,13 @@ function NodePanel({
           <p style={{ marginBottom: 4 }}>{node.description}</p>
           <div className="muted small">
             {node.n_items} verified {node.n_items === 1 ? "item" : "items"}
+            {node.studied_at ? ` · studied ${fmtDate(node.studied_at)}` : ""}
           </div>
           <Citations citations={citations} bookId={bookId} />
         </div>
       )}
+
+      {!editing && <LearnerPanel learner={node.learner} />}
 
       {error && <ErrorNote error={error} />}
 
@@ -499,6 +595,51 @@ function NodePanel({
             onSelect(survivor.id);
           }}
         />
+      )}
+    </div>
+  );
+}
+
+/** What the learner model holds about one concept: mastery, memory and transfer, kept apart. */
+function LearnerPanel({ learner: l }: { learner: LearnerView | null }) {
+  return (
+    <div data-testid="learner-panel">
+      <h4>What the model holds about you here</h4>
+      {!l ? (
+        <p className="muted small">Nothing yet. No answer, prediction or diagnostic result touches this concept: it is fogged.</p>
+      ) : (
+        <dl className="kv learner-kv">
+          <dt>Mastery</dt>
+          <dd>
+            {fmtPct(l.p_mastery)} {l.mastered ? <Badge tone="ok">mastered</Badge> : l.learned ? <Badge tone="info">learned</Badge> : <Badge>not yet learned</Badge>}
+            {l.learned && !l.mastered && <div className="muted small">{l.spaced_ok ? "Spacing done; the belief has to reach 95%." : "Mastered needs 95% and two right answers at least a day apart."}</div>}
+          </dd>
+          <dt>Recall now</dt>
+          <dd>
+            {l.recall === null ? (
+              <span className="muted">never retrieved</span>
+            ) : (
+              <>
+                {fmtPct(l.recall)} <i className={`legend-dot weather-${l.weather}`} style={{ marginLeft: 6 }} />
+                {WEATHER_WORD[l.weather]}
+              </>
+            )}
+          </dd>
+          <dt>Next review</dt>
+          <dd>{l.due_at ? `${fmtDue(l.due_at)} (${fmtDate(l.due_at)})` : "–"}</dd>
+          <dt>Reviews</dt>
+          <dd>
+            {l.reps} · {l.lapses} {l.lapses === 1 ? "lapse" : "lapses"}
+            {l.stability_days !== null ? ` · stability ${l.stability_days < 10 ? l.stability_days.toFixed(1) : Math.round(l.stability_days)} days` : ""}
+          </dd>
+          <dt>Transfer</dt>
+          <dd>
+            {l.transfer.n === 0 ? <span className="muted">not tried</span> : `${l.transfer.n} ${l.transfer.n === 1 ? "try" : "tries"}${l.transfer.score !== null ? `, score ${fmtPct(l.transfer.score)}` : ""}`}{" "}
+            {l.transfer.verified && <Badge tone="ok">verified</Badge>}
+          </dd>
+          <dt>Confidence</dt>
+          <dd>{l.overconfidence === null ? <span className="muted">too few answers to say</span> : Math.abs(l.overconfidence) < 0.03 ? "calibrated" : `${l.overconfidence > 0 ? "overconfident" : "underconfident"} by ${fmtPoints(Math.abs(l.overconfidence)).replace("+", "")}`}</dd>
+        </dl>
       )}
     </div>
   );

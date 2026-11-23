@@ -36,11 +36,31 @@ function waitFor(url, tries = 60) {
   try {
     await waitFor(BASE + "/");
     // The model (response-curve) flow runs in both colour schemes: its chart reads theme colours.
-    for (const [script, scheme] of [["study.cjs", "light"], ["model.cjs", "light"], ["model.cjs", "dark"], ["pages.cjs", "light"]]) {
-      console.log(`\n== ${script} (${scheme}) ==`);
-      const r = spawnSync(process.execPath, [path.join(__dirname, script)], { stdio: "inherit", env: { ...process.env, BASE, SCHEME: process.env.SCHEME || scheme } });
+    // The Stage 2-3 scripts take a viewport as well (VIEW=phone|desktop): the daily session is
+    // walked on a phone and on a desktop, the other new screens in both schemes and both sizes.
+    const runs = [
+      ["study.cjs", "light"],
+      ["model.cjs", "light"],
+      ["model.cjs", "dark"],
+      ["pages.cjs", "light"],
+      ["session.cjs", "light", "phone"],
+      ["session.cjs", "dark", "desktop"],
+      ["stage23.cjs", "light", "desktop"],
+      ["stage23.cjs", "dark", "phone"],
+    ];
+    // `npm run e2e -- session` runs only the scripts whose name contains "session".
+    const only = process.argv[2];
+    const results = [];
+    for (const [script, scheme, view] of runs) {
+      if (only && !script.includes(only)) continue;
+      console.log(`\n== ${script} (${scheme}${view ? ", " + view : ""}) ==`);
+      const env = { ...process.env, BASE, SCHEME: process.env.SCHEME || scheme };
+      if (view) env.VIEW = process.env.VIEW || view;
+      const r = spawnSync(process.execPath, [path.join(__dirname, script)], { stdio: "inherit", env });
+      results.push(`${r.status === 0 ? "pass" : "FAIL"}  ${script} (${scheme}${view ? ", " + view : ""})`);
       if (r.status !== 0) code = 1;
     }
+    console.log("\n== summary ==\n" + results.join("\n"));
   } catch (e) {
     console.error(e.message);
     code = 1;

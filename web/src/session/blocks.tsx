@@ -1,0 +1,278 @@
+// The retrieval, concept, self-explanation and oral blocks of a daily session.
+import { useEffect, useRef, useState } from "react";
+import { api, ApiError, BlockItem, FreeGrade } from "../api";
+import { FreeGradeView, ItemAnswer } from "../components/answer";
+import { CONCEPT_STEPS, ConceptCore, ConceptPhase, ElapsedClock, StepsBar } from "../components/concept";
+import { Citations, ErrorNote, ItemPrompt, ReportButton, Spinner } from "../components/controls";
+import { typedSource } from "../components/transcript";
+import { errText, fmtClock } from "../lib/format";
+import { useActiveTimer, useAsync, useNow } from "../lib/hooks";
+import { defaultsOf, fillParams } from "../lib/params";
+import { BLOCK_NAME, BlockError, BlockHead, BlockProps, ReasonTag, useBlockDone } from "./common";
+
+// ---------- recall and practice: one retrieval at a time ----------
+
+export function RetrievalBlock(props: BlockProps) {
+  const { block } = props;
+  const items = block.items ?? [];
+  const at = items.findIndex((i) => !i.done);
+  const { done, error } = useBlockDone(props);
+  const closing = useRef(false);
+
+  // Every item is done but the block is not (or it never had items): close it.
+  useEffect(() => {
+    if (at === -1 && !closing.current) {
+      closing.current = true;
+      done(0).catch(() => (closing.current = false));
+    }
+  }, [at, done]);
+
+  if (at === -1) return error ? <ErrorNote error={error} /> : <Spinner />;
+  return <RetrievalItem key={items[at].item_id} {...props} entry={items[at]} position={at + 1} total={items.length} />;
+}
+
+function RetrievalItem({ session, block, index, onSession, entry, position, total }: BlockProps & { entry: BlockItem; position: number; total: number }) {
+  const item = useAsync(() => api.item(entry.item_id), [entry.item_id]);
+  const timer = useActiveTimer();
+  const { done, busy } = useBlockDone({ session, index, onSession });
+  const finish = () => done(timer.read(), entry.item_id);
+
+  if (item.loading && !item.data) return <Spinner label="Loading the question…" />;
+  if (item.error || !item.data) return <BlockError error={item.error} what="this question" onRetry={item.reload} onSkip={() => void finish().catch(() => undefined)} busy={busy} />;
+
+  // A concept learned today may be named up front. For a review the name could give the
+  // method away, so it appears only with the result.
+  const isNew = entry.reason === "new";
+  return (
+    <ItemAnswer
+      item={item.data}
+      sessionId={session.session_id}
+      context={isNew ? "practice" : "review"}
+      bookId={session.book_id}
+      head={
+        <>
+          <span>
+            {block.type === "recall" ? BLOCK_NAME.recall : BLOCK_NAME.practice} · {position} of {total}
+            {isNew ? ` · ${entry.node_name}` : ""}
+          </span>
+          <span className="row">
+            <ReasonTag reason={entry.reason} />
+            {entry.repeat && (
+              <span className="tag" title="No unseen version of this problem was in stock, so this is one you have seen.">
+                seen before
+              </span>
+            )}
+            <ReportButton itemId={entry.item_id} onReported={() => void finish().catch(() => undefined)} />
+          </span>
+        </>
+      }
+      conceptName={entry.node_name}
+      nextLabel={position === total ? (block.type === "recall" ? "Finish recall" : "Finish practice") : "Next question"}
+      onNext={finish}
+    />
+  );
+}
+
+// ---------- a new concept: predict, collide, explain, learn ----------
+
+export function ConceptBlock(props: BlockProps) {
+  const { session, block } = props;
+  const nodeId = block.node_id as number;
+  const scenario = useAsync(() => (block.reading ? Promise.resolve(null) : api.scenario(nodeId)), [nodeId, block.reading]);
+  const [phase, setPhase] = useState<ConceptPhase>("predict");
+  const timer = useActiveTimer();
+  const { done, busy, error } = useBlockDone(props);
+  const finish = () => void done(timer.read()).catch(() => undefined);
+
+  if (block.reading) return <ReadingConcept {...props} />;
+  if (scenario.loading && !scenario.data) return <Spinner label="Loading the scenario…" />;
+  if (scenario.error || !scenario.data) {
+    // The scenario was retired after the session was composed: fall back to the book's own words.
+    if (scenario.error instanceof ApiError && scenario.error.status === 404) return <ReadingConcept {...props} />;
+    return <BlockError error={scenario.error} what="this concept" onRetry={scenario.reload} onSkip={finish} busy={busy} />;
+  }
+  const sc = scenario.data;
+  return (
+    <>
+      <BlockHead
+        // The concept's name can give the answer away, so it appears only after the attempt.
+        detail={phase === "learn" ? block.title : null}
+        right={
+          <>
+            <ElapsedClock read={timer.read} />
+            <ReportButton itemId={sc.item_id} onReported={finish} />
+          </>
+        }
+      />
+      <StepsBar steps={CONCEPT_STEPS} current={phase} />
+      <ConceptCore key={sc.item_id} scenario={sc} sessionId={session.session_id} bookId={session.book_id} continueLabel="Continue" busy={busy} error={error} onPhase={setPhase} onContinue={finish} />
+    </>
+  );
+}
+
+/** A concept with no verified scenario: learned from the node's description and the book's pages. */
+function ReadingConcept(props: BlockProps) {
+  const { session, block } = props;
+  const node = useAsync(() => api.node(block.node_id as number), [block.node_id]);
+  const timer = useActiveTimer();
+  const { done, busy, error } = useBlockDone(props);
+  const finish = () => void done(timer.read()).catch(() => undefined);
+
+  if (node.loading && !node.data) return <Spinner label="Loading the concept…" />;
+  if (node.error || !node.data) return <BlockError error={node.error} what="this concept" onRetry={node.reload} onSkip={finish} busy={busy} />;
+  const { node: n, citations } = node.data;
+  const hasPractice = session.blocks.some((b) => b.type === "practice" && b.items?.some((i) => i.node_id === n.id));
+  return (
+    <>
+      <BlockHead detail="from the book" right={<ElapsedClock read={timer.read} />} />
+      <div className="card" data-testid="reading-concept">
+        <h2 className="item-title">{n.name}</h2>
+        <p className="reading-desc">{n.description}</p>
+        <div className="note note-info">
+          <span>No simulation passed verification for this concept, so there is nothing to predict against. Read the passages it comes from in the book{hasPractice ? "; its practice problems follow later in this session." : "."}</span>
+        </div>
+        {citations.length > 0 ? <Citations citations={citations} bookId={session.book_id} /> : <p className="muted small">No passages are linked to this concept.</p>}
+        {error && <div className="field-error">{error}</div>}
+        <div className="actions">
+          <button className="btn btn-primary btn-large" disabled={busy} onClick={finish}>
+            I've read it
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+// ---------- self-explanation: the time-matched alternative to the apprentice ----------
+
+export function SelfExplainBlock(props: BlockProps) {
+  const { session, block } = props;
+  const nodeId = block.node_id as number;
+  const scenario = useAsync(() => api.scenario(nodeId), [nodeId]);
+  const [text, setText] = useState("");
+  const [grade, setGrade] = useState<FreeGrade | null>(null);
+  const [checked, setChecked] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const timer = useActiveTimer();
+  const { done, busy: saving, error: saveError } = useBlockDone(props);
+  const writing = grade === null && !busy;
+  useNow(writing);
+  const finish = () => void done(timer.read()).catch(() => undefined);
+
+  const submit = async () => {
+    if (busy || grade || !text.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      setGrade(await api.selfExplain(nodeId, { session_id: session.session_id, text: text.trim(), seconds: Math.round(timer.read()) }));
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (scenario.loading && !scenario.data) return <Spinner label="Loading the scenario…" />;
+  if (scenario.error || !scenario.data) return <BlockError error={scenario.error} what="this scenario" onRetry={scenario.reload} onSkip={finish} busy={saving} />;
+  const sc = scenario.data;
+  const values = defaultsOf(sc.params);
+  const mustScore = !!grade?.pending && !checked;
+
+  return (
+    <>
+      <BlockHead detail={grade ? block.title.replace(/^[^:]*:\s*/, "") : null} />
+      <div className="card" data-testid="self-explain">
+        <p className="muted small" style={{ marginBottom: 12 }}>
+          A scenario you have already predicted and seen run:
+        </p>
+        <ItemPrompt item={{ title: sc.title, setup_md: fillParams(sc.setup_md, values), question_md: fillParams(sc.question_md, values) }} />
+        <div className="commit">
+          <div className="row row-between">
+            <div className="block-label" style={{ margin: 0 }}>
+              In your own words
+            </div>
+            <span className="countdown" aria-label="Time spent" data-testid="explain-timer">
+              {fmtClock(timer.read())}
+              <span className="muted small"> of about {Math.round(block.est_minutes)} min</span>
+            </span>
+          </div>
+          <p style={{ marginTop: 8 }}>Why is the tempting answer to this wrong, and what is the right way to think about it?</p>
+          <textarea
+            className="input"
+            rows={7}
+            autoFocus
+            value={text}
+            disabled={!!grade || busy}
+            placeholder="The tempting answer is … because … . It fails because … . The right way to see it is …"
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void submit();
+            }}
+          />
+          {error && <div className="field-error">{error}</div>}
+          {!grade ? (
+            <div className="actions">
+              <button className="btn btn-primary btn-large" disabled={busy || !text.trim()} onClick={() => void submit()}>
+                {busy ? "Grading…" : "Hand it in"}
+              </button>
+              <span className="muted small">{busy ? "A separate model is reading it against the key points." : "Take the time: this is the whole activity."}</span>
+            </div>
+          ) : (
+            <>
+              <FreeGradeView grade={grade} modelLabel="The prepared explanation" onChecked={() => setChecked(true)} />
+              {saveError && <div className="field-error">{saveError}</div>}
+              <div className="actions">
+                <button className="btn btn-primary btn-large" disabled={mustScore || saving} onClick={finish}>
+                  Continue
+                </button>
+                {mustScore && <span className="muted small">Score your explanation first.</span>}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+// ---------- oral explanation ----------
+
+// Typed for now. A speech-to-text source (components/transcript.tsx) drops in here.
+const ORAL_SOURCE = typedSource;
+
+export function OralBlock(props: BlockProps) {
+  const { session, block } = props;
+  const item = useAsync(() => api.item(block.item_id as number), [block.item_id]);
+  const timer = useActiveTimer();
+  const { done, busy } = useBlockDone(props);
+  const finish = () => done(timer.read());
+
+  if (item.loading && !item.data) return <Spinner label="Loading the prompt…" />;
+  if (item.error || !item.data) return <BlockError error={item.error} what="this prompt" onRetry={item.reload} onSkip={() => void finish().catch(() => undefined)} busy={busy} />;
+  return (
+    <ItemAnswer
+      item={item.data}
+      sessionId={session.session_id}
+      context="review"
+      bookId={session.book_id}
+      head={
+        <>
+          <span>{BLOCK_NAME.oral}</span>
+          <span className="row">
+            {!ORAL_SOURCE.spoken && (
+              <span className="tag" title="Speech input is not built yet: type what you would say.">
+                typed for now
+              </span>
+            )}
+            <ReportButton itemId={item.data.item_id} onReported={() => void finish().catch(() => undefined)} />
+          </span>
+        </>
+      }
+      conceptName={block.title.replace(/^[^:]*:\s*/, "")}
+      nextLabel="Continue"
+      onNext={finish}
+      source={ORAL_SOURCE}
+    />
+  );
+}

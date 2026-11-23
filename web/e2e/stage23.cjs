@@ -1,0 +1,463 @@
+// Smoke test of the Stage 2-3 screens other than the daily session, against the MOCK build (see
+// run.cjs): navigation, Today for a brand-new book (material has to be prepared), the plan
+// editor, Progress (three tabs, with data and empty), the micro and pre-sleep queues, Profile
+// with the whole chat-export import, settings, and the knowledge map's memory colouring.
+// Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see
+// lib.cjs) or any browser console error.
+//
+//   VIEW=phone|desktop  SCHEME=light|dark
+const { open } = require("./lib.cjs");
+
+(async () => {
+  const t = await open();
+  const { page, BASE, VIEW, check, text, count, shot, step } = t;
+  const phone = VIEW === "phone";
+  const clickText = (label) => page.locator(`button:has-text("${label}")`).first().click();
+  const nav = (label) => page.locator(`.nav a:has-text("${label}")`).click();
+  // Every canvas on the page has something drawn on it.
+  const chartsDrawn = () =>
+    page.evaluate(() =>
+      Array.from(document.querySelectorAll("main canvas.chart")).map((c) => {
+        const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+        let n = 0;
+        for (let i = 3; i < d.length; i += 4 * 97) if (d[i] > 0) n++;
+        return n;
+      }),
+    );
+
+  // ---------------------------------------------------------------- navigation
+  await step("navigation", async () => {
+    await page.goto(BASE + "/");
+    await page.waitForSelector("[data-book-id='1']");
+    const links = await page.locator(".nav a").allTextContents();
+    check("nav: the eight destinations, in order", links.join("|") === "Today|Library|Progress|Sealed tests|Audit|Experiment|Profile|System", links.join("|"));
+    check("library: each book links to Today and Progress", (await count("[data-book-id='1'] a:has-text('Today')")) === 1 && (await count("[data-book-id='1'] a:has-text('Progress')")) === 1);
+    // A 360px screen: one row that scrolls sideways, never a wrap.
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 360, height: 740 });
+    const bar = await page.evaluate(() => {
+      const top = document.querySelector(".topbar").getBoundingClientRect();
+      const n = document.querySelector(".nav");
+      const tops = new Set(Array.from(n.querySelectorAll("a")).map((a) => Math.round(a.getBoundingClientRect().top)));
+      return { height: Math.round(top.height), rows: tops.size, scrolls: n.scrollWidth > n.clientWidth, overflow: document.documentElement.scrollWidth - window.innerWidth };
+    });
+    check("nav at 360px: one row, scrolls, page does not", bar.height <= 52 && bar.rows === 1 && bar.scrolls && bar.overflow <= 1, JSON.stringify(bar));
+    await page.screenshot({ path: require("path").join(__dirname, "shots", `nav-360${t.SCHEME === "dark" ? "-dark" : ""}.png`) });
+    await nav("System");
+    await page.waitForSelector(".checks");
+    check("nav at 360px: the last link can be reached", /\/system$/.test(page.url()));
+    await page.setViewportSize(size);
+  });
+
+  await step("/today without a book", async () => {
+    await page.goto(BASE + "/today");
+    await page.waitForSelector("[data-pick-book]");
+    check("today: asks which book when there are two and none was used", (await count("[data-pick-book]")) === 2);
+    await shot("today-pick");
+    await page.click('[data-pick-book="1"]');
+    await page.waitForSelector('[data-testid="today-counts"]');
+    await nav("Progress"); // the bare /progress now knows the book
+    await page.waitForSelector('[data-testid="memory-tab"]');
+    check("progress: goes to the last-used book", /\/books\/1\/progress$/.test(page.url()), page.url());
+    check("nav: Progress is lit on a book's progress page", (await page.getAttribute('.nav a:has-text("Progress")', "class")) === "active");
+  });
+
+  // ---------------------------------------------------------------- progress, with data
+  await step("progress: memory", async () => {
+    await page.waitForTimeout(400);
+    const drawn = await chartsDrawn();
+    check("memory: three charts drawn", drawn.length === 3 && drawn.every((n) => n > 20), JSON.stringify(drawn));
+    check("memory: weather counts", /clear/.test(await text(".weather-legend")) && /fog/.test(await text(".weather-legend")));
+    check("memory: Brier and skill explained", /Brier score/.test(await text(".measures")) && /Skill/.test(await text(".measures")));
+    await shot("progress-memory");
+  });
+
+  await step("progress: calibration", async () => {
+    await clickText("Calibration");
+    await page.waitForSelector('[data-testid="calibration-tab"]');
+    await page.waitForTimeout(400);
+    const drawn = await chartsDrawn();
+    check("calibration: four charts drawn", drawn.length === 4 && drawn.every((n) => n > 20), JSON.stringify(drawn));
+    check("calibration: bias in words", /Overconfident by \d+ points/.test(await text(".calib-headline")), await text(".calib-headline"));
+    check("calibration: levels named with what they stand for", /Certain ~95%/.test(await text('[data-testid="calibration-tab"] table')));
+    check("calibration: predictions kept apart", /meant to be missed/.test(await text('[data-testid="predictions-card"]')));
+    await shot("progress-calibration");
+  });
+
+  await step("progress: apprentice A/B", async () => {
+    await clickText("Apprentice A/B");
+    await page.waitForSelector('[data-testid="ab-tab"]');
+    await page.waitForTimeout(400);
+    check("ab: two arms", (await count(".arm")) === 2);
+    check("ab: difference with its interval", /pts/.test(await text('[data-testid="ab-difference"]')) && /interval/.test(await text('[data-testid="ab-difference"]')), await text('[data-testid="ab-difference"]'));
+    check("ab: the server's note", /assigned once, at random/.test(await text('[data-testid="ab-note"]')));
+    check("ab: chart drawn", (await chartsDrawn()).every((n) => n > 20));
+    await shot("progress-ab");
+  });
+
+  // ---------------------------------------------------------------- plan editor
+  await step("plan editor", async () => {
+    await page.click('.crumbs a:has-text("Odds & Ends")');
+    await page.waitForSelector('[data-testid="entries"]');
+    await page.click('a.entry:has-text("Plan")');
+    await page.waitForSelector('[data-testid="plan-result"]');
+    check("plan: chapters listed", (await count('[data-testid="chapter-pick"] li')) === 12);
+    check("plan: four chapters chosen", (await page.locator('[data-testid="chapter-pick"] input:checked').count()) === 4);
+    const before = await text('[data-testid="plan-forecast"]');
+    await page.fill('input[type="number"]', "300");
+    check("plan: minutes out of range refused", /between 5 and 240/.test(await text(".field-error")) && (await page.locator('button:has-text("Save plan")').isDisabled()));
+    await page.fill('input[type="number"]', "10");
+    await page.locator(".days-pick button").nth(0).click(); // one day a week
+    await page.locator('[data-testid="chapter-pick"] label').nth(8).click(); // add chapter 9
+    await shot("plan-editing");
+    await clickText("Save plan");
+    await page.waitForSelector("text=Plan saved.");
+    const after = await text('[data-testid="plan-forecast"]');
+    check("plan: forecast changes with the plan", after !== before && /sessions? left/.test(after), `${before} -> ${after}`);
+    check("plan: slower pace misses the exam date", /That is after/.test(after), after);
+    await shot("plan-saved");
+    await page.click("text=The whole book");
+    await clickText("Save plan");
+    await page.waitForFunction(() => /the whole book/.test(document.querySelector('[data-testid="plan-result"]')?.textContent || ""));
+    await page.click('a:has-text("Back to Today")');
+    await page.waitForSelector('[data-testid="today-counts"]');
+    check("today: reflects the saved plan", /the whole book · 10 min a day, 1 day a week/.test(await text("main")));
+  });
+
+  // ---------------------------------------------------------------- micro-retrieval
+  await step("micro-retrieval", async () => {
+    check("today: micro count", /3 one-tap questions/.test(await text('[data-testid="entries"]')));
+    await page.click('a.entry:has-text("Micro-retrieval")');
+    await page.waitForSelector(".micro");
+    for (let i = 0; i < 3; i++) {
+      await page.waitForSelector(".micro .choice:not([disabled])");
+      if (i === 0) await shot("micro-question");
+      await page.locator(".micro .choice").nth(1).click(); // one tap is the answer
+      await page.waitForSelector('[data-testid="answer-result"]');
+      if (i === 0) {
+        check("micro: one tap answers, with the one-line why", /Right/.test(await text('[data-testid="answer-result"]')) && /independent/.test(await text(".micro-why")));
+        check("micro: no confidence asked", (await count(".confidence")) === 0);
+        await shot("micro-answered");
+      }
+      await page.locator(".micro-next").click();
+    }
+    await page.waitForSelector('[data-testid="queue-done"]');
+    check("micro: tally", /2 of 3 questions right/.test(await text('[data-testid="queue-done"]')), await text('[data-testid="queue-done"]'));
+    await page.click('a:has-text("Back to Today")');
+    await page.waitForSelector('[data-testid="entries"]');
+    await page.click('a.entry:has-text("Micro-retrieval")');
+    await page.waitForSelector('[data-testid="queue-empty"]');
+    check("micro: empty queue says so", /Nothing is waiting/.test(await text('[data-testid="queue-empty"]')));
+    await shot("micro-empty");
+    await page.click('a:has-text("Back to Today")');
+    await page.waitForSelector('[data-testid="entries"]');
+  });
+
+  // ---------------------------------------------------------------- pre-sleep five
+  await step("pre-sleep five", async () => {
+    await page.click('a.entry:has-text("Pre-sleep five")');
+    const answer = async (id, fn) => {
+      await page.waitForSelector(`.item-answer[data-item-id="${id}"]`);
+      await fn();
+    };
+    const numeric = (value) => async () => {
+      await page.fill(".input-answer", value);
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("2");
+      await page.keyboard.press("Enter");
+      await page.waitForSelector('[data-testid="answer-result"]');
+      await page.locator('.item-answer button:has-text("Next question"), .item-answer button:has-text("Finish")').click();
+    };
+    await answer(5501, numeric("0.15"));
+    await answer(5502, async () => {
+      check("pre-sleep: a repeat is marked", /seen before/.test(await text(".item-head")));
+      await page.locator(".choice").nth(1).click();
+      await page.locator(".conf-btn").nth(1).click();
+      await clickText("Check");
+      await page.waitForSelector('[data-testid="answer-result"]');
+      await clickText("Next question");
+    });
+    await answer(5503, async () => {
+      // The grader is unreachable for this one: the answer comes back pending.
+      await page.fill(".item-answer textarea", "Independent trials have no memory, so a streak does not change the next one.");
+      await page.locator(".conf-btn").nth(2).click();
+      await clickText("Check");
+      await page.waitForSelector('[data-testid="free-grade"]');
+      check("pending: marked as not graded", /Not graded/.test(await text('[data-testid="answer-result"]')));
+      check("pending: model answer and rubric shown", /Model answer/.test(await text('[data-testid="free-grade"]')) && (await count(".rubric .is-open")) === 2);
+      check("pending: cannot move on before scoring", await page.locator('.item-answer button:has-text("Next question")').isDisabled());
+      await shot("presleep-pending");
+      await page.fill(".spot-check .percent-num", "50");
+      await clickText("Save my score");
+      await page.waitForSelector('[data-testid="spot-check-done"]');
+      check("pending: own score is the grade", /50% is the grade/.test(await text('[data-testid="spot-check-done"]')), await text('[data-testid="spot-check-done"]'));
+      await clickText("Next question");
+    });
+    await answer(5504, numeric("8/52"));
+    await answer(5505, numeric("2/3"));
+    await page.waitForSelector('[data-testid="queue-done"]');
+    check("pre-sleep: tally", /of 4 questions right/.test(await text('[data-testid="queue-done"]')), await text('[data-testid="queue-done"]'));
+    await shot("presleep-done");
+  });
+
+  // ---------------------------------------------------------------- profile and import
+  await step("profile: about you", async () => {
+    await nav("Profile");
+    await page.waitForSelector('[data-testid="about-card"]');
+    await page.fill('[data-list="Interests"] input', "chess");
+    await page.keyboard.press("Enter");
+    check("profile: interest added", /chess/.test(await text('[data-list="Interests"] .chips')));
+    await page.locator('[data-testid="about-card"] button:has-text("Save")').click();
+    await page.waitForSelector('[data-testid="about-card"] >> text=Saved.');
+    check("profile: priors capped at 60% explained", /capped at 60%/.test(await text('[data-testid="priors-card"]')));
+    await shot("profile");
+  });
+
+  const upload = (name) => page.setInputFiles('[data-testid="import-file"]', { name, mimeType: "application/zip", buffer: Buffer.from("PK mock export") });
+
+  await step("profile: import, review, add a name, send", async () => {
+    await upload("claude-export.zip");
+    await page.waitForSelector('[data-testid="import-review"]');
+    const local = await text('[data-testid="import-local-note"]');
+    check("import: says it stayed local", /Processed on your own machine\. Nothing has been sent to Claude yet\./.test(local) && /upload itself is already deleted/.test(local), local);
+    const preview = await text('[data-testid="import-preview"]');
+    check("import: preview shows placeholders", /\[name\]/.test(preview) && /\[email\]/.test(preview), preview.slice(0, 80));
+    check("import: tallies by category", /names/.test(await text('[data-testid="redaction-tallies"]')) && /email addresses/.test(await text('[data-testid="redaction-tallies"]')));
+    check("import: names stripped are listed", /Sam Rivera/.test(await text('[data-testid="names-redacted"]')));
+    check("import: warns that uncued names are not caught", /is not caught/.test(await text('[data-testid="names-warning"]')));
+    check("import: says the preview is a sample when it is one", /opening of 6 of the 14 selected conversations/.test(await text('[data-testid="import-review"]')));
+    check("import: an uncued name is still there", /Priya/.test(preview));
+    await shot("profile-import-review");
+    // Add the name: the old preview is now stale and cannot be sent.
+    await page.fill('[data-testid="redact-names"] input', "Priya");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('[data-testid="names-stale"]');
+    check("import: must upload again after changing names", /upload the file again/.test(await text('[data-testid="names-stale"]')) && (await page.locator('[data-testid="import-send"]').isDisabled()));
+    await shot("profile-import-stale");
+    await upload("claude-export.zip");
+    await page.waitForFunction(() => !/Priya/.test(document.querySelector('[data-testid="import-preview"]')?.textContent || "Priya"));
+    check("import: the new name is stripped after the re-upload", /Priya/.test(await text('[data-testid="names-redacted"]')) && !(await page.locator('[data-testid="import-send"]').isDisabled()));
+    const claimsBefore = await count("[data-claim]");
+    await page.click('[data-testid="import-send"]');
+    await page.waitForSelector('[data-testid="import-extracting"]');
+    await page.waitForSelector('[data-testid="import-extracting"] .job');
+    check("import: job labelled", /Profile from chat export/.test(await text('[data-testid="import-extracting"] .job')));
+    await shot("profile-import-extracting");
+    await page.waitForSelector('[data-testid="import-notice"]', { timeout: 20000 });
+    check("import: says what was added", /Claude has read the selection: 3 claims and 2 starting beliefs/.test(await text('[data-testid="import-notice"]')), await text('[data-testid="import-notice"]'));
+    check("import: claims added with evidence", (await count("[data-claim]")) === claimsBefore + 3 && (await count(".evidence")) >= 5);
+    await shot("profile-import-done");
+  });
+
+  await step("profile: delete a claim, discard an import", async () => {
+    const claims = await count("[data-claim]");
+    const priors = await count('[data-testid="priors"] li');
+    await page.locator('[data-claim] button:has-text("Delete")').last().click(); // a confusion: its priors go too
+    await page.waitForFunction((n) => document.querySelectorAll("[data-claim]").length === n - 1, claims);
+    check("claim deleted, with the priors resting on it", (await count('[data-testid="priors"] li')) < priors, `${priors} -> ${await count('[data-testid="priors"] li')}`);
+    await page.setInputFiles('[data-testid="import-file"]', { name: "lecture-notes.md", mimeType: "text/markdown", buffer: Buffer.from("# notes") });
+    await page.waitForSelector('[data-testid="import-review"]');
+    await page.click('[data-testid="import-discard"]');
+    await page.waitForSelector('[data-testid="import-card"][data-stage="1"]');
+    await page.waitForSelector('[data-testid="import-notice"]');
+    check("import: discard sends nothing", /Discarded\. Nothing was sent\./.test(await text('[data-testid="import-notice"]')) && (await page.getAttribute('[data-testid="import-card"]', "data-stage")) === "1");
+    await page.setInputFiles('[data-testid="import-file"]', { name: "photo.png", mimeType: "image/png", buffer: Buffer.from("x") });
+    await page.waitForSelector('[data-testid="import-card"] .field-error');
+    check("import: wrong file type refused", /\.zip or \.json/.test(await text('[data-testid="import-card"] .field-error')));
+  });
+
+  // ---------------------------------------------------------------- settings
+  await step("settings", async () => {
+    await nav("System");
+    await page.waitForSelector('[data-testid="settings-card"]');
+    check("settings: read-only values shown", /Unsure ~40% · Fairly sure ~70% · Certain ~95%/.test(await text('[data-testid="settings-readonly"]')) && /90%/.test(await text('[data-testid="settings-readonly"]')));
+    await page.locator('button:has-text("Use this browser\'s zone")').click();
+    const zone = await page.inputValue('input[aria-label="Time zone"]');
+    await clickText("Add a time");
+    await page.fill('input[aria-label="Micro-retrieval time 3"]', "08:15");
+    await page.fill('input[aria-label="Bedtime"]', "23:00");
+    await clickText("Save settings");
+    await page.waitForSelector('[data-testid="settings-card"] >> text=Saved.');
+    check("settings: times come back sorted", (await page.inputValue('input[aria-label="Micro-retrieval time 1"]')) === "08:15" && zone.length > 2, zone);
+    check("settings: place kept for push notifications", /Not available yet/.test(await text('[data-testid="push-placeholder"]')));
+    await shot("settings");
+    await page.fill('input[aria-label="Time zone"]', "Mars/Olympus");
+    await clickText("Save settings");
+    await page.waitForSelector('[data-testid="settings-card"] .field-error');
+    check("settings: unknown time zone refused (422)", /unknown time zone/.test(await text('[data-testid="settings-card"] .field-error')));
+  });
+
+  // ---------------------------------------------------------------- knowledge map
+  await step("map: memory colouring and plan path", async () => {
+    await page.goto(BASE + "/books/1/graph");
+    await page.waitForSelector('[data-testid="graph-canvas"] canvas');
+    await page.waitForFunction(() => {
+      const el = document.querySelector('[data-testid="graph-canvas"]');
+      return el && el.__cy && el.__cy.nodes().length > 0 && el.__cy.nodes()[0].position().y !== 0;
+    });
+    await page.waitForTimeout(400);
+    const cy = (fn) => page.evaluate(fn);
+    const fillsBefore = await cy(() => document.querySelector('[data-testid="graph-canvas"]').__cy.nodes().map((n) => n.data("fill")).join());
+    await page.locator('.tabs button:has-text("Memory")').click();
+    await page.waitForSelector('[data-testid="graph-legend"][data-mode="memory"]');
+    const info = await cy(() => {
+      const c = document.querySelector('[data-testid="graph-canvas"]').__cy;
+      const nodes = c.nodes();
+      return { fills: nodes.map((n) => n.data("fill")).join(), distinct: new Set(nodes.map((n) => n.data("fill"))).size, fogged: nodes.filter((n) => n.data("fog") === 1).length, rings: nodes.filter((n) => n.data("ring") === "mastered").length, ticks: nodes.filter((n) => String(n.data("label")).endsWith("✓")).length };
+    });
+    check("map: memory mode recolours the nodes", info.fills !== fillsBefore && info.distinct >= 4, JSON.stringify({ distinct: info.distinct }));
+    check("map: fogged, mastered and transfer-verified marked", info.fogged > 10 && info.rings >= 1 && info.ticks >= 1, JSON.stringify({ fogged: info.fogged, rings: info.rings, ticks: info.ticks }));
+    const legend = await text('[data-testid="graph-legend"]');
+    check("map: legend for the memory colouring", /clear \d+/.test(legend) && /storm \d+/.test(legend) && /fogged \d+/.test(legend) && /mastered \d+/.test(legend) && /transfer verified/.test(legend), legend);
+    await shot("map-memory", false);
+    await page.locator("label.check", { hasText: "Plan path" }).click();
+    await page.waitForTimeout(300);
+    const off = await cy(() => document.querySelector('[data-testid="graph-canvas"]').__cy.nodes(".offpath").length);
+    check("map: plan path dims what is off it", off > 0 && off < 48, `${off} off the path`);
+    await shot("map-plan-path", false);
+    await page.fill("input[type=search]", "Independence");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('[data-testid="learner-panel"]');
+    const panel = await text('[data-testid="learner-panel"]');
+    check("map: node panel shows the learner view", /Mastery/.test(panel) && /Recall now/.test(panel) && /Next review/.test(panel) && /Transfer/.test(panel), panel.slice(0, 120));
+    await page.waitForTimeout(400);
+    await shot("map-node-learner", false);
+  });
+
+  // ---------------------------------------------------------------- a brand-new book
+  await step("new book: empty reports", async () => {
+    await page.goto(BASE + "/books/2/progress");
+    await page.waitForSelector('[data-testid="memory-tab"]');
+    check("empty: memory tab explains itself", (await count('[data-testid="retention-empty"]')) === 1 && (await count("main canvas")) === 0);
+    await shot("progress-memory-empty");
+    await clickText("Calibration");
+    await page.waitForSelector('[data-testid="calibration-empty"]');
+    check("empty: calibration tab", /No finished session/.test(await text('[data-testid="calibration-tab"]')) && /No predictions yet/.test(await text('[data-testid="predictions-card"]')));
+    await shot("progress-calibration-empty");
+    await clickText("Apprentice A/B");
+    await page.waitForSelector('[data-testid="ab-empty"]');
+    check("empty: A/B tab", /No sealed far-transfer result exists yet/.test(await text('[data-testid="ab-note"]')));
+    await shot("progress-ab-empty");
+  });
+
+  await step("new book: material has to be prepared", async () => {
+    await page.click('.crumbs a:has-text("Synthetic")');
+    await page.waitForSelector('[data-testid="material-card"]');
+    check("today: explains that material must be written", /Material has to be written first/.test(await text('[data-testid="material-card"]')) && (await count('button:has-text("Start session")')) === 0);
+    await shot("today-waiting");
+    await clickText("Prepare now");
+    await page.waitForSelector('[data-testid="material-card"] .job');
+    check("today: prepare job labelled, with progress", /Preparing material/.test(await text('[data-testid="material-card"] .job')));
+    await page.waitForSelector('[data-testid="material-card"] .job[data-job-status="running"]', { timeout: 8000 });
+    await shot("today-preparing");
+    await page.waitForSelector('button:has-text("Start session")', { timeout: 20000 });
+    check("today: startable once the material is ready", /ready to learn/.test(await text('[data-testid="today-counts"]')));
+    await clickText("Start session");
+    await page.waitForSelector('[data-testid="forecast-block"]');
+    await page.fill(".percent-num", "60");
+    await clickText("Lock in forecast");
+    await page.waitForSelector('[data-testid="reading-concept"]');
+    await clickText("I've read it");
+    await page.waitForSelector('[data-testid="close-block"]');
+    await page.locator('[data-testid="close-block"] button:has-text("End session")').click();
+    await page.waitForSelector('[data-testid="session-summary"]');
+    check("new book: a session with nothing graded ends cleanly", /No graded questions/.test(await text('[data-testid="session-summary"]')));
+    await shot("session-nothing-graded");
+  });
+
+  // ---------------------------------------------------------------- session edge cases
+  const answerNumeric = async (id, value) => {
+    await page.waitForSelector(`.item-answer[data-item-id="${id}"]`);
+    await page.fill(".input-answer", value);
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("2");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('[data-testid="answer-result"]');
+    await page.locator('.item-answer button:has-text("Next question"), .item-answer button:has-text("Finish")').click();
+  };
+
+  await step("session: a light day, ended early", async () => {
+    await page.goto(BASE + "/books/1/today");
+    await page.waitForSelector('[data-testid="today-counts"]');
+    await page.locator("label.check-row", { hasText: "Light day" }).click();
+    check("light day: nothing new to choose", (await count(".frontier-card")) === 0);
+    await clickText("Start session");
+    await page.waitForSelector('[data-testid="forecast-block"]');
+    check("light day: recall and a mission only", (await count(".strip li")) === 4, `${await count(".strip li")} blocks`);
+    await page.fill(".percent-num", "50");
+    await clickText("Lock in forecast");
+    await answerNumeric(5201, "0.16");
+    await page.waitForSelector('.item-answer[data-item-id="5202"]');
+    await page.locator('.session-tools button:has-text("End")').click();
+    await page.waitForSelector('[data-testid="close-block"]');
+    check("ending early: says what is unfinished, without scolding", /2 parts of today's session are not finished\. Ending now is fine/.test(await text('[data-testid="close-block"]')), (await text('[data-testid="close-block"]')).slice(0, 110));
+    await shot("session-end-early");
+    await clickText("Back to the session");
+    await page.waitForSelector('.item-answer[data-item-id="5202"]');
+    await page.locator('.session-tools button:has-text("End")').click();
+    await page.locator('[data-testid="close-block"] button:has-text("End session")').click();
+    await page.waitForSelector('[data-testid="session-summary"]');
+    check("ending early: summary of what was done", /1 of 1 graded questions right/.test(await text('[data-testid="session-summary"]')));
+  });
+
+  await step("session: the apprentice exchange survives leaving, and a missed error ends it", async () => {
+    await page.goto(BASE + "/books/1/today");
+    await page.waitForSelector('[data-testid="today-counts"]');
+    await clickText("Start session");
+    await page.waitForSelector('[data-testid="forecast-block"]');
+    await page.fill(".percent-num", "60");
+    await clickText("Lock in forecast");
+    await answerNumeric(5201, "0.16");
+    await page.waitForSelector('.item-answer[data-item-id="5202"]');
+    await page.locator(".choice").nth(2).click();
+    await page.locator(".conf-btn").nth(1).click();
+    await clickText("Check");
+    await page.waitForSelector('[data-testid="answer-result"]');
+    await clickText("Next question");
+    await page.waitForSelector('.item-answer[data-item-id="5203"]');
+    await page.fill(".item-answer textarea", "The host knows where the car is, so the other door carries 2/3.");
+    await page.locator(".conf-btn").nth(1).click();
+    await clickText("Check");
+    await page.waitForSelector('[data-testid="free-grade"]');
+    await clickText("Finish recall");
+    await page.waitForSelector(".item-title");
+    await page.fill(".input-answer", "1/11");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("1");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('.sim[data-sim-status="done"]', { timeout: 40000 });
+    check("concept: a hit skips the explain step", /Hit/.test(await text('[data-testid="verdict"]')));
+    await clickText("See why it works");
+    await page.waitForSelector("[data-scaffold]");
+    // Three recall answers right and a hit: the worked example is offered only on request.
+    check("concept: worked example optional after a run of right answers", (await page.getAttribute("[data-scaffold]", "data-scaffold")) === "none" && /optional/.test(await text("[data-scaffold]")));
+    await clickText("Continue");
+    await page.waitForSelector('[data-testid="apprentice"]');
+    await page.click('[data-step="3"]');
+    await page.fill(".composer textarea", "The conclusion does not follow from what came before");
+    await page.locator(".conf-btn").nth(1).click();
+    await clickText("Send argument");
+    await page.waitForSelector('[data-verdict="wrong_step"]');
+    // leave in the middle of the exchange
+    await page.click('.session-tools a:has-text("Leave")');
+    await page.waitForSelector("text=Session in progress");
+    await clickText("Continue session");
+    await page.waitForSelector('[data-testid="apprentice"]');
+    check("apprentice: conversation rebuilt after leaving", (await count('[data-verdict="wrong_step"]')) === 1 && (await count(".bubble-me")) === 1 && /2 turns left/.test(await text(".block-head")), await text(".block-head"));
+    await shot("session-apprentice-resumed");
+    await page.locator(".conf-btn").nth(2).click();
+    await clickText("This solution is correct");
+    await page.waitForSelector('[data-verdict="missed"]');
+    await page.waitForSelector('[data-testid="apprentice-reveal"]');
+    const reveal = await text('[data-testid="apprentice-reveal"]');
+    check("apprentice: accepting a flawed solution ends it and reveals the errors", /2 planted errors/.test(reveal) && /Your score: 0%/.test(reveal), reveal.slice(0, 100));
+    await shot("session-apprentice-missed");
+    await clickText("Continue");
+    await page.waitForSelector('[data-testid="reading-concept"]');
+  });
+
+  await t.finish("stage 2-3 screens");
+})().catch((e) => {
+  console.error("FAILED", e);
+  process.exit(1);
+});

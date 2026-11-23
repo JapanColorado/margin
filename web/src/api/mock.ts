@@ -1,8 +1,13 @@
 // In-memory stand-in for the Crucible server (VITE_MOCK=1). It implements the same Api
 // interface as the HTTP client and enforces the same rules (no answer before an attempt,
 // sealed items never show solutions) so every screen can be exercised without a backend.
+//
+// This file holds the fixtures and endpoints of Stages 0 and 1, plus the pieces every later
+// stage shares (items, the learner model, the stand-in grader, jobs). Stage 2 lives in
+// mock_learn.ts, Stage 3 in mock_stage3.ts; mock_api.ts assembles the three into one Api.
 
 import {
+  AnswerContext,
   AnswerResult,
   Api,
   ApiError,
@@ -21,23 +26,29 @@ import {
   GraphNode,
   ItemView,
   Job,
+  LearnerDelta,
+  LearnerView,
   MasteryState,
   NodeDetail,
   ReviewStats,
+  RubricMark,
+  Scaffold,
   ScenarioView,
   SealedTestSummary,
+  Verdict,
+  Weather,
 } from "./types";
 
-const delay = <T>(v: T, ms = 110): Promise<T> => new Promise((r) => setTimeout(() => r(structuredClone(v)), ms));
-const fail = (status: number, detail: string): never => {
+export const delay = <T>(v: T, ms = 110): Promise<T> => new Promise((r) => setTimeout(() => r(structuredClone(v)), ms));
+export const fail = (status: number, detail: string): never => {
   throw new ApiError(status, detail);
 };
-const iso = (offsetMs = 0) => new Date(Date.now() + offsetMs).toISOString();
-const DAY = 86_400_000;
+export const iso = (offsetMs = 0) => new Date(Date.now() + offsetMs).toISOString();
+export const DAY = 86_400_000;
 
 // ---------- answer parsing (the server does this for real) ----------
 
-function parseAnswer(text: string): number {
+export function parseAnswer(text: string): number {
   const t = text.trim();
   if (!t) fail(422, "Enter an answer.");
   let expr = t.replace(/,/g, "").replace(/(\d+(?:\.\d+)?)\s*%/g, "($1/100)").replace(/\^/g, "**");
@@ -52,7 +63,7 @@ function parseAnswer(text: string): number {
   return v;
 }
 
-function wilson(k: number, n: number): [number, number] | [null, null] {
+export function wilson(k: number, n: number): [number, number] | [null, null] {
   if (n === 0) return [null, null];
   const z = 1.96;
   const p = k / n;
@@ -64,18 +75,27 @@ function wilson(k: number, n: number): [number, number] | [null, null] {
 
 // ---------- fixtures: items ----------
 
-const cite = (chunk_id: number, page: number, section: string, quote: string): Citation => ({ chunk_id, page, section, quote });
+export const cite = (chunk_id: number, page: number, section: string, quote: string): Citation => ({ chunk_id, page, section, quote });
 
-interface MockItem {
+/** What the stand-in grader looks for in a free-text answer: a key point is "met" when its pattern matches. */
+export interface MockRubric {
+  points: { point_md: string; keys: RegExp }[];
+  wrong?: { re: RegExp; claim: string }[];
+}
+
+export interface MockItem {
   view: ItemView;
   exact?: (p: Record<string, number>) => number;
   correctIndex?: number;
-  solution_md: string;
+  solution_md: string; // free items: the model answer
   citations: Citation[];
   sealed: boolean;
+  rubric?: MockRubric; // free items
+  /** Free items: the "grader" is unreachable the first time this item is answered. */
+  graderDown?: boolean;
 }
 
-interface MockScenario extends MockItem {
+export interface MockScenario extends MockItem {
   scenario: ScenarioView;
   explanation_md: string;
   worked_example_md: string | null;
@@ -83,16 +103,21 @@ interface MockScenario extends MockItem {
   exact_py: string;
 }
 
-const scenarios: Record<number, MockScenario> = {};
-const items: Record<number, MockItem> = {};
+// Fixtures are written without the `free` field; it is filled in here.
+type ViewInput = Omit<ItemView, "free"> & { free?: ItemView["free"] };
+type ScenarioInput = Omit<ScenarioView, "free"> & { free?: ItemView["free"] };
 
-function addScenario(nodeId: number, s: Omit<MockScenario, "view" | "sealed">) {
-  const full: MockScenario = { ...s, view: s.scenario, sealed: false };
+export const scenarios: Record<number, MockScenario> = {};
+export const items: Record<number, MockItem> = {};
+
+export function addScenario(nodeId: number, s: Omit<MockScenario, "view" | "sealed" | "scenario"> & { scenario: ScenarioInput }) {
+  const scenario: ScenarioView = { ...s.scenario, free: s.scenario.free ?? null };
+  const full: MockScenario = { ...s, scenario, view: scenario, sealed: false };
   scenarios[nodeId] = full;
-  items[s.scenario.item_id] = full;
+  items[scenario.item_id] = full;
 }
-function addItem(it: MockItem) {
-  items[it.view.item_id] = it;
+export function addItem(it: Omit<MockItem, "view"> & { view: ViewInput }) {
+  items[it.view.item_id] = { ...it, view: { ...it.view, free: it.view.free ?? null } };
 }
 
 addScenario(101, {
@@ -334,7 +359,7 @@ addScenario(107, {
 });
 
 // practice variants
-const variantsByNode: Record<number, number[]> = { 101: [1101, 1102], 102: [1201, 1202], 103: [1301], 105: [1501] };
+export const variantsByNode: Record<number, number[]> = { 101: [1101, 1102], 102: [1201, 1202], 103: [1301], 105: [1501] };
 addItem({
   view: { item_id: 1101, node_id: 101, role: "variant", kind: "numeric", title: null, setup_md: "Three cards lie face down: one is red on both sides, one is white on both sides, one is red on one side and white on the other. You draw a card at random and see a red face.", question_md: "What is the probability that the other side is also red?", answer: { kind: "probability", unit: null, hint: null }, options_md: null },
   exact: () => 2 / 3,
@@ -413,7 +438,7 @@ sealedItem(3006, 33, "diagnostic", "$X$ takes the values 0 and 10 with probabili
 
 // ---------- fixtures: books, chapters ----------
 
-const chapterTitles = [
+export const chapterTitles = [
   "The Monty Hall Problem",
   "Logic and Arguments",
   "Truth Tables",
@@ -442,7 +467,7 @@ function mkChapter(id: number, number: number, title: string, start: number): Ch
   };
 }
 
-const chapters: ChapterSummary[] = chapterTitles.map((t, i) => mkChapter(i + 1, i + 1, t, 9 + i * 10));
+export const chapters: ChapterSummary[] = chapterTitles.map((t, i) => mkChapter(i + 1, i + 1, t, 9 + i * 10));
 chapters[0].condition = "crucible";
 chapters[0].stage0 = { status: "ready", n_concepts: 3, n_items: 12, n_rejected: 1 };
 chapters[0].study = { total_seconds: 1260, completed_at: null, running_since: null };
@@ -453,7 +478,7 @@ chapters[3].stage0 = { status: "error", n_concepts: 0, n_items: 0, n_rejected: 0
 
 const bigChapters: ChapterSummary[] = Array.from({ length: 20 }, (_v, i) => ({ ...mkChapter(100 + i, i + 1, `Part ${i + 1}`, 1 + i * 25), graph: { status: "ready" as const, n_nodes: 20 } }));
 
-const books: Book[] = [
+export const books: Book[] = [
   {
     id: 1,
     title: "Odds & Ends",
@@ -488,7 +513,7 @@ const concepts: Record<number, ConceptSummary[]> = {
   ],
 };
 
-const sealedTests: (SealedTestSummary & { items: number[] })[] = [
+export const sealedTests: (SealedTestSummary & { items: number[] })[] = [
   { id: 1, kind: "chapter", book_id: 1, book_title: "Odds & Ends", chapter_id: 1, chapter_title: chapterTitles[0], condition: "crucible", label: "+7d", n_items: 4, available_at: null, status: "locked", score: null, n_correct: null, taken_at: null, items: [2001, 2002, 2003, 2004] },
   { id: 2, kind: "chapter", book_id: 1, book_title: "Odds & Ends", chapter_id: 2, chapter_title: chapterTitles[1], condition: "baseline", label: "+7d", n_items: 2, available_at: iso(DAY), status: "locked", score: null, n_correct: null, taken_at: null, items: [2101, 2102] },
 ];
@@ -510,7 +535,7 @@ const conceptNames: string[][] = [
   ["Utility", "Diminishing marginal utility", "Expected utility", "Risk aversion"],
 ];
 
-interface MockGraph {
+export interface MockGraph {
   nodes: GraphNode[];
   edges: GraphEdge[];
   citations: Record<number, Citation[]>;
@@ -519,7 +544,7 @@ interface MockGraph {
 }
 
 let nextEdgeId = 5000;
-function seeded(seed: number) {
+export function seeded(seed: number) {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) | 0;
@@ -551,6 +576,8 @@ function buildGraph(bookId: number): MockGraph {
         p_mastery: state === "unknown" ? null : state === "cleared" ? 0.95 : state === "borderline" ? 0.55 : 0.12,
         state,
         n_items: 2,
+        studied_at: null,
+        learner: null, // filled in when the node is served (see learnerView)
       });
       citations[id] = [cite(id * 10, ch.page_start + k, `${ch.number}.${k + 1} ${name}`, `…a passage of the textbook that introduces ${name.toLowerCase()}…`)];
       id++;
@@ -576,20 +603,20 @@ function buildGraph(bookId: number): MockGraph {
   return { nodes, edges, citations, reviews: {}, sample };
 }
 
-const graphs: Record<number, MockGraph> = { 1: buildGraph(1), 2: buildGraph(2) };
-const graphOfNode = (id: number) => Object.values(graphs).find((g) => g.nodes.some((n) => n.id === id)) ?? fail(404, "Node not found");
+export const graphs: Record<number, MockGraph> = { 1: buildGraph(1), 2: buildGraph(2) };
+export const graphOfNode = (id: number) => Object.values(graphs).find((g) => g.nodes.some((n) => n.id === id)) ?? fail(404, "Node not found");
 const graphOfEdge = (id: number) => Object.values(graphs).find((g) => g.edges.some((e) => e.id === id)) ?? fail(404, "Edge not found");
 
 function graphView(bookId: number): Graph {
   const g = graphs[bookId] ?? fail(404, "No graph for this book");
   const by_type: Record<EdgeType, number> = { prerequisite: 0, part_of: 0, contrasts_with: 0, confused_with: 0 };
   for (const e of g.edges) by_type[e.type]++;
-  return { nodes: g.nodes, edges: g.edges, stats: { n_nodes: g.nodes.length, n_edges: g.edges.length, by_type } };
+  return { nodes: g.nodes.map(withLearner), edges: g.edges, stats: { n_nodes: g.nodes.length, n_edges: g.edges.length, by_type } };
 }
 function nodeDetail(id: number): NodeDetail {
   const g = graphOfNode(id);
   const node = g.nodes.find((n) => n.id === id) as GraphNode;
-  return { node, citations: g.citations[id] ?? [], edges_in: g.edges.filter((e) => e.dst === id), edges_out: g.edges.filter((e) => e.src === id) };
+  return { node: withLearner(node), citations: g.citations[id] ?? [], edges_in: g.edges.filter((e) => e.dst === id), edges_out: g.edges.filter((e) => e.src === id) };
 }
 function wouldCycle(g: MockGraph, src: number, dst: number): boolean {
   // adding src -> dst closes a cycle if src is reachable from dst
@@ -622,16 +649,270 @@ function syncBookCounts() {
 }
 syncBookCounts();
 
+// ---------- learner model (a crude stand-in for crucible/learner/model.py) ----------
+//
+// Mastery is a two-state Bayesian update; memory is "recall = 0.9 ^ (elapsed / stability)",
+// with stability growing on a success and collapsing on a lapse. Enough for the screens to
+// show beliefs that move the way the real model's do.
+
+export const CALIBRATION_LEVELS: [number, number, number] = [0.4, 0.7, 0.95];
+export const PASS_SCORE = 0.6;
+
+export interface MockLearner {
+  p: number;
+  stability: number | null; // days
+  lastReview: number | null; // epoch ms
+  firstCorrect: number | null; // epoch ms of the first correct retrieval
+  reps: number;
+  lapses: number;
+  spacedOk: boolean;
+  transferN: number;
+  transferK: number;
+  transferVerified: boolean;
+  calibN: number;
+  calibConf: number;
+  calibHit: number;
+}
+
+export const learners = new Map<number, MockLearner>();
+
+const newLearner = (p = 0.1): MockLearner => ({ p, stability: null, lastReview: null, firstCorrect: null, reps: 0, lapses: 0, spacedOk: false, transferN: 0, transferK: 0, transferVerified: false, calibN: 0, calibConf: 0, calibHit: 0 });
+
+export function recallOf(st: MockLearner, now = Date.now()): number | null {
+  if (st.stability === null || st.lastReview === null) return null;
+  return Math.pow(0.9, Math.max(0, now - st.lastReview) / DAY / st.stability);
+}
+export const dueAtOf = (st: MockLearner): number | null => (st.stability === null || st.lastReview === null ? null : st.lastReview + st.stability * DAY);
+export const isLearned = (st: MockLearner) => st.p >= 0.8;
+export const isMastered = (st: MockLearner) => st.p >= 0.95 && st.spacedOk;
+export function weatherOf(recall: number | null): Weather {
+  if (recall === null) return "fog";
+  return recall >= 0.9 ? "clear" : recall >= 0.75 ? "cloudy" : recall >= 0.5 ? "rain" : "storm";
+}
+const stateOf = (p: number): MasteryState => (p >= 0.85 ? "cleared" : p >= 0.4 ? "borderline" : "not_mastered");
+
+function viewOfLearner(st: MockLearner): LearnerView {
+  const recall = recallOf(st);
+  const due = dueAtOf(st);
+  return {
+    p_mastery: Number(st.p.toFixed(4)),
+    learned: isLearned(st),
+    mastered: isMastered(st),
+    spaced_ok: st.spacedOk,
+    recall: recall === null ? null : Number(recall.toFixed(4)),
+    weather: weatherOf(recall),
+    stability_days: st.stability === null ? null : Number(st.stability.toFixed(2)),
+    due_at: due === null ? null : new Date(due).toISOString(),
+    reps: st.reps,
+    lapses: st.lapses,
+    transfer: { n: st.transferN, score: st.transferN ? Number(((st.transferK + 1) / (st.transferN + 2)).toFixed(3)) : null, verified: st.transferVerified },
+    overconfidence: st.calibN >= 3 ? Number(((st.calibConf - st.calibHit) / st.calibN).toFixed(3)) : null,
+  };
+}
+
+/** A node as the server sends it: with the learner's view, or null when nothing is known. */
+export function withLearner(n: GraphNode): GraphNode {
+  const st = learners.get(n.id);
+  // A node the diagnostic has placed but that was never retrieved: a belief, and no memory.
+  const learner = st ? viewOfLearner(st) : n.p_mastery !== null ? viewOfLearner(newLearner(n.p_mastery)) : null;
+  return { ...n, learner };
+}
+
+const findGraphNode = (id: number): GraphNode | undefined => {
+  for (const g of Object.values(graphs)) {
+    const n = g.nodes.find((x) => x.id === id);
+    if (n) return n;
+  }
+  return undefined;
+};
+
+// P(outcome | has the component), P(outcome | lacks it) for a pre-instruction prediction.
+const PREDICT_LIK: Record<Verdict, [number, number]> = { hit: [0.5, 0.04], near: [0.2, 0.12], miss: [0.3, 0.84] };
+
+/**
+ * Every graded interaction goes through here. `outcome` is a boolean, or a 0..1 score for
+ * model-graded text; for a prediction pass the verdict instead.
+ */
+export function recordLearner(
+  nodeId: number | null,
+  source: "predict" | "practice" | "review" | "recall" | "micro" | "presleep" | "mission" | "apprentice" | "oral",
+  outcome: boolean | number | null,
+  opts: { confidence?: number; verdict?: Verdict; transfer?: boolean } = {},
+): LearnerDelta | null {
+  if (nodeId === null) return null;
+  const now = Date.now();
+  let st = learners.get(nodeId);
+  if (!st) {
+    st = newLearner(findGraphNode(nodeId)?.p_mastery ?? 0.1);
+    learners.set(nodeId, st);
+  }
+  const pBefore = st.p;
+  const recallBefore = recallOf(st, now);
+  const wasMastered = isMastered(st);
+  if (source === "predict") {
+    const [has, lacks] = PREDICT_LIK[opts.verdict ?? "miss"];
+    st.p = (st.p * has) / (st.p * has + (1 - st.p) * lacks);
+    st.p += (1 - st.p) * 0.25; // the collision and the instruction that follow teach
+  } else if (outcome !== null) {
+    const ok = typeof outcome === "number" ? outcome >= PASS_SCORE : outcome;
+    const slip = 0.1;
+    const guess = 0.1;
+    st.p = ok ? (st.p * (1 - slip)) / (st.p * (1 - slip) + (1 - st.p) * guess) : (st.p * slip) / (st.p * slip + (1 - st.p) * (1 - guess));
+    st.p += (1 - st.p) * 0.1;
+    if (source !== "apprentice") {
+      if (ok) {
+        st.stability = st.stability === null ? 1.5 : st.stability * (1.6 + 1.4 * (1 - (recallBefore ?? 1)));
+        if (st.firstCorrect !== null && now - st.firstCorrect >= DAY) st.spacedOk = true;
+        st.firstCorrect ??= now;
+      } else {
+        st.stability = Math.max(0.4, (st.stability ?? 1) * 0.35);
+        st.lapses++;
+      }
+      st.reps++;
+      st.lastReview = now;
+    }
+    if (opts.transfer) {
+      st.transferN++;
+      if (ok) st.transferK++;
+    }
+    if (opts.confidence === 1 || opts.confidence === 2 || opts.confidence === 3) {
+      st.calibN++;
+      st.calibConf += CALIBRATION_LEVELS[opts.confidence - 1];
+      st.calibHit += ok ? 1 : 0;
+    }
+  }
+  st.p = Math.min(0.98, Math.max(0.01, st.p));
+  const node = findGraphNode(nodeId);
+  if (node) {
+    node.p_mastery = Number(st.p.toFixed(4));
+    node.state = stateOf(st.p);
+  }
+  const due = dueAtOf(st);
+  return {
+    node_id: nodeId,
+    p_before: Number(pBefore.toFixed(4)),
+    p_mastery: Number(st.p.toFixed(4)),
+    learned: isLearned(st),
+    mastered: isMastered(st),
+    newly_mastered: isMastered(st) && !wasMastered,
+    recall_before: recallBefore === null ? null : Number(recallBefore.toFixed(4)),
+    due_at: due === null ? null : new Date(due).toISOString(),
+    stability_days: st.stability === null ? null : Number(st.stability.toFixed(2)),
+  };
+}
+
+// Book 1 has been studied for a few weeks: the first five chapters are learned, with memories
+// of every strength. Chapter 6 onward is untouched (fogged), apart from two nodes a diagnostic
+// placed. Book 2 keeps only its diagnostic states: beliefs without memories.
+(function seedLearners() {
+  const rnd = seeded(4242);
+  // elapsed / stability: 0.9 ^ ratio gives recalls of .98 .94 .88 .77 .59 .43
+  const ratios = [0.2, 0.6, 1.2, 2.5, 5, 8, 0.4, 1.0, 0.3, 1.6];
+  const now = Date.now();
+  for (const n of graphs[1].nodes) {
+    if (n.id > 20) continue;
+    const st = newLearner(0.82 + rnd() * 0.16);
+    st.stability = 2 + Math.floor(rnd() * 30);
+    st.lastReview = now - ratios[(n.id * 3) % ratios.length] * st.stability * DAY;
+    st.reps = 2 + Math.floor(rnd() * 6);
+    st.lapses = rnd() < 0.3 ? 1 + Math.floor(rnd() * 2) : 0;
+    st.spacedOk = rnd() < 0.8;
+    st.firstCorrect = st.lastReview - 5 * DAY;
+    st.transferN = rnd() < 0.5 ? 1 + Math.floor(rnd() * 3) : 0;
+    st.transferK = Math.round(st.transferN * (0.5 + rnd() * 0.5));
+    st.transferVerified = [1, 2, 5, 9].includes(n.id);
+    st.calibN = st.reps;
+    st.calibHit = Math.max(0, st.reps - st.lapses - (rnd() < 0.4 ? 1 : 0));
+    st.calibConf = st.reps * (0.6 + rnd() * 0.35);
+    learners.set(n.id, st);
+    n.p_mastery = Number(st.p.toFixed(4));
+    n.state = stateOf(st.p);
+    n.studied_at = iso(-(6 + (n.id % 9)) * DAY);
+  }
+  // The nodes today's session leans on get known, unremarkable states.
+  const pin = (id: number, p: number, stability: number, ratio: number, over: number) => {
+    const st = learners.get(id) as MockLearner;
+    Object.assign(st, { p, stability, lastReview: now - ratio * stability * DAY, firstCorrect: now - (ratio * stability + 4) * DAY, spacedOk: true, reps: 4, lapses: 1, calibN: 4, calibHit: 3, calibConf: 3 + over * 4 });
+    const n = graphs[1].nodes.find((x) => x.id === id) as GraphNode;
+    n.p_mastery = p;
+    n.state = stateOf(p);
+  };
+  pin(3, 0.84, 6, 3.2, -0.05); // "Informative evidence": shaky
+  pin(13, 0.9, 12, 0.9, 0.0); // "Independence": one good answer short of mastered
+  pin(15, 0.88, 9, 1.4, 0.2); // "Gambler's fallacy": overconfident
+  pin(17, 0.9, 5, 1.3, 0.0); // "Multiplication rule": due
+  for (const [id, p] of [[26, 0.55], [29, 0.3]] as const) {
+    const n = graphs[1].nodes.find((x) => x.id === id) as GraphNode;
+    n.p_mastery = p;
+    n.state = stateOf(p);
+  }
+})();
+
+// ---------- the stand-in grader for free-text answers ----------
+
+export interface MockGrade {
+  pending: boolean;
+  score: number | null;
+  points: RubricMark[];
+  wrong_claims: string[];
+  feedback_md: string;
+}
+
+/** An answer containing this phrase finds the "grader" unreachable (to try the pending path by hand). */
+export const GRADER_DOWN_PHRASE = /grader offline/i;
+
+export function gradeFree(rubric: MockRubric, text: string, down = false): MockGrade {
+  const answer = text.trim();
+  if (down || GRADER_DOWN_PHRASE.test(answer)) {
+    return { pending: true, score: null, points: rubric.points.map((p) => ({ point_md: p.point_md, met: null, note: "" })), wrong_claims: [], feedback_md: "" };
+  }
+  if (answer.split(/\s+/).filter(Boolean).length < 3) {
+    return { pending: false, score: 0, points: rubric.points.map((p) => ({ point_md: p.point_md, met: false, note: "" })), wrong_claims: [], feedback_md: "There is not enough here to grade." };
+  }
+  const points: RubricMark[] = rubric.points.map((p) => {
+    const met = p.keys.test(answer);
+    return { point_md: p.point_md, met, note: met ? "Stated." : "Not in your answer." };
+  });
+  const wrong_claims = (rubric.wrong ?? []).filter((w) => w.re.test(answer)).map((w) => w.claim);
+  const nMet = points.filter((p) => p.met).length;
+  const score = Math.max(0, nMet / Math.max(1, points.length) - (wrong_claims.length ? 0.25 : 0));
+  const missing = points.filter((p) => !p.met);
+  const feedback_md =
+    (wrong_claims.length ? "One statement in your answer is wrong; see below. " : "") +
+    (missing.length === 0 ? "Every key point is in your answer." : `You left out ${missing.length === 1 ? "one key point" : `${missing.length} key points`}; compare with the model answer.`);
+  return { pending: false, score: Number(score.toFixed(3)), points, wrong_claims, feedback_md };
+}
+
+/** Model-graded attempts, so that a spot-check can find them. */
+export const freeAttempts = new Map<number, { nodeId: number | null; source: Parameters<typeof recordLearner>[1]; score: number | null; pending: boolean; sessionId: number | null }>();
+
+/** Graded outcomes per session, for the end-of-session summary. */
+export const sessionLog = new Map<number, { nodeId: number | null; correct: boolean; attemptId: number; retrieval: boolean }[]>();
+export function logGraded(sessionId: number | null | undefined, nodeId: number | null, correct: boolean, attemptId: number, retrieval = false) {
+  if (sessionId === null || sessionId === undefined) return;
+  const list = sessionLog.get(sessionId) ?? [];
+  const prev = list.find((x) => x.attemptId === attemptId);
+  if (prev) prev.correct = correct;
+  else list.push({ nodeId, correct, attemptId, retrieval });
+  sessionLog.set(sessionId, list);
+}
+/** Recent graded answers (newest last): the worked example fades as these go well. */
+export const recentAnswers: boolean[] = [];
+
 // ---------- mutable session state ----------
 
 let nextId = 9000;
-const sessions = new Set<number>();
-const predicted = new Map<string, { attemptId: number; value: number; exact: number }>(); // `${session}:${item}`
+export const newId = () => nextId++;
+export const sessions = new Set<number>();
+const predicted = new Map<string, { attemptId: number; value: number; exact: number; verdict: Verdict }>(); // `${session}:${item}`
+/** Items that have had a prediction in any session (self-explanation unlocks on this). */
+export const predictedEver = new Set<number>();
 const attempts = new Map<number, { itemId: number; value: number }>();
-const retired = new Set<number>();
+export const retired = new Set<number>();
 const audits: Record<number, { verdict: string; category?: string }> = {};
 const auditSample = [1001, 1101, 1002, 1102, 1202, 1003, 1301, 1201, 1005];
-const jobs: (Job & { startedAt: number; durationMs: number; onDone?: () => void })[] = [
+export type MockJob = Job & { startedAt: number; durationMs: number; onDone?: () => void; stages?: string[] };
+export const jobs: MockJob[] = [
   {
     id: 1,
     kind: "chapter",
@@ -651,25 +932,50 @@ const jobs: (Job & { startedAt: number; durationMs: number; onDone?: () => void 
 ];
 const STAGES = ["transcribe pages", "extract concepts", "generate items", "verify items", "seal tests"];
 
-function tickJobs() {
+/** Queue a background job that finishes by itself after `durationMs`. */
+export function startJob(kind: Job["kind"], bookId: number, opts: { durationMs?: number; stages?: string[]; chapterIds?: number[]; onDone?: () => void } = {}): MockJob {
+  const job: MockJob = {
+    id: nextId++,
+    kind,
+    book_id: bookId,
+    chapter_ids: opts.chapterIds ?? [],
+    status: "queued",
+    progress: { stage: "queued", done: 0, total: 20, detail: null },
+    cost_usd: 0,
+    error: null,
+    resume_at: null,
+    created_at: iso(),
+    updated_at: iso(),
+    log_tail: [],
+    startedAt: Date.now(),
+    durationMs: opts.durationMs ?? 9000,
+    stages: opts.stages,
+    onDone: opts.onDone,
+  };
+  jobs.unshift(job);
+  return job;
+}
+
+export function tickJobs() {
   const now = Date.now();
   for (const j of jobs) {
     if (j.status !== "queued" && j.status !== "running") continue;
     const frac = Math.min(1, (now - j.startedAt) / j.durationMs);
     j.status = frac >= 1 ? "done" : "running";
     const total = 20;
-    j.progress = { stage: frac >= 1 ? "done" : STAGES[Math.min(STAGES.length - 1, Math.floor(frac * STAGES.length))], done: Math.round(frac * total), total, detail: null };
-    j.cost_usd = Number((frac * 2.1).toFixed(3));
+    const stages = j.stages ?? STAGES;
+    j.progress = { stage: frac >= 1 ? "done" : stages[Math.min(stages.length - 1, Math.floor(frac * stages.length))], done: Math.round(frac * total), total, detail: null };
+    j.cost_usd = Number((frac * (j.stages ? 0.4 : 2.1)).toFixed(3));
     j.updated_at = iso();
-    j.log_tail = STAGES.slice(0, Math.floor(frac * STAGES.length) + 1).map((s, i) => `[${i + 1}/${STAGES.length}] ${s}`);
+    j.log_tail = stages.slice(0, Math.floor(frac * stages.length) + 1).map((s, i) => `[${i + 1}/${stages.length}] ${s}`);
     if (frac >= 1 && j.onDone) {
       j.onDone();
       j.onDone = undefined;
     }
   }
 }
-const publicJob = (j: (typeof jobs)[number]): Job => {
-  const { startedAt: _s, durationMs: _d, onDone: _o, ...rest } = j;
+export const publicJob = (j: MockJob): Job => {
+  const { startedAt: _s, durationMs: _d, onDone: _o, stages: _g, ...rest } = j;
   return rest;
 };
 
@@ -681,13 +987,13 @@ const findChapter = (id: number) => {
   return fail(404, "Chapter not found");
 };
 
-function testStatus(t: (typeof sealedTests)[number]): SealedTestSummary {
+export function testStatus(t: (typeof sealedTests)[number]): SealedTestSummary {
   if (t.status !== "taken") t.status = t.available_at && new Date(t.available_at).getTime() <= Date.now() ? "available" : "locked";
   const { items: _i, ...rest } = t;
   return rest;
 }
 
-function grade(item: MockItem, body: { text?: string; choice_index?: number }, params: Record<string, number> = {}): { correct: boolean; value: number | null; exact: number | null } {
+export function grade(item: MockItem, body: { text?: string; choice_index?: number }, params: Record<string, number> = {}): { correct: boolean; value: number | null; exact: number | null } {
   if (item.view.kind === "choice") return { correct: body.choice_index === item.correctIndex, value: null, exact: null };
   if (!body.text) return { correct: false, value: null, exact: item.exact ? item.exact(params) : null };
   const value = parseAnswer(body.text);
@@ -717,7 +1023,7 @@ function auditItem(id: number): AuditItem {
   return {
     item_id: id,
     role: it.view.role,
-    kind: it.view.kind,
+    kind: it.view.kind === "choice" ? "choice" : "numeric",
     concept: concepts[1].find((c) => c.node_id === it.view.node_id)?.name ?? null,
     chapter_title: chapterTitles[0],
     title: it.view.title,
@@ -770,7 +1076,25 @@ function diagProgress(r: DiagRun): DiagnosticProgress {
 
 // ---------- the API ----------
 
-export const mockApi: Api = {
+/** The mock's version of the server's fading rule: how much of the worked example to show. */
+function scaffoldFor(verdict: Verdict): Scaffold {
+  const last = recentAnswers.slice(-12);
+  if (last.length < 3) return "full";
+  const rate = last.filter(Boolean).length / last.length;
+  if (rate > 0.9 && verdict === "hit") return "none";
+  return rate > 0.6 ? "faded" : "full";
+}
+
+const ANSWERABLE: ItemView["role"][] = ["variant", "recall", "micro", "oral"];
+
+function sourceFor(role: ItemView["role"], context: AnswerContext): Parameters<typeof recordLearner>[1] {
+  if (role === "recall" || role === "micro" || role === "oral") return context === "presleep" ? "presleep" : role;
+  return context === "review" || context === "prove" ? "review" : context === "presleep" ? "presleep" : context === "micro" ? "micro" : "practice";
+}
+
+const graderWasDown = new Set<number>();
+
+export const mockCore = {
   health: () =>
     delay({
       ok: false,
@@ -916,11 +1240,15 @@ export const mockApi: Api = {
     const exact = (s.exact as (p: Record<string, number>) => number)(body.params);
     const tol = Math.max(s.scenario.tolerance.abs, s.scenario.tolerance.rel * Math.abs(exact));
     const abs_error = Math.abs(value - exact);
-    const verdict = abs_error <= tol ? "hit" : abs_error <= 3 * tol ? "near" : "miss";
+    const verdict: Verdict = abs_error <= tol ? "hit" : abs_error <= 3 * tol ? "near" : "miss";
     const attempt_id = nextId++;
-    predicted.set(`${body.session_id}:${itemId}`, { attemptId: attempt_id, value, exact });
+    // Only the first, uninstructed prediction on an item is evidence about the learner.
+    const first = !predictedEver.has(itemId);
+    predicted.set(`${body.session_id}:${itemId}`, { attemptId: attempt_id, value, exact, verdict });
+    predictedEver.add(itemId);
     attempts.set(attempt_id, { itemId, value });
-    return delay({ attempt_id, value, exact, verdict: verdict as "hit" | "near" | "miss", abs_error, confident_miss: verdict === "miss" && body.confidence === 3 });
+    const learner = first ? recordLearner(s.scenario.node_id, "predict", null, { verdict, confidence: body.confidence }) : null;
+    return delay({ attempt_id, value, exact, verdict, abs_error, confident_miss: verdict === "miss" && body.confidence === 3, learner });
   },
   exact: (itemId, body) => {
     if (!predicted.has(`${body.session_id}:${itemId}`)) fail(403, "Make a prediction before exploring.");
@@ -937,7 +1265,7 @@ export const mockApi: Api = {
     const s = items[itemId] as MockScenario;
     const defaults = Object.fromEntries(s.scenario.params.map((x) => [x.name, x.default]));
     const hitMisconception = s.misconception && Math.abs((p as { value: number }).value - s.misconception.value(defaults)) < 0.011;
-    return delay({ explanation_md: s.explanation_md, worked_example_md: s.worked_example_md, misconception_md: hitMisconception ? (s.misconception as { md: string }).md : null, citations: s.citations });
+    return delay({ explanation_md: s.explanation_md, worked_example_md: s.worked_example_md, misconception_md: hitMisconception ? (s.misconception as { md: string }).md : null, citations: s.citations, scaffold: scaffoldFor((p as { verdict: Verdict }).verdict) });
   },
   bridge: (_itemId, body) => {
     const a = attempts.get(body.attempt_id);
@@ -945,14 +1273,81 @@ export const mockApi: Api = {
     return delay({ bridge_md: `You predicted **${Number((a as { value: number }).value.toPrecision(4))}**. The step worth looking at is the one where you treated the remaining possibilities as equally likely — the explanation below shows why they are not.` }, 1800);
   },
   variants: (nodeId) => delay((variantsByNode[nodeId] ?? []).filter((id) => !retired.has(id)).map((id) => items[id].view)),
+  item: (itemId) => {
+    const it = items[itemId];
+    if (!it || it.sealed || retired.has(itemId) || !ANSWERABLE.includes(it.view.role)) fail(404, "Item not found");
+    return delay(it.view);
+  },
   answer: (itemId, body) => {
     const it = items[itemId] ?? fail(404, "Item not found");
     if (it.sealed) fail(403, "Sealed items are only served by sealed tests.");
+    if (!ANSWERABLE.includes(it.view.role)) fail(404, "Item not found");
+    if (body.session_id !== undefined && !sessions.has(body.session_id)) fail(404, "Session not found");
+    const context: AnswerContext = body.context ?? "practice";
+    const source = sourceFor(it.view.role, context);
+    const attempt_id = nextId++;
+    if (it.view.kind === "free") {
+      // The real call waits for a grading model; this one waits for a timer.
+      const down = !!it.graderDown && !graderWasDown.has(itemId);
+      if (down) graderWasDown.add(itemId);
+      const g = gradeFree(it.rubric ?? { points: [] }, body.text ?? "", down);
+      freeAttempts.set(attempt_id, { nodeId: it.view.node_id, source, score: g.score, pending: g.pending, sessionId: body.session_id ?? null });
+      const correct = g.score === null ? null : g.score >= PASS_SCORE;
+      if (correct !== null) {
+        recentAnswers.push(correct);
+        logGraded(body.session_id, it.view.node_id, correct, attempt_id, true);
+      }
+      const res: AnswerResult = {
+        attempt_id,
+        correct,
+        value: null,
+        exact: null,
+        correct_index: null,
+        solution_md: it.solution_md,
+        citations: it.citations,
+        learner: g.pending ? null : recordLearner(it.view.node_id, source, g.score, { confidence: body.confidence }),
+        score: g.score,
+        points: g.points,
+        wrong_claims: g.wrong_claims,
+        feedback_md: g.feedback_md,
+        pending: g.pending,
+      };
+      return delay(res, 1600);
+    }
+    if (it.view.kind === "choice" && body.choice_index === undefined) fail(422, "Choose an option.");
     const g = grade(it, body);
-    const res: AnswerResult = { attempt_id: nextId++, correct: g.correct, value: g.value, exact: g.exact, correct_index: it.correctIndex ?? null, solution_md: it.solution_md, citations: it.citations };
+    recentAnswers.push(g.correct);
+    logGraded(body.session_id, it.view.node_id, g.correct, attempt_id, source !== "practice");
+    const res: AnswerResult = {
+      attempt_id,
+      correct: g.correct,
+      value: g.value,
+      exact: g.exact,
+      correct_index: it.correctIndex ?? null,
+      solution_md: it.solution_md,
+      citations: it.citations,
+      learner: recordLearner(it.view.node_id, source, g.correct, { confidence: body.confidence }),
+    };
     return delay(res);
   },
+  spotCheck: (attemptId, body) => {
+    const att = freeAttempts.get(attemptId) ?? fail(400, "Only model-graded answers can be spot-checked.");
+    let score = att.score;
+    if (!body.agree || att.pending) {
+      if (body.score === undefined) fail(422, "Give your own score when you disagree with the grade.");
+      score = Math.min(1, Math.max(0, body.score as number));
+    }
+    if (score !== att.score || att.pending) {
+      // A changed outcome is replayed through the learner model.
+      recordLearner(att.nodeId, att.source, score);
+      logGraded(att.sessionId, att.nodeId, (score as number) >= PASS_SCORE, attemptId, true);
+      att.score = score;
+      att.pending = false;
+    }
+    return delay({ ok: true as const, score: score as number });
+  },
   completeConcept: (nodeId, body) => {
+    if (!sessions.has(body.session_id)) fail(404, "Session not found");
     const c = Object.values(concepts).flat().find((x) => x.node_id === nodeId);
     if (c) {
       c.studied_at = iso();
@@ -1177,4 +1572,4 @@ export const mockApi: Api = {
     }
     return delay({ progress: r.progress, check_test_id: check ? check.id : null });
   },
-};
+} satisfies Partial<Api>;

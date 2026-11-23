@@ -1,15 +1,16 @@
 import { httpApi } from "./client";
 import type { Api } from "./types";
 
-// `VITE_MOCK=1` swaps the HTTP client for in-memory fixtures (see mock.ts). The mock module is
-// only loaded in that case, so it never ships in a normal build.
+// `VITE_MOCK=1` swaps the HTTP client for in-memory fixtures (see mock_api.ts and the mock*.ts
+// files it assembles). The mock modules are only loaded in that case, so they never ship in a
+// normal build.
 export const MOCK = import.meta.env.VITE_MOCK === "1";
 
 let impl: Api = httpApi;
 
 export async function initApi(): Promise<void> {
   if (MOCK) {
-    const mod = await import("./mock");
+    const mod = await import("./mock_api");
     impl = mod.mockApi;
   }
 }

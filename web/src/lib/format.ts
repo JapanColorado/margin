@@ -57,4 +57,45 @@ export function fmtTokens(n: number): string {
   return String(n);
 }
 
+/** "Mon 23 Nov" for an ISO date ("2026-11-23") or timestamp. A bare date is read as a local day. */
+export function fmtDay(iso: string | null | undefined, weekday = true): string {
+  if (!iso) return "–";
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(`${iso}T12:00:00`) : new Date(iso);
+  if (isNaN(d.getTime())) return iso;
+  // The year is only worth its space when it is not this one.
+  const year = d.getFullYear() === new Date().getFullYear() ? {} : ({ year: "numeric" } as const);
+  return d.toLocaleDateString(undefined, weekday ? { weekday: "short", month: "short", day: "numeric", ...year } : { month: "short", day: "numeric", ...year });
+}
+
+/** "today", "tomorrow", "in 5 days", "in 3 weeks" for a due time; "now" if it has passed. */
+export function fmtDue(iso: string | null | undefined, now = Date.now()): string {
+  if (!iso) return "–";
+  const ms = new Date(iso).getTime() - now;
+  if (!isFinite(ms)) return "–";
+  if (ms <= 0) return "now";
+  const days = ms / 86_400_000;
+  if (days < 0.75) return "today";
+  if (days < 1.75) return "tomorrow";
+  if (days < 21) return `in ${Math.round(days)} days`;
+  if (days < 70) return `in ${Math.round(days / 7)} weeks`;
+  return `in ${Math.round(days / 30)} months`;
+}
+
+/** "12 min", "1 h 05 min". */
+export function fmtMinutes(minutes: number | null | undefined): string {
+  if (minutes === null || minutes === undefined || !isFinite(minutes)) return "–";
+  const m = Math.max(0, Math.round(minutes));
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
+}
+
+/** A signed difference in percentage points: "+8 pts", "−3 pts". */
+export function fmtPoints(x: number | null | undefined): string {
+  if (x === null || x === undefined || !isFinite(x)) return "–";
+  const v = Math.round(x * 100);
+  return `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v)} pts`;
+}
+
+export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
 export const errText = (e: unknown): string => (e instanceof Error ? e.message : String(e));

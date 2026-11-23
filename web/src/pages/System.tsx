@@ -1,6 +1,7 @@
 import { api } from "../api";
 import { Badge, ErrorNote, Spinner, Stat } from "../components/controls";
 import { isActive, JobCard } from "../components/JobCard";
+import { SettingsCard } from "../components/SettingsCard";
 import { fmtTokens, fmtUsd } from "../lib/format";
 import { useAsync, useInterval } from "../lib/hooks";
 
@@ -27,7 +28,7 @@ export function SystemPage() {
       <div className="page-head">
         <div>
           <h1>System</h1>
-          <p className="muted">Where Crucible is running, how it reaches Claude, and what the builds have used.</p>
+          <p className="muted">Where Crucible is running, how it reaches Claude, your settings, and what the builds have used.</p>
         </div>
       </div>
 
@@ -68,6 +69,11 @@ export function SystemPage() {
             </ul>
           </div>
         )}
+      </section>
+
+      <section className="section" id="settings">
+        <h2>Settings</h2>
+        <SettingsCard />
       </section>
 
       <section className="section">

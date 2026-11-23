@@ -1,0 +1,282 @@
+/* Idioms shared by the Stage 2 and 3 screens: answering an item, model-graded answers, the note
+   on what an answer did to the learner model, percentage inputs, small tags. */
+
+/* ---------- a share from 0 to 100% ---------- */
+
+.percent {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 460px;
+}
+.percent input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.percent.is-unset input[type="range"] {
+  accent-color: var(--fog);
+  opacity: 0.75;
+}
+.percent-read {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.percent-num {
+  width: 76px;
+  font-family: var(--font-mono);
+  font-size: 1.15rem;
+  padding: 8px 10px;
+  text-align: right;
+}
+.percent-sign {
+  color: var(--muted);
+  font-size: 1.05rem;
+}
+/* the browser's own spinner arrows crowd a field this narrow */
+.percent-num::-webkit-outer-spin-button,
+.percent-num::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.percent-num {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+/* ---------- one item ---------- */
+
+.item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.item-head .row {
+  gap: 8px;
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  color: var(--muted);
+  background: var(--surface);
+  white-space: nowrap;
+}
+.tag-warn {
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--border));
+  color: var(--warn);
+}
+.tag-info {
+  border-color: color-mix(in srgb, var(--info) 45%, var(--border));
+  color: var(--info);
+}
+.tag-accent {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  color: var(--accent);
+}
+.result-line.is-pending {
+  color: var(--warn);
+}
+
+/* ---------- what an answer did to the learner model ---------- */
+
+.learner-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px dotted var(--border);
+  font-size: 0.82rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.learner-name {
+  color: var(--text);
+  font-weight: 600;
+}
+.learner-bar {
+  position: relative;
+  display: inline-block;
+  width: 64px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+.learner-bar i {
+  display: block;
+  height: 100%;
+  background: var(--chart-bar);
+}
+/* where the belief stood before this answer */
+.learner-bar b {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text);
+}
+
+/* ---------- a model-graded answer ---------- */
+
+.free-grade {
+  margin-top: 4px;
+}
+.rubric {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rubric li {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 8px;
+  padding: 7px 0;
+  border-bottom: 1px dotted var(--border);
+}
+.rubric li:last-child {
+  border-bottom: 0;
+}
+.rubric-mark {
+  font-weight: 700;
+  line-height: 1.6;
+}
+.rubric .is-met .rubric-mark {
+  color: var(--ok);
+}
+.rubric .is-missed .rubric-mark {
+  color: var(--bad);
+}
+.rubric .is-open .rubric-mark {
+  color: var(--muted);
+}
+.rubric-note {
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+.wrong-claims {
+  margin: 0;
+  padding-left: 1.2em;
+  color: var(--bad);
+}
+.wrong-claims li + li {
+  margin-top: 4px;
+}
+.spot-check {
+  margin-top: 16px;
+  padding: 10px 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+}
+.spot-check.is-required {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--border));
+  background: var(--warn-soft);
+}
+.spot-check.is-done {
+  border-style: solid;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+.spot-check-lead {
+  margin: 0 0 10px;
+}
+.spot-check .actions {
+  margin-top: 10px;
+}
+
+/* ---------- a typed (later: spoken) answer ---------- */
+
+.transcript-clock {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.transcript-clock .countdown {
+  font-size: 1.5rem;
+  font-weight: 600;
+  color: var(--text);
+}
+.transcript-clock .countdown.is-over {
+  color: var(--warn);
+}
+
+/* ---------- small things ---------- */
+
+.linkrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.subtle-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.subtle-list li {
+  padding: 6px 0;
+  border-bottom: 1px dotted var(--border);
+}
+.subtle-list li:last-child {
+  border-bottom: 0;
+}
+.page-tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 20px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.page-tabs::-webkit-scrollbar {
+  display: none;
+}
+.page-tabs button {
+  font: inherit;
+  font-weight: 550;
+  padding: 10px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.page-tabs button:hover {
+  color: var(--text);
+}
+.page-tabs button.is-on {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+
+@media (max-width: 640px) {
+  .percent {
+    gap: 10px;
+  }
+  .spot-check .row .btn-small {
+    min-height: 40px;
+  }
+}

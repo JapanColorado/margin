@@ -2,6 +2,7 @@ import { ReactNode, useEffect, useRef, useState } from "react";
 import { api, AnswerSpec, Citation, Confidence, ItemView } from "../api";
 import { errText } from "../lib/format";
 import { useKey } from "../lib/hooks";
+import { useSettings } from "../lib/settings";
 import { Markdown } from "./Markdown";
 
 // ---------- small building blocks ----------
@@ -75,7 +76,13 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
 
 // ---------- confidence: one tap, three levels ----------
 
-const CONF_LABELS: Record<Confidence, string> = { 1: "Guessing", 2: "Fairly sure", 3: "Certain" };
+const CONF_LABELS: Record<Confidence, string> = { 1: "Unsure", 2: "Fairly sure", 3: "Certain" };
+
+/** "Fairly sure ~70%": each level with the probability it stands for (Settings.calibration_levels). */
+export function confidenceLabel(c: Confidence, levels: readonly number[] | null | undefined): string {
+  const p = levels?.[c - 1];
+  return typeof p === "number" ? `${CONF_LABELS[c]} ~${Math.round(p * 100)}%` : CONF_LABELS[c];
+}
 
 export function ConfidenceTap({
   value,
@@ -88,6 +95,9 @@ export function ConfidenceTap({
   disabled?: boolean;
   hotkeys?: boolean;
 }) {
+  // What each tap stands for comes from the server's settings. Until they load (or against a
+  // server without them) the levels are shown by name only.
+  const levels = useSettings()?.calibration_levels ?? null;
   useKey(
     (e) => {
       if (!hotkeys || disabled || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -116,9 +126,77 @@ export function ConfidenceTap({
           }}
         >
           <kbd>{c}</kbd>
-          {CONF_LABELS[c]}
+          <span className="conf-word">{CONF_LABELS[c]}</span>
+          {levels && typeof levels[c - 1] === "number" && (
+            <span className="conf-pct" title={`You expect to be right about ${Math.round(levels[c - 1] * 100)}% of the time when you tap this.`}>
+              ~{Math.round(levels[c - 1] * 100)}%
+            </span>
+          )}
         </button>
       ))}
+    </div>
+  );
+}
+
+// ---------- a share from 0 to 100% ----------
+
+/**
+ * A percentage the learner states: a forecast, or their own score for an answer. `value` is
+ * 0..100, or null while nothing has been chosen (no default: a preset would anchor the answer).
+ */
+export function PercentInput({
+  value,
+  onChange,
+  onEnter,
+  disabled,
+  label,
+  autoFocus,
+}: {
+  value: number | null;
+  onChange: (v: number) => void;
+  onEnter?: () => void;
+  disabled?: boolean;
+  label: string;
+  autoFocus?: boolean;
+}) {
+  const clamp = (v: number) => Math.min(100, Math.max(0, Math.round(v)));
+  return (
+    <div className={`percent${value === null ? " is-unset" : ""}`}>
+      <input
+        type="range"
+        min={0}
+        max={100}
+        step={5}
+        value={value ?? 50}
+        disabled={disabled}
+        aria-label={label}
+        onChange={(e) => onChange(clamp(Number(e.target.value)))}
+        onPointerDown={() => value === null && onChange(50)}
+      />
+      <span className="percent-read">
+        <input
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={100}
+          className="input percent-num"
+          value={value === null ? "" : value}
+          placeholder="–"
+          disabled={disabled}
+          autoFocus={autoFocus}
+          aria-label={`${label} (percent)`}
+          onChange={(e) => {
+            if (e.target.value !== "" && isFinite(Number(e.target.value))) onChange(clamp(Number(e.target.value)));
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && onEnter) {
+              e.preventDefault();
+              onEnter();
+            }
+          }}
+        />
+        <span className="percent-sign">%</span>
+      </span>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import cytoscape, { Core, ElementDefinition, StylesheetJson } from "cytoscape";
 import dagre from "cytoscape-dagre";
 import { useEffect, useRef, useState } from "react";
-import type { EdgeType, Graph, GraphNode, MasteryState } from "../api";
+import type { EdgeType, Graph, GraphNode, MasteryState, Weather } from "../api";
 
 let registered = false;
 function ensureRegistered() {
@@ -20,11 +20,21 @@ export interface GraphFilters {
 /** "layers": dagre over prerequisite links. "chapters": one band per chapter, in book order. */
 export type GraphLayoutMode = "layers" | "chapters";
 
+/**
+ * What a node's fill shows. "mastery": the belief that the learner has the concept (cleared /
+ * borderline / not mastered). "memory": the weather, i.e. predicted recall right now, with a
+ * double ring on mastered nodes and a tick on transfer-verified ones.
+ */
+export type GraphColorMode = "mastery" | "memory";
+
 interface Props {
   graph: Graph;
   selectedId: number | null;
   filters: GraphFilters;
   mode: GraphLayoutMode;
+  colorMode?: GraphColorMode;
+  /** When set, concepts outside this set (the plan's path) are drawn faintly. */
+  pathIds?: ReadonlySet<number> | null;
   chapterLabel: (chapterId: number) => string;
   onSelect: (nodeId: number | null) => void;
   /** Bump to re-fit the viewport. */
@@ -39,6 +49,7 @@ export function chapterColor(index: number, dark: boolean): string {
 }
 
 const STATE_WORD: Record<MasteryState, string> = { unknown: "unknown", cleared: "cleared", borderline: "borderline", not_mastered: "not mastered" };
+export const WEATHER_WORD: Record<Weather, string> = { fog: "never retrieved", clear: "clear", cloudy: "cloudy", rain: "rain", storm: "storm" };
 
 function palette(el: Element) {
   const cs = getComputedStyle(el);
@@ -58,7 +69,41 @@ function palette(el: Element) {
     } as Record<MasteryState, string>,
     bad: v("--bad", "#a83428"),
     info: v("--info", "#2c5d8f"),
+    ok: v("--ok", "#2a7347"),
+    weather: {
+      clear: v("--weather-clear", "#f3dc7a"),
+      cloudy: v("--weather-cloudy", "#b9c9d9"),
+      rain: v("--weather-rain", "#6f9bd1"),
+      storm: v("--weather-storm", "#6a4fa3"),
+      fog: v("--map-unknown", "#e6e1d8"),
+    } as Record<Weather, string>,
+    // The label colour that reads on each weather fill.
+    weatherInk: {
+      clear: v("--weather-clear-ink", "#1f1d1a"),
+      cloudy: v("--weather-cloudy-ink", "#1f1d1a"),
+      rain: v("--weather-rain-ink", "#0f2138"),
+      storm: v("--weather-storm-ink", "#ffffff"),
+      fog: v("--text", "#222"),
+    } as Record<Weather, string>,
   };
+}
+
+/** How one node is drawn in the given colour mode: the data its cytoscape element carries. */
+function lookOf(n: GraphNode, colorMode: GraphColorMode, p: ReturnType<typeof palette>) {
+  if (colorMode === "memory") {
+    const l = n.learner;
+    const weather: Weather = l ? l.weather : "fog";
+    return {
+      fill: p.weather[weather],
+      ink: p.weatherInk[weather],
+      // No evidence at all: fogged. A belief without a memory (weather "fog") is drawn solid but pale.
+      fog: l ? 0 : 1,
+      ring: l?.mastered ? "mastered" : "",
+      label: l?.transfer.verified ? `${n.name} ✓` : n.name,
+      word: l ? (l.recall !== null ? `${WEATHER_WORD[weather]}, recall ${Math.round(l.recall * 100)}%` : WEATHER_WORD.fog) + (l.mastered ? ", mastered" : "") : "nothing known yet",
+    };
+  }
+  return { fill: p.state[n.state], ink: p.text, fog: n.state === "unknown" ? 1 : 0, ring: "", label: n.name, word: STATE_WORD[n.state] };
 }
 
 const NODE_W = 150;
@@ -76,7 +121,7 @@ function buildStyle(p: ReturnType<typeof palette>, big: boolean): StylesheetJson
         "border-width": 2,
         "border-color": "data(tint)",
         label: "data(label)",
-        color: p.text,
+        color: "data(ink)",
         "font-size": 11,
         "font-family": "system-ui, -apple-system, 'Segoe UI', sans-serif",
         "text-wrap": "wrap",
@@ -86,8 +131,10 @@ function buildStyle(p: ReturnType<typeof palette>, big: boolean): StylesheetJson
         "min-zoomed-font-size": 6,
       },
     },
-    // Unknown = fogged: you have given no evidence about this concept yet.
-    { selector: 'node[state = "unknown"]', style: { "background-opacity": 0.6, "border-style": "dashed", "border-opacity": 0.65, color: p.muted } },
+    // Fogged: you have given no evidence about this concept yet.
+    { selector: "node[fog = 1]", style: { "background-opacity": 0.6, "border-style": "dashed", "border-opacity": 0.65, color: p.muted } },
+    // Mastered (memory colouring): a double ring, in place of the chapter tint.
+    { selector: 'node[ring = "mastered"]', style: { "border-width": 6, "border-style": "double", "border-color": p.ok, "border-opacity": 1 } },
     {
       selector: "node.chapter-label",
       style: {
@@ -107,7 +154,8 @@ function buildStyle(p: ReturnType<typeof palette>, big: boolean): StylesheetJson
         events: "no",
       },
     },
-    { selector: "node:selected", style: { "border-width": 4, "border-color": p.accent, "border-style": "solid", "border-opacity": 1, "background-opacity": 1, color: p.text } },
+    { selector: "node:selected", style: { "border-width": 4, "border-color": p.accent, "border-style": "solid", "border-opacity": 1, "background-opacity": 1, color: "data(ink)" } },
+    { selector: "node.offpath", style: { opacity: 0.22 } },
     { selector: "node.dim", style: { opacity: 0.14 } },
     { selector: "node.match", style: { "border-width": 4, "border-color": p.info, "border-style": "solid", "border-opacity": 1 } },
     { selector: "node.neighbour", style: { "border-opacity": 1, "border-style": "solid", "background-opacity": 1 } },
@@ -126,6 +174,7 @@ function buildStyle(p: ReturnType<typeof palette>, big: boolean): StylesheetJson
     { selector: 'edge[type = "part_of"]', style: { "line-style": "dashed", "target-arrow-shape": "diamond" } },
     { selector: 'edge[type = "contrasts_with"]', style: { "line-style": "dotted", "line-color": p.info, "target-arrow-shape": "none", width: 2, opacity: 0.8 } },
     { selector: 'edge[type = "confused_with"]', style: { "line-style": "dotted", "line-color": p.bad, "target-arrow-shape": "none", width: 2, opacity: 0.8 } },
+    { selector: "edge.offpath", style: { opacity: 0.08 } },
     { selector: "edge.hidden", style: { display: "none" } },
     { selector: "edge.dim", style: { opacity: 0.05 } },
     { selector: "edge.hot", style: { "line-color": p.accent, "target-arrow-color": p.accent, width: 2.6, opacity: 1, "z-index": 10 } },
@@ -227,7 +276,9 @@ function bandPositions(
   return { pos, labels };
 }
 
-export function GraphCanvas({ graph, selectedId, filters, mode, chapterLabel, onSelect, fitSignal }: Props) {
+export function GraphCanvas({ graph, selectedId, filters, mode, colorMode = "mastery", pathIds = null, chapterLabel, onSelect, fitSignal }: Props) {
+  const colorModeRef = useRef(colorMode);
+  colorModeRef.current = colorMode;
   const host = useRef<HTMLDivElement>(null);
   const tip = useRef<HTMLDivElement>(null);
   const cyRef = useRef<Core | null>(null);
@@ -267,11 +318,11 @@ export function GraphCanvas({ graph, selectedId, filters, mode, chapterLabel, on
         data: {
           id: `n${n.id}`,
           nid: n.id,
-          label: n.name,
+          name: n.name,
           state: n.state,
           chapter: n.chapter_id,
-          fill: p.state[n.state],
           tint: chapterColor(chapterIndex.get(n.chapter_id) ?? 0, dark),
+          ...lookOf(n, colorModeRef.current, p),
         },
       });
     }
@@ -316,7 +367,7 @@ export function GraphCanvas({ graph, selectedId, filters, mode, chapterLabel, on
       const n = evt.target;
       if (!t || n.data("nid") === undefined) return;
       const pos = n.renderedPosition();
-      t.textContent = `${n.data("label")} — ${chapterLabelRef.current(n.data("chapter"))} · ${STATE_WORD[n.data("state") as MasteryState]}`;
+      t.textContent = `${n.data("name")} — ${chapterLabelRef.current(n.data("chapter"))} · ${n.data("word")}`;
       t.style.left = `${pos.x}px`;
       t.style.top = `${pos.y - (NODE_H / 2) * cy.zoom() - 8}px`;
       t.style.display = "block";
@@ -365,7 +416,7 @@ export function GraphCanvas({ graph, selectedId, filters, mode, chapterLabel, on
           if (at) cy.getElementById(`n${n.id}`).position(at);
         }
         for (const l of labels) {
-          cy.add({ group: "nodes", classes: "chapter-label", data: { id: `c${l.chapterId}`, label: chapterLabelRef.current(l.chapterId) }, position: { x: l.x, y: l.y }, selectable: false, grabbable: false });
+          cy.add({ group: "nodes", classes: "chapter-label", data: { id: `c${l.chapterId}`, label: chapterLabelRef.current(l.chapterId), ink: p.muted }, position: { x: l.x, y: l.y }, selectable: false, grabbable: false });
         }
       });
       done();
@@ -403,20 +454,35 @@ export function GraphCanvas({ graph, selectedId, filters, mode, chapterLabel, on
     [],
   );
 
+  // Switching what the fill shows is a data change only: no rebuild, no relayout.
+  useEffect(() => {
+    const cy = cyRef.current;
+    const el = host.current;
+    if (!cy || !el) return;
+    const p = palette(el);
+    const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+    cy.batch(() => {
+      cy.nodes().forEach((ele) => {
+        const n = byId.get(ele.data("nid") as number);
+        if (n) ele.data(lookOf(n, colorMode, p));
+      });
+    });
+  }, [colorMode, graph, scheme, mode]);
+
   // Filters, search and selection are class changes only: no relayout.
   useEffect(() => {
     const cy = cyRef.current;
     if (!cy) return;
     const q = filters.search.trim().toLowerCase();
     cy.batch(() => {
-      cy.elements().removeClass("dim match hidden hot neighbour");
+      cy.elements().removeClass("dim match hidden hot neighbour offpath");
       cy.edges().forEach((e) => {
         if (!filters.edgeTypes[e.data("type") as EdgeType]) e.addClass("hidden");
       });
       const concepts = cy.nodes().not(".chapter-label");
       const keep = concepts.filter((n) => {
         if (filters.chapterId !== null && n.data("chapter") !== filters.chapterId) return false;
-        if (q && !(n.data("label") as string).toLowerCase().includes(q)) return false;
+        if (q && !(n.data("name") as string).toLowerCase().includes(q)) return false;
         return true;
       });
       if (filters.chapterId !== null || q) {
@@ -426,18 +492,25 @@ export function GraphCanvas({ graph, selectedId, filters, mode, chapterLabel, on
         });
         if (q) keep.addClass("match");
       }
+      if (pathIds) {
+        const off = concepts.filter((n) => !pathIds.has(n.data("nid") as number));
+        off.addClass("offpath");
+        cy.edges().forEach((e) => {
+          if (off.contains(e.source()) || off.contains(e.target())) e.addClass("offpath");
+        });
+      }
       cy.nodes().unselect();
       if (selectedId !== null) {
         const sel = cy.getElementById(`n${selectedId}`);
         if (sel.nonempty()) {
           sel.select();
-          sel.removeClass("dim");
-          sel.connectedEdges().not(".hidden").addClass("hot").removeClass("dim");
-          sel.neighborhood("node").addClass("neighbour").removeClass("dim");
+          sel.removeClass("dim offpath");
+          sel.connectedEdges().not(".hidden").addClass("hot").removeClass("dim offpath");
+          sel.neighborhood("node").addClass("neighbour").removeClass("dim offpath");
         }
       }
     });
-  }, [filters, selectedId, graph, scheme, laying, mode]);
+  }, [filters, selectedId, graph, scheme, laying, mode, pathIds]);
 
   // Bring a newly selected node into view, zooming in if its label would be unreadable.
   useEffect(() => {

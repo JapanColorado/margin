@@ -1,0 +1,221 @@
+/* Progress: memory, calibration, the apprentice A/B. */
+
+.chart-retention {
+  height: 270px;
+}
+.chart-calibration {
+  height: 300px;
+  max-width: 420px;
+}
+.chart-bars {
+  height: 170px;
+}
+.chart-trend {
+  height: 190px;
+}
+
+/* a chart with its numbers beside it; stacked on a narrow screen */
+.chart-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
+  gap: 16px 28px;
+  align-items: start;
+  margin-bottom: 14px;
+}
+.chart-pair-even {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.chart-pair h4 {
+  margin-bottom: 6px;
+}
+@media (max-width: 760px) {
+  .chart-pair,
+  .chart-pair-even {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.measures {
+  display: grid;
+  gap: 12px;
+}
+.measure-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+.measure-value {
+  font-family: var(--font-mono);
+  font-size: 1.15rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.measure-label {
+  font-weight: 600;
+}
+.measure-text {
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+.calib-headline {
+  font-size: 1.05rem;
+  margin: 0 0 12px;
+}
+
+/* legend keys, drawn the way the canvas draws the marks */
+.key {
+  display: inline-block;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+.key-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.key-diamond {
+  width: 9px;
+  height: 9px;
+  transform: rotate(45deg);
+  background: currentColor;
+}
+.key-line {
+  width: 18px;
+  height: 0;
+  border-top: 2px solid currentColor;
+}
+.key-dash {
+  width: 18px;
+  height: 0;
+  border-top: 1px dashed currentColor;
+}
+.key-model {
+  color: var(--chart-estimate);
+}
+.key-observed {
+  color: var(--chart-exact);
+}
+.key-learner {
+  color: var(--chart-prediction);
+}
+.key-muted {
+  color: var(--muted);
+}
+
+/* memory weather */
+.weather-bar {
+  display: flex;
+  height: 14px;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  gap: 2px;
+}
+.weather-bar span {
+  display: block;
+  height: 100%;
+}
+.weather-clear {
+  background: var(--weather-clear);
+}
+.weather-cloudy {
+  background: var(--weather-cloudy);
+}
+.weather-rain {
+  background: var(--weather-rain);
+}
+.weather-storm {
+  background: var(--weather-storm);
+}
+.weather-fog {
+  background: var(--fog);
+}
+.weather-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-size: 0.86rem;
+  margin-top: 10px;
+}
+
+/* over / under around zero */
+.bias {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.bias-track {
+  position: relative;
+  display: inline-block;
+  width: 90px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.bias-track::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -3px;
+  bottom: -3px;
+  width: 1px;
+  background: var(--muted);
+}
+.bias-track i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+.bias-track i.is-over {
+  background: var(--chart-prediction);
+}
+.bias-track i.is-under {
+  background: var(--chart-estimate);
+}
+.bias-num {
+  font-variant-numeric: tabular-nums;
+  min-width: 56px;
+}
+
+/* the two arms */
+.arms {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.arms .card {
+  margin-bottom: 16px;
+}
+.arm h3 {
+  margin-bottom: 4px;
+}
+.arm .kv,
+.ab-diff {
+  grid-template-columns: minmax(110px, max-content) 1fr;
+}
+.ab-diff {
+  margin: 14px 0 8px;
+}
+@media (max-width: 760px) {
+  .arms {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}
+@media (max-width: 480px) {
+  .arm .kv,
+  .ab-diff {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .arm .kv dd,
+  .ab-diff dd {
+    margin-bottom: 8px;
+  }
+}

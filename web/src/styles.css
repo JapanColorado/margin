@@ -30,6 +30,17 @@
   --map-borderline: #ecd08c;
   --map-not-mastered: #eba79e;
   --map-unknown: #e6e1d8;
+  /* Memory weather: predicted recall, from clear (>= 90%) to storm (< 50%). Fills that carry a
+     label, each with the ink that reads on it. Neighbouring steps were checked for separation
+     under colour-vision deficiency; the legend, counts and tooltips name them as well. */
+  --weather-clear: #f3dc7a;
+  --weather-cloudy: #b9c9d9;
+  --weather-rain: #6f9bd1;
+  --weather-storm: #6a4fa3;
+  --weather-clear-ink: #1f1d1a;
+  --weather-cloudy-ink: #1f1d1a;
+  --weather-rain-ink: #0f2138;
+  --weather-storm-ink: #ffffff;
   --shadow: 0 1px 2px rgba(31, 29, 26, 0.06), 0 4px 14px rgba(31, 29, 26, 0.05);
   --radius: 8px;
   --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
@@ -67,6 +78,14 @@
     --map-borderline: #7a5f1f;
     --map-not-mastered: #7c352d;
     --map-unknown: #2e2c28;
+    --weather-clear: #ab8e1f;
+    --weather-cloudy: #77848f;
+    --weather-rain: #2d5fae;
+    --weather-storm: #a784ea;
+    --weather-clear-ink: #16130a;
+    --weather-cloudy-ink: #101214;
+    --weather-rain-ink: #f2f5fa;
+    --weather-storm-ink: #150c26;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 14px rgba(0, 0, 0, 0.25);
   }
 }
@@ -200,16 +219,32 @@ pre {
   background: var(--accent);
   clip-path: polygon(0 0, 100% 0, 84% 100%, 16% 100%);
 }
+.brand {
+  flex-shrink: 0;
+}
+/* Eight destinations do not fit a phone: the row scrolls sideways instead of wrapping. */
 .nav {
   display: flex;
   gap: 2px;
   flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.nav::-webkit-scrollbar {
+  display: none;
 }
 .nav a {
   padding: 6px 10px;
   border-radius: 6px;
   color: var(--muted);
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.topbar > .badge {
+  flex-shrink: 0;
 }
 .nav a:hover {
   color: var(--text);
@@ -797,6 +832,17 @@ th.num {
   opacity: 0.6;
   cursor: default;
 }
+/* what the level stands for, e.g. "~70%" */
+.conf-pct {
+  font-weight: 400;
+  font-size: 0.85em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.conf-btn.is-on .conf-pct {
+  color: inherit;
+  opacity: 0.75;
+}
 
 .params {
   display: grid;
@@ -896,6 +942,21 @@ th.num {
 .callout-misconception {
   border-color: color-mix(in srgb, var(--warn) 35%, var(--border));
   background: var(--warn-soft);
+}
+/* a worked example kept folded ("try it first") */
+.scaffold-closed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  border-style: dashed;
+  background: none;
+}
+.scaffold-closed > span {
+  flex: 1;
+  min-width: 220px;
 }
 .your-attempt {
   font-family: var(--font-read);
@@ -1471,6 +1532,8 @@ details[open] > summary {
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
   height: calc(100vh - 50px);
+  /* `height` alone loses to the flex sizing of the page: a tall side panel would stretch the row. */
+  max-height: calc(100vh - 50px);
 }
 .graph-main {
   display: flex;
@@ -1600,6 +1663,23 @@ details[open] > summary {
   margin-right: 5px;
   vertical-align: -1px;
 }
+/* memory colouring: keys for marks that are not plain fills */
+.legend-pale {
+  background: var(--map-unknown);
+  border: 1px solid var(--border-strong);
+}
+.legend-fog {
+  background: none;
+  border: 1px dashed var(--muted);
+}
+.legend-ring {
+  background: none;
+  border: 3px double var(--ok);
+}
+.learner-kv {
+  font-size: 0.9rem;
+  gap: 6px 14px;
+}
 .graph-side {
   overflow: auto;
   padding: 16px 18px 40px;
@@ -1666,6 +1746,7 @@ details[open] > summary {
     grid-template-columns: 1fr;
     grid-template-rows: auto;
     height: auto;
+    max-height: none;
   }
   .graph-canvas {
     height: 60vh;
@@ -1710,4 +1791,171 @@ details[open] > summary {
   font-size: 0.84rem;
   color: var(--muted);
   margin-top: 8px;
+}
+
+/* ---------- settings (System page) ---------- */
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 6px 28px;
+}
+.time-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.time-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.time-list .input {
+  width: 150px;
+}
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  cursor: pointer;
+}
+.check-row.is-disabled {
+  cursor: default;
+}
+.check-row input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+}
+.badge-long {
+  display: inline;
+  margin-left: 0.3em;
+}
+
+/* ---------- phones ---------- */
+
+@media (max-width: 640px) {
+  .topbar {
+    gap: 10px;
+    padding: 0 12px;
+  }
+  .badge-long {
+    display: none;
+  }
+  .brand {
+    min-height: 40px;
+  }
+  /* The last link fades out at the edge, which says "this scrolls". */
+  .nav {
+    mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
+    padding-right: 16px;
+  }
+  .nav a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+  }
+  .page {
+    padding: 18px 14px 64px;
+  }
+  .card {
+    padding: 16px 14px;
+  }
+  h1 {
+    font-size: 1.35rem;
+  }
+  details > summary {
+    padding: 10px 0;
+  }
+  /* Anything meant to be tapped is at least 40px tall. */
+  .btn,
+  .conf-btn,
+  .cite,
+  .tabs button {
+    min-height: 40px;
+  }
+  .btn-small {
+    padding: 6px 11px;
+  }
+  .cite {
+    padding: 4px 12px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .choice {
+    min-height: 44px;
+    align-items: center;
+  }
+  /* label over value where the labels are long */
+  .kv-stack {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .kv-stack dd {
+    margin-bottom: 10px;
+  }
+  /* The map's toolbar: the same controls, sized for a finger. */
+  .graph-toolbar .input,
+  .graph-toolbar select.input,
+  .graph-toolbar label.check {
+    min-height: 40px;
+  }
+  .graph-toolbar label.check input {
+    width: 18px;
+    height: 18px;
+  }
+  .graph-legend {
+    position: static;
+    margin: 8px;
+    pointer-events: auto;
+  }
+  .graph-side .edge-list button.linkish,
+  .graph-side select.input,
+  .graph-side .input {
+    min-height: 40px;
+  }
+  /* Three confidence levels side by side, each on two lines. */
+  .confidence {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .confidence-label {
+    grid-column: 1 / -1;
+  }
+  .conf-btn {
+    flex-direction: column;
+    gap: 0;
+    padding: 6px 4px;
+    line-height: 1.25;
+    text-align: center;
+  }
+  .conf-btn kbd {
+    display: none;
+  }
+  .input-answer {
+    max-width: none;
+  }
+  .verdict {
+    grid-template-columns: 1fr;
+  }
+  .verdict-word {
+    grid-row: auto;
+  }
+}
+
+@media (max-width: 480px) {
+  .brand-name {
+    display: none;
+  }
+  .brand {
+    min-width: 28px;
+    justify-content: center;
+  }
 }

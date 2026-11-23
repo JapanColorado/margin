@@ -10,6 +10,15 @@ export function simKindOf(sim: Pick<SimSpec, "kind"> | null | undefined): "trial
   return sim?.kind === "model" ? "model" : "trial";
 }
 
+/**
+ * Can this build run the simulation? "trial" and "model" (and a missing kind), yes. "scene" (a
+ * drawing) is a later change: until then such a scenario is taken through without its picture.
+ */
+export function simDrawable(sim: Pick<SimSpec, "kind"> | null | undefined): boolean {
+  const kind = sim?.kind;
+  return kind === undefined || kind === "trial" || kind === "model";
+}
+
 /** What the code itself declares, for payloads that carry code but no spec (audit, old servers). */
 export function simKindOfCode(js: string | null | undefined): "trial" | "model" {
   const code = js ?? "";

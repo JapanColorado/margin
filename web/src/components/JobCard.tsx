@@ -20,6 +20,10 @@ const KIND_LABEL: Record<Job["kind"], string> = {
   graph: "Knowledge graph",
   diagnostic_bank: "Diagnostic bank",
   structure: "Chapter detection",
+  prepare: "Preparing material",
+  profile: "Profile from chat export",
+  cumulative_exam: "Cumulative exam",
+  capstone: "Capstone",
 };
 
 export function BuildBadge({ status }: { status: BuildStatus }) {

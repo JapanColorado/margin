@@ -180,6 +180,16 @@ function BookCard({ book, jobs, onChanged }: { book: Book; jobs: Job[]; onChange
           </div>
         </div>
         <div className="row">
+          {graphReady && (
+            <>
+              <Link className="btn btn-small btn-primary" to={`/books/${book.id}/today`}>
+                Today
+              </Link>
+              <Link className="btn btn-small" to={`/books/${book.id}/progress`}>
+                Progress
+              </Link>
+            </>
+          )}
           <button className="btn btn-ghost btn-small btn-danger" onClick={() => setConfirmDelete(true)}>
             Delete
           </button>
