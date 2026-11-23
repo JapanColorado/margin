@@ -277,7 +277,7 @@ function ResponseChart({
 }) {
   const ref = useCanvas(
     (ctx, w, h, theme) => {
-      const m = { l: 56, r: 16, t: 12, b: 36 };
+      const m = { l: 56, r: 30, t: 12, b: 36 }; // r leaves room for the last x tick label
       const pw = w - m.l - m.r;
       const ph = h - m.t - m.b;
       const xLo = Math.min(param.min, param.max);

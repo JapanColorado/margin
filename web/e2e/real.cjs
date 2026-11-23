@@ -30,7 +30,8 @@ fs.mkdirSync(OUT, { recursive: true });
   await shot("01-library");
 
   await page.goto(`${BASE}/chapters/${CHAPTER}`);
-  await page.waitForSelector("text=" + concept.name);
+  await page.waitForSelector("text=" + chapter.title); // concepts are listed only once the build is done
+  await page.waitForTimeout(800);
   await shot("02-chapter");
 
   // ---- study one concept
@@ -43,14 +44,20 @@ fs.mkdirSync(OUT, { recursive: true });
   await page.keyboard.press("Enter"); // no confidence yet: the UI asks for it
   await page.keyboard.press("3");
   await page.keyboard.press("Enter");
-  await page.waitForSelector(".sim").catch(async (e) => {
+  await page.waitForSelector("[data-sim-status]").catch(async (e) => {
     await shot("03-predict-stuck");
     throw e;
   });
   await page.waitForTimeout(1500);
   await shot("04-collide-running");
-  await page.waitForSelector('.sim[data-sim-status="done"]', { timeout: 60000 });
-  console.log("sandbox mode:", await page.evaluate(() => window.__simSandboxMode), "| estimate:", await page.textContent('[data-testid="sim-estimate"]'));
+  await page.waitForSelector('[data-sim-status="done"]', { timeout: 60000 });
+  const isModel = (await page.locator(".sim-model").count()) > 0;
+  console.log("simulation kind:", isModel ? "model (response curve)" : "trial (Monte Carlo)");
+  console.log("sandbox mode:", await page.evaluate(() => window.__simSandboxMode), "| value shown:", await page.textContent('[data-testid="sim-estimate"]'));
+  if (isModel) {
+    console.log("curve:", ((await page.textContent('[data-testid="curve-sentence"]').catch(() => "")) || "").trim());
+    console.log("model/exact disagreement flagged:", (await page.locator('[data-testid="curve-disagree"]').count()) > 0);
+  }
   console.log("verdict:", (await page.textContent('[data-testid="verdict"]')).replace(/\s+/g, " ").trim());
   await shot("05-collide-done");
   await page.keyboard.press("Enter");
@@ -75,17 +82,25 @@ fs.mkdirSync(OUT, { recursive: true });
   if (await slider.count()) {
     const max = await slider.getAttribute("max");
     await slider.fill(max);
-    await page.waitForSelector('.sim[data-sim-status="done"]', { timeout: 60000 });
-    console.log("after slider -> estimate:", await page.textContent('[data-testid="sim-estimate"]'), "| legend:", (await page.textContent(".sim-legend")).replace(/\s+/g, " ").trim());
+    await page.waitForSelector('[data-sim-status="done"]', { timeout: 60000 });
+    await page.waitForTimeout(1500);
+    console.log("after slider -> value shown:", await page.textContent('[data-testid="sim-estimate"]'));
     await shot("09-explore");
   }
   await page.click('button:has-text("Practise")');
   await page.waitForSelector("text=Practice 1 of");
-  await page.fill(".input-answer", "0.25");
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("2");
-  await page.keyboard.press("Enter");
-  await page.waitForSelector("text=/Correct|Not quite|Incorrect/i", { timeout: 15000 });
+  if (await page.locator(".input-answer").count()) {
+    await page.fill(".input-answer", "0.25");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("2");
+    await page.keyboard.press("Enter");
+  } else {
+    // a multiple-choice practice item: pick the first option, set confidence, submit
+    await page.locator('input[type="radio"], [role="radio"], .option').first().click();
+    await page.keyboard.press("2");
+    await page.keyboard.press("Enter");
+  }
+  await page.waitForSelector('[data-testid="answer-result"]', { timeout: 15000 });
   await shot("10-practice-feedback");
 
   // ---- every other screen loads on real data

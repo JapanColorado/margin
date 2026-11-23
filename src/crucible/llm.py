@@ -31,6 +31,9 @@ from .util import fix_strings, now_iso, sha
 log = logging.getLogger("crucible.llm")
 
 
+INTERACTIVE_ROLES = {"tutor"}  # answered while the learner waits
+
+
 class LLMError(RuntimeError):
     """The model call failed for a reason retrying won't fix."""
 
@@ -81,6 +84,8 @@ class AgentSDKLLM(LLM):
         self.s = settings or get_settings()
         self.db = db or get_db()
         self._sem = asyncio.Semaphore(self.s.concurrency)
+        # In-session calls (the tutor) must not wait behind a build's queue of generation calls.
+        self._sem_interactive = asyncio.Semaphore(2)
         self._cwd = self.s.home / "sdk_cwd"
         self._cwd.mkdir(parents=True, exist_ok=True)
         self._apply_auth_mode()
@@ -138,7 +143,7 @@ class AgentSDKLLM(LLM):
         last: Exception | None = None
         for attempt in range(3):
             try:
-                async with self._sem:
+                async with self._sem_interactive if role in INTERACTIVE_ROLES else self._sem:
                     out, meta = await asyncio.wait_for(self._query(model, effort, system, prompt, schema, docs), timeout=900)
                 self._record(key, role, model, job_id, out, meta)
                 return out

@@ -19,10 +19,15 @@ The main risk in a tool like this is a model confidently teaching something wron
 reaches you unless it passes the Verifier:
 
 1. **Exact code.** The author model writes closed-form Python for the answer. It runs in a sandbox.
-2. **Simulation.** The author model also writes a JavaScript simulation of the situation. It is
-   run headlessly for 400,000 trials at the default values and at every corner of the slider
-   ranges, and must agree with the exact answer within 5 standard errors. The browser runs the
-   same file ([`sim_core.js`](src/crucible/sandbox/sim_core.js)) the verifier ran.
+2. **Simulation.** The author model also writes a JavaScript simulation of the situation, in one
+   of two forms. For situations with chance in them it is *one random trial*: it is run
+   headlessly for up to 400,000 trials at the default values and at every corner of the slider
+   ranges, and must agree with the exact answer within 5 standard errors. For deterministic
+   situations (a market, a cost curve) it is a *model* that computes the answer the long way
+   round (bisection, finite differences) and must agree numerically with the exact code at
+   every corner and along the parameter it is plotted against. The browser runs the same file
+   ([`sim_core.js`](src/crucible/sandbox/sim_core.js)) the verifier ran: random scenarios show
+   an estimate converging, deterministic ones show a response curve.
 3. **Blind solver.** A different model sees only the question text, as you would, writes its own
    code, and must reach the same number. Ambiguous wording fails here.
 4. **Grounding.** Explanations and knowledge components must quote the book; every quote is
@@ -86,6 +91,10 @@ uv run crucible resume 3                        # continue a paused or failed jo
 uv run crucible usage                           # model usage by role
 ```
 
+Some e-book PDFs have every page magnified and clipped, so the right edge and the bottom of
+each page are missing from both the picture and the text. `crucible add` detects this and
+restores the hidden content in its library copy (it says so when it does).
+
 Unnumbered chapters are addressed by position: `crucible build chapter 1 '#3'`. Chapters come
 from the PDF's bookmarks; a PDF without any is read by a model instead (about a cent). If the
 listed chapters look wrong, `crucible add book.pdf --detect` forces that.
@@ -129,6 +138,8 @@ measured figures from the verification runs.
   nothing that already succeeded.
 - When the plan's usage window runs out, the job pauses and resumes by itself when the window
   resets. `limits.max_job_usd` (default 40) stops a runaway job.
+- Any role's model or effort can also be set for one run from the environment, e.g.
+  `CRUCIBLE_EFFORT_SMITH=medium uv run crucible build diagnostic 1`.
 - `limits.transcribe = "auto"` sends only pages with maths, tables or no text layer to the model
   (about 2 cents a page); the rest are cleaned up locally.
 
@@ -150,7 +161,7 @@ tests/              offline test suite: a generated fixture book and a scripted 
 ## Tests
 
 ```bash
-uv run pytest                       # 50 tests, no model calls, about 3 minutes
+uv run pytest                       # no model calls, about 3 minutes
 (cd web && npm run e2e)             # UI smoke tests against in-memory fixtures
 BASE=http://127.0.0.1:8000 CHAPTER=<id> node web/e2e/real.cjs   # UI against a running server
 ```
