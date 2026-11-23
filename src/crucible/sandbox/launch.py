@@ -6,7 +6,8 @@ Layers, strongest available first:
   1. bubblewrap (`bwrap`), when installed and working: no network, no home directory, a
      read-only view of just the interpreter and its libraries, a private /tmp.
   2. Always: a wiped environment, an empty working directory, CPU / memory / file-size
-     rlimits, a hard wall-clock timeout, and stdin/stdout as the only channel.
+     rlimits (set with the `prlimit` utility, never with a preexec_fn), a hard wall-clock
+     timeout, and stdin/stdout as the only channel.
   3. In-language restrictions (import allow-list in py_child.py; an empty vm context and
      Node's permission model in node_runner.js).
 """
@@ -62,19 +63,33 @@ def bwrap_available() -> bool:
         return False
 
 
-def _limits(cpu_seconds: int, mem_bytes: int):
-    def apply() -> None:
-        resource.setrlimit(resource.RLIMIT_CPU, (cpu_seconds, cpu_seconds + 2))
-        resource.setrlimit(resource.RLIMIT_FSIZE, (1 << 20, 1 << 20))
-        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-        if mem_bytes:
-            try:
-                resource.setrlimit(resource.RLIMIT_AS, (mem_bytes, mem_bytes))
-            except (ValueError, OSError):
-                pass
-        os.setsid()
+@lru_cache(maxsize=1)
+def _prlimit() -> str | None:
+    return shutil.which("prlimit")
 
-    return apply
+
+def _limit_prefix(cpu_seconds: int, mem_bytes: int) -> list[str]:
+    """Resource limits applied by the `prlimit` utility before the child starts. Deliberately
+    not a `preexec_fn`: running Python between fork and exec can deadlock a threaded process,
+    and the server is one (request handlers run in threads)."""
+    exe = _prlimit()
+    if not exe:
+        return []
+    cmd = [exe, f"--cpu={cpu_seconds}", f"--fsize={1 << 20}", "--core=0"]
+    if mem_bytes:
+        cmd.append(f"--as={mem_bytes}")
+    return cmd + ["--"]
+
+
+def _limit_after_spawn(pid: int, cpu_seconds: int, mem_bytes: int) -> None:
+    """Fallback when `prlimit` is not installed: set the limits on the running child."""
+    try:
+        resource.prlimit(pid, resource.RLIMIT_CPU, (cpu_seconds, cpu_seconds + 2))
+        resource.prlimit(pid, resource.RLIMIT_FSIZE, (1 << 20, 1 << 20))
+        if mem_bytes:
+            resource.prlimit(pid, resource.RLIMIT_AS, (mem_bytes, mem_bytes))
+    except (OSError, ValueError, AttributeError):
+        pass
 
 
 # Verification is CPU-bound (hundreds of thousands of simulated trials per item) while generation
@@ -106,7 +121,9 @@ async def _run_child(cmd: list[str], payload: dict, *, timeout: float, mem_bytes
         "OMP_NUM_THREADS": "1",
         "MKL_NUM_THREADS": "1",
     }
-    full = (_bwrap_prefix() + cmd) if bwrap_available() else cmd
+    cpu = int(timeout) + 5
+    limits = _limit_prefix(cpu, mem_bytes)
+    full = limits + ((_bwrap_prefix() + cmd) if bwrap_available() else cmd)
     with tempfile.TemporaryDirectory(prefix="crucible-sbx-") as cwd:
         proc = await asyncio.create_subprocess_exec(
             *full,
@@ -115,8 +132,10 @@ async def _run_child(cmd: list[str], payload: dict, *, timeout: float, mem_bytes
             stderr=asyncio.subprocess.PIPE,
             env=env,
             cwd=cwd,
-            preexec_fn=_limits(int(timeout) + 5, mem_bytes),
+            start_new_session=True,  # its own process group, so a timeout can kill the whole tree
         )
+        if not limits:
+            _limit_after_spawn(proc.pid, cpu, mem_bytes)
         try:
             out, err = await asyncio.wait_for(proc.communicate(json.dumps(payload).encode()), timeout=timeout)
         except asyncio.TimeoutError:
