@@ -120,7 +120,7 @@ def tick(db: DB) -> list[dict]:
     from .learner import scheduler
 
     settings = user_settings(db)
-    if not settings.get("push") or db.val("SELECT COUNT(*) FROM push_subscriptions", default=0) == 0:
+    if db.val("SELECT COUNT(*) FROM push_subscriptions", default=0) == 0:  # notifications are per device: no device, no ping
         return []
     fired = []
     for kind, slot in due_slots(settings, local_now()):

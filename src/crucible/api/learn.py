@@ -86,7 +86,9 @@ def _hhmm(s: str) -> str:
 @router.get("/settings")
 def get_settings_() -> dict:
     s = get_settings()
-    return {**user_settings(), "calibration_levels": s.calibration_levels, "target_retention": s.target_retention, "prepare_auto": s.prepare_auto}
+    # `push` is derived: notifications are switched on and off per device, by subscribing it.
+    n_devices = db().val("SELECT COUNT(*) FROM push_subscriptions", default=0)
+    return {**user_settings(), "push": n_devices > 0, "calibration_levels": s.calibration_levels, "target_retention": s.target_retention, "prepare_auto": s.prepare_auto}
 
 
 @router.put("/settings")

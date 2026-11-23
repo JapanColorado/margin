@@ -85,6 +85,7 @@ interface ScenarioView extends ItemView {     // a Predict-then-Run prediction i
 ```ts
 interface ChapterSummary {
   id: number; number: number | null; title: string;
+  matter: boolean;                             // cover, contents, index ...: not a unit of study
   page_start: number; page_end: number;       // 1-based, inclusive
   condition: Condition | null;
   stage0: { status: BuildStatus; n_concepts: number; n_items: number; n_rejected: number; };
@@ -447,14 +448,15 @@ interface Today {
 | GET | `/api/books/{id}/presleep` | | `{items: (ItemView & {repeat: boolean})[]}` — the day's hardest five; answer with `context: "presleep"` |
 | POST | `/api/books/{id}/prepare` | | `{job_id: number \| null}` — write upcoming material now (ignores the daily budget) |
 | GET | `/api/settings` | | `Settings` |
-| PUT | `/api/settings` | any of `{timezone, micro_times, bedtime, push, redact_names}` | `Settings` |
+| PUT | `/api/settings` | any of `{timezone, micro_times, bedtime, redact_names}` | `Settings` |
 
 ```ts
 interface Settings {
   timezone: string;                            // IANA name; "" = the server machine's zone
   micro_times: string[];                       // "HH:MM" local times of micro-retrieval pings
   bedtime: string;                             // "HH:MM"; the pre-sleep five is offered 30 min before
-  push: boolean;
+  push: boolean;                               // read-only: true while at least one device is subscribed.
+                                               // Notifications are per device (subscribe / unsubscribe it)
   redact_names: string[];                      // extra names stripped from chat exports
   calibration_levels: [number, number, number]; // what confidence taps 1 / 2 / 3 stand for
   target_retention: number; prepare_auto: boolean;   // read-only (config.toml)
@@ -738,10 +740,11 @@ interface PushPing { kind: "micro" | "presleep" | "test"; n: number; book_id: nu
 | GET | `/api/auth` | | `{required: boolean, ok: boolean}` — is a token configured, and does this client hold it |
 | POST | `/api/auth` | `{token: string}` | `{ok: true, required}` and an HttpOnly cookie; 401 for a wrong token |
 | GET | `/api/books/{id}/offline-bundle?sessions=2` | | `OfflineBundle` |
-| POST | `/api/books/{id}/offline-sync` | `{sessions: OfflineSessionLog[]}` | `{sessions: {started_at, duplicate: boolean, daily_session_id?: number, summary?: SessionSummary, events: {type, item_id?, ok: boolean, error?: string, attempt_id?: number, correct?, score?, points?, feedback_md?, pending?}[]}[]}` |
+| POST | `/api/books/{id}/offline-sync` | `{sessions: OfflineSessionLog[]}` | `{sessions: {started_at, duplicate: boolean, daily_session_id?: number, summary?: SessionSummary, events: {type, item_id?, ok: boolean, error?: string, attempt_id?: number, correct?, tool_correct?, score?, points?, feedback_md?, pending?}[]}[]}` — one result per event, in the order sent. A learner's own provisional score for a written answer is not part of the log: keep it on the device, and if the synced answer comes back `pending`, post it through spot-check |
 
 Pings are sent at each `Settings.micro_times` when a micro queue is non-empty and 30 minutes
-before `Settings.bedtime` when the day has a pre-sleep queue, only if `Settings.push` is on.
+before `Settings.bedtime` when the day has a pre-sleep queue, to every subscribed device. To
+turn notifications off on a device, unsubscribe it; other devices are not affected.
 A click on the notification should open `/books/{book_id}/micro` or `/books/{book_id}/presleep`.
 Web Push needs HTTPS (or localhost) on the device.
 
@@ -769,7 +772,7 @@ interface OfflineBundle {
 //   item:     { kind, solution_md, citations, exact?, integer?, correct_index?, points? }
 //   scenario: { exact, answer: {kind, unit, integer}, naive: {value, why_md} | null,
 //               explanation_md, worked_example_md, citations }    (exact is at the DEFAULT slider values)
-//   mission:  { cases: Record<itemId, {exact, correct_tool_index, solution_md}>, pair_type,
+//   mission:  { cases: Record<itemId, {exact, integer, correct_tool_index, solution_md}>, pair_type,
 //               boundary_model_answer_md, boundary_points }
 
 interface OfflineSessionLog {

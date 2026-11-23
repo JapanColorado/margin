@@ -168,10 +168,13 @@ def chapter_summary(d: DB, c) -> dict:
     n_concepts = d.val("SELECT COUNT(*) FROM nodes WHERE chapter_id = ? AND status = 'active'", [c["id"]], 0)
     n_items = d.val("SELECT COUNT(*) FROM items WHERE chapter_id = ? AND status = 'verified' AND role IN ('prediction', 'variant')", [c["id"]], 0)
     n_rej = d.val("SELECT COUNT(*) FROM items WHERE chapter_id = ? AND status = 'rejected' AND role IN ('prediction', 'variant', 'sealed_test')", [c["id"]], 0)
+    from ..ingest.pdf import is_front_or_back_matter
+
     return {
         "id": c["id"],
         "number": c["number"],
         "title": c["title"],
+        "matter": is_front_or_back_matter(c["title"]),  # cover, contents, index ...: not a unit of study
         "page_start": c["page_start"],
         "page_end": c["page_end"],
         "condition": c["condition"],

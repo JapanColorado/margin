@@ -129,8 +129,9 @@ tailscale serve --bg 8000                   # https://<machine>.<tailnet>.ts.net
 
 Open that URL in Chrome on Android, enter the token once, and use "Add to Home screen". From
 Today you can download the next two sessions for offline use; answers given offline are synced
-(and free-text ones graded) when you are back in reach. Turn on notifications in Settings for
-content-free pings at your micro-retrieval times and before bed.
+(and free-text ones graded) when you are back in reach. Turn on notifications on that device
+(System → Settings) for content-free pings at your micro-retrieval times and before bed.
+None of this has been tried on a real phone yet: see `docs/REMAINING.md`, section 1.3.
 
 ### The self-experiment
 

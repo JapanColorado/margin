@@ -97,6 +97,10 @@ def validate_pairs(db: DB, book_id: int, pairs: list[list[int]], experiment_id: 
         ch = db.one("SELECT * FROM chapters WHERE id = ?", [c])
         if ch is None or ch["book_id"] != book_id:
             raise ValueError(f"chapter {c} is not in this book")
+        from .ingest.pdf import is_front_or_back_matter
+
+        if is_front_or_back_matter(ch["title"]):
+            raise ValueError(f"\"{ch['title']}\" is front or back matter, not a chapter to study.")
         if ch["stage0_status"] != "none" or ch["study_seconds"] or ch["study_completed_at"]:
             raise ValueError(f"\"{ch['title']}\" has already been built or studied; an experimental unit must be untouched.")
         if db.val("SELECT COUNT(*) FROM nodes WHERE chapter_id = ? AND studied_at IS NOT NULL", [c], 0):

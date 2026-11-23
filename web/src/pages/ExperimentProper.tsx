@@ -16,7 +16,7 @@ import "../styles/experiment.css";
 const times = (x: number | null | undefined) => (x === null || x === undefined ? "–" : `${fmtNum(x, 3)}×`);
 
 /** A chapter can be an experimental unit only if nothing has been built for it or studied in it. */
-const untouched = (c: ChapterSummary) => c.stage0.status === "none" && c.study.total_seconds === 0 && !c.study.completed_at && !c.study.running_since;
+const untouched = (c: ChapterSummary) => !c.matter && c.stage0.status === "none" && c.study.total_seconds === 0 && !c.study.completed_at && !c.study.running_since;
 
 export function ExperimentProperPage() {
   const bookId = Number(useParams().id);

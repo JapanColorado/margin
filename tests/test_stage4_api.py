@@ -119,9 +119,8 @@ async def test_push_pings_are_content_free_and_fire_once(graph_book, monkeypatch
 
     local = datetime.now().astimezone()
     slot = (local - timedelta(minutes=3)).strftime("%H:%M")
-    client.put("/api/settings", json={"micro_times": [slot], "bedtime": (local + timedelta(hours=5)).strftime("%H:%M"), "push": False})
-    assert push.tick(db) == [], "push is off"
-    client.put("/api/settings", json={"push": True})
+    st = client.put("/api/settings", json={"micro_times": [slot], "bedtime": (local + timedelta(hours=5)).strftime("%H:%M"), "push": False}).json()
+    assert st["push"] is True, "push is per device: it is on while any device is subscribed, whatever is sent"
     fired = push.tick(db)
     assert len(fired) == 1 and fired[0]["kind"] == "micro" and fired[0]["n_sent"] == 1
     assert set(sent[-1]) == {"to", "kind", "n", "book_id"} and sent[-1]["kind"] == "micro" and sent[-1]["n"] >= 1, "a count and a kind: no content"
@@ -129,9 +128,12 @@ async def test_push_pings_are_content_free_and_fire_once(graph_book, monkeypatch
     assert push.due_slots({"micro_times": ["10:30"], "bedtime": "22:30"}, local.replace(hour=22, minute=5)) == [("presleep", f"{local.date().isoformat()} 22:30")]
     assert push.due_slots({"micro_times": ["10:30"], "bedtime": "22:30"}, local.replace(hour=12, minute=0)) == []
 
-    # A subscription the browser has dropped is removed.
+    # A subscription the browser has dropped is removed, and with no device left nothing is sent.
     status["code"] = 410
     assert client.post("/api/push/test").json() == {"sent": 0, "n_devices": 0}
+    assert client.get("/api/settings").json()["push"] is False
+    db.run("DELETE FROM push_log")
+    assert push.tick(db) == []
 
 
 def test_access_token_guards_the_api(env, monkeypatch):

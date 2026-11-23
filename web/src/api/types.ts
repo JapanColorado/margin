@@ -117,6 +117,8 @@ export interface ChapterSummary {
   id: number;
   number: number | null;
   title: string;
+  /** Cover, contents, index ...: not a unit of study. Absent on older servers. */
+  matter?: boolean;
   page_start: number;
   page_end: number;
   condition: Condition | null;

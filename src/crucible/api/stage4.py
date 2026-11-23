@@ -326,7 +326,10 @@ def offline_bundle(book_id: int, sessions: int = 2) -> dict:
                 for iid in mp["case_item_ids"]:
                     row = d.one("SELECT * FROM items WHERE id = ?", [iid])
                     ip = jload(row["payload"], {})
-                    answers[str(iid)] = {"exact": row["exact"], "correct_tool_index": order.index(ip["correct_tool"]), "solution_md": ip.get("solution_md") or ""}
+                    answers[str(iid)] = {
+                        "exact": row["exact"], "integer": bool((ip.get("answer") or {}).get("integer")),
+                        "correct_tool_index": order.index(ip["correct_tool"]), "solution_md": ip.get("solution_md") or "",
+                    }
                 missions[str(m["id"])] = {"view": _mission_view(d, m), "sealed": _seal({"cases": answers, "pair_type": m["pair_type"], "boundary_model_answer_md": mp["boundary"].get("model_answer_md") or "", "boundary_points": mp["boundary"].get("points") or []})}
         out_sessions.append({"minutes": plan["daily_minutes"], "provisional": k > 0, "blocks": blocks, "items": items, "scenarios": scenarios, "missions": missions, "nodes": nodes})
     return {"book_id": book_id, "generated_at": now_iso(), "calibration_levels": get_settings().calibration_levels, "sessions": out_sessions}
