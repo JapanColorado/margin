@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import random
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from ..learner import model as lm
@@ -269,3 +269,109 @@ def audit_item(item_id: int, body: AuditBody, book_id: int | None = None) -> dic
     if body.verdict == "wrong":
         d.update("items", item_id, status="retired")
     return _audit_stats(d, book_id if book_id is not None else row["book_id"])
+
+
+# ---------------------------------------------------------------- the self-experiment proper
+
+
+class ExperimentBody(BaseModel):
+    name: str = "Self-experiment"
+    pairs: list[list[int]]
+
+
+def _exp(d, experiment_id: int):
+    return need(d.one("SELECT * FROM experiments WHERE id = ?", [experiment_id]), "experiment")
+
+
+@router.get("/books/{book_id}/experiment")
+def book_experiment(book_id: int) -> dict | None:
+    """The book's current experiment (the newest), or null."""
+    from .. import experiment as ex
+
+    d = db()
+    row = d.one("SELECT * FROM experiments WHERE book_id = ? ORDER BY id DESC LIMIT 1", [book_id])
+    return ex.view(d, row) if row else None
+
+
+@router.post("/books/{book_id}/experiment")
+def create_experiment(book_id: int, body: ExperimentBody) -> dict:
+    from .. import experiment as ex
+
+    d = db()
+    need(d.one("SELECT id FROM books WHERE id = ?", [book_id]), "book")
+    if d.one("SELECT 1 FROM experiments WHERE book_id = ? AND status = 'draft'", [book_id]):
+        raise HTTPException(409, "This book already has a draft experiment.")
+    try:
+        eid = ex.create(d, book_id, body.name, body.pairs)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
+    return ex.view(d, _exp(d, eid))
+
+
+class ExperimentPatch(BaseModel):
+    name: str | None = None
+    prereg_md: str | None = None
+    pairs: list[list[int]] | None = None
+
+
+@router.put("/experiments/{experiment_id}")
+def edit_experiment(experiment_id: int, body: ExperimentPatch) -> dict:
+    from .. import experiment as ex
+
+    d = db()
+    exp = _exp(d, experiment_id)
+    if exp["status"] != "draft":
+        raise HTTPException(409, "A registered experiment is frozen.")
+    if body.pairs is not None:
+        try:
+            ex.validate_pairs(d, exp["book_id"], body.pairs, experiment_id)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        ex.set_units(d, experiment_id, body.pairs)
+        if body.prereg_md is None:  # keep the text in step with the units unless it is being edited by hand
+            d.update("experiments", experiment_id, prereg_md=ex.prereg_template(d, exp["book_id"], body.name or exp["name"], body.pairs))
+    if body.name is not None:
+        d.update("experiments", experiment_id, name=body.name.strip()[:120] or exp["name"])
+    if body.prereg_md is not None:
+        d.update("experiments", experiment_id, prereg_md=body.prereg_md[:40000])
+    return ex.view(d, _exp(d, experiment_id))
+
+
+@router.delete("/experiments/{experiment_id}")
+def delete_experiment(experiment_id: int) -> dict:
+    d = db()
+    exp = _exp(d, experiment_id)
+    if exp["status"] != "draft":
+        raise HTTPException(409, "A registered experiment cannot be deleted: its record is the point.")
+    d.run("DELETE FROM experiments WHERE id = ?", [experiment_id])
+    return {"ok": True}
+
+
+@router.post("/experiments/{experiment_id}/register")
+async def register_experiment(experiment_id: int, request: Request) -> dict:
+    """Freeze the pre-registration, randomise each pair, and build every unit with sealed
+    forms at +1, +7 and +28 days."""
+    from .. import experiment as ex
+    from ..jobs import create_job
+
+    d = db()
+    exp = _exp(d, experiment_id)
+    try:
+        assigned = ex.register(d, experiment_id)
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from None
+    jobs = []
+    for cond, ids in assigned.items():
+        if ids:
+            jid = create_job(d, "chapter", exp["book_id"], chapter_ids=ids, baseline=cond == "baseline", sealed_delays=ex.DELAYS)
+            request.app.state.runner.start(jid)
+            jobs.append(jid)
+    return {**ex.view(d, _exp(d, experiment_id)), "job_ids": jobs}
+
+
+@router.get("/experiments/{experiment_id}")
+def get_experiment(experiment_id: int) -> dict:
+    from .. import experiment as ex
+
+    d = db()
+    return ex.view(d, _exp(d, experiment_id))

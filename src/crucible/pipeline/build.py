@@ -410,7 +410,7 @@ class Builder:
 
     # ================================================================== sealed test (Stage 0)
 
-    async def build_sealed(self, chapter_id: int, system: str) -> None:
+    async def build_sealed(self, chapter_id: int, system: str, delays: list[int] | None = None) -> None:
         if self.db.val("SELECT COUNT(*) FROM sealed_tests WHERE chapter_id = ? AND kind = 'chapter'", [chapter_id], 0) > 0:
             return
         ch = self.db.one("SELECT * FROM chapters WHERE id = ?", [chapter_id])
@@ -472,7 +472,7 @@ class Builder:
         items = self.db.all(
             "SELECT id, source FROM items WHERE chapter_id = ? AND role = 'sealed_test' AND status = 'verified' ORDER BY id", [chapter_id]
         )
-        delays = self.s.sealed_delays_days or [7]
+        delays = delays or self.s.sealed_delays_days or [7]
         forms: list[list[int]] = [[] for _ in delays]
         k = 0
         for source in ("textbook_exercise", "far_transfer"):
@@ -664,7 +664,7 @@ class Builder:
 
     # ================================================================== jobs
 
-    async def run_chapter_job(self, chapter_ids: list[int], baseline: bool) -> None:
+    async def run_chapter_job(self, chapter_ids: list[int], baseline: bool, delays: list[int] | None = None) -> None:
         for cid in chapter_ids:
             self.db.update("chapters", cid, stage0_status="building")
         try:
@@ -696,7 +696,7 @@ class Builder:
                     if nodes:
                         await one(nodes[0])
                         await asyncio.gather(*(one(n) for n in nodes[1:]))
-                await self.build_sealed(cid, system)
+                await self.build_sealed(cid, system, delays)
                 self.db.update("chapters", cid, stage0_status="ready", condition="baseline" if baseline else "crucible")
         except BaseException:
             for cid in chapter_ids:
@@ -913,7 +913,7 @@ async def run_job(job_id: int, db: DB | None = None, llm: LLM | None = None, set
     params = jload(job["params"], {})
     b = Builder(JobCtx(db, job_id), db, llm, settings)
     if job["kind"] == "chapter":
-        await b.run_chapter_job(params.get("chapter_ids", []), bool(params.get("baseline")))
+        await b.run_chapter_job(params.get("chapter_ids", []), bool(params.get("baseline")), params.get("sealed_delays") or None)
     elif job["kind"] == "graph":
         await b.run_graph_job(job["book_id"], params.get("chapter_ids") or None)
     elif job["kind"] == "diagnostic_bank":

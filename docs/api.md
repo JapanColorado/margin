@@ -62,7 +62,9 @@ interface ScenarioView extends ItemView {     // a Predict-then-Run prediction i
     // "trial": js defines trial(params, rng), one random trial; the harness averages many.
     // "model": js defines model(params), a deterministic model returning one number; the
     //          harness sweeps `sweep_param` across its slider range to draw a response curve.
-    kind: "trial" | "model";
+    // "scene": js defines scene(params), which returns a drawing (see "Scenes" below); the page
+    //          draws it and redraws it as the sliders move. outcome is "deterministic".
+    kind: "trial" | "model" | "scene";
     estimand: "mean" | "variance";                       // trial only
     outcome: "bernoulli" | "numeric" | "deterministic"; // "deterministic" iff kind is "model"
     sweep_param: string | null;                          // model only: the Param.name to sweep
@@ -219,7 +221,7 @@ arithmetic (`1 - (5/6)^4`). Unparseable input returns `422` with a readable `det
 
 ```ts
 interface SealedTestSummary {
-  id: number; kind: "chapter" | "diagnostic_check";
+  id: number; kind: "chapter" | "diagnostic_check" | "cumulative";
   book_id: number; book_title: string;
   chapter_id: number | null; chapter_title: string | null; condition: Condition | null;
   label: string;                               // "+7d", "diagnostic check"
@@ -260,7 +262,7 @@ interface AuditItem {
   answer: AnswerSpec | null; options_md: string[] | null;
   exact: number | null; correct_index: number | null;
   params: Param[]; exact_py: string | null; sim_js: string | null;
-  sim: { kind: "trial" | "model"; estimand: "mean" | "variance"; outcome: "bernoulli" | "numeric" | "deterministic"; sweep_param: string | null };
+  sim: { kind: "trial" | "model" | "scene"; estimand: "mean" | "variance"; outcome: "bernoulli" | "numeric" | "deterministic"; sweep_param: string | null };
   explanation_md: string | null; worked_example_md: string | null; solution_md: string | null;
   citations: Citation[];
   verification: { checks: {name: string; ok: boolean; detail: string}[] };
@@ -634,3 +636,192 @@ interface AbReport {
 | Method | Path | Returns |
 |---|---|---|
 | GET | `/api/ab/apprentice?book_id=` | `AbReport` |
+
+## Stage 4 — scenes (the third simulation form)
+
+`SimCore.evaluateScene(SimCore.compileScene(js), params)` (in `sim_core.js`, the same file the
+verifier runs) returns the validated, normalised drawing. The client never parses model output
+itself.
+
+```ts
+interface Scene {
+  answer: number;
+  x: { label: string; min: number; max: number };      // always present after normalisation
+  y: { label: string; min: number; max: number };
+  curves: { id: string; label: string; points: [number, number][]; style: "solid" | "dashed"; group: string | null }[];
+  points: { id: string; label: string; x: number; y: number; on: string[] }[];   // marked points; `on` = curve ids
+  regions: { id: string; label: string; polygon: [number, number][] }[];         // shaded areas
+  answer_from: { point: string; coord: "x" | "y" } | { region: string } | { curve: string; at_x: number } | null;
+  derived: { from_picture: number | null; on: { point: string; curve: string; distance: number }[] };
+}
+```
+
+The answer is a feature of the drawing (`answer_from`): a coordinate of a marked point, the area
+of a region, or a curve's height at an x. Before the learner has predicted, the drawing must
+not give the answer away: draw the curves and regions, but hide the marked point / value that
+`answer_from` names until the prediction is committed (then reveal it, as the other two forms
+reveal their result). Afterwards the sliders redraw the scene live; `POST /api/items/{id}/exact`
+still gives the exact answer for any slider setting.
+
+## Stage 4 — oral examiner
+
+An `oral` block's item is `ItemView` with `kind: "free"`, `free: {seconds: 90, spoken: true}`.
+The learner speaks for about `free.seconds`; the transcript goes to
+`POST /api/items/{id}/answer` as `text` with `spoken: true`; the result is an `AnswerResult`
+with rubric marks, graded by the `examiner` model. The learner then spot-checks the grade
+(`POST /api/attempts/{id}/spot-check`). Transcription happens in the browser (Web Speech API);
+a typed answer (`spoken: false`) is always possible.
+
+| Method | Path | Returns |
+|---|---|---|
+| GET | `/api/grading` | `{n_graded, n_checked, n_agree, agreement: number \| null, mean_abs_difference: number \| null, n_self_graded}` — how often the learner agreed with the model's free-text grades |
+
+## Stage 4 — capstones and the cumulative exam
+
+```ts
+interface Capstone {
+  id: number; chapter_id: number;
+  kind: "sim" | "memo" | "derivation";
+  title: string | null; brief_md: string;
+  params: Param[];                             // sim: sliders the model must be right across
+  starter_js: string | null;                   // sim: working code for the original situation
+  n_points: number | null;                     // memo / derivation: size of the rubric
+  submissions: { id: number; ts: string; score: number | null; passed: boolean }[];
+  best_score: number | null;
+}
+type CapstoneResult =
+  | { kind: "sim"; score: number; passed: boolean;
+      checks: { params: Record<string, number>; expected: number | null; got: number | null; ok: boolean; error: string | null }[];
+      hint_md: string | null }
+  | { kind: "memo" | "derivation"; score: number; passed: boolean; points: RubricMark[];
+      wrong_claims: string[]; feedback_md: string; model_answer_md: string; citations: Citation[] };
+```
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/chapters/{id}/capstone` | | `{capstone: Capstone \| null, job_id: number \| null}` — `job_id` while one is being written |
+| POST | `/api/chapters/{id}/capstone` | | `{job_id}` — write (or rewrite) the chapter's capstone |
+| POST | `/api/capstones/{id}/submit` | `{js?: string, text?: string}` | `CapstoneResult` — `sim`: `js` must define `function model(params)`; it is run in the server's sandbox against the exact answer at several settings (422 if it defines no model). Written kinds: `text`, graded against the rubric (503 if the examiner is unreachable) |
+| POST | `/api/books/{id}/cumulative-exam` | `{n_items?: number}` | `{job_id}` — writes new sealed far-transfer items across everything studied and a sealed test of kind `cumulative` (listed under `/api/sealed-tests`); 409 with fewer than four studied concepts |
+
+## Stage 4 — push notifications, access token, offline
+
+```ts
+// Payload of a push message (JSON): never any content.
+interface PushPing { kind: "micro" | "presleep" | "test"; n: number; book_id: number | null; }
+```
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/push/key` | | `{public_key: string, n_devices: number}` — VAPID application server key (base64url) for `pushManager.subscribe` |
+| POST | `/api/push/subscribe` | `{subscription: PushSubscriptionJSON}` | `{ok: true, n_devices}` |
+| POST | `/api/push/unsubscribe` | `{endpoint: string}` | `{ok: true, n_devices}` |
+| POST | `/api/push/test` | | `{sent: number, n_devices: number}` — send a test ping now |
+| GET | `/api/auth` | | `{required: boolean, ok: boolean}` — is a token configured, and does this client hold it |
+| POST | `/api/auth` | `{token: string}` | `{ok: true, required}` and an HttpOnly cookie; 401 for a wrong token |
+| GET | `/api/books/{id}/offline-bundle?sessions=2` | | `OfflineBundle` |
+| POST | `/api/books/{id}/offline-sync` | `{sessions: OfflineSessionLog[]}` | `{sessions: {started_at, duplicate: boolean, daily_session_id?: number, summary?: SessionSummary, events: {type, item_id?, ok: boolean, error?: string, attempt_id?: number, correct?, score?, points?, feedback_md?, pending?}[]}[]}` |
+
+Pings are sent at each `Settings.micro_times` when a micro queue is non-empty and 30 minutes
+before `Settings.bedtime` when the day has a pre-sleep queue, only if `Settings.push` is on.
+A click on the notification should open `/books/{book_id}/micro` or `/books/{book_id}/presleep`.
+Web Push needs HTTPS (or localhost) on the device.
+
+When the server has `server.token` set, every `/api/*` call except `/api/auth` returns `401`
+without it (cookie from `POST /api/auth`, or `Authorization: Bearer`). The client should catch
+401, ask for the token once, POST it, and retry.
+
+```ts
+interface OfflineBundle {
+  book_id: number; generated_at: string;
+  calibration_levels: [number, number, number];
+  sessions: {
+    minutes: number;
+    provisional: boolean;                      // true for sessions after the first: composed as if the
+                                               // earlier ones went well; refresh the bundle after syncing
+    blocks: Block[];                           // no "apprentice" blocks (they need the referee model)
+    items: Record<string, { view: ItemView; sealed: string }>;           // by item id
+    scenarios: Record<string, { view: ScenarioView; sealed: string }>;   // by node id
+    missions: Record<string, { view: Mission; sealed: string }>;         // by mission id
+    nodes: Record<string, { name: string; description: string; citations: Citation[] }>;
+  }[];
+}
+// `sealed` is base64(JSON). It exists so the phone can grade without the server; it is encoded,
+// not encrypted. Decode it only after the learner has committed the corresponding attempt.
+//   item:     { kind, solution_md, citations, exact?, integer?, correct_index?, points? }
+//   scenario: { exact, answer: {kind, unit, integer}, naive: {value, why_md} | null,
+//               explanation_md, worked_example_md, citations }    (exact is at the DEFAULT slider values)
+//   mission:  { cases: Record<itemId, {exact, correct_tool_index, solution_md}>, pair_type,
+//               boundary_model_answer_md, boundary_points }
+
+interface OfflineSessionLog {
+  started_at: string; ended_at?: string;       // ISO; started_at identifies the session (re-sending is a no-op)
+  minutes: number;
+  blocks: Block[];                             // as received in the bundle
+  events: OfflineEvent[];                      // in the order they happened
+  active_seconds: number; want_to_return?: number;
+}
+interface OfflineEvent {
+  type: "forecast" | "predict" | "explain" | "answer" | "self_explain" | "mission_case" | "mission_boundary" | "block_done";
+  ts: string;                                  // when it happened on the phone
+  item_id?: number; node_id?: number; mission_id?: number;
+  block?: number;                              // block_done: index into blocks
+  text?: string; choice_index?: number; tool_index?: number;
+  confidence?: Confidence; latency_ms?: number; seconds?: number;
+  score?: number;                              // forecast
+  params?: Record<string, number>;             // predict
+  context?: string; spoken?: boolean;          // answer
+}
+```
+
+Offline grading rules (the same as `grading.py`): a numeric answer is right if within 2 % of
+`exact`, or equal to `exact` rounded to 2, 3 or 4 significant figures; `integer` answers must be
+exact. A prediction is a `hit` within max(abs, rel × |exact|) of the scenario's `tolerance`,
+`near` within max(0.07 for probabilities, 15 %), else `miss`. Free-text answers cannot be graded
+offline: show the model answer, let the learner continue, and take the real grade from the sync
+response. Slider exploration offline has no exact value except at the defaults; show the
+simulation's own value.
+
+## The self-experiment proper
+
+```ts
+interface Experiment {
+  id: number; book_id: number; name: string;
+  status: "draft" | "registered" | "finished";
+  prereg_md: string;                           // editable while draft; frozen at registration
+  prereg_sha: string | null; registered_at: string | null;
+  seed: number | null;                         // shown only after registration
+  delays: number[];                            // [1, 7, 28]
+  primary_delay: number;                       // 28
+  units: ExperimentUnitView[];
+  pairs: { pair_no: number; speedup: Record<string, number | null> }[];      // keyed by delay
+  summary: {
+    by_delay: Record<string, { n_pairs: number; speedup: number | null; ci_low: number | null; ci_high: number | null }>;   // geometric mean over pairs, bootstrap 95 %
+    kill_rule: { status: "not_registered" | "pending" | "too_early" | "met" | "not_met"; text: string;
+                 threshold: number; weeks: number; weeks_elapsed: number | null };
+    excluded: string[];
+  };
+  job_ids?: number[];                          // only in the response to register
+}
+interface ExperimentUnitView {
+  chapter_id: number; title: string; number: number | null;
+  pair_no: number; condition: Condition | null;          // null until registered
+  stage0_status: BuildStatus; study_seconds: number; completed_at: string | null;
+  n_concepts: number; minutes_per_concept: number | null;
+  tests: (SealedTestSummary & { delay_days: number })[];
+  efficiency: Record<string, number>;                    // sealed score per study hour, by delay
+}
+```
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/books/{id}/experiment` | | `Experiment \| null` — the book's newest experiment |
+| POST | `/api/books/{id}/experiment` | `{name: string, pairs: number[][]}` | `Experiment` (draft) — pairs of chapter ids; every unit must be untouched (never built or studied); 422 otherwise, 409 if a draft exists |
+| PUT | `/api/experiments/{id}` | `{name?, prereg_md?, pairs?}` | `Experiment` — draft only (409 once registered) |
+| DELETE | `/api/experiments/{id}` | | `{ok: true}` — draft only |
+| POST | `/api/experiments/{id}/register` | | `Experiment` with `job_ids` — freezes the text (hash + time), THEN randomises each pair, then builds every unit with sealed forms at +1, +7 and +28 days |
+| GET | `/api/experiments/{id}` | | `Experiment` |
+
+Crucible units are then studied through Today / daily sessions (the scheduler never touches
+`baseline` chapters); baseline units through the chapter page's timer. Each is marked complete
+on its chapter page, which starts the clock on its three sealed tests.
