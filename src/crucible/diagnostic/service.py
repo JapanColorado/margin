@@ -59,11 +59,16 @@ def _model(db: DB, run) -> DiagnosticModel:
     if m is None:
         ids, edges, groups = _graph(db, run["book_id"])
         m = DiagnosticModel(ids, edges, groups=groups, seed=run["seed"])
+        # What the learner's profile suggests enters as weak evidence per node: at most the
+        # log-odds of 0.6 in favour (chat history is not a test), a little more against.
+        for r in db.all("SELECT p.node_id, p.prior FROM node_priors p JOIN nodes n ON n.id = p.node_id WHERE n.book_id = ?", [run["book_id"]]):
+            prior = min(0.6, max(0.05, float(r["prior"])))
+            m.observe(r["node_id"], prior, 1 - prior) if prior >= 0.5 else m.observe(r["node_id"], max(prior, 0.3), 1 - max(prior, 0.3))
         responses = db.all("SELECT * FROM diagnostic_responses WHERE run_id = ? ORDER BY id", [run["id"]])
         for r in responses:
             kind, n_opts = _item_meta(db, r["item_id"])
             m.observe(r["node_id"], *likelihoods(kind, bool(r["correct"]), r["confidence"], bool(r["dont_know"]), n_opts))
-        if responses:
+        if responses or m.llr.any():
             m.run(sweeps=60, keep=10)
         _models[run["id"]] = m
         if len(_models) > 8:  # keep the cache small

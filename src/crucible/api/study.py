@@ -290,6 +290,9 @@ async def bridge(item_id: int, body: BridgeBody) -> dict:
     p = jload(row["payload"], {})
     params = jload(att["params"], {})
     conf = {1: "low", 2: "medium", 3: "high"}.get(att["confidence"], "medium")
+    from ..profile import background_line
+
+    background = background_line(d)
     prompt = (
         f"## The scenario\n{render_text(p.get('setup_md', ''), params)}\n\n{render_text(p.get('question_md', ''), params)}\n\n"
         f"## What happened\nThe learner predicted {att['value']:.6g} with {conf} confidence. "
@@ -297,7 +300,8 @@ async def bridge(item_id: int, body: BridgeBody) -> dict:
         f"## The learner's own account of the result\n{(att['explain_text'] or '').strip() or '(they wrote nothing)'}\n\n"
         + (f"## The tempting wrong line of reasoning for this scenario\n{p['naive']['why_md']}\n\n" if p.get("naive") else "")
         + f"## The prepared explanation they will read next\n{p.get('explanation_md', '')}\n\n"
-        "Write the bridge."
+        + (f"## The learner's world (one analogy from it is welcome if, and only if, it fits exactly)\n{background}\n\n" if background else "")
+        + "Write the bridge."
     )
     try:
         text = await get_llm().text("tutor", prompts.BRIDGE_SYSTEM, prompt)

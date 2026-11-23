@@ -422,6 +422,7 @@ def record(
     error_type: str | None = None,
     transfer: bool = False,
     repeat: bool = False,
+    kind: str | None = None,
     when: datetime | None = None,
 ) -> dict | None:
     """Fold one piece of evidence into the model. Returns a small summary for the UI, or None
@@ -440,8 +441,10 @@ def record(
     st = get_state(db, node_id)
     score = (1.0 if verdict == "hit" else 0.0) if correct is None else float(correct)
     ok = score >= (0.5 if isinstance(correct, bool) or correct is None else PASS_SCORE)
-    kind = item["kind"] if item is not None else "numeric"
-    n_opts, diff = n_options(item), item_difficulty(item)
+    # `kind` overrides the item's own kind when the task was not "answer this item" (arguing
+    # with the apprentice about a numeric problem is graded like free text).
+    kind = kind or (item["kind"] if item is not None else "free")
+    n_opts, diff = (n_options(item) if kind == "choice" else 0), item_difficulty(item)
 
     p_before, s_before = st.p, st.stability
     recall_before = st.recall(when)

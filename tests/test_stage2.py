@@ -16,23 +16,6 @@ from crucible.pipeline.build import Builder, JobCtx, run_job
 from tests.conftest import RECALL
 
 
-@pytest.fixture
-async def graph_book(env, pdf_path):
-    """The whole fixture book mapped; chapter 2 also has Stage 0 study material."""
-    s, db, script = env
-    s.prepare_auto = False
-    book_id, _ = add_book(pdf_path)
-    ch1 = db.one("SELECT id FROM chapters WHERE book_id = ? AND number = 1", [book_id])["id"]
-    ch2 = db.one("SELECT id FROM chapters WHERE book_id = ? AND number = 2", [book_id])["id"]
-    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch2], baseline=False))
-    await run_job(create_job(db, "graph", book_id, chapter_ids=[]))
-    from crucible.api.app import create_app
-
-    with TestClient(create_app()) as client:
-        yield client, db, book_id, ch1, ch2, script
-    util.shift_clock(None)
-
-
 def do_concept(client, sid: int, node_id: int, text: str = "1/6") -> dict:
     sc = client.get(f"/api/concepts/{node_id}/scenario").json()
     pr = client.post(f"/api/items/{sc['item_id']}/predict", json={"session_id": sid, "text": text, "confidence": 3, "params": {}, "latency_ms": 5000}).json()

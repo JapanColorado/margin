@@ -611,6 +611,23 @@ class Builder:
 
             await asyncio.gather(*(mat(i) for i in ids))
 
+    # ================================================================== Stage 3 material (see material.py)
+
+    async def build_apprentice(self, node_id: int, system: str, chunk_text: dict[int, str]) -> bool:
+        from . import material
+
+        return await material.build_apprentice(self, node_id, system, chunk_text)
+
+    async def build_mission(self, node_id: int, system: str, chunk_text: dict[int, str]) -> bool:
+        from . import material
+
+        return await material.build_mission(self, node_id, system, chunk_text)
+
+    async def run_profile_job(self, import_id: int) -> None:
+        from .. import profile
+
+        await profile.run_extraction(self.db, self.llm, import_id, self.ctx, self.job_id)
+
     # ================================================================== jobs
 
     async def run_chapter_job(self, chapter_ids: list[int], baseline: bool) -> None:
@@ -871,5 +888,7 @@ async def run_job(job_id: int, db: DB | None = None, llm: LLM | None = None, set
         await b.run_structure_job(job["book_id"])
     elif job["kind"] == "prepare":
         await b.run_prepare_job(job["book_id"], bool(params.get("force")))
+    elif job["kind"] == "profile":
+        await b.run_profile_job(int(params["import_id"]))
     else:
         raise ValueError(f"unknown job kind {job['kind']!r}")

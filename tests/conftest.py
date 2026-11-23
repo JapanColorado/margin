@@ -270,11 +270,43 @@ class Scripted:
         if role in ("grader", "examiner") and "## Rubric" in prompt:
             self.calls.append((role, "grade"))
             return grade_like_a_model(prompt)
+        if role == "solver" and "## The student's solution" in prompt:
+            self.calls.append((role, "review"))
+            if "so both heads is one half" in prompt:
+                return {"correct": False, "first_wrong_step": 2, "reason": "Independent events multiply."}
+            return {"correct": True, "first_wrong_step": None, "reason": "Every step holds."}
+        if role == "examiner" and "## Planted errors" in prompt:
+            self.calls.append((role, "referee"))
+            flagged = [int(x) for x in re.findall(r"\d+", prompt.split("Steps flagged as wrong:")[1].split("\n")[0])]
+            argument = prompt.split("<argument>")[1].split("</argument>")[0].lower()
+            return {
+                "bugs": [{"id": int(i), "found": int(step) in flagged, "sound": int(step) in flagged and "independent" in argument, "note": ""} for i, step in re.findall(r"- id (\d+), step (\d+)", prompt)],
+                "wrong_claims": [],
+            }
+        if role == "apprentice":
+            self.calls.append((role, "reply"))
+            return "(apprentice: " + prompt.split("## How to respond: ")[1].split("\n")[0] + ")"
+        if role == "profiler":
+            if "Knowledge components of" in prompt:
+                self.calls.append((role, "map"))
+                first = re.search(r"^- (\d+) \[ch", prompt, re.M)
+                return {"matches": [{"node": int(first.group(1)), "claim": 0, "kind": "competence", "strength": 1.0}, {"node": 999999, "claim": 0, "kind": "competence", "strength": 1.0}]}
+            self.calls.append((role, "profile"))
+            return {
+                "interests": [{"text": "builds Android apps in Kotlin", "quote": "building an Android app in Kotlin"}, {"text": "collects stamps", "quote": "this quote is not in the text at all"}],
+                "competences": [{"topic": "conditional probability by counting outcomes", "quote": "cross out the outcomes where the condition fails", "level": 1.0}],
+                "confusions": [{"topic": "independence versus exclusivity", "quote": "aren't independent events the ones that cannot both happen"}],
+            }
         if role == "solver":
             self.calls.append((role, "solve"))
             answers = []
             for m in re.finditer(r"### Problem (\d+)\n(.*?)(?=\n\n### Problem|\Z)", prompt, re.S):
                 text = m.group(2)
+                if "right tool for this situation" in text:  # a mission's tool choice: the fixture marks the tool in the text
+                    n_opts = len(re.findall(r"^\(\d+\) ", text, re.M))
+                    mark = re.search(r"TOOL(\d|NONE)", text).group(1)
+                    answers.append({"id": int(m.group(1)), "solve_py": None, "choice_index": n_opts - 1 if mark == "NONE" else int(mark), "ambiguous": False, "note": "marked"})
+                    continue
                 sol = next((v for k, v in SOLUTIONS.items() if k in text), None)
                 if isinstance(sol, int):
                     # The solver sees shuffled-free authored order, so the authored index is right.
@@ -348,6 +380,23 @@ class Scripted:
             self.calls.append((role, "transfer"))
             keys = re.findall(r"^- ([a-z0-9-]+): ", prompt, re.M)
             return {"items": [{"node": k, "problem": [GOOD_A, COUNT, GOOD_B][i % 3]} for i, k in enumerate(keys)]}
+        if "Write one Flawed Apprentice episode" in prompt:
+            self.calls.append((role, "apprentice"))
+            clean = "This episode is a CLEAN one" in prompt
+            half = "from fractions import Fraction\ndef claimed(params):\n    return Fraction(1, 2)\n"
+            quarter = "from fractions import Fraction\ndef claimed(params):\n    return Fraction(1, 4)\n"
+            steps = ["There are two coins, a penny and a dime.", "Each lands heads half the time, so both heads is one half." if not clean else "The coins are independent, so the chances multiply: one half times one half.", "So the answer is " + ("1/4." if clean else "1/2.")]
+            bugs = [] if clean else [{"step": 2, "misconception_md": "Treats the joint event as if it were a single coin.", "why_wrong_md": "Independent events multiply.", "counterexample_md": "List the four outcomes: only one is two heads.", "defence_md": "Each coin is fifty-fifty, so it is fifty-fifty."}]
+            return {"problem": BAD_FIXED, "persona": "brisk", "steps": steps, "claimed_py": quarter if clean else half, "bugs": bugs, "correct_solution_md": "One outcome in four."}
+        if "Write one transfer mission" in prompt:
+            self.calls.append((role, "mission"))
+            cid, text = _chunks(system)[1]
+            same_surface = "SAME SURFACE" in prompt
+            ans = {"kind": "probability", "unit": None, "integer": False}
+            keys = re.findall(r"^- ([a-z0-9-]+): ", prompt.split("The tools the learner chooses between")[1].split("The learner's world")[0], re.M)
+            c1 = {"text_md": "TOOL0 Your app shows three banners; each is tapped or not with equal chance, like three fair coins tossed.", "question_md": "What is the probability that all three land heads?", "tool": keys[0], "answer": ans, "exact_py": REVIEW_1["exact_py"], "solution_md": "The first tool applies."}
+            c2 = {"text_md": ("TOOL1" if same_surface else "TOOL0") + " Two fair six-sided dice are rolled at game night.", "question_md": "What is the probability that the faces sum to seven?", "tool": keys[1] if same_surface else keys[0], "answer": ans, "exact_py": REVIEW_2["exact_py"], "solution_md": "Count the six pairs."}
+            return {"theme": "app banners", "cases": [c1, c2], "boundary": {**RECALL, "prompt_md": "When would this idea not apply to situations like these?", "citations": [{"chunk": cid, "quote": _quote(text)}]}}
         if "Write review material" in prompt:
             self.calls.append((role, "review_stock"))
             cid, text = _chunks(system)[1]
@@ -396,3 +445,28 @@ def pdf_path(tmp_path) -> Path:
 @pytest.fixture
 def epub_path(tmp_path) -> Path:
     return make_epub(tmp_path / "tiny.epub")
+
+
+@pytest.fixture
+async def graph_book(env, pdf_path):
+    """The whole fixture book mapped; chapter 2 also has Stage 0 study material. Yields
+    (client, db, book_id, chapter 1 id, chapter 2 id, script)."""
+    from fastapi.testclient import TestClient
+
+    from crucible import util
+    from crucible.ingest.structure import add_book
+    from crucible.jobs import create_job
+    from crucible.pipeline.build import run_job
+
+    s, db, script = env
+    s.prepare_auto = False
+    book_id, _ = add_book(pdf_path)
+    ch1 = db.one("SELECT id FROM chapters WHERE book_id = ? AND number = 1", [book_id])["id"]
+    ch2 = db.one("SELECT id FROM chapters WHERE book_id = ? AND number = 2", [book_id])["id"]
+    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch2], baseline=False))
+    await run_job(create_job(db, "graph", book_id, chapter_ids=[]))
+    from crucible.api.app import create_app
+
+    with TestClient(create_app()) as client:
+        yield client, db, book_id, ch1, ch2, script
+    util.shift_clock(None)
