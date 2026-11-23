@@ -250,6 +250,9 @@ Fields of a problem
 - `kind`: "numeric" (answer is one number; give `answer`, `exact_py`, `sim_js` or null; \
 `options_md` and `correct_index` null) or "choice" (give `options_md` with 4 options and \
 `correct_index`, zero-based; `answer`, `exact_py`, `sim_js` null).
+- A problem has no parameters and no sliders. `exact(params)`, `trial(params, rng)` and \
+`model(params)` are always called with an EMPTY `params`, so write every number of the problem \
+as a literal in the code; never read anything from `params`.
 - `title`: 3-6 words, must not name the method or give away the answer.
 - `setup_md`: the situation. `question_md`: the single question asked.
 - `estimand`: "mean" unless the answer is a variance.

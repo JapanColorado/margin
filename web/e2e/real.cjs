@@ -68,7 +68,7 @@ fs.mkdirSync(OUT, { recursive: true });
   }
   await page.waitForSelector("text=Explanation", { timeout: 20000 });
   const bridged = await page.waitForSelector('[data-testid="bridge"]', { timeout: 45000 }).then(() => true, () => false);
-  console.log("live bridge arrived:", bridged, "| citations:", await page.locator(".cite").count());
+  console.log("live bridge arrived:", bridged, "| citations:", await page.locator(".cite").count(), "| formulas that failed to render:", await page.locator(".katex-error").count());
   await shot("07-learn");
   if (await page.locator(".cite").count()) {
     await page.click(".cite");

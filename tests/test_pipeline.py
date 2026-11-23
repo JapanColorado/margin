@@ -26,6 +26,16 @@ def test_pdf_structure_from_bookmarks(env, pdf_path):
     assert db.val("SELECT COUNT(*) FROM pages WHERE book_id = ?", [book_id]) == 2
     assert add_book(pdf_path)[0] == book_id  # same file, same book
 
+    # A database moved to another machine: adding the file again re-links it, keeping the book.
+    import os
+
+    old_path = db.val("SELECT source_path FROM books WHERE id = ?", [book_id])
+    os.unlink(old_path)
+    db.update("books", book_id, source_path="/somewhere/else/book.pdf")
+    assert add_book(pdf_path)[0] == book_id
+    new_path = db.val("SELECT source_path FROM books WHERE id = ?", [book_id])
+    assert os.path.exists(new_path) and db.val("SELECT COUNT(*) FROM chapters WHERE book_id = ?", [book_id]) == 2
+
 
 async def test_pdf_without_bookmarks_uses_the_model(env, tmp_path):
     _, db, script = env

@@ -39,8 +39,17 @@ def add_book(path: str | Path, db: DB | None = None, settings: Settings | None =
     if fmt not in ("pdf", "epub"):
         raise BookError("only PDF and EPUB files are supported")
     digest = hashlib.sha256(src.read_bytes()).hexdigest()
-    existing = db.one("SELECT id FROM books WHERE sha256 = ?", [digest])
+    existing = db.one("SELECT id, source_path FROM books WHERE sha256 = ?", [digest])
     if existing:
+        if not Path(existing["source_path"]).exists():
+            # The database came from another machine (or the library copy was deleted): put the
+            # file back and point the book at it. Everything built for it is kept.
+            s.books_dir.mkdir(parents=True, exist_ok=True)
+            dest = s.books_dir / f"{digest[:16]}.{fmt}"
+            shutil.copyfile(src, dest)
+            if fmt == "pdf":
+                pdf_repair.unclip(dest)
+            db.update("books", existing["id"], source_path=str(dest))
         return existing["id"], db.val("SELECT COUNT(*) FROM chapters WHERE book_id = ?", [existing["id"]], 0) == 0
 
     s.books_dir.mkdir(parents=True, exist_ok=True)

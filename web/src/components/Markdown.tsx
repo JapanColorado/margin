@@ -21,6 +21,14 @@ export function normaliseMath(md: string): string {
   return parts.map((seg, i) => (i % 2 === 1 ? seg : fixSegment(seg))).join("");
 }
 
+/**
+ * A currency sign inside a formula ("$130/8 = \$16.25$"): remark-math ends the formula at the
+ * first `$` it meets, escaped or not, so write the dollar in a form that contains none.
+ */
+function moneyInMath(body: string): string {
+  return body.replace(/\\\$/g, "\\text{\\textdollar}");
+}
+
 function fixSegment(input: string): string {
   const s = input
     .replace(/\\\[([\s\S]+?)\\\]/g, (_m, body: string) => `$$${body}$$`)
@@ -46,7 +54,7 @@ function fixSegment(input: string): string {
         i += 2;
         continue;
       }
-      const body = s.slice(i + 2, close).trim();
+      const body = moneyInMath(s.slice(i + 2, close).trim());
       out += `\n\n$$\n${body}\n$$\n\n`;
       i = close + 2;
       continue;
@@ -70,7 +78,7 @@ function fixSegment(input: string): string {
       out += "\\$";
       i++;
     } else {
-      out += s.slice(i, j + 1);
+      out += "$" + moneyInMath(s.slice(i + 1, j)) + "$";
       i = j + 1;
     }
   }
