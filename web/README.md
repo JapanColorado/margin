@@ -23,10 +23,11 @@ bundled, so the UI works offline.
 | Path | What |
 |---|---|
 | `src/api/` | `types.ts` (the contract), `client.ts` (HTTP), `mock.ts` (fixtures, `VITE_MOCK=1` only) |
-| `src/sim/` | Simulation sandbox: `sandbox.ts` (iframe + worker plumbing), `runner_src.js` (batching, pacing) |
-| `src/components/` | `SimView` (convergence chart, tally/histogram), `GraphCanvas` (cytoscape), `Markdown`, form controls |
+| `src/sim/` | Simulation sandbox: `sandbox.ts` (iframe + worker plumbing), `runner_src.js` (trial batching and pacing; model sweeps) |
+| `src/components/` | `SimView` (random trials: convergence chart, tally/histogram), `CurveView` (deterministic models: response curve), `chart.ts` (shared canvas helpers), `GraphCanvas` (cytoscape), `Markdown`, form controls |
+| `src/lib/sim.ts` | Which contract a scenario uses, which parameter to sweep and at which values, the one-sentence description of a curve |
 | `src/pages/` | One file per route |
-| `e2e/` | Playwright smoke tests driven against the mock build |
+| `e2e/` | Playwright smoke tests: `study.cjs` (random-trial flow), `model.cjs` (response-curve flow, light + dark), `pages.cjs` (every other screen) against the mock build; `real.cjs` against a running server |
 
 ## Routes
 
@@ -58,6 +59,25 @@ app page ──postMessage──▶ <iframe sandbox="allow-scripts" srcdoc> ─�
   the Node verifier runs before an item ships — so the browser and the verifier cannot drift.
 - If a browser refuses a Worker inside the sandboxed frame, the runner falls back to time-sliced
   execution in the frame itself (same code, same messages).
+
+## Two kinds of simulation
+
+`ScenarioView.sim.kind` says which contract the model-written code follows (a missing `kind`,
+as in scenarios stored before the field existed, means `"trial"`):
+
+| | `"trial"` | `"model"` |
+|---|---|---|
+| Code defines | `trial(params, rng)`: one random trial | `model(params)`: one number, no randomness |
+| Shown by | `SimView`: the running estimate settling as trials accumulate | `CurveView`: a response curve, revealed left to right |
+| Sandbox message | `run` → `progress`… `done` | `sweep` → `curve` |
+
+For a model, the curve is the model's value as one parameter (`sim.sweep_param`, else the first
+slider) sweeps its slider range with the others held fixed: every integer when the parameter is
+an integer with at most 80 values, otherwise about 60 evenly spaced points, always including
+the current value. The learner's prediction is a point at the setting it was made for; the true
+value appears on the curve only when the reveal finishes. In the Explore step, moving the swept
+slider travels along the curve already drawn; moving any other slider redraws it. A setting
+where the model has no answer (it throws, or returns a non-finite number) is a gap in the curve.
 
 ### Message protocol
 

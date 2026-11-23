@@ -2,6 +2,9 @@
 //
 //   app page ──postMessage──▶ <iframe sandbox="allow-scripts" srcdoc> ──▶ Blob Web Worker
 //
+// Two kinds of work go through it: random-trial runs (run) and deterministic response curves
+// (sweep). Both execute the model-written code only inside the sandbox.
+//
 // The iframe has an opaque origin (no allow-same-origin): no cookies, no storage, no access
 // to this page's DOM, and requests it makes to /api are cross-origin without credentials.
 // The Worker keeps long runs off every UI thread. Cancelling = removing the iframe.
@@ -46,9 +49,34 @@ export interface SimHandlers {
   onError: (message: string) => void;
 }
 
+/** A deterministic model's response curve: its value as one parameter sweeps its range. */
+export interface SimCurve {
+  type: "curve";
+  runId: number;
+  xs: number[];
+  /** null where the model fails at that point (the curve has a gap there). */
+  ys: (number | null)[];
+  /** The model evaluated at the request's own `params` (null if it fails there). */
+  value: number | null;
+}
+
+export interface SweepRequest {
+  code: string;
+  params: Record<string, number>;
+  /** The parameter to sweep; null for a model with no parameters (only `value` comes back). */
+  name: string | null;
+  values: number[];
+}
+
+export interface SweepHandlers {
+  onCurve: (c: SimCurve) => void;
+  onError: (message: string) => void;
+}
+
 type FrameMsg =
   | { type: "ready"; mode: "worker" | "inline" }
   | (Omit<SimSnapshot, "type"> & { type: "progress" | "done" })
+  | SimCurve
   | { type: "error"; runId: number; message: string };
 
 const workerBootstrap = `
@@ -56,9 +84,9 @@ var __cancel = null;
 self.postMessage({ type: "boot" });
 self.onmessage = function (e) {
   var msg = e.data;
-  if (msg && msg.type === "run") {
+  if (msg && (msg.type === "run" || msg.type === "sweep")) {
     if (__cancel) __cancel();
-    __cancel = startSimRun(msg, function (m) { self.postMessage(m); });
+    __cancel = (msg.type === "sweep" ? startSweep : startSimRun)(msg, function (m) { self.postMessage(m); });
   }
 };
 `;
@@ -105,7 +133,7 @@ function buildSrcdoc(): string {
   window.addEventListener("message", function (e) {
     if (e.source !== parent) return;
     var msg = e.data;
-    if (!msg || msg.type !== "run") return;
+    if (!msg || (msg.type !== "run" && msg.type !== "sweep")) return;
     if (worker) {
       // One worker per run: terminating is the only way to stop a tight loop.
       worker.terminate();
@@ -117,7 +145,7 @@ function buildSrcdoc(): string {
       worker.postMessage(msg);
     } else {
       stop();
-      inlineCancel = self.startSimRun(msg, send);
+      inlineCancel = (msg.type === "sweep" ? self.startSweep : self.startSimRun)(msg, send);
     }
   });
   probe(function (w) {
@@ -144,6 +172,7 @@ export class SimSandbox {
   private listener: ((e: MessageEvent) => void) | null = null;
   private activeRun = 0;
   private handlers: SimHandlers | null = null;
+  private sweepHandlers: SweepHandlers | null = null;
   /** "worker" or "inline" once the frame has reported in; useful for diagnostics/tests. */
   mode: "worker" | "inline" | null = null;
 
@@ -171,10 +200,11 @@ export class SimSandbox {
           resolve();
           return;
         }
-        if (msg.runId !== this.activeRun || !this.handlers) return;
-        if (msg.type === "progress") this.handlers.onProgress(msg as SimSnapshot);
-        else if (msg.type === "done") this.handlers.onDone(msg as SimSnapshot);
-        else if (msg.type === "error") this.handlers.onError(msg.message);
+        if (msg.runId !== this.activeRun) return;
+        if (msg.type === "curve") this.sweepHandlers?.onCurve(msg);
+        else if (msg.type === "error") (this.sweepHandlers ?? this.handlers)?.onError(msg.message);
+        else if (msg.type === "progress") this.handlers?.onProgress(msg as SimSnapshot);
+        else if (msg.type === "done") this.handlers?.onDone(msg as SimSnapshot);
       };
       window.addEventListener("message", this.listener);
     });
@@ -187,6 +217,7 @@ export class SimSandbox {
     const runId = nextRunId++;
     this.activeRun = runId;
     this.handlers = handlers;
+    this.sweepHandlers = null;
     try {
       await this.ensureFrame();
     } catch (err) {
@@ -212,10 +243,31 @@ export class SimSandbox {
     return runId;
   }
 
+  /**
+   * Evaluate a deterministic model along a sweep of one parameter, cancelling anything in
+   * flight. Same isolation as run(): the model code only ever executes inside the sandbox.
+   */
+  async sweep(req: SweepRequest, handlers: SweepHandlers): Promise<number> {
+    const runId = nextRunId++;
+    this.activeRun = runId;
+    this.handlers = null;
+    this.sweepHandlers = handlers;
+    try {
+      await this.ensureFrame();
+    } catch (err) {
+      if (this.activeRun === runId) handlers.onError(err instanceof Error ? err.message : String(err));
+      return runId;
+    }
+    if (this.activeRun !== runId || !this.frame?.contentWindow) return runId;
+    this.frame.contentWindow.postMessage({ type: "sweep", runId, code: req.code, params: req.params, name: req.name, values: req.values }, "*");
+    return runId;
+  }
+
   /** Stop everything by destroying the frame (and with it the worker). */
   dispose(): void {
     this.activeRun = 0;
     this.handlers = null;
+    this.sweepHandlers = null;
     if (this.listener) window.removeEventListener("message", this.listener);
     this.listener = null;
     if (this.frame) this.frame.remove();

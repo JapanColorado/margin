@@ -1115,6 +1115,67 @@ th.num {
 .chart-hist {
   height: 130px;
 }
+.chart-curve {
+  height: 250px;
+}
+/* point markers in the response-curve legend (the chart draws them as dots, not lines) */
+.swatch-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  vertical-align: middle;
+  margin-right: 6px;
+  background: var(--chart-estimate);
+}
+.swatch-dot-prediction {
+  background: var(--chart-prediction);
+}
+.swatch-dot-exact {
+  background: var(--chart-exact);
+}
+.curve-lower {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.curve-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+.curve-stat {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  background: var(--surface);
+}
+.curve-stat.is-here {
+  border-color: var(--chart-exact);
+}
+.curve-stat-x {
+  font-size: 0.78rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.curve-stat-tag {
+  color: var(--chart-exact);
+}
+.curve-stat-y {
+  font-family: var(--font-mono);
+  font-size: 1.05rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+.curve-sentence {
+  margin: 10px 0 0;
+  font-size: 0.9rem;
+}
+.curve-single {
+  margin: 4px 0 0;
+}
 .sim-legend {
   display: flex;
   flex-wrap: wrap;

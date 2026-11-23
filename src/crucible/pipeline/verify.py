@@ -236,7 +236,7 @@ async def verify_numeric_local(p: dict, *, need_sim: bool) -> tuple[Report, dict
         rep.add(
             "simulation",
             True,
-            f"{SIM_BATCHES * SIM_BATCH_SIZE:,} trials at each of {len(sets)} setting(s); "
+            f"{first.n:,} trials at each of {len(sets)} setting(s); "
             f"largest gap from exact = {worst:.1f} standard errors (default: {first.estimate:.5g} vs {values[0]:.6g})",
         )
     elif need_sim:

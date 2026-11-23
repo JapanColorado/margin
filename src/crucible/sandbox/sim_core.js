@@ -215,12 +215,22 @@
   }
 
   // Convenience used by the verifier: run `batches` batches of `batchSize` trials.
+  // With opts.budgetMs, a slow trial() gets smaller batches (never below opts.minBatchSize) so
+  // the whole run stays near the budget: fewer trials mean a wider standard error, not a failure.
   function estimate(code, params, opts) {
     opts = opts || {};
     const trial = compileTrial(code);
     const rng = makeRng(opts.seed === undefined ? 12345 : opts.seed);
     const nb = opts.batches || 40;
-    const size = opts.batchSize || 5000;
+    let size = opts.batchSize || 5000;
+    if (opts.budgetMs) {
+      const probe = Math.min(size, 200);
+      const t0 = Date.now();
+      runBatch(trial, params, makeRng(987654321), probe);
+      const perTrial = Math.max(Date.now() - t0, 0.05) / probe; // ms; the floor guards a 0 ms reading
+      const affordable = Math.floor(opts.budgetMs / perTrial / nb);
+      size = Math.max(opts.minBatchSize || 250, Math.min(size, affordable));
+    }
     const out = [];
     let samples = [];
     for (let i = 0; i < nb; i++) {

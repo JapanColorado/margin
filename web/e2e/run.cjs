@@ -35,9 +35,10 @@ function waitFor(url, tries = 60) {
   let code = 0;
   try {
     await waitFor(BASE + "/");
-    for (const script of ["study.cjs", "pages.cjs"]) {
-      console.log(`\n== ${script} ==`);
-      const r = spawnSync(process.execPath, [path.join(__dirname, script)], { stdio: "inherit", env: { ...process.env, BASE } });
+    // The model (response-curve) flow runs in both colour schemes: its chart reads theme colours.
+    for (const [script, scheme] of [["study.cjs", "light"], ["model.cjs", "light"], ["model.cjs", "dark"], ["pages.cjs", "light"]]) {
+      console.log(`\n== ${script} (${scheme}) ==`);
+      const r = spawnSync(process.execPath, [path.join(__dirname, script)], { stdio: "inherit", env: { ...process.env, BASE, SCHEME: process.env.SCHEME || scheme } });
       if (r.status !== 0) code = 1;
     }
   } catch (e) {

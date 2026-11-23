@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 import { api, AuditCategory, AuditItem, AuditStats, AuditVerdict, SimSpec } from "../api";
 import { Badge, ChoiceList, Citations, ErrorNote, ItemPrompt, Meter, Spinner, Stat } from "../components/controls";
 import { Markdown } from "../components/Markdown";
+import { CurveView } from "../components/CurveView";
 import { SimView } from "../components/SimView";
 import { errText, fmtNum, fmtPct } from "../lib/format";
 import { useAsync, useKey } from "../lib/hooks";
 import { defaultsOf, fillParams, fmtParam } from "../lib/params";
+import { pickSweepParam, simKindOfCode } from "../lib/sim";
 
 const CATEGORIES: { value: AuditCategory; label: string }[] = [
   { value: "wrong_answer", label: "Wrong answer" },
@@ -114,10 +116,11 @@ function AuditCard({ item, bookId, onSubmitted }: { item: AuditItem; bookId: num
   const defaults = defaultsOf(item.params);
   const prompt = { title: item.title, setup_md: fillParams(item.setup_md, defaults), question_md: fillParams(item.question_md, defaults) };
   const failing = item.verification.checks.filter((c) => !c.ok).length;
-  // docs/api.md gives AuditItem only `sim_js`; if the server also sends the full sim spec or
-  // the item's book, prefer them (see simSpec below).
-  const extra = item as AuditItem & { sim?: Partial<SimSpec>; book_id?: number };
-  const citeBook = extra.book_id ?? bookId;
+  // Older servers send only `sim_js`; newer ones add the sim spec and the item's book.
+  const citeBook = item.book_id ?? bookId;
+  const spec = item.sim_js ? simSpec(item, item.sim_js) : null;
+  const isModel = spec?.kind === "model";
+  const sweepParam = spec && isModel ? pickSweepParam(spec, item.params) : null;
 
   const submit = async (v: AuditVerdict | null = verdict) => {
     if (!v || busy) return;
@@ -203,28 +206,33 @@ function AuditCard({ item, bookId, onSubmitted }: { item: AuditItem; bookId: num
         </ul>
       </div>
 
-      {item.sim_js && (
+      {item.sim_js && spec && (
         <div className="block">
           <div className="row row-between">
             <div className="block-label" style={{ margin: 0 }}>
-              Simulation
+              {isModel ? "Model" : "Simulation"}
             </div>
             <button className="btn btn-small" onClick={() => setRunSim((n) => n + 1)}>
-              {runSim ? "Run again" : "Run the simulation"}
+              {isModel ? (runSim ? "Draw again" : "Draw the response curve") : runSim ? "Run again" : "Run the simulation"}
             </button>
           </div>
-          {runSim > 0 && (
-            <SimView
-              sim={simSpec(item, item.sim_js)}
-              params={defaults}
-              runKey={`audit-${runSim}`}
-              prediction={null}
-              exact={item.exact}
-              totalTrials={100_000}
-            />
-          )}
+          {runSim > 0 &&
+            (isModel ? (
+              <CurveView
+                sim={spec}
+                params={item.params}
+                values={defaults}
+                runKey={`audit-${runSim}`}
+                prediction={null}
+                predictionAt={sweepParam ? defaults[sweepParam.name] : null}
+                exact={item.exact}
+                animate
+              />
+            ) : (
+              <SimView sim={spec} params={defaults} runKey={`audit-${runSim}`} prediction={null} exact={item.exact} totalTrials={100_000} />
+            ))}
           <details style={{ marginTop: 8 }}>
-            <summary>Simulation code (JavaScript, one trial)</summary>
+            <summary>{isModel ? "Model code (JavaScript, deterministic)" : "Simulation code (JavaScript, one trial)"}</summary>
             <pre>{item.sim_js}</pre>
           </details>
         </div>
@@ -304,15 +312,19 @@ function AuditCard({ item, bookId, onSubmitted }: { item: AuditItem; bookId: num
   );
 }
 
-// The audit payload carries the sim code but not its estimand or outcome type. Use them if the
-// server includes a `sim` object; otherwise infer: the verifier records the estimand in its
-// check details ("estimand=variance"), and a probability answer means 0/1 outcomes.
+// How to run an audit item's sim code. Use the `sim` object when the server sends one; an older
+// server sends only the code, so infer: the code itself says which contract it follows, the
+// verifier records the estimand in its check details ("estimand=variance"), and a probability
+// answer means 0/1 outcomes.
 function simSpec(item: AuditItem, js: string): SimSpec {
-  const sent = (item as AuditItem & { sim?: Partial<SimSpec> }).sim;
+  const sent = item.sim;
+  const kind = sent?.kind ?? simKindOfCode(js);
   const inferredEstimand = item.verification.checks.some((c) => /estimand\s*[=:]\s*variance/i.test(c.detail)) ? "variance" : "mean";
   return {
     js,
+    kind,
     estimand: sent?.estimand ?? inferredEstimand,
-    outcome: sent?.outcome ?? (item.answer?.kind === "probability" ? "bernoulli" : "numeric"),
+    outcome: kind === "model" ? "deterministic" : (sent?.outcome ?? (item.answer?.kind === "probability" ? "bernoulli" : "numeric")),
+    sweep_param: sent?.sweep_param ?? null,
   };
 }

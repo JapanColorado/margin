@@ -201,3 +201,34 @@ function startSimRun(msg, post) {
     if (timer !== null) clearTimeout(timer);
   };
 }
+
+/*
+ * Deterministic models ("response curve"). No randomness, no batching: evaluate
+ * model(params) at the current parameter values and along a sweep of one parameter.
+ *
+ * startSweep(msg, post) -> cancel()
+ *
+ * msg:  {type:"sweep", runId, code, params, name, values}
+ *       `name` may be null (a model with no parameters): then only `value` is computed.
+ * post: receives {type:"curve", runId, xs, ys, value} or {type:"error", runId, message}
+ *       ys[i] is null where the model fails at xs[i]; `value` is the model at `params` itself.
+ */
+function startSweep(msg, post) {
+  "use strict";
+  var runId = msg.runId;
+  try {
+    var params = msg.params || {};
+    var model = SimCore.compileModel(msg.code);
+    var value = null;
+    try {
+      value = SimCore.evaluateModel(model, params);
+    } catch (err) {
+      value = null;
+    }
+    var curve = msg.name ? SimCore.sweep(msg.code, params, msg.name, msg.values || []) : { xs: [], ys: [] };
+    post({ type: "curve", runId: runId, xs: curve.xs, ys: curve.ys, value: value });
+  } catch (err) {
+    post({ type: "error", runId: runId, message: String((err && err.message) || err) });
+  }
+  return function cancel() {};
+}

@@ -48,8 +48,16 @@ export interface ItemView {
 
 export interface SimSpec {
   js: string;
-  estimand: "mean" | "variance";
-  outcome: "bernoulli" | "numeric";
+  /**
+   * "trial": js defines trial(params, rng), one random trial; the harness averages many.
+   * "model": js defines model(params), a deterministic model returning one number; the harness
+   *          sweeps `sweep_param` across its slider range to draw a response curve.
+   * Scenarios stored before this field existed omit it: a missing kind means "trial".
+   */
+  kind?: "trial" | "model";
+  estimand: "mean" | "variance"; // trial only
+  outcome: "bernoulli" | "numeric" | "deterministic"; // "deterministic" iff kind is "model"
+  sweep_param?: string | null; // model only: the Param.name to sweep
 }
 
 export interface ScenarioView extends ItemView {
@@ -271,6 +279,7 @@ export interface VerificationCheck {
 
 export interface AuditItem {
   item_id: number;
+  book_id?: number;
   role: string;
   kind: "numeric" | "choice";
   concept: string | null;
@@ -285,6 +294,8 @@ export interface AuditItem {
   params: Param[];
   exact_py: string | null;
   sim_js: string | null;
+  /** How to run `sim_js`. Absent on older servers; see simSpec() in pages/Audit.tsx. */
+  sim?: Partial<Omit<SimSpec, "js">>;
   explanation_md: string | null;
   worked_example_md: string | null;
   solution_md: string | null;

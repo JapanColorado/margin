@@ -280,7 +280,10 @@ household's budget, a firm's costs), and it does not name the component or the r
 responds. Every combination of values inside the ranges must be a valid situation for which both \
 `exact_py` and `sim_js` work. Refer to a parameter in `setup_md` / `question_md` as `{{{{name}}}}` \
 (double braces); it is replaced by the current value. Do not write any number that depends on a \
-parameter as a literal.
+parameter as a literal. Give each parameter a short noun-phrase `label` of at most four words \
+("Tax per unit", "Number of sides"): it is used as a slider label and a chart axis. Choose \
+ranges over which the answer stays readable on one chart: keep away from values where it blows \
+up or changes by orders of magnitude (a denominator approaching zero, for instance).
 - `sweep_param`: when `sim_js` is a `model` (Form B), the name of the ONE parameter whose \
 effect on the answer is the point of the scenario; the response curve is drawn against it, so \
 such a scenario needs at least one parameter. For a `trial` (Form A) set it to null.

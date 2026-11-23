@@ -137,14 +137,16 @@ class JobRunner:
             self._set(job_id, status="cancelled")
 
     def recover(self) -> None:
-        """On server start: a job that claims to be running but whose process is gone was
-        interrupted. Jobs owned by another live process (a CLI build) are left alone."""
-        for row in self.db.all("SELECT id, pid FROM jobs WHERE status = 'running'"):
+        """On server start, continue whatever was interrupted: jobs still marked running whose
+        process is gone, and jobs that were queued. Finished work and cached model calls are
+        kept, so continuing is cheap. Jobs owned by another live process (a CLI build) are left
+        alone, and jobs that paused for a usage limit keep their own timer."""
+        for row in self.db.all("SELECT id, pid, status, resume_at FROM jobs WHERE status IN ('running', 'queued') ORDER BY id"):
             if not _alive(row["pid"]):
-                self._set(row["id"], status="paused", error="Interrupted when its process stopped. Resume to continue; finished work is kept.")
-        for row in self.db.all("SELECT id, pid FROM jobs WHERE status = 'queued' ORDER BY id"):
-            if not _alive(row["pid"]):  # queued by a process that is gone (or never started)
                 self.start(row["id"])
+        for row in self.db.all("SELECT id, resume_at FROM jobs WHERE status = 'paused' AND resume_at IS NOT NULL"):
+            # A usage-limit pause whose timer died with the old process.
+            self.timers[row["id"]] = asyncio.create_task(self._resume_later(row["id"], parse_iso(row["resume_at"])))
 
     def is_tracked(self, job_id: int) -> bool:
         t = self.tasks.get(job_id)

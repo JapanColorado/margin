@@ -49,6 +49,8 @@ function main(input) {
           batches: run.batches,
           batchSize: run.batchSize,
           estimand: run.estimand,
+          budgetMs: run.budgetMs,
+          minBatchSize: run.minBatchSize,
           keepSamples: job.keepSamples || 0,
         },
       });

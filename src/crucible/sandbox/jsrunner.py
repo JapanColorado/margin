@@ -57,7 +57,8 @@ async def run_sim(
     batch_size: int = 5000,
     seed: int = 12345,
     keep_samples: int = 0,
-    timeout: float = 60.0,
+    timeout: float = 240.0,
+    budget_ms: int = 6000,
 ) -> list[SimResult]:
     node = node_path()
     if not node:
@@ -66,7 +67,11 @@ async def run_sim(
         "code": code,
         "keepSamples": keep_samples,
         "runs": [
-            {"params": p, "seed": seed + i, "batches": batches, "batchSize": batch_size, "estimand": estimand, "timeoutMs": 20000}
+            {
+                "params": p, "seed": seed + i, "batches": batches, "batchSize": batch_size, "estimand": estimand,
+                # Aim for a few seconds per setting however slow one trial is; hard stop at 30 s.
+                "budgetMs": budget_ms, "minBatchSize": 250, "timeoutMs": 30000,
+            }
             for i, p in enumerate(param_sets)
         ],
     }

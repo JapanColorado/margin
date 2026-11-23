@@ -445,3 +445,15 @@ def test_magnified_and_clipped_pdf_is_restored(tmp_path):
     after = text(clipped)
     assert all(f"EDGEWORD{n}" in after and f"LASTLINE{n}" in after for n in range(8))
     assert pdf_repair.unclip(clipped) == 0  # idempotent
+
+
+def test_system_prompt_goes_to_the_model_as_a_file(env):
+    """A long chapter does not fit in a command-line argument, so the system prompt is a file."""
+    from crucible.llm import AgentSDKLLM
+
+    s, d, _ = env
+    llm = AgentSDKLLM(s, d)
+    big = "rules\n" + "chapter text " * 20000  # well past the 128 KB single-argument limit
+    path = llm._system_file(big)
+    assert open(path, encoding="utf-8").read() == big
+    assert llm._system_file(big) == path and llm._system_file(big + "x") != path  # content-addressed

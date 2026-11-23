@@ -164,13 +164,24 @@ class AgentSDKLLM(LLM):
             ],
         )
 
+    def _system_file(self, system: str) -> str:
+        """The system prompt, as a file. It carries a whole chapter, and a long chapter does not
+        fit in a command-line argument (Linux caps one argument at 128 KB), which is how the SDK
+        would otherwise pass it. Content-addressed, so identical prompts share one file."""
+        d = self._cwd / "system_prompts"
+        d.mkdir(parents=True, exist_ok=True)
+        path = d / f"{sha(system)[:24]}.txt"
+        if not path.exists():
+            path.write_text(system, encoding="utf-8")
+        return str(path)
+
     async def _query(self, model, effort, system, prompt, schema, docs):
         from claude_agent_sdk import ClaudeAgentOptions, ProcessError, RateLimitEvent, ResultMessage, query
 
         opts = ClaudeAgentOptions(
             model=model,
             effort=effort,
-            system_prompt=system,
+            system_prompt={"type": "file", "path": self._system_file(system)},
             tools=[],  # pure generation: no file, shell or web tools
             setting_sources=[],  # ignore user/project settings, CLAUDE.md, skills
             strict_mcp_config=True,

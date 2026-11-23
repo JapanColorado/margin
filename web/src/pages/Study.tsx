@@ -3,10 +3,12 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AnswerResult, api, ApiError, ChapterDetail, Confidence, Instruction, ItemView, Param, PredictResult, ScenarioView } from "../api";
 import { AnswerInput, ChoiceList, Citations, ConfidenceTap, ErrorNote, ItemPrompt, ReportButton, Spinner } from "../components/controls";
 import { Markdown } from "../components/Markdown";
+import { CurveView } from "../components/CurveView";
 import { SimView } from "../components/SimView";
 import { errText, fmtClock, fmtDuration, fmtNum } from "../lib/format";
 import { useActiveTimer, useAsync, useKey, useNow } from "../lib/hooks";
 import { defaultsOf, fillParams, fmtParam, sameParams } from "../lib/params";
+import { pickSweepParam, simKindOf } from "../lib/sim";
 
 type Phase = "predict" | "collide" | "explain" | "learn" | "practise";
 const STEPS: { key: Phase; label: string }[] = [
@@ -232,7 +234,21 @@ function ConceptFlow({ nodeId, sessionId, chapter, position, total, conceptName,
 
           {phase === "collide" && result && (
             <>
-              <SimView sim={sc.sim} params={values} runKey="collide" prediction={result.value} exact={result.exact} onDone={() => setSimDone(true)} />
+              {simKindOf(sc.sim) === "model" ? (
+                <CurveView
+                  sim={sc.sim}
+                  params={sc.params}
+                  values={values}
+                  runKey="collide"
+                  prediction={result.value}
+                  predictionAt={sweptValue(sc, values)}
+                  exact={result.exact}
+                  animate
+                  onDone={() => setSimDone(true)}
+                />
+              ) : (
+                <SimView sim={sc.sim} params={values} runKey="collide" prediction={result.value} exact={result.exact} onDone={() => setSimDone(true)} />
+              )}
               {simDone && (
                 <CollideResult
                   result={result}
@@ -275,6 +291,12 @@ function ConceptFlow({ nodeId, sessionId, chapter, position, total, conceptName,
       )}
     </>
   );
+}
+
+/** The value of the parameter a model scenario sweeps, or null if it has no parameters. */
+function sweptValue(sc: ScenarioView, values: Record<string, number>): number | null {
+  const p = pickSweepParam(sc.sim, sc.params);
+  return p ? (values[p.name] ?? null) : null;
 }
 
 function ElapsedClock({ read }: { read: () => number }) {
@@ -551,16 +573,22 @@ function LearnPanel({
 
   // --- exploration: sliders unlock here ---
   const defaults = useMemo(() => defaultsOf(scenario.params), [scenario.params]);
+  const isModel = simKindOf(scenario.sim) === "model";
+  const sweepParam = isModel ? pickSweepParam(scenario.sim, scenario.params) : null;
   const [runParams, setRunParams] = useState(values);
   const [runKey, setRunKey] = useState(0);
-  const [exploring, setExploring] = useState(false);
+  // A model's curve is cheap and deterministic, so it is simply there; a random simulation
+  // only re-runs when asked.
+  const [exploring, setExploring] = useState(isModel);
   const [exact, setExact] = useState<number | null>(result.exact);
   const debounce = useRef<number | null>(null);
   const reqSeq = useRef(0);
 
   const launch = (next: Record<string, number>) => {
     setRunParams(next);
-    setRunKey((k) => k + 1);
+    // A random simulation re-runs from scratch. A model's curve stays up: the view itself
+    // moves the marker, or redraws when a slider other than the swept one changed.
+    if (!isModel) setRunKey((k) => k + 1);
     setExploring(true);
     if (sameParams(next, defaults)) {
       setExact(result.exact);
@@ -577,6 +605,7 @@ function LearnPanel({
   const onSlide = (name: string, v: number) => {
     const next = { ...values, [name]: v };
     setValues(next);
+    if (isModel) setExact(null); // the number for the new setting is on its way
     if (debounce.current !== null) window.clearTimeout(debounce.current);
     debounce.current = window.setTimeout(() => launch(next), 350);
   };
@@ -639,14 +668,32 @@ function LearnPanel({
         {scenario.params.length > 0 ? (
           <>
             <p className="muted small" style={{ marginBottom: 0 }}>
-              The sliders are unlocked. Change a value and the simulation re-runs; the wording above follows the sliders.
+              {isModel && sweepParam
+                ? scenario.params.length > 1
+                  ? `The sliders are unlocked. Move “${sweepParam.label}” to travel along the curve; changing another value redraws it. The wording above follows the sliders.`
+                  : `The slider is unlocked. Move it to travel along the curve; the wording above follows it.`
+                : "The sliders are unlocked. Change a value and the simulation re-runs; the wording above follows the sliders."}
             </p>
             <ParamSliders params={scenario.params} values={values} onChange={onSlide} />
           </>
         ) : (
-          <p className="muted small">This scenario has no adjustable parameters. You can run it again with fresh random trials.</p>
+          <p className="muted small">
+            {isModel ? "This scenario has no adjustable values." : "This scenario has no adjustable parameters. You can run it again with fresh random trials."}
+          </p>
         )}
-        {exploring ? (
+        {isModel ? (
+          <CurveView
+            sim={scenario.sim}
+            params={scenario.params}
+            values={values}
+            runKey="explore"
+            // The prediction was made on the curve for the original values of the other
+            // sliders; once one of those moves, it belongs to a different curve.
+            prediction={othersAtDefault(scenario.params, sweepParam?.name ?? null, values, defaults) ? result.value : null}
+            predictionAt={sweepParam ? defaults[sweepParam.name] : null}
+            exact={exact}
+          />
+        ) : exploring ? (
           <SimView
             sim={scenario.sim}
             params={runParams}
@@ -671,6 +718,11 @@ function LearnPanel({
       </div>
     </div>
   );
+}
+
+/** Are all sliders except the swept one still where they were when the prediction was made? */
+function othersAtDefault(params: Param[], swept: string | null, values: Record<string, number>, defaults: Record<string, number>): boolean {
+  return params.every((p) => p.name === swept || Math.abs((values[p.name] ?? p.default) - defaults[p.name]) < 1e-12);
 }
 
 // ---------- 5. Practise ----------

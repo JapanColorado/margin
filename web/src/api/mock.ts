@@ -211,8 +211,130 @@ addScenario(103, {
   citations: [cite(31, 121, "11.3 Expected waiting time", "If each trial succeeds with probability p, the expected number of trials until the first success is 1/p.")],
 });
 
+// A deterministic scenario (sim.kind "model"): no randomness, drawn as a response curve.
+addScenario(105, {
+  scenario: {
+    item_id: 1005,
+    node_id: 105,
+    role: "prediction",
+    kind: "numeric",
+    title: "A tax collected from sellers",
+    setup_md:
+      "In a competitive market, buyers demand $Q = 100 - {{b}}\\,p$ units when they pay a price of $p$ dollars, and sellers supply $Q = 10 + 2\\,p_s$ units when they receive $p_s$ dollars per unit.\n\nThe government introduces a tax of **{{t}}** dollars per unit, collected from **sellers**, so sellers keep $p_s = p - {{t}}$.",
+    question_md: "By how many dollars does the price that buyers pay rise?",
+    answer: { kind: "number", unit: "dollars", hint: null },
+    options_md: null,
+    params: [
+      { name: "b", label: "Demand slope b", min: 0.2, max: 6, step: 0.2, default: 1, integer: false },
+      { name: "t", label: "Tax per unit", min: 0, max: 6, step: 0.5, default: 3, integer: false },
+    ],
+    sim: {
+      kind: "model",
+      estimand: "mean",
+      outcome: "deterministic",
+      sweep_param: "b",
+      // Finds each equilibrium by bisection on excess demand, rather than using the formula.
+      js: `function model(params) {
+  function buyersPrice(tax) {
+    let lo = 0, hi = 500;
+    for (let i = 0; i < 80; i++) {
+      const p = (lo + hi) / 2;
+      const demanded = 100 - params.b * p;
+      const supplied = 10 + 2 * (p - tax);
+      if (demanded > supplied) lo = p; else hi = p;
+    }
+    return (lo + hi) / 2;
+  }
+  return buyersPrice(params.t) - buyersPrice(0);
+}`,
+    },
+    tolerance: { abs: 0, rel: 0.05 },
+  },
+  exact: (p) => (2 * p.t) / (p.b + 2),
+  exact_py: "from sympy import Rational, nsimplify\n\ndef exact(params):\n    b = nsimplify(params['b'])\n    t = nsimplify(params['t'])\n    return 2 * t / (b + 2)",
+  misconception: {
+    value: (p) => p.t,
+    md: "You answered the full tax: the picture in which sellers simply add the tax to the price. They would if buyers bought just as much at any price. Here a higher price loses sales, so sellers end up absorbing part of the tax in the price they keep.",
+  },
+  explanation_md:
+    "The tax drives a wedge of $t$ between what buyers pay and what sellers keep: $p_s = p - t$. The market still has to clear, so\n\n$$100 - b\\,p = 10 + 2\\,(p - t) \\quad\\Longrightarrow\\quad p = \\frac{90 + 2t}{b + 2}.$$\n\nWithout the tax $p = \\tfrac{90}{b+2}$, so the buyers' price rises by\n\n$$\\Delta p = \\frac{2}{b + 2}\\,t .$$\n\nBuyers bear the fraction $\\tfrac{2}{b+2}$ of the tax and sellers the rest. That fraction does not depend on who hands the money to the government. It depends on how responsive each side is: the steeper demand is in $p$ (larger $b$, more responsive buyers), the less of the tax buyers bear — which is what the curve shows as you move $b$.",
+  worked_example_md:
+    "With $b = 1$ and $t = 3$: before the tax $100 - p = 10 + 2p$ gives $p = 30$. With the tax $100 - p = 10 + 2(p - 3)$ gives $p = 32$. Buyers pay $2$ dollars more; sellers keep $32 - 3 = 29$, which is $1$ dollar less. The $3$ dollar tax splits $2 : 1$.",
+  solution_md: "",
+  citations: [cite(41, 62, "2.6 Effects of a sales tax", "The incidence of a tax on consumers is the share of the tax that falls on them, which depends on the elasticities of supply and demand.")],
+});
+
+// Two edge cases of the model contract, reachable by node id (?node=106 / ?node=107) but not
+// listed in any chapter: a curve with a gap (the model has no answer at one setting) over an
+// integer parameter, and a model with no parameters at all (a single value, no curve).
+addScenario(106, {
+  scenario: {
+    item_id: 1006,
+    node_id: 106,
+    role: "prediction",
+    kind: "numeric",
+    title: "Spreading a fixed cost",
+    setup_md: "A workshop pays 120 dollars a day in rent whatever it makes, plus 3 dollars in materials for each chair. Today it makes **{{q}}** chairs.",
+    question_md: "What is its average cost per chair, in dollars?",
+    answer: { kind: "number", unit: "dollars", hint: null },
+    options_md: null,
+    params: [{ name: "q", label: "Chairs made", min: 0, max: 40, step: 1, default: 10, integer: true }],
+    sim: {
+      kind: "model",
+      estimand: "mean",
+      outcome: "deterministic",
+      sweep_param: "q",
+      js: `function model(params) {
+  let total = 120;
+  for (let i = 0; i < params.q; i++) total += 3;
+  return total / params.q;
+}`,
+    },
+    tolerance: { abs: 0, rel: 0.05 },
+  },
+  exact: (p) => (120 + 3 * p.q) / p.q,
+  exact_py: "from sympy import Rational\n\ndef exact(params):\n    q = params['q']\n    return Rational(120 + 3 * q, q)",
+  explanation_md: "Average cost is total cost divided by output: $AC = \\tfrac{120 + 3q}{q} = \\tfrac{120}{q} + 3$. The rent is spread over more chairs as $q$ grows, so average cost falls towards the 3 dollars of materials. At $q = 0$ there is nothing to divide by, which is why the curve has no point there.",
+  worked_example_md: null,
+  solution_md: "",
+  citations: [cite(42, 236, "7.2 Short-run costs", "Average cost is total cost divided by the units of output produced.")],
+});
+
+addScenario(107, {
+  scenario: {
+    item_id: 1007,
+    node_id: 107,
+    role: "prediction",
+    kind: "numeric",
+    title: "Covering the rent",
+    setup_md: "The same workshop pays 120 dollars a day in rent and 3 dollars in materials per chair, and sells each chair for 9 dollars.",
+    question_md: "How many chairs must it sell in a day to break even?",
+    answer: { kind: "number", unit: "chairs", hint: null },
+    options_md: null,
+    params: [],
+    sim: {
+      kind: "model",
+      estimand: "mean",
+      outcome: "deterministic",
+      sweep_param: null,
+      js: `function model(params) {
+  let q = 0;
+  while (9 * q < 120 + 3 * q) q++;
+  return q;
+}`,
+    },
+    tolerance: { abs: 0, rel: 0 },
+  },
+  exact: () => 20,
+  exact_py: "def exact(params):\n    return 120 // (9 - 3)",
+  explanation_md: "Each chair sold contributes $9 - 3 = 6$ dollars towards the rent, so breaking even takes $120 / 6 = 20$ chairs.",
+  worked_example_md: null,
+  solution_md: "",
+  citations: [cite(42, 236, "7.2 Short-run costs", "Fixed cost does not vary with the level of output.")],
+});
+
 // practice variants
-const variantsByNode: Record<number, number[]> = { 101: [1101, 1102], 102: [1201, 1202], 103: [1301] };
+const variantsByNode: Record<number, number[]> = { 101: [1101, 1102], 102: [1201, 1202], 103: [1301], 105: [1501] };
 addItem({
   view: { item_id: 1101, node_id: 101, role: "variant", kind: "numeric", title: null, setup_md: "Three cards lie face down: one is red on both sides, one is white on both sides, one is red on one side and white on the other. You draw a card at random and see a red face.", question_md: "What is the probability that the other side is also red?", answer: { kind: "probability", unit: null, hint: null }, options_md: null },
   exact: () => 2 / 3,
@@ -246,6 +368,14 @@ addItem({
   exact: () => 5,
   solution_md: "A miss has probability $p = 0.2$ per throw, so the expected number of throws up to the first miss is $1/p = 5$.",
   citations: [cite(31, 121, "11.3 Expected waiting time", "The expected number of trials until the first success is 1/p.")],
+  sealed: false,
+});
+
+addItem({
+  view: { item_id: 1501, node_id: 105, role: "variant", kind: "numeric", title: null, setup_md: "Demand is $Q = 60 - 2p$ and supply is $Q = 3p_s$. A tax of 5 dollars per unit is collected from **buyers**, so a buyer pays $p_s + 5$ in total.", question_md: "By how many dollars does the price that sellers receive fall?", answer: { kind: "number", unit: "dollars", hint: null }, options_md: null },
+  exact: () => 2,
+  solution_md: "Before the tax: $60 - 2p = 3p$, so $p = 12$. With the tax buyers pay $p_s + 5$: $60 - 2(p_s + 5) = 3p_s$, so $p_s = 10$. Sellers receive $2$ dollars less, and buyers pay $15$, which is $3$ dollars more. The split is the same as if the tax were collected from sellers.",
+  citations: [cite(41, 62, "2.6 Effects of a sales tax", "It does not matter whether the tax is collected from consumers or from firms.")],
   sealed: false,
 });
 
@@ -354,6 +484,7 @@ const concepts: Record<number, ConceptSummary[]> = {
     { node_id: 102, name: "Conditioning on what you learn", description: "Restrict to the cases consistent with the evidence, then renormalise.", kind: "procedure", order: 2, ready: true, n_variants: 2, studied_at: null, study_seconds: 0 },
     { node_id: 103, name: "Expected waiting time", description: "The mean number of independent trials until the first success is 1/p.", kind: "concept", order: 3, ready: true, n_variants: 1, studied_at: null, study_seconds: 0 },
     { node_id: 104, name: "Symmetry arguments", description: "When relabelling outcomes cannot change the problem, they are equally likely.", kind: "concept", order: 4, ready: false, n_variants: 0, studied_at: null, study_seconds: 0 },
+    { node_id: 105, name: "Tax incidence", description: "Who bears a tax depends on how responsive buyers and sellers are, not on who hands the money over.", kind: "concept", order: 5, ready: true, n_variants: 1, studied_at: null, study_seconds: 0 },
   ],
 };
 
@@ -499,7 +630,7 @@ const predicted = new Map<string, { attemptId: number; value: number; exact: num
 const attempts = new Map<number, { itemId: number; value: number }>();
 const retired = new Set<number>();
 const audits: Record<number, { verdict: string; category?: string }> = {};
-const auditSample = [1001, 1101, 1002, 1102, 1202, 1003, 1301, 1201];
+const auditSample = [1001, 1101, 1002, 1102, 1202, 1003, 1301, 1201, 1005];
 const jobs: (Job & { startedAt: number; durationMs: number; onDone?: () => void })[] = [
   {
     id: 1,
@@ -599,6 +730,9 @@ function auditItem(id: number): AuditItem {
     params,
     exact_py: isScenario ? sc.exact_py : it.view.kind === "numeric" ? `def exact(params):\n    return ${exact}` : null,
     sim_js: isScenario ? sc.scenario.sim.js : null,
+    book_id: 1,
+    // Scenario 1001 is served the way an older server would: code only, no sim spec.
+    ...(isScenario && id !== 1001 ? { sim: { kind: sc.scenario.sim.kind ?? "trial", estimand: sc.scenario.sim.estimand, outcome: sc.scenario.sim.outcome, sweep_param: sc.scenario.sim.sweep_param ?? null } } : {}),
     explanation_md: isScenario ? sc.explanation_md : null,
     worked_example_md: isScenario ? sc.worked_example_md : null,
     solution_md: it.solution_md || null,
@@ -606,7 +740,13 @@ function auditItem(id: number): AuditItem {
     verification: {
       checks: [
         ...(it.view.kind === "numeric" ? [{ name: "exact code runs", ok: true, detail: `exact = ${exact} at default parameters` }] : []),
-        ...(isScenario ? [{ name: "simulation agrees", ok: true, detail: `estimand=mean; 5 parameter settings, max |z| = 1.7 (200,000 trials each)` }] : []),
+        ...(isScenario
+          ? [
+              sc.scenario.sim.kind === "model"
+                ? { name: "model agrees", ok: true, detail: "model() equals exact() at 14 parameter settings, largest relative gap 3e-13" }
+                : { name: "simulation agrees", ok: true, detail: `estimand=mean; 5 parameter settings, max |z| = 1.7 (200,000 trials each)` },
+            ]
+          : []),
         { name: "independent solver", ok: true, detail: it.view.kind === "choice" ? "blind solver chose the same option" : "blind solver within tolerance" },
         { name: "citations found", ok: true, detail: `${it.citations.length} quote(s) located in the cited text` },
       ],
