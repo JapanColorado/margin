@@ -57,7 +57,9 @@ async def test_prepare_then_a_first_session_then_spaced_reviews(graph_book):
     await run_job(create_job(db, "prepare", book_id, force=True))
     t = client.get(f"/api/books/{book_id}/today").json()
     assert t["counts"]["learnable"] >= 1 and t["frontier"] and t["frontier"][0]["chapter_id"] == ch1
-    assert [b["type"] for b in t["preview"]["blocks"]][0] == "forecast"
+    assert [b["type"] for b in t["preview"]["blocks"]][0] == "forecast" and t["preview"]["minutes"] == 45
+    light = client.get(f"/api/books/{book_id}/today", params={"light": True}).json()["preview"]
+    assert light["minutes"] == 10 and "concept" not in [b["type"] for b in light["blocks"]], "the preview follows the options chosen"
 
     # ---- day 0: the first session
     s1 = client.post(f"/api/books/{book_id}/daily-sessions", json={"minutes": 45}).json()
@@ -70,12 +72,16 @@ async def test_prepare_then_a_first_session_then_spaced_reviews(graph_book):
     node_ids = []
     for i, b in enumerate(s1["blocks"]):
         if b["type"] == "concept":
-            assert b["reading"] is False
+            assert b["reading"] is False and b["title"] == "New concept" and b["node_name"].startswith("Idea")
+            assert client.get(f"/api/concepts/{b['node_id']}/self-explain").status_code == 403, "nothing about the answer before a prediction"
             pr = do_concept(client, sid, b["node_id"])
             assert pr["verdict"] == "miss" and pr["learner"]["p_mastery"] > pr["learner"]["p_before"]
             node_ids.append(b["node_id"])
             client.post(f"/api/daily-sessions/{did}/blocks/{i}/done", json={"seconds": 300})
         elif b["type"] == "self_explain":
+            ctx = client.get(f"/api/concepts/{b['node_id']}/self-explain").json()
+            assert ctx["exact"] == pytest.approx(1 / 11) and ctx["your_prediction"] == pytest.approx(1 / 6) and ctx["tempting"]["value"] == pytest.approx(1 / 6)
+            assert "{{" not in ctx["setup_md"] and b["title"] == "Explain it yourself" and b["node_name"]
             r = client.post(f"/api/concepts/{b['node_id']}/self-explain", json={"session_id": sid, "text": "I treated the other die as a fresh roll; conditioning keeps only outcomes where the condition holds.", "seconds": 60}).json()
             assert r["score"] is not None and r["model_answer_md"]
             client.post(f"/api/daily-sessions/{did}/blocks/{i}/done", json={"seconds": 60})
@@ -130,7 +136,11 @@ async def test_prepare_then_a_first_session_then_spaced_reviews(graph_book):
     # One-tap questions for the phone.
     mq = client.get(f"/api/books/{book_id}/micro").json()["items"]
     assert mq and mq[0]["role"] == "micro" and len(mq[0]["options_md"]) == 3
-    assert answer_item(client, None, mq[0], db, context="micro")["correct"]
+    n_ledger = client.get("/api/calibration", params={"book_id": book_id}).json()["n"]
+    got = answer_item(client, None, mq[0], db, context="micro")
+    assert got["correct"] and got["learner"]["node_name"]
+    assert db.val("SELECT confidence FROM attempts WHERE id = ?", [got["attempt_id"]]) is None
+    assert client.get("/api/calibration", params={"book_id": book_id}).json()["n"] == n_ledger, "a one-tap answer states no confidence"
 
     # ---- the measures
     mem = client.get(f"/api/books/{book_id}/memory").json()
@@ -161,7 +171,9 @@ async def test_free_text_answers_are_graded_and_can_be_overruled(graph_book):
     p_low = lm.get_state(db, node).p
     # The learner overrules the grader: the log is corrected and the model recomputed.
     assert client.post(f"/api/attempts/{wrong['attempt_id']}/spot-check", json={"agree": False}).status_code == 422
-    assert client.post(f"/api/attempts/{wrong['attempt_id']}/spot-check", json={"agree": False, "score": 1.0}).json()["score"] == 1.0
+    checked = client.post(f"/api/attempts/{wrong['attempt_id']}/spot-check", json={"agree": False, "score": 1.0}).json()
+    assert checked["score"] == 1.0 and checked["learner"]["node_id"] == node and checked["learner"]["p_mastery"] > p_low
+    assert client.post(f"/api/attempts/{wrong['attempt_id']}/spot-check", json={"agree": True}).json()["learner"] is None, "agreeing changes nothing"
     assert lm.get_state(db, node).p > p_low
     assert db.val("SELECT correct FROM attempts WHERE id = ?", [wrong["attempt_id"]]) == 1
 

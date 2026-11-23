@@ -248,7 +248,9 @@ def _node_card(g: scheduler.Graph, nid: int, minutes: float) -> dict:
 
 
 @router.get("/books/{book_id}/today")
-def today(book_id: int) -> dict:
+def today(book_id: int, minutes: int | None = None, light: bool = False, prefer_node_id: int | None = None) -> dict:
+    """`minutes`, `light` and `prefer_node_id` only shape `preview`: what a session started with
+    those choices would contain."""
     d = db()
     need(d.one("SELECT id FROM books WHERE id = ?", [book_id]), "book")
     when = now()
@@ -259,7 +261,8 @@ def today(book_id: int) -> dict:
     plan = plan_view(d, book_id)
     active = _active(d, book_id)
     done_today = d.one("SELECT * FROM daily_sessions WHERE book_id = ? AND status = 'done' AND day = ? ORDER BY id DESC LIMIT 1", [book_id, local_day(when)])
-    comp = director.compose(d, book_id, minutes=plan["daily_minutes"], when=when)
+    want = min(240, max(3, minutes)) if minutes else (10 if light else plan["daily_minutes"])
+    comp = director.compose(d, book_id, minutes=want, light=light, prefer_node=prefer_node_id, when=when)
     week_ago = (when - timedelta(days=7)).isoformat(timespec="seconds")
     wk = d.one("SELECT COUNT(*) AS n, COALESCE(SUM(s.active_seconds), 0) AS secs FROM daily_sessions ds JOIN sessions s ON s.id = ds.session_id WHERE ds.book_id = ? AND ds.status = 'done' AND ds.ended_at >= ?", [book_id, week_ago])
     tests = [sealed_test_view(d, t) for t in d.all("SELECT * FROM sealed_tests WHERE book_id = ? AND taken_at IS NULL", [book_id])]
@@ -281,6 +284,7 @@ def today(book_id: int) -> dict:
         "session": _session_view(active) if active is not None else None,
         "done_today": _session_view(done_today) if done_today is not None else None,
         "preview": {
+            "minutes": want,
             "est_minutes": comp["est_minutes"],
             "blocks": [{"type": b["type"], "title": b["title"], "est_minutes": b["est_minutes"], "n_items": len(b.get("items", [])) or None} for b in comp["blocks"]],
         },
@@ -438,6 +442,29 @@ async def end_daily(daily_id: int, body: EndBody, request: Request) -> dict:
 
 
 # ---------------------------------------------------------------- the control arm's activity
+
+
+@router.get("/concepts/{node_id}/self-explain")
+def self_explain_context(node_id: int) -> dict:
+    """What the learner explains: the scenario, what they predicted, what was true, and the
+    tempting answer. Only after a prediction exists (403 before)."""
+    from ..pipeline.verify import default_params, render_text
+
+    d = db()
+    need(d.one("SELECT id FROM nodes WHERE id = ? AND status = 'active'", [node_id]), "concept")
+    sc = need(d.one("SELECT * FROM items WHERE node_id = ? AND role = 'prediction' AND status = 'verified' ORDER BY id LIMIT 1", [node_id]), "scenario")
+    att = d.one("SELECT * FROM attempts WHERE item_id = ? AND phase = 'predict' ORDER BY id LIMIT 1", [sc["id"]])
+    if att is None:
+        raise HTTPException(403, "Predict first: this explanation comes after the scenario.")
+    p = jload(sc["payload"], {})
+    values = default_params(p.get("params") or [])
+    naive = p.get("naive")
+    return {
+        "item_id": sc["id"], "title": p.get("title"), "setup_md": render_text(p.get("setup_md") or "", values), "question_md": render_text(p.get("question_md") or "", values),
+        "exact": sc["exact"], "unit": (p.get("answer") or {}).get("unit"),
+        "your_prediction": att["value"] if jload(att["params"], {}) == values else None,
+        "tempting": {"value": naive["value"], "why_md": naive.get("why_md") or ""} if naive else None,
+    }
 
 
 class SelfExplainBody(BaseModel):

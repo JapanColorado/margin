@@ -60,7 +60,8 @@ async def test_flawed_apprentice_only_yields_to_a_sound_argument(graph_book, env
     assert turn(flagged_steps=[2], argument="again and again and again").status_code == 409
     assert db.val("SELECT exposed_at FROM ab_assignments WHERE node_id = ?", [node]) is not None
     assert db.val("SELECT used_at FROM apprentice_episodes WHERE id = ?", [ep]) is not None
-    assert len(client.get(f"/api/apprentice/{ep}").json()["turns"]) == 3
+    after = client.get(f"/api/apprentice/{ep}").json()
+    assert len(after["turns"]) == 3 and after["convinced_steps"] == [2]
 
     # Missing the bug ends the exchange at once.
     ep2 = await make_episode(db, s, node, clean=False)
@@ -143,6 +144,10 @@ async def test_transfer_mission_pair(graph_book, env):
     assert st.transfer_n == 2 and st.transfer_k == 0
     bd = client.post(f"/api/missions/{m['id']}/boundary", json={"session_id": sid, "text": "Conditioning keeps only outcomes where the condition holds, the share of remaining outcomes in the event."}).json()
     assert bd["score"] == 1.0 and bd["model_answer_md"] and all(p["met"] for p in bd["points"])
+    # A self-score on the boundary answer is recorded but is never evidence for the learner model.
+    n_ev = db.val("SELECT COUNT(*) FROM learner_events")
+    client.post(f"/api/attempts/{bd['attempt_id']}/spot-check", json={"agree": False, "score": 0.2})
+    assert db.val("SELECT COUNT(*) FROM learner_events") == n_ev and db.val("SELECT score FROM attempts WHERE id = ?", [bd["attempt_id"]]) == 0.2
     done = client.get(f"/api/missions/{m['id']}").json()
     assert done["done"] and done["pair_type"] == "same_surface" and done["node_id"] == node and done["cases"][0]["result"]["tool_correct"] is False
 
@@ -214,6 +219,9 @@ async def test_chat_export_import_is_redacted_previewed_then_extracted(graph_boo
     for leak in ("Jordan", "me@example.org", "sk-live", "SECRET-ASSISTANT-TEXT"):
         assert leak not in preview
     assert "cross out the outcomes" in preview and imp["preview"][0]["title"].startswith("Counting dice"), "the probability chat ranks first"
+    full = client.get(f"/api/profile/imports/{imp['id']}").json()
+    assert len(full["conversations"]) == 2 and full["other_titles"] == [] and full["job_id"] is None
+    assert sum(len(c["text"]) for c in full["conversations"]) == imp["stats"]["chars_selected"], "every character that would be sent can be read first"
     stored = Path(db.val("SELECT redacted_path FROM profile_imports WHERE id = ?", [imp["id"]]))
     assert stored.exists() and "Jordan" not in stored.read_text() and not script.calls.count(("profiler", "profile")), "nothing has been sent yet"
 

@@ -110,19 +110,19 @@ def compose(
             if arm == "apprentice":
                 ep = db.one("SELECT id FROM apprentice_episodes WHERE node_id = ? AND status = 'verified' AND used_at IS NULL ORDER BY id LIMIT 1", [nid])
                 if ep:
-                    argue = {"type": "apprentice", "title": f"Flawed Apprentice: {name(nid)}", "node_id": nid, "episode_id": ep["id"], "est_minutes": APPRENTICE_MIN, "done": False}
+                    argue = {"type": "apprentice", "title": "Flawed Apprentice", "node_id": nid, "node_name": name(nid), "episode_id": ep["id"], "est_minutes": APPRENTICE_MIN, "done": False}
                     break
             else:
                 sc = db.one("SELECT id FROM items WHERE node_id = ? AND role = 'prediction' AND status = 'verified' ORDER BY id LIMIT 1", [nid])
                 if sc:
-                    argue = {"type": "self_explain", "title": f"Explain it yourself: {name(nid)}", "node_id": nid, "item_id": sc["id"], "est_minutes": APPRENTICE_MIN, "done": False}
+                    argue = {"type": "self_explain", "title": "Explain it yourself", "node_id": nid, "node_name": name(nid), "item_id": sc["id"], "est_minutes": APPRENTICE_MIN, "done": False}
                     break
 
     verified_scenario = {r["node_id"] for r in db.all("SELECT DISTINCT node_id FROM items WHERE book_id = ? AND role = 'prediction' AND status = 'verified'", [book_id])}
     for i, nid in enumerate(new_nodes):
         blocks.append(
             {
-                "type": "concept", "title": name(nid), "node_id": nid, "chapter_id": g.nodes[nid]["chapter_id"], "est_minutes": round(c_min, 1), "done": False,
+                "type": "concept", "title": "New concept", "node_id": nid, "node_name": name(nid), "chapter_id": g.nodes[nid]["chapter_id"], "est_minutes": round(c_min, 1), "done": False,
                 # No verified scenario exists for this node: it is learned from the book's passages, then practised.
                 "reading": nid not in verified_scenario,
             }
@@ -169,7 +169,7 @@ def compose(
     if light or minutes >= 30:
         m = _mission(db, book_id, g, states, when)
         if m is not None:
-            blocks.append({"type": "mission", "title": "Transfer mission", "mission_id": m["id"], "node_id": m["node_id"], "est_minutes": MISSION_MIN, "done": False})
+            blocks.append({"type": "mission", "title": "Transfer mission", "mission_id": m["id"], "node_id": m["node_id"], "node_name": name(m["node_id"]), "est_minutes": MISSION_MIN, "done": False})
             spent += MISSION_MIN
 
     # ---- oral explanation
@@ -177,7 +177,7 @@ def compose(
         cand = [(nid, v["oral"][0]) for nid, v in pool.items() if v.get("oral") and nid not in g.excluded and states[nid].learned and nid not in new_nodes]
         if cand:
             nid, item = min(cand, key=lambda x: states[x[0]].recall(when) or 1.0)
-            blocks.append({"type": "oral", "title": f"Explain aloud: {name(nid)}", "item_id": item["id"], "node_id": nid, "est_minutes": ORAL_MIN, "done": False})
+            blocks.append({"type": "oral", "title": "Explain aloud", "item_id": item["id"], "node_id": nid, "node_name": name(nid), "est_minutes": ORAL_MIN, "done": False})
             spent += ORAL_MIN
 
     blocks.append({"type": "close", "title": "Close", "est_minutes": 1.0, "done": False})

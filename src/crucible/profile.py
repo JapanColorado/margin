@@ -207,11 +207,18 @@ def prepare_import(db: DB, path: Path, filename: str, extra_names: list[str]) ->
     return import_id
 
 
-def import_view(db: DB, row, with_preview: bool = False) -> dict:
+def import_view(db: DB, row, with_preview: bool = False, full: bool = False) -> dict:
+    """`with_preview`: a sample (the start of the first six conversations). `full`: every
+    character that would be sent, and the titles that go with it."""
     out = {"id": row["id"], "filename": row["filename"], "status": row["status"], "stats": jload(row["stats"], {}), "created_at": row["created_at"]}
-    if with_preview and row["redacted_path"] and Path(row["redacted_path"]).exists():
+    job = db.one("SELECT id FROM jobs WHERE kind = 'profile' AND params LIKE ? ORDER BY id DESC LIMIT 1", [f'%"import_id": {row["id"]}%'])
+    out["job_id"] = job["id"] if job else None
+    if (with_preview or full) and row["redacted_path"] and Path(row["redacted_path"]).exists():
         doc = json.loads(Path(row["redacted_path"]).read_text(encoding="utf-8"))
         out["preview"] = [{"title": c["title"], "text": c["text"][:700]} for c in doc["conversations"][:6]]
+        if full:
+            out["conversations"] = [{"title": c["title"], "text": c["text"]} for c in doc["conversations"]]
+            out["other_titles"] = doc.get("other_titles") or []
     return out
 
 

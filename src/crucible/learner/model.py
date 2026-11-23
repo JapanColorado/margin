@@ -433,7 +433,7 @@ def record(
     `repeat` marks a surface the learner has seen before (it counts for less)."""
     if node_id is None or (correct is None and verdict is None):
         return None
-    node = db.one("SELECT id, book_id, status FROM nodes WHERE id = ?", [node_id])
+    node = db.one("SELECT id, book_id, status, name FROM nodes WHERE id = ?", [node_id])
     if node is None or node["status"] != "active":
         return None
     when = when or _now()
@@ -476,6 +476,7 @@ def record(
         _credit_prerequisites(db, node_id, when, session_id, target)
     return {
         "node_id": node_id,
+        "node_name": node["name"],
         "p_before": round(p_before, 4),
         "p_mastery": round(st.p, 4),
         "learned": st.learned,

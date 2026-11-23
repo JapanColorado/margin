@@ -104,6 +104,7 @@ def get_episode(episode_id: int) -> dict:
         "max_turns": st["max_turns"],
         "turns_left": st["turns_left"],
         "turns": [_turn_view(t) for t in turns],
+        "convinced_steps": sorted(b["step"] for b in p.get("bugs") or [] if b["id"] in st["convinced"]),
         "done": st["done"],
         "score": st["score"] if st["done"] else None,
         "reveal": _reveal(ep, item) if st["done"] else None,
@@ -446,6 +447,15 @@ async def import_export(file: UploadFile = File(...)) -> dict:
         profile.delete_import(d, import_id)
         raise HTTPException(400, "No messages of yours were found in that file.")
     return profile.import_view(d, row, with_preview=True)
+
+
+@router.get("/profile/imports/{import_id}")
+def get_import(import_id: int) -> dict:
+    """Everything that would be sent for this import: every selected conversation in full, and
+    the titles of the others. This, not the short preview, is what the learner approves."""
+    d = db()
+    row = need(d.one("SELECT * FROM profile_imports WHERE id = ? AND status != 'deleted'", [import_id]), "import")
+    return profile.import_view(d, row, full=True)
 
 
 @router.post("/profile/imports/{import_id}/extract")

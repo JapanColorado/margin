@@ -375,7 +375,9 @@ async def commit_answer(d, row, body: AnswerBody, *, when=None) -> dict:
     context = body.context if body.context in CONTEXTS else "practice"
     session_id = body.session_id if body.session_id is not None else ambient_session(d, row["book_id"])
     p = jload(row["payload"], {})
-    conf = body.confidence if body.confidence in (1, 2, 3) else 2
+    conf: int | None = body.confidence if body.confidence in (1, 2, 3) else 2
+    if context == "micro":
+        conf = None  # a one-tap answer states no confidence: it must not count in the calibration ledger
     repeat = d.val("SELECT COUNT(*) FROM attempts WHERE item_id = ? AND phase = 'answer'", [row["id"]], 0) > 0
     out: dict = {"citations": node_citations(d, row["node_id"])}
 
@@ -460,7 +462,9 @@ def spot_check(attempt_id: int, body: SpotCheckBody) -> dict:
     the learner model is recomputed from its log with the corrected outcome."""
     d = db()
     att = need(d.one("SELECT a.*, i.node_id, i.kind FROM attempts a JOIN items i ON i.id = a.item_id WHERE a.id = ?", [attempt_id]), "attempt")
-    if att["kind"] != "free":
+    # Model-graded answers: free-text items, self-explanations, and mission boundary answers
+    # (the last two hang off a numeric item, so the item's kind does not say).
+    if att["kind"] != "free" and att["phase"] not in ("self_explain", "mission_boundary"):
         raise HTTPException(400, "Only model-graded answers can be spot-checked.")
     score = att["score"]
     if not body.agree or att["pending"]:
@@ -472,17 +476,21 @@ def spot_check(attempt_id: int, body: SpotCheckBody) -> dict:
            ON CONFLICT(attempt_id) DO UPDATE SET agree = excluded.agree, score = excluded.score, note = excluded.note, ts = excluded.ts""",
         [attempt_id, int(body.agree and not att["pending"]), score, body.note, now_iso()],
     )
+    learner = None
     if score != att["score"] or att["pending"]:
         d.update("attempts", attempt_id, score=score, correct=int(score >= grader.PASS_SCORE), pending=0)
         ev = d.one("SELECT id FROM learner_events WHERE attempt_id = ?", [attempt_id])
         if ev:
             d.run("UPDATE learner_events SET correct = ?, error_type = ? WHERE id = ?", [score, None if score >= grader.PASS_SCORE else "wrong", ev["id"]])
-            lm.rebuild_node(d, att["node_id"])
-        elif att["node_id"] is not None:
+            learner = {"node_id": att["node_id"], **lm.view(lm.rebuild_node(d, att["node_id"]))}
+        elif att["phase"] == "answer" and att["node_id"] is not None:
+            # An answer the grader never saw: the learner's own score is the evidence. (Self-explanations
+            # and mission boundary answers are never evidence for the learner model, graded or not.)
             item = d.one("SELECT * FROM items WHERE id = ?", [att["item_id"]])
             lm.record(d, att["node_id"], source=_source_for(item["role"], att["context"] or "practice"), correct=score, item=item, attempt_id=attempt_id,
                       session_id=att["session_id"], confidence=att["confidence"], latency_ms=att["latency_ms"])
-    return {"ok": True, "score": score}
+            learner = {"node_id": att["node_id"], **lm.view(lm.get_state(d, att["node_id"]))}
+    return {"ok": True, "score": score, "learner": learner}
 
 
 class CompleteBody(BaseModel):

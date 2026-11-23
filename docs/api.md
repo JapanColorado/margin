@@ -153,8 +153,8 @@ interface ChapterDetail extends ChapterSummary {
 | POST | `/api/items/{item_id}/bridge` | `{attempt_id}` | `{bridge_md: string}` — live model call tying the instruction to this learner's attempt; 503 if the model is unavailable (UI should simply omit it) |
 | GET | `/api/concepts/{node_id}/variants` | | `ItemView[]` (practice problems, no answers) |
 | GET | `/api/items/{item_id}` | | `ItemView` — any unsealed item with role `variant`, `recall`, `micro` or `oral` |
-| POST | `/api/items/{item_id}/answer` | `{session_id?: number, text?: string, choice_index?: number, confidence: Confidence, latency_ms, context?: "practice"\|"review"\|"prove"\|"micro"\|"presleep", spoken?: boolean}` | `AnswerResult` — roles `variant`, `recall`, `micro`, `oral`. `context` defaults to `practice` (a concept's first problems); use `review` / `prove` for warm-recall and interleaved retrievals. `session_id` may be omitted for the micro and pre-sleep queues (the server logs them under the day's ambient session). For `free` items `text` is the answer (or speech transcript) and the call waits for the grader (a few seconds) |
-| POST | `/api/attempts/{attempt_id}/spot-check` | `{agree: boolean, score?: number, note?: string}` | `{ok: true, score}` — the learner's check on a model-graded answer. `score` (0..1) is required when disagreeing or when the answer was `pending`; a changed outcome is replayed through the learner model |
+| POST | `/api/items/{item_id}/answer` | `{session_id?: number, text?: string, choice_index?: number, confidence: Confidence, latency_ms, context?: "practice"\|"review"\|"prove"\|"micro"\|"presleep", spoken?: boolean}` | `AnswerResult` — roles `variant`, `recall`, `micro`, `oral`. `context` defaults to `practice` (a concept's first problems); use `review` / `prove` for warm-recall and interleaved retrievals. `session_id` may be omitted for the micro and pre-sleep queues (the server logs them under the day's ambient session). For `free` items `text` is the answer (or speech transcript) and the call waits for the grader (a few seconds). A `micro` answer states no confidence: whatever is sent is ignored, and it stays out of the calibration ledger. `prove` behaves as `review` |
+| POST | `/api/attempts/{attempt_id}/spot-check` | `{agree: boolean, score?: number, note?: string}` | `{ok: true, score, learner: (LearnerView & {node_id: number}) \| null}` — the learner's check on a model-graded answer. `score` (0..1) is required when disagreeing or when the answer was `pending`; a changed outcome is replayed through the learner model and `learner` is the node's state afterwards (null when nothing changed, and always null for self-explanations and mission boundary answers, which are never evidence for the learner model) |
 | POST | `/api/concepts/{node_id}/complete` | `{session_id, seconds: number}` | `{ok: true}` |
 | POST | `/api/sessions/{id}/end` | `{active_seconds: number, want_to_return?: 1\|2\|3\|4\|5, note?: string}` | `{ok: true}` |
 | POST | `/api/items/{item_id}/report` | `{reason: string, note?: string}` | `{ok: true}` — "report error": retires the item |
@@ -196,7 +196,7 @@ interface AnswerResult {
 }
 interface RubricMark { point_md: string; met: boolean | null; note: string; }
 interface LearnerDelta {                       // returned by every graded interaction
-  node_id: number;
+  node_id: number; node_name: string;
   p_before: number; p_mastery: number;         // belief that the learner has the component
   learned: boolean; mastered: boolean; newly_mastered: boolean;
   recall_before: number | null;                // predicted recall just before answering
@@ -384,9 +384,11 @@ interface BlockItem {                          // one retrieval inside a recall 
   done: boolean;
 }
 interface Block {
-  type: BlockType; title: string; est_minutes: number; done: boolean;
+  type: BlockType; title: string;              // generic ("New concept", "Flawed Apprentice"): never names the concept
+  est_minutes: number; done: boolean;
   items?: BlockItem[];                         // recall, practice
   node_id?: number;                            // concept, apprentice, self_explain, mission, oral
+  node_name?: string;                          // ... and its name; for mission and apprentice show it only afterwards
   chapter_id?: number;                         // concept
   reading?: boolean;                           // concept: no verified scenario exists; learn it from the
                                                // node's description and citations, then practise
@@ -397,7 +399,7 @@ interface Block {
 interface DailySession {
   id: number; book_id: number;
   session_id: number;                          // pass this as session_id to predict / answer / etc.
-  day: string; status: "planned" | "active" | "done" | "abandoned";
+  day: string; status: "active" | "done" | "abandoned";
   minutes: number; light: boolean;
   blocks: Block[];
   forecast: number | null; actual: number | null; n_graded: number | null;
@@ -417,7 +419,7 @@ interface Today {
             learnable: number; waiting_for_material: number };
   session: DailySession | null;                // the session in progress, if any
   done_today: DailySession | null;
-  preview: { est_minutes: number; blocks: { type: BlockType; title: string; est_minutes: number; n_items: number | null }[] };
+  preview: { minutes: number; est_minutes: number; blocks: { type: BlockType; title: string; est_minutes: number; n_items: number | null }[] };
   frontier: { node_id: number; name: string; description: string; chapter_id: number;
               chapter_title: string; chapter_number: number | null; minutes: number }[];   // 2-3 choices of what to learn next
   micro: { n: number }; presleep: { n: number };
@@ -425,13 +427,13 @@ interface Today {
            spent_today_usd: number; auto: boolean };
   sealed_available: number;
   week: { sessions: number; minutes: number };
-  due_forecast: { date: string; n_due: number }[];
+  due_forecast: { date: string; n_due: number }[];   // the next 7 days (today includes the overdue)
 }
 ```
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| GET | `/api/books/{id}/today` | | `Today` |
+| GET | `/api/books/{id}/today?minutes=&light=&prefer_node_id=` | | `Today` — the three optional query parameters only shape `preview` (what a session started with those choices would contain) |
 | GET | `/api/books/{id}/plan` | | `Plan` |
 | PUT | `/api/books/{id}/plan` | `{goal_chapter_ids?: number[], goal_node_ids?: number[], daily_minutes: number, days_per_week: number, exam_date?: string \| null}` | `Plan` — 422 outside 5-240 minutes or 1-7 days |
 | POST | `/api/books/{id}/daily-sessions` | `{minutes?: number, light?: boolean, prefer_node_id?: number}` | `DailySession` — composes and starts a session, or returns the one in progress. `light`: micro-recall plus a mission. `prefer_node_id`: one of `Today.frontier`. 409 when nothing is due and nothing new is ready |
@@ -439,6 +441,7 @@ interface Today {
 | POST | `/api/daily-sessions/{id}/forecast` | `{score: number}` | `DailySession` — the learner's forecast (0..1) of today's score; completes the `forecast` block |
 | POST | `/api/daily-sessions/{id}/blocks/{index}/done` | `{seconds: number, item_id?: number}` | `DailySession` — with `item_id`: one item of a recall / practice block (the block completes with its last item); without: the whole block. `seconds` is credited to the node's and chapter's study time. A `concept` block marks its node studied |
 | POST | `/api/daily-sessions/{id}/end` | `{active_seconds: number, want_to_return?: 1..5, note?: string, tomorrow_forecast?: number}` | `DailySession` with `summary`; may start a background `prepare` job |
+| GET | `/api/concepts/{node_id}/self-explain` | | `{item_id, title, setup_md, question_md, exact: number, unit: string \| null, your_prediction: number \| null, tempting: {value: number, why_md: string} \| null}` — what is being explained: the scenario at its default values, what the learner predicted (null if they predicted at other slider values), the true value, and the tempting answer; 403 before a prediction exists |
 | POST | `/api/concepts/{node_id}/self-explain` | `{session_id, text: string, seconds: number}` | `{attempt_id, pending: boolean, score: number \| null, points: RubricMark[], wrong_claims: string[], feedback_md: string, model_answer_md: string}` — the control arm's activity (`self_explain` block); 403 before a prediction on the node's scenario |
 | GET | `/api/books/{id}/micro` | | `{items: ItemView[]}` — up to three one-tap questions on the nodes most at risk; answer with `context: "micro"` |
 | GET | `/api/books/{id}/presleep` | | `{items: (ItemView & {repeat: boolean})[]}` — the day's hardest five; answer with `context: "presleep"` |
@@ -463,8 +466,14 @@ How a client walks a `DailySession`: blocks in order. `forecast` → POST foreca
 `reason` is `"new"`), POST block done with `item_id`. `concept` → the Stage 0 flow (scenario,
 predict, explain, instruction, bridge) with the daily `session_id`, then POST block done (do not
 call `/concepts/{id}/complete`); its practice problems arrive in the following `practice` block.
-`self_explain` → POST self-explain, then block done. `apprentice`, `mission`, `oral` → see
-below. `close` → POST end.
+`self_explain` → GET then POST self-explain, then block done. `apprentice`, `mission` → see
+below. `oral` → GET item, POST answer with `context: "review"` and `spoken` (true for a speech
+transcript), spot-check, then block done without `item_id`. `close` → POST end.
+
+Study time: apprentice turns (`seconds`) and mission case answers (`latency_ms`) are credited
+as they are sent, so for those two block types `block done`'s `seconds` is only what is left
+over (reading the reveal, the boundary answer). For every other block it is the whole time
+spent on the block or item.
 
 ## Stage 2 — measures
 
@@ -518,6 +527,7 @@ interface ApprenticeEpisode {
   claimed: number | null;                      // the apprentice's final answer
   max_turns: number; turns_left: number;
   turns: ApprenticeTurn[];
+  convinced_steps: number[];                   // steps it has conceded so far
   done: boolean; score: number | null;         // 0..1 once done
   reveal: ApprenticeReveal | null;             // once done
 }
@@ -596,7 +606,11 @@ interface ProfileImport {
            other_titles: number; redactions: Record<string, number>; names_redacted: string[];
            extracted?: { interest: number; competence: number; confusion: number; dropped: number; priors: number } };
   created_at: string;
-  preview?: { title: string; text: string }[];          // while status is "redacted": what WOULD be sent
+  job_id: number | null;                                // the extraction job, once started
+  preview?: { title: string; text: string }[];          // while "redacted": a SAMPLE (the first 700 characters
+                                                        // of the first six conversations)
+  conversations?: { title: string; text: string }[];    // only from GET /api/profile/imports/{id}: every
+  other_titles?: string[];                              // character that would be sent, and the other titles
 }
 ```
 
@@ -605,9 +619,13 @@ interface ProfileImport {
 | GET | `/api/profile` | | `Profile` |
 | PUT | `/api/profile` | `{interests: string[], background_md: string, projects: string[]}` | `Profile` |
 | POST | `/api/profile/import` | multipart `file` (`.zip` / `.json` chat export, or `.txt` / `.md` notes) | `ProfileImport` with `preview` — parsed and redacted on the server machine; the upload is deleted at once; **nothing has been sent to a model yet** |
+| GET | `/api/profile/imports/{id}` | | `ProfileImport` with `conversations` and `other_titles`: exactly and completely what would be sent. Offer this before the extract button |
 | POST | `/api/profile/imports/{id}/extract` | | `{job_id}` — the learner approves: the redacted selection is read by a model (job kind `profile`), then deleted |
 | DELETE | `/api/profile/imports/{id}` | | `{ok: true}` — discard without sending |
 | DELETE | `/api/profile/claims/{id}` | | `Profile` — also removes any prior resting on the claim |
+
+`stats.names_redacted` is the list of names that were searched for and removed wherever they
+appear (the account holder's and `Settings.redact_names`), not a list of names found by context.
 
 Redaction removes secrets, emails, phone numbers, URLs (the host is kept), IPs, card-like numbers,
 home-directory user names, @handles, and names: the account holder's (from the export), those
