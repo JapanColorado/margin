@@ -66,8 +66,8 @@ export interface SimSpec {
    * "trial": js defines trial(params, rng), one random trial; the harness averages many.
    * "model": js defines model(params), a deterministic model returning one number; the harness
    *          sweeps `sweep_param` across its slider range to draw a response curve.
-   * "scene": js defines scene(params), which returns a drawing (a Scene); outcome is
-   *          "deterministic". Not drawn by this build yet: see simDrawable() in lib/sim.ts.
+   * "scene": js defines scene(params), which returns a drawing (a Scene, see below); the page
+   *          draws it and redraws it as the sliders move. outcome is "deterministic".
    * Scenarios stored before this field existed omit it: a missing kind means "trial".
    */
   kind?: "trial" | "model" | "scene";
@@ -241,6 +241,7 @@ export interface RubricMark {
 /** Returned by every graded interaction: what it did to the learner model. */
 export interface LearnerDelta {
   node_id: number;
+  node_name: string;
   p_before: number;
   p_mastery: number;
   learned: boolean;
@@ -277,7 +278,8 @@ export interface AnswerBody {
   session_id?: number;
   text?: string;
   choice_index?: number;
-  confidence: Confidence;
+  /** Omitted for `context: "micro"`: a micro answer states no confidence (the server ignores one). */
+  confidence?: Confidence;
   latency_ms: number;
   context?: AnswerContext;
   spoken?: boolean;
@@ -288,6 +290,16 @@ export interface SpotCheckBody {
   /** 0..1; required when disagreeing or when the answer was pending. */
   score?: number;
   note?: string;
+}
+
+export interface SpotCheckResult {
+  ok: true;
+  score: number;
+  /**
+   * The node's state after a corrected grade was replayed through the learner model; null when
+   * nothing changed, and always null for self-explanations and mission boundary answers.
+   */
+  learner: (LearnerView & { node_id: number }) | null;
 }
 
 export interface TimerState {
@@ -543,11 +555,14 @@ export interface BlockItem {
 
 export interface Block {
   type: BlockType;
+  /** Generic ("New concept", "Flawed Apprentice"): never names the concept. */
   title: string;
   est_minutes: number;
   done: boolean;
   items?: BlockItem[]; // recall, practice
   node_id?: number; // concept, apprentice, self_explain, mission, oral
+  /** ... and its name; for mission and apprentice show it only afterwards. */
+  node_name?: string;
   chapter_id?: number; // concept
   /** concept: no verified scenario exists; learn it from the node's description and citations. */
   reading?: boolean;
@@ -576,7 +591,7 @@ export interface DailySession {
   /** Pass this as session_id to predict / answer / etc. */
   session_id: number;
   day: string;
-  status: "planned" | "active" | "done" | "abandoned";
+  status: "active" | "done" | "abandoned";
   minutes: number;
   light: boolean;
   blocks: Block[];
@@ -605,14 +620,22 @@ export interface Today {
   counts: { total: number; learned: number; mastered: number; due: number; prove: number; learnable: number; waiting_for_material: number };
   session: DailySession | null; // the session in progress, if any
   done_today: DailySession | null;
-  preview: { est_minutes: number; blocks: { type: BlockType; title: string; est_minutes: number; n_items: number | null }[] };
+  /** What a session started with the chosen options would contain; `minutes` says what it was composed for. */
+  preview: { minutes: number; est_minutes: number; blocks: { type: BlockType; title: string; est_minutes: number; n_items: number | null }[] };
   frontier: FrontierOption[]; // 2-3 choices of what to learn next
   micro: { n: number };
   presleep: { n: number };
   stock: { review_needed: number; study_needed: number; job_id: number | null; spent_today_usd: number; auto: boolean };
   sealed_available: number;
   week: { sessions: number; minutes: number };
-  due_forecast: { date: string; n_due: number }[];
+  due_forecast: { date: string; n_due: number }[]; // the next 7 days (today includes the overdue)
+}
+
+/** The three optional query parameters of GET today: they only shape `preview`. */
+export interface TodayOptions {
+  minutes?: number;
+  light?: boolean;
+  prefer_node_id?: number;
 }
 
 export interface StartDailyBody {
@@ -640,6 +663,22 @@ export interface FreeGrade {
 
 /** POST /api/concepts/{node_id}/self-explain */
 export type SelfExplainResult = FreeGrade;
+
+/**
+ * GET /api/concepts/{node_id}/self-explain: what is being explained. The scenario at its default
+ * values, what the learner predicted (null if they predicted at other slider values), the true
+ * value, and the tempting answer. 403 before a prediction exists.
+ */
+export interface SelfExplainContext {
+  item_id: number;
+  title: string | null;
+  setup_md: string;
+  question_md: string;
+  exact: number;
+  unit: string | null;
+  your_prediction: number | null;
+  tempting: { value: number; why_md: string } | null;
+}
 
 export interface Settings {
   timezone: string; // IANA name; "" = the server machine's zone
@@ -758,6 +797,7 @@ export interface ApprenticeEpisode {
   max_turns: number;
   turns_left: number;
   turns: ApprenticeTurn[];
+  convinced_steps: number[]; // steps it has conceded so far
   done: boolean;
   score: number | null; // 0..1 once done
   reveal: ApprenticeReveal | null; // once done
@@ -860,8 +900,14 @@ export interface ProfileImport {
     extracted?: { interest: number; competence: number; confusion: number; dropped: number; priors: number };
   };
   created_at: string;
-  /** While status is "redacted": what WOULD be sent. */
+  /** The extraction job, once started. */
+  job_id: number | null;
+  /** While "redacted": a SAMPLE (the first 700 characters of the first six conversations). */
   preview?: { title: string; text: string }[];
+  /** Only from GET /api/profile/imports/{id}: every character that would be sent ... */
+  conversations?: { title: string; text: string }[];
+  /** ... and the other titles. */
+  other_titles?: string[];
 }
 
 export interface Profile {
@@ -912,10 +958,6 @@ export interface AbReport {
 }
 
 // ---- stage 4 and the self-experiment proper ----
-//
-// Types only, kept in step with docs/api.md. Their endpoints are not in the Api interface below
-// and no screen uses them yet (scenes, capstones, the cumulative exam, push, the access token,
-// offline bundles and experiment registration are a later change).
 
 export interface Scene {
   answer: number;
@@ -1023,6 +1065,52 @@ export interface OfflineSessionLog {
   want_to_return?: number;
 }
 
+/** One replayed event in the response to offline-sync. */
+export interface OfflineSyncEvent {
+  type: OfflineEvent["type"] | string;
+  item_id?: number | null;
+  ok: boolean;
+  error?: string;
+  attempt_id?: number;
+  correct?: boolean | null;
+  score?: number | null;
+  points?: RubricMark[];
+  feedback_md?: string;
+  pending?: boolean;
+}
+
+export interface OfflineSyncSession {
+  started_at: string;
+  /** This session had already been synced: nothing was replayed. */
+  duplicate: boolean;
+  daily_session_id?: number;
+  summary?: SessionSummary;
+  events: OfflineSyncEvent[];
+}
+
+export interface OfflineSyncResult {
+  sessions: OfflineSyncSession[];
+}
+
+export interface PushKey {
+  public_key: string; // VAPID application server key (base64url)
+  n_devices: number;
+}
+
+/** What `PushSubscription.toJSON()` gives. */
+export interface PushSubscriptionJSONLike {
+  endpoint?: string;
+  expirationTime?: number | null;
+  keys?: Record<string, string>;
+}
+
+export interface AuthState {
+  /** Is a token configured on the server ... */
+  required: boolean;
+  /** ... and does this client hold it. */
+  ok: boolean;
+}
+
 export interface ExperimentUnitView {
   chapter_id: number;
   title: string;
@@ -1099,7 +1187,7 @@ export interface Api {
   /** Any unsealed item with role variant, recall, micro or oral. */
   item(itemId: number): Promise<ItemView>;
   answer(itemId: number, body: AnswerBody): Promise<AnswerResult>;
-  spotCheck(attemptId: number, body: SpotCheckBody): Promise<{ ok: true; score: number }>;
+  spotCheck(attemptId: number, body: SpotCheckBody): Promise<SpotCheckResult>;
   completeConcept(nodeId: number, body: { session_id: number; seconds: number }): Promise<{ ok: true }>;
   endSession(
     id: number,
@@ -1141,7 +1229,7 @@ export interface Api {
   diagnosticFinish(runId: number): Promise<{ progress: DiagnosticProgress; check_test_id: number | null }>;
 
   // Stage 2: plan, daily session, queues
-  today(bookId: number): Promise<Today>;
+  today(bookId: number, opts?: TodayOptions): Promise<Today>;
   plan(bookId: number): Promise<Plan>;
   savePlan(bookId: number, body: PlanBody): Promise<Plan>;
   startDaily(bookId: number, body: StartDailyBody): Promise<DailySession>;
@@ -1149,6 +1237,7 @@ export interface Api {
   dailyForecast(id: number, body: { score: number }): Promise<DailySession>;
   blockDone(id: number, index: number, body: { seconds: number; item_id?: number }): Promise<DailySession>;
   endDaily(id: number, body: EndDailyBody): Promise<DailySession>;
+  selfExplainContext(nodeId: number): Promise<SelfExplainContext>;
   selfExplain(nodeId: number, body: { session_id: number; text: string; seconds: number }): Promise<SelfExplainResult>;
   micro(bookId: number): Promise<{ items: ItemView[] }>;
   presleep(bookId: number): Promise<{ items: (ItemView & { repeat: boolean })[] }>;
@@ -1171,12 +1260,40 @@ export interface Api {
   profile(): Promise<Profile>;
   saveProfile(body: ProfileBody): Promise<Profile>;
   importProfile(file: File): Promise<ProfileImport>;
+  /** With `conversations` and `other_titles`: exactly and completely what would be sent. */
+  importDetail(importId: number): Promise<ProfileImport>;
   extractImport(importId: number): Promise<{ job_id: number }>;
   deleteImport(importId: number): Promise<{ ok: true }>;
   deleteClaim(claimId: number): Promise<Profile>;
 
   // Stage 3: in-app A/B
   abReport(bookId?: number): Promise<AbReport>;
+
+  // Stage 4: grading record, capstones, the cumulative exam
+  grading(): Promise<GradingStats>;
+  capstone(chapterId: number): Promise<{ capstone: Capstone | null; job_id: number | null }>;
+  buildCapstone(chapterId: number): Promise<{ job_id: number }>;
+  submitCapstone(capstoneId: number, body: { js?: string; text?: string }): Promise<CapstoneResult>;
+  cumulativeExam(bookId: number, body: { n_items?: number }): Promise<{ job_id: number }>;
+
+  // Stage 4: push notifications, the access token, offline
+  pushKey(): Promise<PushKey>;
+  pushSubscribe(subscription: PushSubscriptionJSONLike): Promise<{ ok: true; n_devices: number }>;
+  pushUnsubscribe(endpoint: string): Promise<{ ok: true; n_devices: number }>;
+  pushTest(): Promise<{ sent: number; n_devices: number }>;
+  authState(): Promise<AuthState>;
+  auth(token: string): Promise<{ ok: true; required: boolean }>;
+  offlineBundle(bookId: number, sessions?: number): Promise<OfflineBundle>;
+  offlineSync(bookId: number, sessions: OfflineSessionLog[]): Promise<OfflineSyncResult>;
+
+  // The self-experiment proper
+  /** The book's newest experiment, or null. */
+  experiment(bookId: number): Promise<Experiment | null>;
+  createExperiment(bookId: number, body: { name: string; pairs: number[][] }): Promise<Experiment>;
+  editExperiment(id: number, body: { name?: string; prereg_md?: string; pairs?: number[][] }): Promise<Experiment>;
+  deleteExperiment(id: number): Promise<{ ok: true }>;
+  registerExperiment(id: number): Promise<Experiment>;
+  experimentById(id: number): Promise<Experiment>;
 }
 
 export class ApiError extends Error {

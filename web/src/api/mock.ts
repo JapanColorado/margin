@@ -38,6 +38,7 @@ import {
   Verdict,
   Weather,
 } from "./types";
+import { isCorrect, parseAnswer as parseTyped, predictionVerdict } from "../lib/grading";
 
 export const delay = <T>(v: T, ms = 110): Promise<T> => new Promise((r) => setTimeout(() => r(structuredClone(v)), ms));
 export const fail = (status: number, detail: string): never => {
@@ -48,19 +49,13 @@ export const DAY = 86_400_000;
 
 // ---------- answer parsing (the server does this for real) ----------
 
-export function parseAnswer(text: string): number {
-  const t = text.trim();
-  if (!t) fail(422, "Enter an answer.");
-  let expr = t.replace(/,/g, "").replace(/(\d+(?:\.\d+)?)\s*%/g, "($1/100)").replace(/\^/g, "**");
-  if (!/^[0-9+\-*/().\s e]+$/i.test(expr)) fail(422, `Could not read “${t}” as a number. Try a decimal, a fraction like 3/10, or a percentage.`);
-  let v = NaN;
+/** The server's own parser (lib/grading.ts is a port of it); an unreadable answer is a 422. */
+export function parseAnswer(text: string, kind?: "probability" | "number" | null): number {
   try {
-    v = Number(new Function(`"use strict"; return (${expr});`)());
-  } catch {
-    expr = "";
+    return parseTyped(text, kind);
+  } catch (e) {
+    return fail(422, e instanceof Error ? e.message : String(e));
   }
-  if (!isFinite(v)) fail(422, `Could not read “${t}” as a number. Try a decimal, a fraction like 3/10, or a percentage.`);
-  return v;
 }
 
 export function wilson(k: number, n: number): [number, number] | [null, null] {
@@ -93,6 +88,8 @@ export interface MockItem {
   rubric?: MockRubric; // free items
   /** Free items: the "grader" is unreachable the first time this item is answered. */
   graderDown?: boolean;
+  /** Numeric items whose answer is a whole number: it must be exact. */
+  integer?: boolean;
 }
 
 export interface MockScenario extends MockItem {
@@ -358,6 +355,68 @@ addScenario(107, {
   citations: [cite(42, 236, "7.2 Short-run costs", "Fixed cost does not vary with the level of output.")],
 });
 
+// A drawn scenario (sim.kind "scene"): a supply-and-demand cross with a per-unit tax. The answer
+// is the height of a marked point, so the drawing withholds that point until the prediction is in.
+export const SCENE_JS = `function scene(params) {
+  const t = params.t;
+  const qMax = 50;
+  const demand = (q) => 100 - 2 * q;
+  const supply = (q) => 10 + q;
+  const q0 = 30;                 // 100 - 2q = 10 + q
+  const q1 = (90 - t) / 3;       // 100 - 2q = 10 + t + q
+  const buyers = demand(q1);
+  const sellers = buyers - t;
+  return {
+    answer: buyers,
+    x: { label: "Quantity (units)", min: 0, max: qMax },
+    y: { label: "Price (dollars)", min: 0, max: 110 },
+    curves: [
+      { id: "demand", label: "Demand", points: [[0, demand(0)], [qMax, demand(qMax)]] },
+      { id: "supply", label: "Supply before the tax", points: [[0, supply(0)], [qMax, supply(qMax)]], style: "dashed", group: "supply" },
+      { id: "supply_tax", label: "Supply with the tax", points: [[0, supply(0) + t], [qMax, supply(qMax) + t]], group: "supply" },
+    ],
+    points: [
+      { id: "before", label: "Before the tax", x: q0, y: demand(q0), on: ["demand", "supply"] },
+      { id: "after", label: "Buyers pay", x: q1, y: buyers, on: ["demand", "supply_tax"] },
+      { id: "keep", label: "Sellers keep", x: q1, y: sellers, on: ["supply"] },
+    ],
+    regions: [
+      { id: "revenue", label: "Tax revenue", polygon: [[0, sellers], [q1, sellers], [q1, buyers], [0, buyers]] },
+    ],
+    answer_from: { point: "after", coord: "y" },
+  };
+}`;
+
+addScenario(108, {
+  scenario: {
+    item_id: 1008,
+    node_id: 108,
+    role: "prediction",
+    kind: "numeric",
+    title: "A tax in the supply-and-demand diagram",
+    setup_md:
+      "Buyers demand $Q = 50 - \\tfrac12 p$ units at a price of $p$ dollars, and sellers supply $Q = p_s - 10$ units when they keep $p_s$ dollars per unit. Without a tax the market clears at 30 units and a price of 40 dollars.\n\nA tax of **{{t}}** dollars per unit is now collected from sellers. In the diagram the supply curve moves up by the tax.",
+    question_md: "What price do buyers pay once the market has settled, in dollars?",
+    answer: { kind: "number", unit: "dollars", hint: null },
+    options_md: null,
+    params: [{ name: "t", label: "Tax per unit", min: 0, max: 30, step: 3, default: 12, integer: false }],
+    sim: { kind: "scene", estimand: "mean", outcome: "deterministic", sweep_param: null, js: SCENE_JS },
+    tolerance: { abs: 0, rel: 0.02 },
+  },
+  exact: (p) => 40 + (2 * p.t) / 3,
+  exact_py: "from sympy import Rational, nsimplify\n\ndef exact(params):\n    t = nsimplify(params['t'])\n    return 40 + Rational(2, 3) * t",
+  misconception: {
+    value: (p) => 40 + p.t,
+    md: "You added the whole tax to the old price. That is where the price would land if buyers bought the same 30 units at any price. They do not: at a higher price they buy less, the market slides back along the demand curve, and sellers end up absorbing part of the tax.",
+  },
+  explanation_md:
+    "The tax lifts the supply curve by $t$: to offer any quantity, sellers now need $t$ dollars more from buyers. The new crossing is where\n\n$$100 - 2Q = 10 + t + Q \\quad\\Longrightarrow\\quad Q = 30 - \\tfrac{t}{3}, \\qquad p = 40 + \\tfrac{2t}{3}.$$\n\nSo buyers pay two thirds of the tax and sellers, who keep $p - t = 40 - \\tfrac{t}{3}$, bear the other third. The split follows the slopes: demand here is twice as steep as supply, so buyers are the less responsive side and carry the larger share. The shaded rectangle is what the government collects: the tax times the quantity still traded.",
+  worked_example_md:
+    "With $t = 12$: $Q = 30 - 4 = 26$ units. Buyers pay $100 - 2 \\times 26 = 48$ dollars, sellers keep $48 - 12 = 36$ dollars, and the tax raises $12 \\times 26 = 312$ dollars.",
+  solution_md: "",
+  citations: [cite(41, 62, "2.6 Effects of a sales tax", "A specific tax shifts the supply curve up by the amount of the tax; the new equilibrium lies where it crosses the demand curve.")],
+});
+
 // practice variants
 export const variantsByNode: Record<number, number[]> = { 101: [1101, 1102], 102: [1201, 1202], 103: [1301], 105: [1501] };
 addItem({
@@ -475,6 +534,11 @@ chapters[1].condition = "baseline";
 chapters[1].stage0 = { status: "ready", n_concepts: 0, n_items: 6, n_rejected: 0 };
 chapters[1].study = { total_seconds: 3120, completed_at: iso(-6 * DAY), running_since: null };
 chapters[3].stage0 = { status: "error", n_concepts: 0, n_items: 0, n_rejected: 0 };
+// Two more chapters built for Crucible study: the capstone fixtures of mock_stage4.ts live on them.
+for (const i of [5, 6]) {
+  chapters[i].condition = "crucible";
+  chapters[i].stage0 = { status: "ready", n_concepts: 4, n_items: 14, n_rejected: 0 };
+}
 
 const bigChapters: ChapterSummary[] = Array.from({ length: 20 }, (_v, i) => ({ ...mkChapter(100 + i, i + 1, `Part ${i + 1}`, 1 + i * 25), graph: { status: "ready" as const, n_nodes: 20 } }));
 
@@ -510,6 +574,7 @@ const concepts: Record<number, ConceptSummary[]> = {
     { node_id: 103, name: "Expected waiting time", description: "The mean number of independent trials until the first success is 1/p.", kind: "concept", order: 3, ready: true, n_variants: 1, studied_at: null, study_seconds: 0 },
     { node_id: 104, name: "Symmetry arguments", description: "When relabelling outcomes cannot change the problem, they are equally likely.", kind: "concept", order: 4, ready: false, n_variants: 0, studied_at: null, study_seconds: 0 },
     { node_id: 105, name: "Tax incidence", description: "Who bears a tax depends on how responsive buyers and sellers are, not on who hands the money over.", kind: "concept", order: 5, ready: true, n_variants: 1, studied_at: null, study_seconds: 0 },
+    { node_id: 108, name: "The tax wedge", description: "A per-unit tax separates the price buyers pay from the price sellers keep, and shrinks the quantity traded.", kind: "representation", order: 6, ready: true, n_variants: 0, studied_at: null, study_seconds: 0 },
   ],
 };
 
@@ -726,6 +791,11 @@ const findGraphNode = (id: number): GraphNode | undefined => {
   return undefined;
 };
 
+/** A node's name, wherever it lives: the knowledge map, or a chapter's list of concepts. */
+export function nodeName(id: number): string {
+  return findGraphNode(id)?.name ?? Object.values(concepts).flat().find((c) => c.node_id === id)?.name ?? "Concept";
+}
+
 // P(outcome | has the component), P(outcome | lacks it) for a pre-instruction prediction.
 const PREDICT_LIK: Record<Verdict, [number, number]> = { hit: [0.5, 0.04], near: [0.2, 0.12], miss: [0.3, 0.84] };
 
@@ -790,6 +860,7 @@ export function recordLearner(
   const due = dueAtOf(st);
   return {
     node_id: nodeId,
+    node_name: nodeName(nodeId),
     p_before: Number(pBefore.toFixed(4)),
     p_mastery: Number(st.p.toFixed(4)),
     learned: isLearned(st),
@@ -884,7 +955,21 @@ export function gradeFree(rubric: MockRubric, text: string, down = false): MockG
 }
 
 /** Model-graded attempts, so that a spot-check can find them. */
-export const freeAttempts = new Map<number, { nodeId: number | null; source: Parameters<typeof recordLearner>[1]; score: number | null; pending: boolean; sessionId: number | null }>();
+export const freeAttempts = new Map<
+  number,
+  {
+    /** null for self-explanations and mission boundary answers: never evidence for the learner model. */
+    nodeId: number | null;
+    source: Parameters<typeof recordLearner>[1];
+    score: number | null;
+    /** What the grader gave (null when it was unreachable). */
+    modelScore: number | null;
+    pending: boolean;
+    sessionId: number | null;
+    /** The learner's spot-check, once made. */
+    check?: { agree: boolean; own: number };
+  }
+>();
 
 /** Graded outcomes per session, for the end-of-session summary. */
 export const sessionLog = new Map<number, { nodeId: number | null; correct: boolean; attemptId: number; retrieval: boolean }[]>();
@@ -907,10 +992,12 @@ export const sessions = new Set<number>();
 const predicted = new Map<string, { attemptId: number; value: number; exact: number; verdict: Verdict }>(); // `${session}:${item}`
 /** Items that have had a prediction in any session (self-explanation unlocks on this). */
 export const predictedEver = new Set<number>();
+/** The first prediction on each item: what the self-explanation block shows the learner. */
+export const firstPrediction = new Map<number, { value: number; params: Record<string, number> }>();
 const attempts = new Map<number, { itemId: number; value: number }>();
 export const retired = new Set<number>();
 const audits: Record<number, { verdict: string; category?: string }> = {};
-const auditSample = [1001, 1101, 1002, 1102, 1202, 1003, 1301, 1201, 1005];
+const auditSample = [1001, 1101, 1002, 1102, 1202, 1003, 1301, 1201, 1005, 1008];
 export type MockJob = Job & { startedAt: number; durationMs: number; onDone?: () => void; stages?: string[] };
 export const jobs: MockJob[] = [
   {
@@ -996,10 +1083,9 @@ export function testStatus(t: (typeof sealedTests)[number]): SealedTestSummary {
 export function grade(item: MockItem, body: { text?: string; choice_index?: number }, params: Record<string, number> = {}): { correct: boolean; value: number | null; exact: number | null } {
   if (item.view.kind === "choice") return { correct: body.choice_index === item.correctIndex, value: null, exact: null };
   if (!body.text) return { correct: false, value: null, exact: item.exact ? item.exact(params) : null };
-  const value = parseAnswer(body.text);
+  const value = parseAnswer(body.text, item.view.answer?.kind);
   const exact = (item.exact as (p: Record<string, number>) => number)(params);
-  const tol = Math.max(0.01, Math.abs(exact) * 0.02);
-  return { correct: Math.abs(value - exact) <= tol, value, exact };
+  return { correct: isCorrect(value, exact, !!item.integer), value, exact };
 }
 
 function auditStats(): AuditStats {
@@ -1048,7 +1134,9 @@ function auditItem(id: number): AuditItem {
         ...(it.view.kind === "numeric" ? [{ name: "exact code runs", ok: true, detail: `exact = ${exact} at default parameters` }] : []),
         ...(isScenario
           ? [
-              sc.scenario.sim.kind === "model"
+              sc.scenario.sim.kind === "scene"
+                ? { name: "scene agrees", ok: true, detail: "scene().answer equals exact() at 11 parameter settings; the answer read off the drawing matches; every marked point lies on its curves" }
+                : sc.scenario.sim.kind === "model"
                 ? { name: "model agrees", ok: true, detail: "model() equals exact() at 14 parameter settings, largest relative gap 3e-13" }
                 : { name: "simulation agrees", ok: true, detail: `estimand=mean; 5 parameter settings, max |z| = 1.7 (200,000 trials each)` },
             ]
@@ -1235,16 +1323,15 @@ export const mockCore = {
   predict: (itemId, body) => {
     const s = items[itemId] as MockScenario;
     if (!s || !("scenario" in s)) fail(404, "Item not found");
-    const value = parseAnswer(body.text);
-    if (s.scenario.answer?.kind === "probability" && (value < 0 || value > 1)) fail(422, "A probability must be between 0 and 1.");
+    const value = parseAnswer(body.text, s.scenario.answer?.kind);
     const exact = (s.exact as (p: Record<string, number>) => number)(body.params);
-    const tol = Math.max(s.scenario.tolerance.abs, s.scenario.tolerance.rel * Math.abs(exact));
     const abs_error = Math.abs(value - exact);
-    const verdict: Verdict = abs_error <= tol ? "hit" : abs_error <= 3 * tol ? "near" : "miss";
+    const verdict: Verdict = predictionVerdict(value, exact, s.scenario.tolerance, s.scenario.answer?.kind);
     const attempt_id = nextId++;
     // Only the first, uninstructed prediction on an item is evidence about the learner.
     const first = !predictedEver.has(itemId);
     predicted.set(`${body.session_id}:${itemId}`, { attemptId: attempt_id, value, exact, verdict });
+    if (first) firstPrediction.set(itemId, { value, params: { ...body.params } });
     predictedEver.add(itemId);
     attempts.set(attempt_id, { itemId, value });
     const learner = first ? recordLearner(s.scenario.node_id, "predict", null, { verdict, confidence: body.confidence }) : null;
@@ -1285,13 +1372,16 @@ export const mockCore = {
     if (body.session_id !== undefined && !sessions.has(body.session_id)) fail(404, "Session not found");
     const context: AnswerContext = body.context ?? "practice";
     const source = sourceFor(it.view.role, context);
+    // A micro answer states no confidence: whatever is sent is ignored, and it stays out of
+    // the calibration ledger.
+    const confidence = context === "micro" ? undefined : (body.confidence ?? 2);
     const attempt_id = nextId++;
     if (it.view.kind === "free") {
       // The real call waits for a grading model; this one waits for a timer.
       const down = !!it.graderDown && !graderWasDown.has(itemId);
       if (down) graderWasDown.add(itemId);
       const g = gradeFree(it.rubric ?? { points: [] }, body.text ?? "", down);
-      freeAttempts.set(attempt_id, { nodeId: it.view.node_id, source, score: g.score, pending: g.pending, sessionId: body.session_id ?? null });
+      freeAttempts.set(attempt_id, { nodeId: it.view.node_id, source, score: g.score, modelScore: g.score, pending: g.pending, sessionId: body.session_id ?? null });
       const correct = g.score === null ? null : g.score >= PASS_SCORE;
       if (correct !== null) {
         recentAnswers.push(correct);
@@ -1305,7 +1395,7 @@ export const mockCore = {
         correct_index: null,
         solution_md: it.solution_md,
         citations: it.citations,
-        learner: g.pending ? null : recordLearner(it.view.node_id, source, g.score, { confidence: body.confidence }),
+        learner: g.pending ? null : recordLearner(it.view.node_id, source, g.score, { confidence }),
         score: g.score,
         points: g.points,
         wrong_claims: g.wrong_claims,
@@ -1326,7 +1416,7 @@ export const mockCore = {
       correct_index: it.correctIndex ?? null,
       solution_md: it.solution_md,
       citations: it.citations,
-      learner: recordLearner(it.view.node_id, source, g.correct, { confidence: body.confidence }),
+      learner: recordLearner(it.view.node_id, source, g.correct, { confidence }),
     };
     return delay(res);
   },
@@ -1337,14 +1427,21 @@ export const mockCore = {
       if (body.score === undefined) fail(422, "Give your own score when you disagree with the grade.");
       score = Math.min(1, Math.max(0, body.score as number));
     }
+    att.check = { agree: body.agree && !att.pending, own: score as number };
+    let learner: (LearnerView & { node_id: number }) | null = null;
     if (score !== att.score || att.pending) {
-      // A changed outcome is replayed through the learner model.
-      recordLearner(att.nodeId, att.source, score);
-      logGraded(att.sessionId, att.nodeId, (score as number) >= PASS_SCORE, attemptId, true);
+      // A changed outcome is replayed through the learner model. Self-explanations and mission
+      // boundary answers (no node) are never evidence for it.
+      if (att.nodeId !== null) {
+        recordLearner(att.nodeId, att.source, score);
+        logGraded(att.sessionId, att.nodeId, (score as number) >= PASS_SCORE, attemptId, true);
+        const st = learners.get(att.nodeId);
+        if (st) learner = { node_id: att.nodeId, ...viewOfLearner(st) };
+      }
       att.score = score;
       att.pending = false;
     }
-    return delay({ ok: true as const, score: score as number });
+    return delay({ ok: true as const, score: score as number, learner });
   },
   completeConcept: (nodeId, body) => {
     if (!sessions.has(body.session_id)) fail(404, "Session not found");

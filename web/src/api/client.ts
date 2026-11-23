@@ -12,7 +12,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   try {
     res = await fetch(path, init);
   } catch {
-    throw new ApiError(0, "Cannot reach the Crucible server. Is `crucible serve` running?");
+    // Status 0 is "no answer at all": the server is down, or this device is offline.
+    throw new ApiError(0, typeof navigator !== "undefined" && navigator.onLine === false ? "This device is offline." : "Cannot reach the Crucible server. Is `crucible serve` running?");
   }
   if (!res.ok) {
     let detail = `${res.status} ${res.statusText}`;
@@ -37,7 +38,7 @@ const post = <T>(p: string, b?: unknown) => request<T>("POST", p, b ?? {});
 const patch = <T>(p: string, b: unknown) => request<T>("PATCH", p, b);
 const put = <T>(p: string, b: unknown) => request<T>("PUT", p, b);
 const del = <T>(p: string) => request<T>("DELETE", p);
-const q = (params: Record<string, string | number | undefined>) => {
+const q = (params: Record<string, string | number | boolean | undefined>) => {
   const parts = Object.entries(params)
     .filter(([, v]) => v !== undefined)
     .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`);
@@ -111,7 +112,7 @@ export const httpApi: Api = {
   diagnosticAnswer: (runId, body) => post(`/api/diagnostic/${runId}/answer`, body),
   diagnosticFinish: (runId) => post(`/api/diagnostic/${runId}/finish`),
 
-  today: (bookId) => get(`/api/books/${bookId}/today`),
+  today: (bookId, opts) => get(`/api/books/${bookId}/today${q({ minutes: opts?.minutes, light: opts?.light ? true : undefined, prefer_node_id: opts?.prefer_node_id })}`),
   plan: (bookId) => get(`/api/books/${bookId}/plan`),
   savePlan: (bookId, body) => put(`/api/books/${bookId}/plan`, body),
   startDaily: (bookId, body) => post(`/api/books/${bookId}/daily-sessions`, body),
@@ -119,6 +120,7 @@ export const httpApi: Api = {
   dailyForecast: (id, body) => post(`/api/daily-sessions/${id}/forecast`, body),
   blockDone: (id, index, body) => post(`/api/daily-sessions/${id}/blocks/${index}/done`, body),
   endDaily: (id, body) => post(`/api/daily-sessions/${id}/end`, body),
+  selfExplainContext: (nodeId) => get(`/api/concepts/${nodeId}/self-explain`),
   selfExplain: (nodeId, body) => post(`/api/concepts/${nodeId}/self-explain`, body),
   micro: (bookId) => get(`/api/books/${bookId}/micro`),
   presleep: (bookId) => get(`/api/books/${bookId}/presleep`),
@@ -142,9 +144,32 @@ export const httpApi: Api = {
     fd.append("file", file);
     return request("POST", "/api/profile/import", fd);
   },
+  importDetail: (importId) => get(`/api/profile/imports/${importId}`),
   extractImport: (importId) => post(`/api/profile/imports/${importId}/extract`),
   deleteImport: (importId) => del(`/api/profile/imports/${importId}`),
   deleteClaim: (claimId) => del(`/api/profile/claims/${claimId}`),
 
   abReport: (bookId) => get(`/api/ab/apprentice${q({ book_id: bookId })}`),
+
+  grading: () => get("/api/grading"),
+  capstone: (chapterId) => get(`/api/chapters/${chapterId}/capstone`),
+  buildCapstone: (chapterId) => post(`/api/chapters/${chapterId}/capstone`),
+  submitCapstone: (capstoneId, body) => post(`/api/capstones/${capstoneId}/submit`, body),
+  cumulativeExam: (bookId, body) => post(`/api/books/${bookId}/cumulative-exam`, body),
+
+  pushKey: () => get("/api/push/key"),
+  pushSubscribe: (subscription) => post("/api/push/subscribe", { subscription }),
+  pushUnsubscribe: (endpoint) => post("/api/push/unsubscribe", { endpoint }),
+  pushTest: () => post("/api/push/test"),
+  authState: () => get("/api/auth"),
+  auth: (token) => post("/api/auth", { token }),
+  offlineBundle: (bookId, sessions) => get(`/api/books/${bookId}/offline-bundle${q({ sessions })}`),
+  offlineSync: (bookId, sessions) => post(`/api/books/${bookId}/offline-sync`, { sessions }),
+
+  experiment: (bookId) => get(`/api/books/${bookId}/experiment`),
+  createExperiment: (bookId, body) => post(`/api/books/${bookId}/experiment`, body),
+  editExperiment: (id, body) => put(`/api/experiments/${id}`, body),
+  deleteExperiment: (id) => del(`/api/experiments/${id}`),
+  registerExperiment: (id) => post(`/api/experiments/${id}/register`),
+  experimentById: (id) => get(`/api/experiments/${id}`),
 };
