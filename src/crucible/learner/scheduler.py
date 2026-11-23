@@ -258,13 +258,14 @@ def micro_queue(db: DB, book_id: int, when: datetime | None = None, limit: int =
 
 
 def presleep_queue(db: DB, book_id: int, day_start: datetime, when: datetime | None = None, limit: int = 5) -> list[tuple[Any, bool]]:
-    """The day's hardest five: nodes answered wrongly today, confident misses first. Each comes
-    back as a fresh surface when one is in stock, otherwise as the missed problem itself."""
+    """The day's hardest five: nodes answered wrongly today, confident misses first; a missed
+    pre-instruction prediction (the expected outcome for a new concept) only fills what is left.
+    Each comes back as a fresh surface when one is in stock, otherwise as a problem seen before."""
     when = when or _now()
     rows = db.all(
         """SELECT e.node_id, e.item_id, e.error_type, e.p_after, e.id FROM learner_events e
-           WHERE e.book_id = ? AND e.ts >= ? AND e.correct < ? AND e.source IN ('practice', 'review', 'recall', 'micro', 'mission', 'predict')
-           ORDER BY (e.error_type = 'confident_miss') DESC, e.p_after, e.id""",
+           WHERE e.book_id = ? AND e.ts >= ? AND e.correct < ? AND e.source IN ('practice', 'review', 'recall', 'micro', 'mission', 'oral', 'apprentice', 'predict')
+           ORDER BY (e.source = 'predict'), (e.error_type = 'confident_miss') DESC, e.p_after, e.id""",
         [book_id, day_start.isoformat(timespec="seconds"), lm.PASS_SCORE],
     )
     pool = unseen_items(db, book_id, ("variant",))
