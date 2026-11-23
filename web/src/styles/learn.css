@@ -308,6 +308,20 @@
   margin: 14px 0 0;
 }
 
+/* ---------- a card that stays folded until it is wanted ---------- */
+
+details.more-card > summary {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text);
+}
+details.more-card[open] > summary {
+  margin-bottom: 10px;
+}
+.cumulative-size select.input {
+  width: auto;
+}
+
 /* ---------- small things ---------- */
 
 .linkrow {

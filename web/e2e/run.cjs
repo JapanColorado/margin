@@ -47,6 +47,19 @@ function waitFor(url, tries = 60) {
       ["session.cjs", "dark", "desktop"],
       ["stage23.cjs", "light", "desktop"],
       ["stage23.cjs", "dark", "phone"],
+      // Stage 4: every new screen in both schemes, once at each size.
+      ["scene.cjs", "light", "desktop"],
+      ["scene.cjs", "dark", "phone"],
+      ["oral.cjs", "light", "phone"],
+      ["oral.cjs", "dark", "desktop"],
+      ["capstone.cjs", "light", "desktop"],
+      ["capstone.cjs", "dark", "phone"],
+      ["experiment.cjs", "light", "phone"],
+      ["experiment.cjs", "dark", "desktop"],
+      ["pwa.cjs", "light", "phone"],
+      ["pwa.cjs", "dark", "desktop"],
+      ["offline.cjs", "light", "phone"],
+      ["offline.cjs", "dark", "desktop"],
     ];
     // `npm run e2e -- session` runs only the scripts whose name contains "session".
     const only = process.argv[2];

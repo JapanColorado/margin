@@ -2,12 +2,15 @@ import { lazy, Suspense, useEffect } from "react";
 import { Link, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { MOCK } from "./api";
 import { Badge, Spinner } from "./components/controls";
+import { TokenGate } from "./components/TokenGate";
 import { loadSettings } from "./lib/settings";
 import { AuditPage } from "./pages/Audit";
 import { ChapterPage } from "./pages/Chapter";
 import { DiagnosticPage } from "./pages/Diagnostic";
 import { ExperimentPage } from "./pages/Experiment";
+import { ExperimentProperPage } from "./pages/ExperimentProper";
 import { LibraryPage } from "./pages/Library";
+import { OfflineSessionPage } from "./pages/OfflineSession";
 import { PlanPage } from "./pages/Plan";
 import { ProfilePage } from "./pages/Profile";
 import { ProgressPage } from "./pages/Progress";
@@ -23,8 +26,9 @@ const GraphPage = lazy(() => import("./pages/GraphPage").then((m) => ({ default:
 
 // Today and Progress live under a book (/books/:id/…); these patterns keep their nav entries
 // lit on every screen that belongs to them.
-const TODAY = /^\/(today$|sessions\/|books\/\d+\/(today|plan|micro|presleep)$)/;
+const TODAY = /^\/(today$|sessions\/|books\/\d+\/(today|plan|micro|presleep|offline)$)/;
 const PROGRESS = /^\/(progress$|books\/\d+\/progress$)/;
+const EXPERIMENT = /^\/(experiment$|books\/\d+\/experiment$)/;
 
 export function App() {
   const loc = useLocation();
@@ -37,6 +41,7 @@ export function App() {
   }, []);
   return (
     <div className="shell">
+      <TokenGate />
       <header className="topbar">
         <Link to="/" className="brand">
           <span className="brand-mark" aria-hidden="true" />
@@ -54,7 +59,9 @@ export function App() {
           </Link>
           <NavLink to="/tests">Sealed tests</NavLink>
           <NavLink to="/audit">Audit</NavLink>
-          <NavLink to="/experiment">Experiment</NavLink>
+          <Link to="/experiment" className={lit(EXPERIMENT)}>
+            Experiment
+          </Link>
           <NavLink to="/profile">Profile</NavLink>
           <NavLink to="/system">System</NavLink>
         </nav>
@@ -75,12 +82,14 @@ export function App() {
           <Route path="/books/:id/micro" element={<QueuePage kind="micro" />} />
           <Route path="/books/:id/presleep" element={<QueuePage kind="presleep" />} />
           <Route path="/sessions/:dailyId" element={<SessionPage />} />
+          <Route path="/books/:id/offline" element={<OfflineSessionPage />} />
           <Route path="/chapters/:id" element={<ChapterPage />} />
           <Route path="/chapters/:id/study" element={<StudyPage />} />
           <Route path="/audit" element={<AuditPage />} />
           <Route path="/tests" element={<TestsPage />} />
           <Route path="/tests/:id" element={<TestTakePage />} />
           <Route path="/experiment" element={<ExperimentPage />} />
+          <Route path="/books/:id/experiment" element={<ExperimentProperPage />} />
           <Route
             path="/books/:id/graph"
             element={

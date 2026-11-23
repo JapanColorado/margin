@@ -1,6 +1,6 @@
 // The daily session: walks DailySession.blocks in order, resuming at the first block that is
 // not done. Built for a phone first.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, ApiError, Block, DailySession, SessionSummary } from "../api";
 import { ElapsedClock } from "../components/concept";
@@ -9,6 +9,7 @@ import { PlanForecastLine, scoreVsForecast } from "../components/summary";
 import { rememberBook } from "../lib/book";
 import { errText, fmtDay, fmtPct, plural } from "../lib/format";
 import { useActiveTimer, useAsync, useKey } from "../lib/hooks";
+import { useOfflineMode } from "../lib/mode";
 import { ApprenticeBlock } from "../session/Apprentice";
 import { ConceptBlock, OralBlock, RetrievalBlock, SelfExplainBlock } from "../session/blocks";
 import { BLOCK_LABEL, BLOCK_NAME, BlockProps, useBlockDone } from "../session/common";
@@ -61,7 +62,15 @@ function useSessionClock(dailyId: number) {
 }
 
 export function SessionPage() {
-  const dailyId = Number(useParams().dailyId);
+  return <SessionView dailyId={Number(useParams().dailyId)} />;
+}
+
+/**
+ * The session itself. `dailyId` is the server's id, or the stand-in id of a session run from
+ * an offline bundle (pages/OfflineSession.tsx), which then also supplies its own summary: the
+ * server's summary does not exist until that session has been synced.
+ */
+export function SessionView({ dailyId, summary }: { dailyId: number; summary?: (s: DailySession) => ReactNode }) {
   const loaded = useAsync(() => api.dailySession(dailyId), [dailyId]);
   const [session, setSession] = useState<DailySession | null>(null);
   const [ending, setEnding] = useState(false);
@@ -104,7 +113,7 @@ export function SessionPage() {
   if (session.status === "done" || session.summary) {
     return (
       <div className="study session" style={{ margin: "0 auto" }}>
-        <SummaryView session={session} />
+        {summary ? summary(session) : <SummaryView session={session} />}
       </div>
     );
   }
@@ -282,6 +291,9 @@ function CloseBlock({ session, unfinished, readSeconds, onBack, onEnded }: { ses
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // An offline session's log carries the rating only: no place for the forecast of tomorrow
+  // or for a note, so they are not asked for.
+  const offline = useOfflineMode();
 
   const end = async () => {
     if (busy) return;
@@ -331,23 +343,27 @@ function CloseBlock({ session, unfinished, readSeconds, onBack, onEnded }: { ses
           <span>very much</span>
         </div>
       </div>
-      <div className="block">
-        <div className="block-label">Tomorrow's recall (optional)</div>
-        <p className="muted small" style={{ marginBottom: 8 }}>
-          What share of tomorrow's review questions will you get right?
-        </p>
-        <PercentInput value={tomorrow} onChange={setTomorrow} label="Forecast of tomorrow's recall" disabled={busy} />
-      </div>
-      <details className="block">
-        <summary>Add a note about this session</summary>
-        <textarea className="input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} aria-label="Note about this session" />
-      </details>
+      {!offline && (
+        <>
+          <div className="block">
+            <div className="block-label">Tomorrow's recall (optional)</div>
+            <p className="muted small" style={{ marginBottom: 8 }}>
+              What share of tomorrow's review questions will you get right?
+            </p>
+            <PercentInput value={tomorrow} onChange={setTomorrow} label="Forecast of tomorrow's recall" disabled={busy} />
+          </div>
+          <details className="block">
+            <summary>Add a note about this session</summary>
+            <textarea className="input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} aria-label="Note about this session" />
+          </details>
+        </>
+      )}
       {error && <div className="field-error">{error}</div>}
       <div className="actions">
         <button className="btn btn-primary btn-large" disabled={busy} onClick={() => void end()}>
           End session
         </button>
-        <span className="muted small">An honest answer is one of the things this app measures.</span>
+        <span className="muted small">{offline ? "The session is kept on this device until you sync." : "An honest answer is one of the things this app measures."}</span>
       </div>
     </div>
   );

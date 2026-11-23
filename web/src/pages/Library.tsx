@@ -255,7 +255,7 @@ function BookCard({ book, jobs, onChanged }: { book: Book; jobs: Job[]; onChange
       {error && <ErrorNote error={error} />}
 
       <div className="table-scroll">
-        <table>
+        <table className="stack">
           <thead>
             <tr>
               <th>#</th>
@@ -301,12 +301,15 @@ function ChapterRow({ chapter: c, busy, onBuild }: { chapter: ChapterSummary; bu
   const s = c.stage0;
   return (
     <tr>
-      <td className="muted mono">{c.number ?? "–"}</td>
-      <td>{s.status === "ready" ? <Link to={`/chapters/${c.id}`}>{c.title}</Link> : c.title}</td>
-      <td className="muted nowrap">
+      <td className="muted mono stack-hide">{c.number ?? "–"}</td>
+      <td className="stack-head">
+        {c.number !== null && <span className="stack-only muted">{c.number}.&nbsp;</span>}
+        {s.status === "ready" ? <Link to={`/chapters/${c.id}`}>{c.title}</Link> : c.title}
+      </td>
+      <td className="muted nowrap" data-label="Pages">
         {c.page_start}–{c.page_end}
       </td>
-      <td>
+      <td data-label="Study build" className={s.status === "none" ? "stack-hide" : ""}>
         <div className="row">
           <BuildBadge status={s.status} />
           {s.status === "ready" && (
@@ -317,8 +320,12 @@ function ChapterRow({ chapter: c, busy, onBuild }: { chapter: ChapterSummary; bu
           )}
         </div>
       </td>
-      <td>{c.condition ? <Badge tone={c.condition === "crucible" ? "accent" : "neutral"}>{c.condition}</Badge> : <span className="muted">–</span>}</td>
-      <td className="num muted nowrap">{c.study.total_seconds > 0 ? fmtDuration(c.study.total_seconds) : "–"}</td>
+      <td data-label="Arm" className={c.condition ? "" : "stack-hide"}>
+        {c.condition ? <Badge tone={c.condition === "crucible" ? "accent" : "neutral"}>{c.condition}</Badge> : <span className="muted">–</span>}
+      </td>
+      <td className={`num muted nowrap${c.study.total_seconds > 0 ? "" : " stack-hide"}`} data-label="Studied">
+        {c.study.total_seconds > 0 ? fmtDuration(c.study.total_seconds) : "–"}
+      </td>
       <td>
         <div className="table-actions">
           {s.status === "ready" ? (

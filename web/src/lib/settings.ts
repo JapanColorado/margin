@@ -31,6 +31,15 @@ export function setSettings(s: Settings): void {
   for (const fn of listeners) fn(s);
 }
 
+/**
+ * Forget what was loaded. An offline session answers `settings()` from its bundle (only the
+ * confidence levels are real there); when it ends, the next screen asks the server again.
+ */
+export function forgetSettings(): void {
+  cached = null;
+  pending = null;
+}
+
 /** The settings, or null until they have loaded (or if they cannot be). */
 export function useSettings(): Settings | null {
   const [value, setValue] = useState<Settings | null>(cached);

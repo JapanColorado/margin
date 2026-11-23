@@ -6,6 +6,7 @@ import { useAsync } from "../lib/hooks";
 
 export function ExperimentPage() {
   const rep = useAsync(() => api.experiments(), []);
+  const books = useAsync(() => api.books(), []);
   if (rep.loading && !rep.data) return <Spinner />;
   if (rep.error || !rep.data) return <ErrorNote error={rep.error} onRetry={rep.reload} />;
   const { units, summary } = rep.data;
@@ -16,11 +17,24 @@ export function ExperimentPage() {
     <>
       <div className="page-head">
         <div>
-          <h1>Self-experiment</h1>
+          <h1>Self-experiment: pilot report</h1>
           <p className="muted">
             The only number that counts: sealed-test score per hour of study, Crucible chapters against chapters you studied from the textbook alone.
           </p>
         </div>
+      </div>
+
+      <div className="note note-info note-stack" data-testid="proper-link">
+        <span>
+          This is the pilot: every chapter you built for either arm, compared as they stand. The experiment proper is stricter (pre-registered, pairs assigned by chance, tests at 1, 7 and 28 days) and is set up per book.
+        </span>
+        <span className="row" style={{ flexWrap: "wrap", justifyContent: "flex-end" }}>
+          {(books.data ?? []).map((b) => (
+            <Link key={b.id} className="btn btn-small" to={`/books/${b.id}/experiment`} data-proper-book={b.id}>
+              {(books.data ?? []).length === 1 ? "The experiment proper" : b.title.length > 28 ? `${b.title.slice(0, 27)}…` : b.title}
+            </Link>
+          ))}
+        </span>
       </div>
 
       <div className="stats">
@@ -41,7 +55,7 @@ export function ExperimentPage() {
       ) : (
         <div className="card">
           <div className="table-scroll">
-            <table>
+            <table className="stack">
               <thead>
                 <tr>
                   <th>Chapter</th>
@@ -57,17 +71,23 @@ export function ExperimentPage() {
               <tbody>
                 {sorted.map((u) => (
                   <tr key={u.chapter_id}>
-                    <td>
+                    <td className="stack-head stack-wide">
                       <Link to={`/chapters/${u.chapter_id}`}>{u.title}</Link>
                       <div className="muted small">{u.book_title}</div>
                     </td>
-                    <td>
+                    <td data-label="Arm">
                       <Badge tone={u.condition === "crucible" ? "accent" : "neutral"}>{u.condition}</Badge>
                     </td>
-                    <td className="num">{u.study_seconds > 0 ? fmtDuration(u.study_seconds) : "–"}</td>
-                    <td className="num">{u.n_concepts || "–"}</td>
-                    <td className="num">{fmtNum(u.minutes_per_concept, 3)}</td>
-                    <td>
+                    <td className="num" data-label="Study time">
+                      {u.study_seconds > 0 ? fmtDuration(u.study_seconds) : "–"}
+                    </td>
+                    <td className="num" data-label="Concepts">
+                      {u.n_concepts || "–"}
+                    </td>
+                    <td className="num" data-label="Minutes per concept">
+                      {fmtNum(u.minutes_per_concept, 3)}
+                    </td>
+                    <td data-label="Sealed tests">
                       {u.tests.length === 0 ? (
                         <span className="muted">–</span>
                       ) : (
@@ -78,8 +98,12 @@ export function ExperimentPage() {
                         ))
                       )}
                     </td>
-                    <td className="num">{fmtNum(u.efficiency, 3)}</td>
-                    <td className="num">{u.want_to_return_avg === null ? "–" : `${fmtNum(u.want_to_return_avg, 2)} / 5`}</td>
+                    <td className="num" data-label="Score per hour">
+                      {fmtNum(u.efficiency, 3)}
+                    </td>
+                    <td className="num" data-label="Want to return">
+                      {u.want_to_return_avg === null ? "–" : `${fmtNum(u.want_to_return_avg, 2)} / 5`}
+                    </td>
                   </tr>
                 ))}
               </tbody>

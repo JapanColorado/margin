@@ -619,6 +619,79 @@ td.num,
 th.num {
   text-align: right;
 }
+.stack-only {
+  display: none;
+}
+/* A table that turns into stacked rows on a phone: the head is moved out of sight (it stays
+   for screen readers), each row becomes a block, and each cell carries its column's name in
+   `data-label`. The cell marked .stack-head is the row's title and has no label. */
+@media (max-width: 640px) {
+  table.stack,
+  table.stack tbody,
+  table.stack tr {
+    display: block;
+    width: 100%;
+  }
+  table.stack thead {
+    position: absolute;
+    left: -9999px;
+    top: auto;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  table.stack tr {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  table.stack tbody tr:last-child {
+    border-bottom: 0;
+  }
+  table.stack td {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 14px;
+    padding: 3px 0;
+    border: 0;
+    text-align: right;
+    white-space: normal;
+  }
+  table.stack td::before {
+    content: attr(data-label);
+    flex: none;
+    max-width: 45%;
+    color: var(--muted);
+    font-size: 0.8rem;
+    text-align: left;
+  }
+  table.stack td:not([data-label])::before,
+  table.stack td[data-label=""]::before {
+    content: none;
+  }
+  table.stack td.stack-head {
+    justify-content: flex-start;
+    text-align: left;
+    font-weight: 600;
+  }
+  table.stack td.stack-wide {
+    display: block;
+    text-align: left;
+  }
+  table.stack td:empty,
+  table.stack .stack-hide {
+    display: none;
+  }
+  .stack-only {
+    display: inline;
+  }
+  table.stack td.right {
+    justify-content: flex-start;
+  }
+  table.stack .table-actions {
+    justify-content: flex-start;
+  }
+}
 .table-actions {
   display: flex;
   gap: 6px;
@@ -627,6 +700,35 @@ th.num {
 }
 
 /* ---------- modal ---------- */
+
+/* The access-token prompt: over everything, the app behind it stays inert. */
+.token-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 20px 16px;
+  background: var(--bg);
+  overflow: auto;
+}
+.token-card {
+  width: 100%;
+  max-width: 420px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 22px 22px 20px;
+}
+.token-card h2 {
+  margin-top: 0;
+}
+.token-card .input {
+  width: 100%;
+  min-height: 44px;
+  font-size: 1rem;
+}
 
 .modal-backdrop {
   position: fixed;
@@ -1991,7 +2093,9 @@ details[open] > summary {
   .btn,
   .conf-btn,
   .cite,
-  .tabs button {
+  .tabs button,
+  select.input,
+  .param input[type="range"] {
     min-height: 40px;
   }
   .btn-small {
@@ -2071,5 +2175,61 @@ details[open] > summary {
   .brand {
     min-width: 28px;
     justify-content: center;
+  }
+}
+
+/* ---------- push notifications (Settings) ---------- */
+.push-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+/* ---------- phone pass ---------- */
+.checks li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.kv dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.btn-wrap {
+  white-space: normal;
+  text-align: left;
+}
+@media (max-width: 640px) {
+  /* A note with a paragraph and buttons: the buttons go under the text, not beside it. */
+  .note-stack {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .note-stack .row {
+    justify-content: flex-start !important;
+  }
+  /* The map: the legend sits under the canvas instead of on top of it. */
+  .graph-canvas {
+    height: auto;
+    display: flex;
+    flex-direction: column;
+  }
+  .graph-canvas > .cy {
+    position: relative;
+    inset: auto;
+    height: 58vh;
+    flex: none;
+  }
+  .graph-legend {
+    position: static;
+    margin: 0;
+    border: 0;
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+    background: var(--surface);
+    gap: 4px 12px;
+    padding: 8px 12px;
   }
 }

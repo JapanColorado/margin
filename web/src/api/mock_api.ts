@@ -35,3 +35,7 @@ function rejecting(api: Api): Api {
 }
 
 export const mockApi: Api = rejecting(assembled);
+
+// For the smoke tests (e2e/): a way to move the fixtures along without clicking through every
+// screen, and to see what a screen sent. This module is only ever loaded in a mock build.
+(window as unknown as { __crucibleMock?: Api }).__crucibleMock = mockApi;

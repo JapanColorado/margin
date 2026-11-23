@@ -191,7 +191,7 @@ export function SelfExplainBlock(props: BlockProps) {
         <ItemPrompt item={{ title: cx.title, setup_md: cx.setup_md, question_md: cx.question_md }} />
         <dl className="kv explain-facts" data-testid="explain-facts">
           <dt>You predicted</dt>
-          <dd>{cx.your_prediction !== null ? `${fmtNum(cx.your_prediction, 5)}${unit}` : <span className="muted">at other slider values, so it is not shown here</span>}</dd>
+          <dd>{cx.your_prediction !== null ? `${fmtNum(cx.your_prediction, 5)}${unit}` : <span className="muted">not on record here (it was made at other slider values, or before this session was stored)</span>}</dd>
           <dt>The true value</dt>
           <dd>
             <b>{fmtNum(cx.exact, 5)}</b>

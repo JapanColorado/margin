@@ -1,13 +1,16 @@
 // Today, for one book: what is due, what can be learned, the plan's forecast, and the way into
 // the daily session and the small queues. No streaks and no nagging: a missed day is re-planned.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { api, ApiError, DailySession, FrontierOption, Today } from "../api";
 import { ErrorNote, Meter, Spinner, Stat } from "../components/controls";
+import { CumulativeExam } from "../components/CumulativeExam";
 import { isActive, JobCard } from "../components/JobCard";
 import { lastBook, rememberBook } from "../lib/book";
 import { errText, fmtDay, fmtMinutes, fmtPct, fmtUsd, plural } from "../lib/format";
 import { useAsync, useInterval } from "../lib/hooks";
+import { unreachable, useOnline } from "../lib/online";
+import { OfflineCard, OfflineToday } from "../offline/OfflinePanel";
 import { PlanForecastLine, scoreVsForecast } from "../components/summary";
 import { BLOCK_NAME } from "../session/common";
 import "../styles/learn.css";
@@ -20,8 +23,21 @@ export function TodayPage() {
   // The server refused to start a session (409): nothing is due and nothing new is ready.
   const [refused, setRefused] = useState<string | null>(null);
   useEffect(() => rememberBook(bookId), [bookId]);
+  // Back online: ask the server again (and the offline panel gives way to the real page).
+  const online = useOnline();
+  const wasOnline = useRef(online);
+  useEffect(() => {
+    if (online && !wasOnline.current) {
+      today.reload();
+      book.reload();
+    }
+    wasOnline.current = online;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [online]);
 
   if (today.loading && !today.data) return <Spinner />;
+  // No connection, or no answer from the server: what is stored on the device is what there is.
+  if (!online || (today.error && unreachable(today.error))) return <OfflineToday bookId={bookId} error={today.error ?? "This device is offline."} onRetry={today.reload} />;
   if (today.error || !today.data) return <ErrorNote error={today.error ?? "Not found"} onRetry={today.reload} />;
   const t = today.data;
   const c = t.counts;
@@ -88,8 +104,13 @@ export function TodayPage() {
             />
           )}
 
+          <OfflineCard bookId={bookId} onSynced={today.reload} />
           <PlanCard today={t} />
           <EntryPoints today={t} />
+          <details className="card card-flat more-card" data-testid="cumulative-card">
+            <summary>Cumulative exam</summary>
+            <CumulativeExam bookId={bookId} onReady={today.reload} />
+          </details>
           <DueStrip days={t.due_forecast} />
         </>
       )}
@@ -194,9 +215,33 @@ function StartForm({ today: t, onRefused }: { today: Today; onRefused: (detail: 
   const [prefer, setPrefer] = useState<number | null>(t.frontier[0]?.node_id ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const outline = t.preview.blocks.filter((b) => b.type !== "forecast" && b.type !== "close");
   const mins = Number(minutes);
   const minutesOk = light || (Number.isFinite(mins) && mins >= 3 && mins <= 240);
+
+  // The outline is the server's preview of a session started with the options chosen here. The
+  // page arrives with the preview for the defaults; when an option changes it is asked for
+  // again, a moment after the last change.
+  const [preview, setPreview] = useState(t.preview);
+  useEffect(() => setPreview(t.preview), [t.preview]);
+  const optsKey = `${light ? "light" : Math.round(mins)}|${light ? "" : (prefer ?? "")}`;
+  const firstOpts = useRef(optsKey);
+  useEffect(() => {
+    if (firstOpts.current === optsKey || !minutesOk) return;
+    firstOpts.current = "";
+    let live = true;
+    const id = window.setTimeout(() => {
+      api.today(t.book_id, { ...(light ? { light: true } : { minutes: Math.round(mins) }), ...(!light && prefer !== null ? { prefer_node_id: prefer } : {}) }).then(
+        (r) => live && setPreview(r.preview),
+        () => undefined, // the outline simply stays as it was
+      );
+    }, 300);
+    return () => {
+      live = false;
+      window.clearTimeout(id);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [optsKey]);
+  const outline = preview.blocks.filter((b) => b.type !== "forecast" && b.type !== "close");
 
   const start = async () => {
     if (busy || !minutesOk) return;
@@ -231,8 +276,8 @@ function StartForm({ today: t, onRefused }: { today: Today; onRefused: (detail: 
 
       {outline.length > 0 && (
         <div className="block">
-          <div className="block-label">Outline of the planned {t.plan.daily_minutes} minutes</div>
-          <ol className="outline" data-testid="outline">
+          <div className="block-label">{light ? "Outline of a light day" : `Outline of a ${preview.minutes}-minute session`}</div>
+          <ol className="outline" data-testid="outline" data-preview-minutes={preview.minutes}>
             {outline.map((b, i) => (
               <li key={i}>
                 <span>
@@ -244,7 +289,7 @@ function StartForm({ today: t, onRefused }: { today: Today; onRefused: (detail: 
             ))}
             <li className="outline-total">
               <span>In all, with the forecast and the close</span>
-              <span>about {fmtMinutes(t.preview.est_minutes)}</span>
+              <span>about {fmtMinutes(preview.est_minutes)}</span>
             </li>
           </ol>
         </div>
@@ -378,6 +423,7 @@ function EntryPoints({ today: t }: { today: Today }) {
     { to: `/books/${id}/graph`, title: "Knowledge map", text: "Mastery and memory, concept by concept" },
     { to: `/books/${id}/progress`, title: "Progress", text: "Memory, calibration, the apprentice A/B" },
     { to: `/books/${id}/plan`, title: "Plan", text: "Goal, minutes a day, exam date" },
+    { to: `/books/${id}/experiment`, title: "Self-experiment", text: "Matched pairs of chapters, Crucible against the textbook" },
   ];
   return (
     <div className="entries" data-testid="entries">
@@ -424,6 +470,9 @@ function DueStrip({ days }: { days: { date: string; n_due: number }[] }) {
 export function BookRedirect({ to }: { to: "today" | "progress" }) {
   const books = useAsync(() => api.books(), []);
   if (books.loading && !books.data) return <Spinner />;
+  // Offline, the list of books cannot be had: go to the book last worked in (its Today page
+  // knows what is stored on the device).
+  if (books.error && unreachable(books.error) && lastBook() !== null) return <Navigate replace to={`/books/${lastBook()}/${to}`} />;
   if (books.error) return <ErrorNote error={books.error} onRetry={books.reload} />;
   const list = books.data ?? [];
   const last = lastBook();

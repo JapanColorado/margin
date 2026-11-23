@@ -10,6 +10,7 @@ export function SystemPage() {
   const usage = useAsync(() => api.usage(), []);
   const jobs = useAsync(() => api.jobs(), []);
   const books = useAsync(() => api.books(), []);
+  const auth = useAsync(() => api.authState(), []);
   const anyActive = (jobs.data ?? []).some(isActive);
   useInterval(
     () => {
@@ -43,7 +44,7 @@ export function SystemPage() {
               <h2>Health</h2>
               <Badge tone={h.ok ? "ok" : "bad"}>{h.ok ? "all checks pass" : "attention needed"}</Badge>
             </div>
-            <dl className="kv" style={{ marginBottom: 14 }}>
+            <dl className="kv kv-stack" style={{ marginBottom: 14 }}>
               <dt>Version</dt>
               <dd className="mono">{h.version}</dd>
               <dt>Claude access</dt>
@@ -57,6 +58,14 @@ export function SystemPage() {
               </dd>
               <dt>Data directory</dt>
               <dd className="mono">{h.data_dir}</dd>
+              {auth.data && (
+                <>
+                  <dt>Access token</dt>
+                  <dd data-testid="auth-state">
+                    {auth.data.required ? "Required. This browser holds it." : "Not set: anyone who can reach this address can use Crucible. Set server.token in the configuration before exposing it beyond your own machine."}
+                  </dd>
+                </>
+              )}
             </dl>
             <ul className="checks">
               {h.checks.map((c) => (
@@ -95,7 +104,7 @@ export function SystemPage() {
                 </p>
               ) : (
                 <div className="table-scroll">
-                  <table>
+                  <table className="stack">
                     <thead>
                       <tr>
                         <th>Role</th>
@@ -110,13 +119,25 @@ export function SystemPage() {
                     <tbody>
                       {u.by_role.map((r) => (
                         <tr key={`${r.role}-${r.model}`}>
-                          <td>{r.role}</td>
-                          <td className="mono small">{r.model}</td>
-                          <td className="num">{r.calls}</td>
-                          <td className="num">{fmtTokens(r.input_tokens)}</td>
-                          <td className="num">{fmtTokens(r.cache_read_tokens)}</td>
-                          <td className="num">{fmtTokens(r.output_tokens)}</td>
-                          <td className="num">{fmtUsd(r.cost_usd)}</td>
+                          <td className="stack-head">{r.role}</td>
+                          <td className="mono small" data-label="Model">
+                            {r.model}
+                          </td>
+                          <td className="num" data-label="Calls">
+                            {r.calls}
+                          </td>
+                          <td className="num" data-label="Input">
+                            {fmtTokens(r.input_tokens)}
+                          </td>
+                          <td className="num" data-label="Cached input">
+                            {fmtTokens(r.cache_read_tokens)}
+                          </td>
+                          <td className="num" data-label="Output">
+                            {fmtTokens(r.output_tokens)}
+                          </td>
+                          <td className="num" data-label="Cost">
+                            {fmtUsd(r.cost_usd)}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -128,7 +149,7 @@ export function SystemPage() {
               <div className="card">
                 <h3>By build</h3>
                 <div className="table-scroll">
-                  <table>
+                  <table className="stack">
                     <thead>
                       <tr>
                         <th>Job</th>
@@ -140,10 +161,14 @@ export function SystemPage() {
                     <tbody>
                       {u.by_job.map((j) => (
                         <tr key={j.job_id}>
-                          <td className="mono">#{j.job_id}</td>
-                          <td>{j.kind}</td>
-                          <td className="num">{j.calls}</td>
-                          <td className="num">{fmtUsd(j.cost_usd)}</td>
+                          <td className="mono stack-head">#{j.job_id}</td>
+                          <td data-label="Kind">{j.kind}</td>
+                          <td className="num" data-label="Calls">
+                            {j.calls}
+                          </td>
+                          <td className="num" data-label="Cost">
+                            {fmtUsd(j.cost_usd)}
+                          </td>
                         </tr>
                       ))}
                     </tbody>

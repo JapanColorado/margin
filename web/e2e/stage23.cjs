@@ -227,7 +227,23 @@ const { open } = require("./lib.cjs");
     check("import: warns that uncued names are not caught", /is not caught/.test(await text('[data-testid="names-warning"]')));
     check("import: says the preview is a sample when it is one", /opening of 6 of the 14 selected conversations/.test(await text('[data-testid="import-review"]')));
     check("import: an uncued name is still there", /Priya/.test(preview));
+    check("import: the short preview is labelled a sample, not the whole", /This is a sample, not the whole/.test(await text('[data-testid="import-sample-note"]')) && /A sample of what would be sent/.test(await text('[data-testid="import-review"]')));
     await shot("profile-import-review");
+    // Everything that would be sent can be read before the send button: all conversations in full, then the other titles.
+    await page.click('[data-testid="import-read-all"]');
+    await page.waitForSelector('[data-testid="import-full-text"]');
+    const fullCount = await text('[data-testid="import-full-count"]');
+    check("import: the full view says how much it is", /14 conversations, [\d,]+ characters, and 198 other titles/.test(fullCount) && /exactly and completely/.test(fullCount), fullCount);
+    check("import: every conversation in full, then the other titles", (await count('[data-testid="import-full-text"] .excerpt')) === 14 && (await count('[data-testid="import-full-text"] .other-titles li')) === 198);
+    check("import: the full text shows what the sample leaves out", /Tomasz/.test(await text('[data-testid="import-full-text"]')) && !/Tomasz/.test(preview));
+    const order = await page.evaluate(() => {
+      const full = document.querySelector('[data-testid="import-full"]');
+      const send = document.querySelector('[data-testid="import-send"]');
+      const box = document.querySelector('[data-testid="import-full-text"]');
+      return { before: !!(full.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING), scrolls: box.scrollHeight > box.clientHeight + 20 };
+    });
+    check("import: it comes before the send button, in its own scrolling box", order.before && order.scrolls, JSON.stringify(order));
+    await shot("profile-import-full");
     // Add the name: the old preview is now stale and cannot be sent.
     await page.fill('[data-testid="redact-names"] input', "Priya");
     await page.keyboard.press("Enter");
@@ -279,7 +295,8 @@ const { open } = require("./lib.cjs");
     await clickText("Save settings");
     await page.waitForSelector('[data-testid="settings-card"] >> text=Saved.');
     check("settings: times come back sorted", (await page.inputValue('input[aria-label="Micro-retrieval time 1"]')) === "08:15" && zone.length > 2, zone);
-    check("settings: place kept for push notifications", /Not available yet/.test(await text('[data-testid="push-placeholder"]')));
+    // The mock build registers no service worker (unless asked: see pwa.cjs), so push says why it is off.
+    check("settings: push says why it is unavailable here, and what a ping carries", /Not available here\./.test(await text('[data-testid="push-unavailable"]')) && /service worker/.test(await text('[data-testid="push-unavailable"]')) && /only its kind and a count/.test(await text('[data-testid="push-honest"]')) && (await page.locator('[data-testid="push-toggle"]').isDisabled()));
     await shot("settings");
     await page.fill('input[aria-label="Time zone"]', "Mars/Olympus");
     await clickText("Save settings");
@@ -454,6 +471,72 @@ const { open } = require("./lib.cjs");
     await shot("session-apprentice-missed");
     await clickText("Continue");
     await page.waitForSelector('[data-testid="reading-concept"]');
+  });
+
+  // ---------------------------------------------------------------- Today's outline follows the options
+  await step("today: the outline is the preview for the options chosen", async () => {
+    await page.goto(BASE + "/books/1/today");
+    await page.waitForSelector('[data-testid="outline"]');
+    check("outline: composed for the plan's minutes at first", (await page.getAttribute('[data-testid="outline"]', "data-preview-minutes")) === "45" && /Outline of a 45-minute session/.test(await text(".session-card")));
+    const full = await count('[data-testid="outline"] li');
+    await page.fill(".start-minutes input", "20");
+    await page.waitForFunction(() => document.querySelector('[data-testid="outline"]')?.getAttribute("data-preview-minutes") === "20", null, { timeout: 8000 });
+    check("outline: refetched for 20 minutes, and shorter", (await count('[data-testid="outline"] li')) < full && /Outline of a 20-minute session/.test(await text(".session-card")), `${full} -> ${await count('[data-testid="outline"] li')} rows`);
+    await page.click('.frontier-card[data-node="43"]');
+    await page.locator("label.check-row", { hasText: "Light day" }).click();
+    await page.waitForFunction(() => /Outline of a light day/.test(document.querySelector(".session-card")?.textContent || "") && document.querySelectorAll('[data-testid="outline"] li').length === 3, null, { timeout: 8000 });
+    check("outline: a light day is recall and a mission", /Warm recall/.test(await text('[data-testid="outline"]')) && /Transfer mission/.test(await text('[data-testid="outline"]')) && !/New concept/.test(await text('[data-testid="outline"]')));
+  });
+
+  // ---------------------------------------------------------------- cumulative exam
+  await step("cumulative exam: write it from Today, take it", async () => {
+    await page.goto(BASE + "/books/1/today");
+    await page.waitForSelector('[data-testid="cumulative-card"]');
+    await page.locator('[data-testid="cumulative-card"] summary').click();
+    check("cumulative: says what it is and what it costs", /sealed test across everything you have studied/.test(await text('[data-testid="cumulative-exam"]')) && /uses your Claude access/.test(await text('[data-testid="cumulative-exam"]')));
+    await shot("cumulative-today");
+    await page.click('[data-testid="cumulative-write"]');
+    await page.waitForSelector('[data-testid="cumulative-exam"] .job');
+    check("cumulative: job labelled", /Cumulative exam/.test(await text('[data-testid="cumulative-exam"] .job')));
+    await page.waitForSelector('[data-testid="cumulative-ready"]', { timeout: 20000 });
+    await page.waitForFunction(() => /1 available to take/.test(document.querySelector('[data-testid="entries"]')?.textContent || ""));
+    check("cumulative: Today counts it among the tests to take", /1 available to take/.test(await text('[data-testid="entries"]')));
+    await page.locator('[data-testid="cumulative-ready"] a').click();
+    await page.waitForSelector('tr[data-test-kind="cumulative"]');
+    const row = await text('tr[data-test-kind="cumulative"]');
+    check("tests: listed and labelled as cumulative, for the whole book", /cumulative/.test(row) && /whole book/.test(row) && /cumulative exam/.test(row) && /available/.test(row), row);
+    await shot("tests-with-cumulative");
+    await page.locator('tr[data-test-kind="cumulative"] a:has-text("Take test")').click();
+    await page.waitForSelector("text=Ready when you are");
+    check("take page: named as the cumulative exam", /Odds & Ends — cumulative exam/.test(await text("h1")) && /new questions across everything studied so far/.test(await text(".page-head")));
+    await clickText("Start the test");
+    await page.waitForSelector(".test-item");
+    check("cumulative: its sealed items are served", (await count(".test-item")) === 6);
+    await page.locator(".test-item .input-answer").nth(0).fill("1/15");
+    await page.locator(".test-item").nth(0).locator(".conf-btn").nth(1).click();
+    await clickText("Submit test");
+    await clickText("Submit anyway");
+    await page.waitForSelector('[data-testid="test-score"]');
+    check("cumulative: scored like any sealed test, no solutions", (await text('[data-testid="test-score"]')) === "17%" && (await count('.block-label:has-text("Solution")')) === 0, await text('[data-testid="test-score"]'));
+  });
+
+  await step("cumulative exam: refused with too little studied (409)", async () => {
+    await page.goto(BASE + "/tests");
+    await page.waitForSelector('[data-testid="cumulative-card"]');
+    await page.locator('[data-testid="cumulative-card"] summary').click();
+    await page.selectOption('select[aria-label="Book for the cumulative exam"]', { label: "A Large Synthetic Textbook (400 concepts)" });
+    await page.click('[data-testid="cumulative-write"]');
+    await page.waitForSelector('[data-testid="cumulative-error"]');
+    check("cumulative: the server's reason is shown", /needs at least four studied concepts/.test(await text('[data-testid="cumulative-error"]')), await text('[data-testid="cumulative-error"]'));
+    await shot("tests-cumulative-refused");
+  });
+
+  await step("progress: the record of checks on the grader", async () => {
+    await page.goto(BASE + "/books/1/progress?tab=calibration");
+    await page.waitForSelector('[data-testid="grading-card"]');
+    const g = await text('[data-testid="grading-card"]');
+    check("grading: counts, agreement, difference, self-graded, and what it means", /41\s*answers graded by the model/.test(g) && /You checked 12 of them/.test(g) && /83%\s*agreement/.test(g) && /10 of the 12 grades you checked looked right/.test(g) && /4 pts\s*average difference/.test(g) && /2\s*self-graded/.test(g) && /treat its scores with more caution/.test(g), g.slice(0, 300));
+    await shot("progress-grading");
   });
 
   await t.finish("stage 2-3 screens");

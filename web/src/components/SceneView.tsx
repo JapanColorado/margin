@@ -197,9 +197,9 @@ export function SceneView({ sim, params, values, mode, prediction = null, exact 
         <div className="sim-readout">
           <span className="sim-readout-label">Drawing</span>
           <span className="sim-readout-value" data-testid="sim-estimate">
-            {withheld || mode === "predict" ? "?" : shown !== null ? fmtNum(shown, 5) : "…"}
+            {status === "error" ? "–" : withheld || mode === "predict" ? "?" : shown !== null ? fmtNum(shown, 5) : "…"}
           </span>
-          {scene && settled && <span className="sim-readout-se scene-what">{describeAnswer(scene)}</span>}
+          {scene && settled && status !== "error" && <span className="sim-readout-se scene-what">{describeAnswer(scene)}</span>}
         </div>
         <div className="sim-progress" data-testid="scene-status">
           {status === "error" ? (

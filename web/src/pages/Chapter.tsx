@@ -199,14 +199,14 @@ function SealedTests({ tests, completed }: { tests: SealedTestSummary[]; complet
     <div className="card">
       <h2>Sealed tests</h2>
       <p className="muted small">Held-out items that never appear in practice. Only scores are shown, never solutions.</p>
-      <table>
+      <table className="stack">
         <tbody>
           {tests.map((t) => (
             <tr key={t.id}>
-              <td>
-                <b>{t.label}</b> <span className="muted">· {t.n_items} items</span>
+              <td className="stack-head">
+                <b>{t.label}</b>&nbsp;<span className="muted">· {t.n_items} items</span>
               </td>
-              <td>
+              <td className="stack-wide">
                 {t.status === "taken" ? (
                   <>
                     <Badge tone="ok">taken</Badge> <b>{fmtPct(t.score)}</b>{" "}

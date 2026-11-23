@@ -5,6 +5,7 @@ import { api, Settings } from "../api";
 import { errText, fmtPct } from "../lib/format";
 import { loadSettings, setSettings, useSettings } from "../lib/settings";
 import { confidenceLabel, ErrorNote, Spinner } from "./controls";
+import { PushSetting } from "./PushSetting";
 
 const browserZone = (): string => {
   try {
@@ -149,14 +150,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
           <div className="field-hint">The pre-sleep five is offered half an hour before.</div>
         </div>
 
-        <div className="field">
-          <span>Push notifications</span>
-          {/* Reserved: the toggle for Settings.push arrives with the PWA and its service worker. */}
-          <label className="check-row is-disabled" data-testid="push-placeholder">
-            <input type="checkbox" checked={settings.push} disabled readOnly />
-            <span className="muted">Not available yet. Until then the prompts wait on the Today page.</span>
-          </label>
-        </div>
+        <PushSetting settings={settings} />
       </div>
 
       {error && (

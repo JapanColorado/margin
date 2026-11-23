@@ -419,6 +419,48 @@ addScenario(108, {
   citations: [cite(41, 62, "2.6 Effects of a sales tax", "A specific tax shifts the supply curve up by the amount of the tax; the new equilibrium lies where it crosses the demand curve.")],
 });
 
+// An edge case of the scene contract, reachable by node id (?node=109) but not listed in any
+// chapter: the code throws at some slider settings, and the answer is a region's area.
+addScenario(109, {
+  scenario: {
+    item_id: 1009,
+    node_id: 109,
+    role: "prediction",
+    kind: "numeric",
+    title: "The area under a price line",
+    setup_md: "A stall sells **{{q}}** jars of honey at 6 dollars each.",
+    question_md: "What is its revenue, in dollars?",
+    answer: { kind: "number", unit: "dollars", hint: null },
+    options_md: null,
+    params: [{ name: "q", label: "Jars sold", min: 1, max: 12, step: 1, default: 5, integer: true }],
+    sim: {
+      kind: "scene",
+      estimand: "mean",
+      outcome: "deterministic",
+      sweep_param: null,
+      js: `function scene(params) {
+  const q = params.q;
+  if (q > 9) throw new Error("the stall only has 9 jars");
+  return {
+    answer: 6 * q,
+    x: { label: "Jars", min: 0, max: 12 },
+    y: { label: "Price (dollars)", min: 0, max: 10 },
+    curves: [{ id: "price", label: "Price", points: [[0, 6], [12, 6]] }],
+    regions: [{ id: "revenue", label: "Revenue", polygon: [[0, 0], [q, 0], [q, 6], [0, 6]] }],
+    answer_from: { region: "revenue" },
+  };
+}`,
+    },
+    tolerance: { abs: 0, rel: 0 },
+  },
+  exact: (p) => 6 * p.q,
+  exact_py: "def exact(params):\n    return 6 * params['q']",
+  explanation_md: "Revenue is price times quantity: the area of the rectangle under the price line, out to the quantity sold.",
+  worked_example_md: null,
+  solution_md: "",
+  citations: [cite(42, 236, "7.2 Short-run costs", "Revenue is the price multiplied by the quantity sold.")],
+});
+
 // practice variants
 export const variantsByNode: Record<number, number[]> = { 101: [1101, 1102], 102: [1201, 1202], 103: [1301], 105: [1501] };
 addItem({
@@ -1642,7 +1684,16 @@ export const mockCore = {
   diagnosticAnswer: (runId, body) => {
     const r = diagRuns.get(runId) ?? fail(404, "Diagnostic run not found");
     const it = items[body.item_id] ?? fail(404, "Item not found");
-    const correct = body.dont_know ? false : grade(it, body).correct;
+    // As on the server, the diagnostic grades leniently: an answer that cannot be read (or a
+    // "probability" outside 0..1) counts as wrong; it is not refused.
+    let correct = false;
+    if (!body.dont_know) {
+      try {
+        correct = grade(it, body).correct;
+      } catch {
+        correct = false;
+      }
+    }
     r.asked++;
     r.progress.n_answered++;
     r.progress.expected_remaining = Math.max(0, diagItems.length - r.asked);

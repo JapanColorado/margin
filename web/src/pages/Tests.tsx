@@ -2,8 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, Confidence, ItemView, SealedTestSummary, TestAnswer, TestResult } from "../api";
 import { AnswerInput, Badge, ChoiceList, ConfidenceTap, ErrorNote, ItemPrompt, Modal, Spinner } from "../components/controls";
+import { CumulativeExam } from "../components/CumulativeExam";
+import { lastBook } from "../lib/book";
 import { errText, fmtClock, fmtDate, fmtPct, fmtUntil } from "../lib/format";
 import { useActiveTimer, useAsync, useNow } from "../lib/hooks";
+import "../styles/learn.css";
 
 function statusBadge(t: SealedTestSummary) {
   if (t.status === "taken") return <Badge tone="ok">taken</Badge>;
@@ -11,9 +14,17 @@ function statusBadge(t: SealedTestSummary) {
   return <Badge>locked</Badge>;
 }
 
+/** What a sealed test covers, in a word: its chapter, or the whole book. */
+const KIND_NOTE: Record<SealedTestSummary["kind"], string> = { chapter: "", diagnostic_check: "check of the diagnostic", cumulative: "cumulative exam" };
+
 export function TestsPage() {
   const tests = useAsync(() => api.sealedTests(), []);
+  const books = useAsync(() => api.books(), []);
+  const [examBook, setExamBook] = useState<number | null>(null);
   const now = useNow(true, 30_000);
+  // The cumulative exam is written for one book: the one last worked in, unless another is picked.
+  const bookList = books.data ?? [];
+  const bookId = examBook ?? bookList.find((b) => b.id === lastBook())?.id ?? bookList[0]?.id ?? null;
 
   if (tests.loading && !tests.data) return <Spinner />;
   if (tests.error) return <ErrorNote error={tests.error} onRetry={tests.reload} />;
@@ -32,12 +43,30 @@ export function TestsPage() {
           </p>
         </div>
       </div>
+      {bookId !== null && (
+        <details className="card card-flat more-card" data-testid="cumulative-card">
+          <summary>Write a cumulative exam</summary>
+          {bookList.length > 1 && (
+            <label className="field" style={{ maxWidth: 420 }}>
+              <span>Book</span>
+              <select className="input" value={bookId} onChange={(e) => setExamBook(Number(e.target.value))} aria-label="Book for the cumulative exam">
+                {bookList.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <CumulativeExam key={bookId} bookId={bookId} onReady={tests.reload} />
+        </details>
+      )}
       {sorted.length === 0 ? (
         <div className="empty">No sealed tests yet. They are created when a chapter is built.</div>
       ) : (
         <div className="card">
           <div className="table-scroll">
-            <table>
+            <table className="stack">
               <thead>
                 <tr>
                   <th>Test</th>
@@ -53,17 +82,30 @@ export function TestsPage() {
                 {sorted.map((t) => {
                   const until = fmtUntil(t.available_at, now);
                   return (
-                    <tr key={t.id}>
-                      <td>
+                    <tr key={t.id} data-test-kind={t.kind}>
+                      <td className="stack-head">
                         <b>{t.label}</b>
+                        {t.kind === "cumulative" && (
+                          <>
+                            {" "}
+                            <Badge tone="accent">cumulative</Badge>
+                          </>
+                        )}
                       </td>
-                      <td>
+                      <td data-label="Chapter">
                         {t.chapter_id !== null ? <Link to={`/chapters/${t.chapter_id}`}>{t.chapter_title}</Link> : <span className="muted">whole book</span>}
-                        <div className="muted small">{t.book_title}</div>
+                        <div className="muted small">
+                          {t.book_title}
+                          {KIND_NOTE[t.kind] ? ` · ${KIND_NOTE[t.kind]}` : ""}
+                        </div>
                       </td>
-                      <td>{t.condition ? <Badge tone={t.condition === "crucible" ? "accent" : "neutral"}>{t.condition}</Badge> : <span className="muted">–</span>}</td>
-                      <td className="num">{t.n_items}</td>
-                      <td>
+                      <td data-label="Arm" className={t.condition ? "" : "stack-hide"}>
+                        {t.condition ? <Badge tone={t.condition === "crucible" ? "accent" : "neutral"}>{t.condition}</Badge> : <span className="muted">–</span>}
+                      </td>
+                      <td className="num" data-label="Items">
+                        {t.n_items}
+                      </td>
+                      <td data-label="Status">
                         {statusBadge(t)}{" "}
                         <span className="muted small">
                           {t.status === "taken"
@@ -75,7 +117,7 @@ export function TestsPage() {
                               : ""}
                         </span>
                       </td>
-                      <td className="num">
+                      <td className={`num${t.score !== null ? "" : " stack-hide"}`} data-label="Score">
                         {t.score !== null ? (
                           <>
                             <b>{fmtPct(t.score)}</b>{" "}
@@ -154,10 +196,11 @@ export function TestTakePage() {
       <div className="page-head">
         <div>
           <h1>
-            {test.chapter_title ?? test.book_title} — {test.label}
+            {test.chapter_title ?? test.book_title} — {test.kind === "cumulative" ? "cumulative exam" : test.label}
           </h1>
           <p className="muted">
             {test.book_title} · {test.n_items} items{test.condition ? ` · ${test.condition} arm` : ""}
+            {test.kind === "cumulative" ? " · new questions across everything studied so far" : ""}
           </p>
         </div>
       </div>

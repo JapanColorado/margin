@@ -1,4 +1,5 @@
-// Shared plumbing for the Stage 2-3 smoke tests (session.cjs, stage23.cjs): one browser page
+// Shared plumbing for the smoke tests from Stage 2 on (session.cjs, stage23.cjs, scene.cjs,
+// oral.cjs, capstone.cjs, experiment.cjs, pwa.cjs, offline.cjs): one browser page
 // in the chosen viewport and colour scheme, console/page errors collected, screenshots named
 // after the viewport and scheme, and layout checks made at every screenshot.
 //
@@ -14,8 +15,22 @@ const SCHEME = process.env.SCHEME === "dark" ? "dark" : "light";
 const OUT = path.join(__dirname, "shots");
 fs.mkdirSync(OUT, { recursive: true });
 
-async function open() {
-  const browser = await chromium.launch();
+// opts.init     functions or strings added with addInitScript (they run before the app, on
+//               every load): a fake SpeechRecognition, a mocked PushManager, a message tap
+// opts.context  extra browser-context options (permissions, serviceWorkers, ...)
+// opts.launch   options for chromium.launch. pwa.cjs asks for the full Chromium build
+//               ({channel: "chromium"}): the headless shell that is the default refuses
+//               notification permission whatever is granted. If that build cannot be
+//               launched, the default one is used and the script skips what it cannot do.
+async function open(opts = {}) {
+  let browser;
+  try {
+    browser = await chromium.launch(opts.launch || {});
+  } catch (e) {
+    if (!opts.launch) throw e;
+    console.log(`note: could not launch ${JSON.stringify(opts.launch)} (${e.message.split("\n")[0]}); using the default browser`);
+    browser = await chromium.launch();
+  }
   const phone = VIEW === "phone";
   const ctx = await browser.newContext({
     viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 900 },
@@ -23,7 +38,9 @@ async function open() {
     hasTouch: phone,
     isMobile: phone,
     colorScheme: SCHEME,
+    ...(opts.context || {}),
   });
+  for (const script of opts.init || []) await ctx.addInitScript(script);
   const page = await ctx.newPage();
   const errors = [];
   const fails = [];
@@ -103,7 +120,7 @@ async function open() {
     console.log(`${label} ok (${VIEW}, ${SCHEME})`);
   };
 
-  return { page, BASE, VIEW, SCHEME, check, text, count, shot, step, finish, errors, fails };
+  return { page, ctx, browser, BASE, VIEW, SCHEME, check, text, count, shot, step, finish, errors, fails };
 }
 
 module.exports = { open };

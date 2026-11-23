@@ -49,7 +49,7 @@ export function CapstoneCard({ chapterId, bookId }: { chapterId: number; bookId:
   const c = cap.data?.capstone ?? null;
   const showJob = job.data && (running || job.data.status === "error" || job.data.status === "cancelled" || job.data.status === "paused");
   return (
-    <div className="card capstone" data-testid="capstone-card" data-capstone-kind={c?.kind ?? "none"}>
+    <div className="card capstone" data-testid="capstone-card" data-capstone-kind={!cap.data ? "loading" : (c?.kind ?? "none")}>
       <div className="card-head">
         <div>
           <h2>Capstone</h2>
@@ -79,6 +79,15 @@ export function CapstoneCard({ chapterId, bookId }: { chapterId: number; bookId:
             </>
           )}
           {c && <CapstoneBody key={c.id} capstone={c} bookId={bookId} onSubmitted={cap.reload} />}
+          {c && !running && (
+            <div className="capstone-rewrite">
+              {error && <div className="field-error">{error}</div>}
+              <button className="btn btn-ghost btn-small" disabled={busy} onClick={() => void write()} data-testid="capstone-rewrite">
+                Write a different capstone
+              </button>
+              <span className="muted small">Replaces this one. Uses your Claude access.</span>
+            </div>
+          )}
         </>
       )}
     </div>
@@ -239,7 +248,7 @@ function SimCapstone({ capstone: c, onSubmitted }: { capstone: Capstone; onSubmi
             <span className="muted">score {fmtPct(result.score)}</span>
           </div>
           <div className="table-scroll">
-            <table className="checks-table">
+            <table className="checks-table stack">
               <thead>
                 <tr>
                   <th>Setting</th>
@@ -251,14 +260,18 @@ function SimCapstone({ capstone: c, onSubmitted }: { capstone: Capstone; onSubmi
               <tbody>
                 {result.checks.map((k, i) => (
                   <tr key={i} className={k.ok ? "is-ok" : "is-bad"}>
-                    <td className="mono">
+                    <td className="mono stack-head">
                       {Object.entries(k.params)
                         .map(([n, v]) => `${n} = ${fmtParam(v)}`)
                         .join(", ")}
                     </td>
-                    <td className="num">{fmtNum(k.expected, 6)}</td>
-                    <td className="num">{k.got === null ? "–" : fmtNum(k.got, 6)}</td>
-                    <td>{k.ok ? <span className="check-ok">✓ matches</span> : <span className="check-bad">✗ {k.error ?? "differs"}</span>}</td>
+                    <td className="num" data-label="Expected">
+                      {fmtNum(k.expected, 6)}
+                    </td>
+                    <td className="num" data-label="Your model">
+                      {k.got === null ? "–" : fmtNum(k.got, 6)}
+                    </td>
+                    <td data-label="Result">{k.ok ? <span className="check-ok">✓ matches</span> : <span className="check-bad">✗ {k.error ?? "differs"}</span>}</td>
                   </tr>
                 ))}
               </tbody>
