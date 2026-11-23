@@ -380,10 +380,13 @@ class Builder:
         ver["repaired"] = repaired
         with self.db.tx() as con:
             _insert_item(con, node, "prediction", "numeric", "generated", 0, pred_rep.ok, payload, facts.get("exact"), None, ver)
-            for v, (rep, vf) in zip(mat.get("variants", []), res["variants"]):
+            n_var = len(mat.get("variants", []))
+            for k, (v, (rep, vf)) in enumerate(zip(mat.get("variants", []), res["variants"])):
                 vv = rep.as_json()
                 vv["repaired"] = repaired
-                _insert_item(con, node, "variant", v.get("kind", "numeric"), "generated", 0, rep.ok, _problem_payload(v, vf), vf.get("exact"), vf.get("correct_index"), vv)
+                # The author orders them from easier to harder.
+                diff = round(-0.5 + k / max(1, n_var - 1), 2) if n_var > 1 else 0.0
+                _insert_item(con, node, "variant", v.get("kind", "numeric"), "generated", 0, rep.ok, _problem_payload(v, vf), vf.get("exact"), vf.get("correct_index"), vv, difficulty=diff)
 
     # ================================================================== sealed test (Stage 0)
 
@@ -467,6 +470,146 @@ class Builder:
                 )
                 con.executemany("UPDATE items SET form = ? WHERE id = ?", [(label, i) for i in ids])
         self.ctx.log(f"{ch['title']}: sealed forms " + ", ".join(f"+{d}d: {len(f)} items" for d, f in zip(delays, forms)))
+
+    # ================================================================== review stock (Stage 2)
+
+    def _surfaces(self, node_id: int) -> str:
+        """Every problem this node already has (sealed ones included: a review problem that
+        resembled a held-out item would spoil it), as a do-not-reuse list for the author."""
+        rows = self.db.all("SELECT payload FROM items WHERE node_id = ? AND kind != 'free' ORDER BY id", [node_id])
+        lines = []
+        for r in rows[-14:]:
+            p = jload(r["payload"], {})
+            text = " ".join(((p.get("setup_md") or "") + " " + (p.get("question_md") or "")).split())
+            lines.append(f"    - {p.get('title') or 'untitled'}: {text[:110]}")
+        return "\n".join(lines) or "    - (none yet)"
+
+    async def build_review_stock(self, chapter_id: int, node_ids: list[int]) -> dict:
+        """Fresh practice problems, a recall prompt, an oral prompt and two one-tap questions
+        for each node. Nothing here may be a surface the learner has seen."""
+        ch, _book, system, chunk_text = self.chapter_context(chapter_id)
+        nodes = [n for n in self.active_nodes(chapter_id) if n["id"] in set(node_ids)]
+        if not nodes or not chunk_text:
+            return {"variants": 0, "free": 0, "micro": 0}
+        by_key = {n["key"]: n for n in nodes}
+        listing = "\n".join(f"- {n['key']}: {n['name']} ({n['kind']}). {n['description']}\n  existing problems:\n{self._surfaces(n['id'])}" for n in nodes)
+        task = prompts.REVIEW_STOCK_TASK.format(
+            n_variants=max(1, self.s.review_stock), nodes=listing, free_rules=prompts.FREE_RULES, code_rules=prompts.CODE_RULES, problem_fields=prompts.PROBLEM_FIELDS
+        )
+        out = await self.llm.structured("smith", system, task, prompts.REVIEW_STOCK_SCHEMA, job_id=self.job_id)
+        solver_model = self.s.models["solver"]
+        probs: list[tuple[Any, str, dict]] = []  # (node, role, problem)
+        frees: list[tuple[Any, str, dict]] = []
+        for entry in out.get("items", []):
+            node = by_key.get(entry.get("node"))
+            if node is None:
+                continue
+            probs += [(node, "variant", v) for v in entry.get("variants") or []]
+            probs += [(node, "micro", m) for m in entry.get("micro") or []]
+            frees += [(node, role, entry[role]) for role in ("recall", "oral") if entry.get(role)]
+        as_problem = [verify.micro_as_problem(p) if role == "micro" else p for _, role, p in probs]
+        checked, free_checked = await asyncio.gather(
+            verify.verify_problems(self.llm, as_problem, solver_model=solver_model, job_id=self.job_id),
+            verify.verify_free(self.llm, [f for _, _, f in frees], chunk_text, job_id=self.job_id),
+        )
+        n = {"variants": 0, "free": 0, "micro": 0}
+        with self.db.tx() as con:
+            for (node, role, raw), prob, (rep, facts) in zip(probs, as_problem, checked):
+                if role == "micro":
+                    verify.check_micro(raw, rep)
+                    payload = {**_problem_payload(prob, facts), "why_md": raw.get("why_md")}
+                    _insert_item(con, node, "micro", "choice", "generated", 0, rep.ok, payload, None, facts.get("correct_index"), rep.as_json(), difficulty=-0.5)
+                    n["micro"] += int(rep.ok)
+                else:
+                    diff = DIFFICULTY_LOGIT.get(int(raw.get("difficulty") or 3), 0.0)
+                    _insert_item(con, node, "variant", prob.get("kind", "numeric"), "generated", 0, rep.ok, _problem_payload(prob, facts), facts.get("exact"), facts.get("correct_index"), rep.as_json(), difficulty=diff)
+                    n["variants"] += int(rep.ok)
+            for (node, role, f), (rep, facts) in zip(frees, free_checked):
+                payload = _free_payload(f, facts.get("citations") or [], seconds=90 if role == "oral" else None)
+                _insert_item(con, node, role, "free", "generated", 0, rep.ok, payload, None, None, rep.as_json(), difficulty=0.5 if role == "oral" else 0.0)
+                n["free"] += int(rep.ok)
+        self.ctx.log(f"{ch['title']}: review stock for {len(nodes)} concept(s): {n['variants']} problem(s), {n['free']} free-text prompt(s), {n['micro']} one-tap question(s) verified")
+        return n
+
+    def _prepare_cap(self, force: bool) -> None:
+        """Background preparation has its own daily budget, so it cannot quietly use up a plan."""
+        if force:
+            return
+        from ..api.learn import prepare_spend_today
+        from ..llm import BudgetExceeded
+
+        spent = prepare_spend_today(self.db)
+        if spent >= self.s.prepare_max_usd_per_day:
+            raise BudgetExceeded(
+                f"today's budget for preparing material (prepare.max_usd_per_day = ${self.s.prepare_max_usd_per_day:.2f}, list-price equivalent) "
+                f"is used up (${spent:.2f}). It continues tomorrow; `crucible prepare` or the Prepare button runs it now regardless."
+            )
+
+    async def run_prepare_job(self, book_id: int, force: bool = False) -> None:
+        """Write what the next sessions will need: study material for the next concepts on the
+        frontier, fresh review material for concepts coming due, apprentice episodes, missions."""
+        from ..learner import stock
+
+        need = stock.needs(self.db, book_id)
+        self.ctx.log("needed: " + ", ".join(f"{k} {len(v)}" for k, v in need.items()))
+
+        def by_chapter(node_ids: list[int]) -> dict[int, list[int]]:
+            out: dict[int, list[int]] = {}
+            for nid in node_ids:
+                out.setdefault(self.db.val("SELECT chapter_id FROM nodes WHERE id = ?", [nid]), []).append(nid)
+            return out
+
+        chapters = sorted({c for ids in need.values() for c in by_chapter(ids)})
+        await self.prepare_text(chapters)
+        ctx = {c: self.chapter_context(c) for c in chapters}
+
+        study = need.get("study", [])
+        if study:
+            self.ctx.stage("study material for the next concepts", len(study))
+            for cid, ids in by_chapter(study).items():
+                _ch, _b, system, chunk_text = ctx[cid]
+
+                async def one(nid: int, system=system, chunk_text=chunk_text) -> None:
+                    try:
+                        self._prepare_cap(force)
+                        await self.build_concept(nid, system, chunk_text)
+                    finally:
+                        self.ctx.tick(1)
+
+                await one(ids[0])  # warms the chapter's prompt cache
+                await asyncio.gather(*(one(i) for i in ids[1:]))
+
+        review = need.get("review", [])
+        if review:
+            self.ctx.stage("fresh review material", len(review))
+            for cid, ids in by_chapter(review).items():
+                groups = [ids[i : i + 3] for i in range(0, len(ids), 3)]
+
+                async def grp(g: list[int], cid=cid) -> None:
+                    try:
+                        self._prepare_cap(force)
+                        await self.build_review_stock(cid, g)
+                    finally:
+                        self.ctx.tick(len(g))
+
+                await grp(groups[0])
+                await asyncio.gather(*(grp(g) for g in groups[1:]))
+
+        for kind, fn in (("apprentice", getattr(self, "build_apprentice", None)), ("mission", getattr(self, "build_mission", None))):
+            ids = need.get(kind, [])
+            if not ids or fn is None:
+                continue
+            self.ctx.stage(f"{kind} material", len(ids))
+
+            async def mat(nid: int, fn=fn) -> None:
+                try:
+                    self._prepare_cap(force)
+                    cid = self.db.val("SELECT chapter_id FROM nodes WHERE id = ?", [nid])
+                    await fn(nid, ctx[cid][2], ctx[cid][3])
+                finally:
+                    self.ctx.tick(1)
+
+            await asyncio.gather(*(mat(i) for i in ids))
 
     # ================================================================== jobs
 
@@ -686,19 +829,31 @@ def _problem_payload(p: dict, facts: dict) -> dict:
     }
 
 
-def _insert_item(con, node, role, kind, source, sealed, ok, payload, exact, correct_index, verification, chapter=None) -> int:
+def _insert_item(con, node, role, kind, source, sealed, ok, payload, exact, correct_index, verification, chapter=None, difficulty=None) -> int:
     book_id = node["book_id"] if node is not None else chapter["book_id"]
     chapter_id = node["chapter_id"] if node is not None else chapter["id"]
     cur = con.execute(
-        """INSERT INTO items (book_id, chapter_id, node_id, role, kind, source, sealed, status, payload, exact, correct_index, verification, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        """INSERT INTO items (book_id, chapter_id, node_id, role, kind, source, sealed, status, payload, exact, correct_index, verification,
+                              difficulty, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         [
             book_id, chapter_id, node["id"] if node is not None else None, role, kind, source, sealed,
             "verified" if ok else "rejected", jdump(payload), exact, correct_index if kind == "choice" else None,
-            jdump(verification), now_iso(),
+            jdump(verification), difficulty, now_iso(),
         ],
     )
     return cur.lastrowid
+
+
+# Declared difficulty (1 easiest .. 5 hardest) on the learner model's logit-like scale.
+DIFFICULTY_LOGIT = {1: -1.0, 2: -0.5, 3: 0.0, 4: 0.5, 5: 1.0}
+
+
+def _free_payload(f: dict, citations: list[dict], seconds: int | None = None) -> dict:
+    return {
+        "title": None, "setup_md": "", "question_md": f.get("prompt_md"), "points": [p.strip() for p in f.get("points") or [] if p and p.strip()],
+        "model_answer_md": f.get("model_answer_md"), "citations": citations, "seconds": seconds,
+    }
 
 
 async def run_job(job_id: int, db: DB | None = None, llm: LLM | None = None, settings: Settings | None = None) -> None:
@@ -714,5 +869,7 @@ async def run_job(job_id: int, db: DB | None = None, llm: LLM | None = None, set
         await b.run_diagnostic_bank_job(job["book_id"])
     elif job["kind"] == "structure":
         await b.run_structure_job(job["book_id"])
+    elif job["kind"] == "prepare":
+        await b.run_prepare_job(job["book_id"], bool(params.get("force")))
     else:
         raise ValueError(f"unknown job kind {job['kind']!r}")

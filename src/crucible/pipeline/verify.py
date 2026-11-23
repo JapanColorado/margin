@@ -390,3 +390,63 @@ async def verify_problems(llm: LLM, problems: list[dict], *, solver_model: str, 
         rep, facts = locals_[i]
         judge_solver(problems[i], facts.get("exact"), s, rep, solver_model)
     return list(locals_)
+
+
+# ------------------------------------------------------------------ free-text prompts (recall, oral)
+
+FREE_MODEL_MIN = 0.8  # the rubric must recognise the author's own model answer
+
+
+async def verify_free(llm: LLM, prompts_: list[dict], chunks_by_id: dict[int, str], *, max_points: int = 5, job_id: int | None = None) -> list[tuple[Report, dict]]:
+    """Check free-text prompts. There is no number to recompute, so the checks are on the
+    rubric: its points must be grounded in the book, it must accept the author's model answer,
+    and it must reject the answer of someone holding the misconception. A rubric that cannot
+    tell those two apart would grade anything. Returns (report, {citations}) per prompt."""
+    import asyncio
+
+    from .. import grader
+
+    async def one(f: dict) -> tuple[Report, dict]:
+        rep = Report()
+        facts: dict = {}
+        points = [p.strip() for p in f.get("points") or [] if p and p.strip()]
+        if not (f.get("prompt_md") or "").strip():
+            rep.add("prompt", False, "no prompt")
+            return rep, facts
+        for name in ("prompt_md", "model_answer_md"):
+            problem = markdown_problem(f.get(name))
+            if problem:
+                rep.add("text", False, f"{name} {problem}")
+                return rep, facts
+        if not rep.add("rubric", 2 <= len(points) <= max_points, f"{len(points)} key point(s) (2 to {max_points} allowed)"):
+            return rep, facts
+        facts["citations"] = check_citations(f.get("citations") or [], chunks_by_id, rep)
+        if not rep.ok:
+            return rep, facts
+        good, bad = await asyncio.gather(
+            grader.grade_free(llm, question_md=f["prompt_md"], points=points, answer=f.get("model_answer_md") or "", job_id=job_id),
+            grader.grade_free(llm, question_md=f["prompt_md"], points=points, answer=f.get("wrong_answer_md") or "", job_id=job_id),
+        )
+        rep.add("rubric_accepts_model_answer", good["score"] >= FREE_MODEL_MIN, f"the grader scored the model answer {good['score']:.2f}" + ("" if good["score"] >= FREE_MODEL_MIN else f": {good['feedback_md']}"))
+        rep.add("rubric_rejects_misconception", not bad["passed"], f"the grader scored the misconception answer {bad['score']:.2f}")
+        return rep, facts
+
+    return list(await asyncio.gather(*(one(f) for f in prompts_)))
+
+
+def micro_as_problem(m: dict) -> dict:
+    """A one-tap question in the shape of a choice problem, so the usual checks apply."""
+    return {
+        "kind": "choice", "title": None, "setup_md": "", "question_md": m.get("question_md") or "", "answer": None, "exact_py": None, "sim_js": None,
+        "estimand": "mean", "options_md": m.get("options_md") or [], "correct_index": m.get("correct_index"), "solution_md": m.get("why_md") or "",
+    }
+
+
+def check_micro(m: dict, rep: Report) -> bool:
+    words = len((m.get("question_md") or "").split())
+    opts = m.get("options_md") or []
+    if words > 45:
+        return rep.add("brevity", False, f"the question is {words} words (limit 30)")
+    if any(len(o.split()) > 18 for o in opts):
+        return rep.add("brevity", False, "an option is longer than 12 words")
+    return True

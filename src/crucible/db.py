@@ -22,7 +22,17 @@ class DB:
 
     # Columns added after a table first shipped. CREATE TABLE IF NOT EXISTS will not add them
     # to an existing database, so they are listed here too.
-    _ADDED_COLUMNS = [("llm_calls", "usage", "TEXT"), ("jobs", "pid", "INTEGER")]
+    _ADDED_COLUMNS = [
+        ("llm_calls", "usage", "TEXT"),
+        ("jobs", "pid", "INTEGER"),
+        # Stage 2+
+        ("items", "difficulty", "REAL"),  # IRT-style difficulty on a logit scale; NULL = 0 (typical)
+        ("attempts", "score", "REAL"),  # 0..1 for model-graded free text
+        ("attempts", "grade", "TEXT"),  # JSON: the grader's per-point marks and feedback
+        ("attempts", "context", "TEXT"),  # practice | review | micro | presleep | ...
+        ("attempts", "pending", "INTEGER NOT NULL DEFAULT 0"),  # free text waiting for a grade
+        ("sealed_tests", "experiment_id", "INTEGER"),
+    ]
 
     def _migrate(self, con: sqlite3.Connection) -> None:
         for table, column, decl in self._ADDED_COLUMNS:

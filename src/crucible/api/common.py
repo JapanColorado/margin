@@ -64,6 +64,8 @@ def item_view(row) -> dict:
         "question_md": p.get("question_md") or "",
         "answer": answer_spec(p.get("answer")) if kind == "numeric" else None,
         "options_md": options,
+        # Free-text items (recall prompts, oral explanations): graded by a model against a rubric.
+        "free": {"seconds": p.get("seconds"), "spoken": row["role"] == "oral"} if kind == "free" else None,
     }
 
 
@@ -84,6 +86,8 @@ def sim_meta(p: dict) -> dict:
     """{kind, estimand, outcome, sweep_param} for an item payload. The kind is read off the code
     itself, so items stored before the deterministic contract existed still report correctly."""
     kind = sim_kind(p.get("sim_js"))
+    if kind == "scene":
+        return {"kind": "scene", "estimand": "mean", "outcome": "deterministic", "sweep_param": None}
     if kind == "model":
         names = [x["name"] for x in p.get("params") or []]
         sweep = p.get("sweep_param") if p.get("sweep_param") in names else (names[0] if names else None)
@@ -213,10 +217,15 @@ def book_view(d: DB, b) -> dict:
 # ---------------------------------------------------------------- graph
 
 
-def node_view(d: DB, n) -> dict:
+def node_view(d: DB, n, state=None) -> dict:
+    from ..learner import model as lm
+
     ch = d.one("SELECT number FROM chapters WHERE id = ?", [n["chapter_id"]])
     n_items = d.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND status = 'verified'", [n["id"]], 0)
+    st = state or lm.get_state(d, n["id"])
     return {
+        "learner": lm.view(st) if (st.exists or n["p_mastery"] is not None) else None,
+        "studied_at": n["studied_at"],
         "id": n["id"],
         "chapter_id": n["chapter_id"],
         "chapter_number": ch["number"] if ch else None,

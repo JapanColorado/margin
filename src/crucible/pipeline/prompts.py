@@ -498,3 +498,63 @@ fact that is not in the prepared explanation.
 - No praise, no cushioning, no exclamation marks.
 - Markdown with LaTeX ($...$) where needed.
 """
+
+# ------------------------------------------------------------------ Smith: review stock (Stage 2)
+
+REVIEW_PROBLEM_SCHEMA = _obj({**PROBLEM_SCHEMA["properties"], "difficulty": INT})
+
+FREE_SCHEMA = _obj({"prompt_md": STR, "points": _arr(STR), "model_answer_md": STR, "wrong_answer_md": STR, "citations": _arr(CITATION)})
+
+MICRO_SCHEMA = _obj({"question_md": STR, "options_md": _arr(STR), "correct_index": INT, "why_md": STR})
+
+FREE_RULES = """\
+Rules for a free-text prompt (`recall`, `oral`)
+- `prompt_md` cannot be answered by a calculation or by parroting a definition: ask why \
+something works, when it applies and when it does not, or how it differs from what it is \
+confused with. Do not give away the points in the prompt.
+- `points`: the key points a correct answer must contain. Each is one short, concrete sentence \
+that a grader can check on its own ("The tax moves the supply curve up by exactly the tax", not \
+"Understands tax incidence"). They are the whole rubric: nothing outside them is graded.
+- `model_answer_md`: a model answer that contains every point, in plain language.
+- `wrong_answer_md`: the answer a learner holding the commonest misconception about this \
+component would write: fluent, confident, on topic, and missing or contradicting at least half \
+of the points. It is used to check that the rubric can tell a wrong answer from a right one.
+- `citations`: one or two passages the points rest on.
+"""
+
+REVIEW_STOCK_TASK = """\
+Write review material for the knowledge components listed below. The learner has already \
+studied each of them. This material is used days or weeks later, to make them retrieve the idea \
+again on a surface they have never seen, so nothing here may repeat an earlier problem.
+
+For EACH component return:
+
+- `variants`: exactly {n_variants} practice problems, each in a setting that none of the \
+component's existing problems uses (they are listed under it: do not reuse their objects, \
+stories or numbers). Give each a `difficulty` from 1 (a direct application) to 5 (the component \
+must be recognised inside a longer problem), and spread them out.
+
+- `recall`: one free-recall prompt, answerable from memory in two to four sentences; 2 to 4 \
+`points`; a `model_answer_md` of at most 80 words.
+
+- `oral`: one prompt for a spoken explanation of about 90 seconds, addressed to the learner as \
+a task ("Explain to a sceptical colleague why ..."). It should need the whole idea, including \
+where it stops applying; 3 to 5 `points`; a `model_answer_md` of at most 160 words.
+
+- `micro`: exactly 2 one-tap questions for a phone notification. `question_md` of at most 30 \
+words, answerable in 20 seconds with nothing written down; 3 or 4 `options_md` of at most 12 \
+words each, exactly one of them correct and each of the others a specific mistake; \
+`correct_index` (zero-based); `why_md`, one sentence shown after answering.
+
+Components:
+{nodes}
+
+Return `items` with `node` set to the component's key for each.
+
+{free_rules}
+{code_rules}
+{problem_fields}"""
+
+REVIEW_STOCK_SCHEMA = _obj(
+    {"items": _arr(_obj({"node": STR, "variants": _arr(REVIEW_PROBLEM_SCHEMA), "recall": FREE_SCHEMA, "oral": FREE_SCHEMA, "micro": _arr(MICRO_SCHEMA)}))}
+)

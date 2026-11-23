@@ -15,8 +15,18 @@ from fractions import Fraction
 from typing import Any
 
 
+_clock_offset = timedelta(0)
+
+
 def now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(timezone.utc) + _clock_offset
+
+
+def shift_clock(delta: timedelta | None) -> None:
+    """Move Crucible's clock (tests and `crucible simulate` only): spacing, forgetting and
+    sealed-test delays are all functions of now(). None resets it."""
+    global _clock_offset
+    _clock_offset = timedelta(0) if delta is None else _clock_offset + delta
 
 
 def now_iso() -> str:

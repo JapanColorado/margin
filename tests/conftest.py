@@ -184,7 +184,39 @@ CHOICE = {
     "correct_index": 0, "solution_md": "Conditioning restricts attention to the B outcomes.",
 }
 
+# Fresh surfaces for reviews (Stage 2).
+REVIEW_1 = {**_problem(
+    "Three Coins", "Three fair coins are tossed.", "What is the probability that all three land heads?",
+    "from fractions import Fraction\ndef exact(params):\n    return Fraction(1, 8)\n",
+    "function trial(p, rng) { return rng.bernoulli(0.5) && rng.bernoulli(0.5) && rng.bernoulli(0.5); }",
+), "difficulty": 2}
+REVIEW_2 = {**_problem(
+    "Seven Out", "Two fair six-sided dice are rolled.", "What is the probability that the faces sum to seven?",
+    "from fractions import Fraction\ndef exact(params):\n    return Fraction(1, 6)\n",
+    "function trial(p, rng) { return rng.int(1, 6) + rng.int(1, 6) === 7; }",
+), "difficulty": 4}
+MICRO = {
+    "question_md": "Two fair coins are tossed. What is the chance of two heads?", "options_md": ["One in four", "One in two", "Three in four"],
+    "correct_index": 0, "why_md": "Only one of the four equally likely outcomes is two heads.",
+}
+RECALL_POINTS = ["Conditioning keeps only the outcomes where the condition holds", "The answer is the share of those remaining outcomes that lie in the event"]
+RECALL = {
+    "prompt_md": "Explain in your own words what conditioning on an event does to a probability.",
+    "points": RECALL_POINTS,
+    "model_answer_md": "Conditioning keeps only the outcomes where the condition holds; the probability is the share of those remaining outcomes that are in the event.",
+    "wrong_answer_md": "Conditioning multiplies the two probabilities together, so the answer always gets smaller.",
+}
+ORAL = {
+    **RECALL,
+    "prompt_md": "Explain to a sceptical colleague why being told that at least one die shows a six is different from being told the first one does.",
+    "points": RECALL_POINTS + ["The two statements leave different sets of outcomes"],
+    "model_answer_md": "Conditioning keeps only the outcomes where the condition holds, and the answer is the share of those remaining outcomes in the event. The two statements leave different sets of outcomes: eleven pairs against six.",
+}
+
 SOLUTIONS = {  # phrase in the question text -> solver code / choice
+    "all three land heads": "from fractions import Fraction\ndef solve():\n    return Fraction(1, 8)\n",
+    "sum to seven": "from fractions import Fraction\ndef solve():\n    return Fraction(1, 6)\n",
+    "chance of two heads": 0,
     "both dice show": "from fractions import Fraction\ndef solve():\n    return Fraction(1, 11)\n",
     "greater than three": "from fractions import Fraction\ndef solve():\n    return Fraction(2, 3)\n",
     "at least one head": "from fractions import Fraction\ndef solve():\n    return Fraction(3, 4)\n",
@@ -193,6 +225,19 @@ SOLUTIONS = {  # phrase in the question text -> solver code / choice
     "ordered pairs": "def solve():\n    return 36\n",
     "probability of A given B": 0,
 }
+
+
+def grade_like_a_model(prompt: str) -> dict:
+    """The scripted grader: a rubric point is met when the answer shares two of its longer
+    words; the word "multiplies" is the planted wrong claim."""
+    rubric = prompt.split("## Rubric: key points (by id)")[1].split("## The learner's answer")[0]
+    answer = prompt.split("<answer>")[1].split("</answer>")[0].lower()
+    points = []
+    for m in re.finditer(r"^(\d+)\. (.*)$", rubric, re.M):
+        words = {w.strip(".,:;").lower() for w in m.group(2).split() if len(w.strip(".,:;")) >= 6}
+        points.append({"id": int(m.group(1)), "met": sum(1 for w in words if w in answer) >= 2, "note": ""})
+    wrong = ["Conditioning does not multiply the probabilities."] if "multiplies" in answer else []
+    return {"points": points, "wrong_claims": wrong, "feedback_md": "You left out part of the idea." if not all(p["met"] for p in points) else ""}
 
 
 def _chunks(system: str) -> list[tuple[int, str]]:
@@ -222,6 +267,9 @@ class Scripted:
         if role == "tutor":
             self.calls.append((role, "bridge"))
             return "You treated the other die as a fresh roll; the condition does not say which die shows the six."
+        if role in ("grader", "examiner") and "## Rubric" in prompt:
+            self.calls.append((role, "grade"))
+            return grade_like_a_model(prompt)
         if role == "solver":
             self.calls.append((role, "solve"))
             answers = []
@@ -300,6 +348,12 @@ class Scripted:
             self.calls.append((role, "transfer"))
             keys = re.findall(r"^- ([a-z0-9-]+): ", prompt, re.M)
             return {"items": [{"node": k, "problem": [GOOD_A, COUNT, GOOD_B][i % 3]} for i, k in enumerate(keys)]}
+        if "Write review material" in prompt:
+            self.calls.append((role, "review_stock"))
+            cid, text = _chunks(system)[1]
+            cite = [{"chunk": cid, "quote": _quote(text)}]
+            keys = re.findall(r"^- ([a-z0-9-]+): ", prompt, re.M)
+            return {"items": [{"node": k, "variants": [REVIEW_1, REVIEW_2], "recall": {**RECALL, "citations": cite}, "oral": {**ORAL, "citations": cite}, "micro": [MICRO, MICRO]} for k in keys]}
         if "placement-test items" in prompt:
             self.calls.append((role, "diagnostic"))
             keys = re.findall(r"^- ([a-z0-9-]+): ", prompt, re.M)

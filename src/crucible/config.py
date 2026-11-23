@@ -25,6 +25,11 @@ DEFAULT_MODELS = {
     "smith": "claude-opus-5-5",  # scenarios, sims, items
     "solver": "claude-sonnet-5-5",  # independent blind solve (a different model on purpose)
     "tutor": "claude-sonnet-5-5",  # in-session bridge text
+    "grader": "claude-haiku-5-5",  # short free-text answers against a rubric
+    "examiner": "claude-sonnet-5-5",  # oral explanations, capstones, arguments put to the apprentice
+    "apprentice": "claude-sonnet-5-5",  # the Flawed Apprentice's in-character replies
+    "profiler": "claude-sonnet-5-5",  # interests and prior knowledge from a (redacted) chat export
+    "adjudicator": "claude-fable-5-2",  # author vs independent solver, on scene / quantum items only
 }
 
 DEFAULT_EFFORT = {
@@ -34,6 +39,11 @@ DEFAULT_EFFORT = {
     "smith": "high",
     "solver": "medium",
     "tutor": "low",
+    "grader": "low",
+    "examiner": "medium",
+    "apprentice": "low",
+    "profiler": "low",
+    "adjudicator": "high",
 }
 
 DEFAULT_CONFIG_TOML = """\
@@ -62,6 +72,34 @@ time_budget_min = 30
 max_items = 40
 items_per_node = 2       # 1 diagnostic item + 1 sealed check item
 
+[review]
+target_retention = 0.9   # a concept comes up for review when predicted recall falls below this
+warm_recall = 5          # retrieval items that open a session
+stock = 2                # fresh, never-seen items kept in reserve for each concept you have studied
+
+[session]
+minutes = 45
+days_per_week = 5
+
+[prepare]
+auto = true              # write tomorrow's material after a session ends, when stock runs low
+max_usd_per_day = 3.0    # cap on that background generation (list-price equivalent)
+lookahead_days = 3
+
+[apprentice]
+clean_share = 0.25       # share of apprentice solutions that contain no bug
+max_turns = 3
+
+[calibration]
+levels = [0.4, 0.7, 0.95] # the probability each confidence tap stands for (low, medium, high)
+
+[verify]
+adjudicate = "rich"      # "rich": a third model adjudicates author-vs-solver disputes on scene and
+                         # quantum scenarios; "all": on every item; "off"
+
+[server]
+token = ""               # set this before exposing the server beyond 127.0.0.1 (e.g. over Tailscale)
+
 # [models]               # override any role's model
 # smith = "claude-opus-5-5"
 # [effort]
@@ -85,6 +123,20 @@ class Settings:
     diag_time_budget_min: int = 30
     diag_max_items: int = 40
     diag_items_per_node: int = 2
+    # Stage 2+
+    target_retention: float = 0.9
+    warm_recall: int = 5
+    review_stock: int = 2
+    session_minutes: int = 45
+    days_per_week: int = 5
+    prepare_auto: bool = True
+    prepare_max_usd_per_day: float = 3.0
+    prepare_lookahead_days: int = 3
+    apprentice_clean_share: float = 0.25
+    apprentice_max_turns: int = 3
+    calibration_levels: list[float] = field(default_factory=lambda: [0.4, 0.7, 0.95])
+    adjudicate: str = "rich"
+    server_token: str = ""
 
     @property
     def db_path(self) -> Path:
@@ -129,7 +181,31 @@ def load_settings(home: Path | None = None) -> Settings:
     s.diag_max_items = int(dg.get("max_items", s.diag_max_items))
     s.diag_items_per_node = int(dg.get("items_per_node", s.diag_items_per_node))
 
+    rv = raw.get("review", {})
+    s.target_retention = float(rv.get("target_retention", s.target_retention))
+    s.warm_recall = int(rv.get("warm_recall", s.warm_recall))
+    s.review_stock = int(rv.get("stock", s.review_stock))
+    se = raw.get("session", {})
+    s.session_minutes = int(se.get("minutes", s.session_minutes))
+    s.days_per_week = int(se.get("days_per_week", s.days_per_week))
+    pr = raw.get("prepare", {})
+    s.prepare_auto = bool(pr.get("auto", s.prepare_auto))
+    s.prepare_max_usd_per_day = float(pr.get("max_usd_per_day", s.prepare_max_usd_per_day))
+    s.prepare_lookahead_days = int(pr.get("lookahead_days", s.prepare_lookahead_days))
+    ap = raw.get("apprentice", {})
+    s.apprentice_clean_share = float(ap.get("clean_share", s.apprentice_clean_share))
+    s.apprentice_max_turns = int(ap.get("max_turns", s.apprentice_max_turns))
+    levels = [float(x) for x in raw.get("calibration", {}).get("levels", s.calibration_levels)]
+    if len(levels) == 3 and all(0 < x < 1 for x in levels) and levels == sorted(levels):
+        s.calibration_levels = levels
+    s.adjudicate = raw.get("verify", {}).get("adjudicate", s.adjudicate)
+    s.server_token = str(raw.get("server", {}).get("token", s.server_token) or "")
+
     # Environment wins over the file.
+    if os.environ.get("CRUCIBLE_TOKEN"):
+        s.server_token = os.environ["CRUCIBLE_TOKEN"]
+    if os.environ.get("CRUCIBLE_PREPARE_AUTO"):
+        s.prepare_auto = os.environ["CRUCIBLE_PREPARE_AUTO"].lower() in ("1", "true", "yes", "on")
     if os.environ.get("CRUCIBLE_AUTH_MODE"):
         s.auth_mode = os.environ["CRUCIBLE_AUTH_MODE"]
     if os.environ.get("CRUCIBLE_CONCURRENCY"):
@@ -143,6 +219,10 @@ def load_settings(home: Path | None = None) -> Settings:
             s.effort[role] = os.environ[f"CRUCIBLE_EFFORT_{role.upper()}"]
     if s.auth_mode not in ("subscription", "api_key"):
         raise ValueError(f"auth.mode must be 'subscription' or 'api_key', got {s.auth_mode!r}")
+    if s.adjudicate not in ("off", "rich", "all"):
+        raise ValueError(f"verify.adjudicate must be off|rich|all, got {s.adjudicate!r}")
+    if not 0.7 <= s.target_retention <= 0.97:
+        raise ValueError("review.target_retention must be between 0.7 and 0.97")
     if s.transcribe not in ("auto", "all", "none"):
         raise ValueError(f"limits.transcribe must be auto|all|none, got {s.transcribe!r}")
     return s

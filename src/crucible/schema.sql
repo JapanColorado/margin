@@ -266,3 +266,261 @@ CREATE TABLE IF NOT EXISTS kv (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+
+-- =====================================================================================
+-- Stage 2: learner model, plan, daily sessions
+-- =====================================================================================
+
+-- What Crucible believes about one knowledge component. See learner/model.py.
+CREATE TABLE IF NOT EXISTS learner_state (
+  node_id INTEGER PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,
+  book_id INTEGER NOT NULL,
+  p_mastery REAL NOT NULL,
+  stability REAL,                    -- FSRS stability in days; NULL until the first graded retrieval
+  difficulty REAL,                   -- FSRS difficulty, 1..10
+  last_review_at TEXT,
+  due_at TEXT,
+  reps INTEGER NOT NULL DEFAULT 0,
+  lapses INTEGER NOT NULL DEFAULT 0,
+  spaced_ok INTEGER NOT NULL DEFAULT 0,  -- two correct answers on distinct surfaces >= 24 h apart
+  mastered_at TEXT,
+  transfer_n INTEGER NOT NULL DEFAULT 0,
+  transfer_k REAL NOT NULL DEFAULT 0,
+  transfer_verified_at TEXT,         -- correct on a sealed far-transfer item >= 7 days after study
+  calib_n INTEGER NOT NULL DEFAULT 0,
+  calib_conf REAL NOT NULL DEFAULT 0, -- sum of stated probabilities
+  calib_hit REAL NOT NULL DEFAULT 0,  -- sum of outcomes
+  first_studied_at TEXT,
+  updated_at TEXT NOT NULL
+);
+
+-- Every piece of evidence the learner model has used, with the model's own predictions at
+-- the time (for retention curves and for checking the model's calibration).
+CREATE TABLE IF NOT EXISTS learner_events (
+  id INTEGER PRIMARY KEY,
+  node_id INTEGER NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+  book_id INTEGER NOT NULL,
+  item_id INTEGER,
+  attempt_id INTEGER,
+  session_id INTEGER,
+  ts TEXT NOT NULL,
+  source TEXT NOT NULL,              -- predict | practice | review | recall | micro | presleep | mission |
+                                     -- apprentice | oral | capstone | sealed | diagnostic | implicit | prior
+  correct REAL,                      -- 0..1
+  credit REAL NOT NULL DEFAULT 1,    -- < 1 for implicit repetition
+  confidence INTEGER,
+  latency_ms INTEGER,
+  error_type TEXT,
+  -- what the model needs to replay this event exactly (learner.model.rebuild_node)
+  verdict TEXT,                      -- hit | near | miss, for predictions
+  kind TEXT,                         -- numeric | choice | free
+  n_opts INTEGER,
+  diff REAL,
+  rating INTEGER,                    -- the FSRS rating this answer was given
+  repeat INTEGER NOT NULL DEFAULT 0, -- a surface seen before: counts for less
+  transfer INTEGER NOT NULL DEFAULT 0,
+  far_sealed INTEGER NOT NULL DEFAULT 0,
+  p_before REAL,
+  p_after REAL,
+  recall_pred REAL,                  -- predicted retrievability just before the answer
+  success_pred REAL,                 -- predicted probability of a correct answer
+  elapsed_days REAL,                 -- since the previous review of this node
+  s_before REAL,
+  s_after REAL
+);
+CREATE INDEX IF NOT EXISTS learner_events_node ON learner_events(node_id, ts);
+CREATE INDEX IF NOT EXISTS learner_events_book ON learner_events(book_id, source);
+
+CREATE TABLE IF NOT EXISTS plans (
+  book_id INTEGER PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+  goal_chapter_ids TEXT NOT NULL DEFAULT '[]',
+  goal_node_ids TEXT NOT NULL DEFAULT '[]',
+  daily_minutes INTEGER NOT NULL DEFAULT 45,
+  days_per_week INTEGER NOT NULL DEFAULT 5,
+  exam_date TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+-- A session across chapters, composed ahead of time by the Director (learner/director.py).
+CREATE TABLE IF NOT EXISTS daily_sessions (
+  id INTEGER PRIMARY KEY,
+  book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+  session_id INTEGER,                -- sessions row (kind 'daily'), created when it starts
+  day TEXT NOT NULL,                 -- local date it was composed for
+  status TEXT NOT NULL DEFAULT 'planned', -- planned | active | done | abandoned
+  minutes INTEGER NOT NULL,
+  light INTEGER NOT NULL DEFAULT 0,
+  blocks TEXT NOT NULL,              -- JSON list
+  forecast REAL,                     -- the learner's forecast of their score, 0..1
+  actual REAL,
+  n_graded INTEGER,
+  tomorrow_forecast REAL,
+  summary TEXT,                      -- JSON
+  created_at TEXT NOT NULL,
+  started_at TEXT,
+  ended_at TEXT
+);
+CREATE INDEX IF NOT EXISTS daily_sessions_book ON daily_sessions(book_id, status);
+
+-- The learner's check on a model-graded free-text answer.
+CREATE TABLE IF NOT EXISTS grade_checks (
+  id INTEGER PRIMARY KEY,
+  attempt_id INTEGER NOT NULL UNIQUE REFERENCES attempts(id) ON DELETE CASCADE,
+  agree INTEGER NOT NULL,
+  score REAL,                        -- the learner's own score when they disagree
+  note TEXT,
+  ts TEXT NOT NULL
+);
+
+-- =====================================================================================
+-- Stage 3: Flawed Apprentice, transfer missions, profile, in-app A/B
+-- =====================================================================================
+
+CREATE TABLE IF NOT EXISTS apprentice_episodes (
+  id INTEGER PRIMARY KEY,
+  book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+  chapter_id INTEGER NOT NULL,
+  node_id INTEGER NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+  item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, -- the verified problem it "solves"
+  status TEXT NOT NULL DEFAULT 'verified', -- verified | rejected | retired
+  clean INTEGER NOT NULL DEFAULT 0,  -- 1: the solution has no bug
+  payload TEXT NOT NULL,             -- JSON: persona, steps, claimed value, bugs, correct solution
+  verification TEXT NOT NULL DEFAULT '{}',
+  used_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS apprentice_node ON apprentice_episodes(node_id, status);
+
+CREATE TABLE IF NOT EXISTS apprentice_turns (
+  id INTEGER PRIMARY KEY,
+  episode_id INTEGER NOT NULL REFERENCES apprentice_episodes(id) ON DELETE CASCADE,
+  session_id INTEGER,
+  turn INTEGER NOT NULL,
+  flagged TEXT NOT NULL DEFAULT '[]', -- JSON list of step numbers
+  no_bug INTEGER NOT NULL DEFAULT 0,
+  argument TEXT,
+  confidence INTEGER,
+  verdict TEXT,                      -- convinced | not_convinced | wrong_step | missed | false_alarm | agreed_clean
+  grade TEXT,                        -- JSON from the grader
+  reply_md TEXT,
+  ts TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS missions (
+  id INTEGER PRIMARY KEY,
+  book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+  chapter_id INTEGER NOT NULL,
+  node_id INTEGER NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+  pair_type TEXT NOT NULL,           -- same_surface | same_structure
+  theme TEXT,
+  status TEXT NOT NULL DEFAULT 'verified',
+  payload TEXT NOT NULL,             -- JSON: cases [{item_id, tools, correct_tool}], boundary {...}
+  verification TEXT NOT NULL DEFAULT '{}',
+  used_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS missions_node ON missions(node_id, status);
+
+CREATE TABLE IF NOT EXISTS ab_assignments (
+  id INTEGER PRIMARY KEY,
+  experiment TEXT NOT NULL,          -- 'apprentice'
+  node_id INTEGER NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+  arm TEXT NOT NULL,                 -- apprentice | self_explain
+  assigned_at TEXT NOT NULL,
+  exposed_at TEXT,                   -- when the learner actually did the arm's activity
+  UNIQUE (experiment, node_id)
+);
+
+-- What Crucible knows about the learner beyond their answers. Editable; nothing raw is kept.
+CREATE TABLE IF NOT EXISTS profile_claims (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL,                -- interest | competence | confusion
+  text TEXT NOT NULL,
+  evidence TEXT,                     -- a (redacted) quote
+  source TEXT NOT NULL DEFAULT 'manual', -- manual | import
+  import_id INTEGER,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS node_priors (
+  node_id INTEGER PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,
+  prior REAL NOT NULL,               -- capped at 0.6: chat history is weak evidence
+  claim_id INTEGER REFERENCES profile_claims(id) ON DELETE CASCADE,
+  evidence TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS profile_imports (
+  id INTEGER PRIMARY KEY,
+  filename TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'redacted', -- redacted | extracting | done | deleted
+  stats TEXT NOT NULL DEFAULT '{}',  -- JSON: counts, redaction tallies
+  redacted_path TEXT,                -- the redacted text awaiting extraction; deleted afterwards
+  created_at TEXT NOT NULL
+);
+
+-- =====================================================================================
+-- Stage 4: capstones, push notifications; the self-experiment proper
+-- =====================================================================================
+
+CREATE TABLE IF NOT EXISTS capstones (
+  id INTEGER PRIMARY KEY,
+  book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+  chapter_id INTEGER NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,                -- sim | memo | derivation
+  status TEXT NOT NULL DEFAULT 'verified',
+  payload TEXT NOT NULL,
+  verification TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS capstone_submissions (
+  id INTEGER PRIMARY KEY,
+  capstone_id INTEGER NOT NULL REFERENCES capstones(id) ON DELETE CASCADE,
+  text TEXT,
+  js TEXT,
+  score REAL,
+  grade TEXT,                        -- JSON
+  ts TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id INTEGER PRIMARY KEY,
+  endpoint TEXT NOT NULL UNIQUE,
+  subscription TEXT NOT NULL,        -- JSON as the browser produced it
+  created_at TEXT NOT NULL,
+  last_ok_at TEXT,
+  failures INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS push_log (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL,                -- micro | presleep | test
+  slot TEXT NOT NULL,                -- e.g. "2026-11-23 10:30": one ping per slot
+  n_items INTEGER NOT NULL DEFAULT 0,
+  n_sent INTEGER NOT NULL DEFAULT 0,
+  ts TEXT NOT NULL,
+  UNIQUE (kind, slot)
+);
+
+CREATE TABLE IF NOT EXISTS experiments (
+  id INTEGER PRIMARY KEY,
+  book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'draft', -- draft | registered | finished
+  prereg_md TEXT NOT NULL DEFAULT '',
+  prereg_sha TEXT,
+  registered_at TEXT,
+  seed INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS experiment_units (
+  id INTEGER PRIMARY KEY,
+  experiment_id INTEGER NOT NULL REFERENCES experiments(id) ON DELETE CASCADE,
+  chapter_id INTEGER NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+  pair_no INTEGER NOT NULL,
+  condition TEXT,                    -- NULL until the experiment is registered (randomised then)
+  UNIQUE (experiment_id, chapter_id)
+);

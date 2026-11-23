@@ -210,10 +210,15 @@ def finish_run(db: DB, run_id: int) -> int | None:
         return jload(run["summary"], {}).get("check_test_id")
     m = _model(db, run)
     marg = m.marginal_map()
+    from ..learner import model as lm
+
+    studied = {r["node_id"] for r in db.all("SELECT DISTINCT node_id FROM learner_events WHERE book_id = ? AND source NOT IN ('diagnostic', 'prior', 'sealed')", [run["book_id"]])}
     with db.tx() as con:
         con.executemany(
-            "UPDATE nodes SET p_mastery = ?, mastery_source = 'diagnostic' WHERE id = ?", [(round(p, 4), nid) for nid, p in marg.items()]
+            "UPDATE nodes SET p_mastery = ?, mastery_source = 'diagnostic' WHERE id = ?",
+            [(round(p, 4), nid) for nid, p in marg.items() if nid not in studied],
         )
+    lm.apply_diagnostic(db, run["book_id"], marg)
 
     tested = {r["node_id"] for r in db.all("SELECT node_id FROM diagnostic_responses WHERE run_id = ?", [run_id])}
     cleared = [nid for nid, p in marg.items() if state_of(p) == "cleared"]

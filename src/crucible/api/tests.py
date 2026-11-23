@@ -7,6 +7,7 @@ import random
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from ..learner import model as lm
 from ..util import jload, now_iso, wilson
 from .common import answer_spec, citation_views, db, grade_lenient, item_view, need, node_citations, option_order, sealed_test_view, sim_meta
 
@@ -78,11 +79,18 @@ def submit_test(test_id: int, body: SubmitBody) -> dict:
         g = grade_lenient(row, a.text if a else None, a.choice_index if a else None)
         n_correct += int(g["correct"])
         per_item.append({"item_id": item_id, "correct": g["correct"]})
-        d.insert(
+        conf = a.confidence if a and a.confidence in (1, 2, 3) else None
+        aid = d.insert(
             "attempts",
             session_id=body.session_id, item_id=item_id, phase="sealed", response=a.text if a else None, value=g["value"],
             choice_index=g["choice_index"], exact=row["exact"], correct=int(g["correct"]),
-            confidence=(a.confidence if a and a.confidence in (1, 2, 3) else None), latency_ms=a.latency_ms if a else None, ts=now_iso(),
+            confidence=conf, latency_ms=a.latency_ms if a else None, ts=now_iso(),
+        )
+        # Measurement only: logged, and it can mark a node "transfer verified", but it never
+        # moves mastery or the review schedule.
+        lm.record(
+            d, row["node_id"], source="sealed", correct=bool(g["correct"]), item=row, attempt_id=aid, session_id=body.session_id,
+            confidence=conf, latency_ms=a.latency_ms if a else None, transfer=row["source"] == "far_transfer",
         )
     n = len(per_item)
     score = n_correct / n if n else 0.0

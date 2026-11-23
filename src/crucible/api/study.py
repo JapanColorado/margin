@@ -12,7 +12,9 @@ from datetime import timedelta
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from .. import grader
 from ..grading import prediction_tolerance, prediction_verdict
+from ..learner import model as lm
 from ..llm import LLMError, get_llm
 from ..pipeline import prompts
 from ..pipeline.verify import _snap, default_params, render_text
@@ -172,12 +174,34 @@ async def predict(item_id: int, body: PredictBody) -> dict:
     exact = await _exact_for(row, p, params)
     verdict = prediction_verdict(value, exact, ans)
     conf = body.confidence if body.confidence in (1, 2, 3) else 2
+    first = _predicted(d, item_id, body.session_id) is None and d.val("SELECT COUNT(*) FROM attempts WHERE item_id = ? AND phase = 'predict'", [item_id], 0) == 0
     aid = d.insert(
         "attempts",
         session_id=body.session_id, item_id=item_id, phase="predict", response=body.text, value=value, params=jdump(params),
         exact=exact, correct=int(verdict == "hit"), verdict=verdict, confidence=conf, latency_ms=body.latency_ms, ts=now_iso(),
     )
-    return {"attempt_id": aid, "value": value, "exact": exact, "verdict": verdict, "abs_error": abs(value - exact), "confident_miss": verdict == "miss" and conf == 3}
+    learner = None
+    if first:  # only the first, uninstructed prediction is evidence about what the learner already had
+        err = None
+        if verdict != "hit":
+            err = "naive" if _matches_naive(p, value, params) else ("confident_miss" if conf == 3 and verdict == "miss" else None)
+        learner = lm.record(
+            d, row["node_id"], source="predict", correct=None, verdict=verdict, item=row, attempt_id=aid, session_id=body.session_id,
+            confidence=conf, latency_ms=body.latency_ms, error_type=err,
+        )
+    return {
+        "attempt_id": aid, "value": value, "exact": exact, "verdict": verdict, "abs_error": abs(value - exact),
+        "confident_miss": verdict == "miss" and conf == 3, "learner": learner,
+    }
+
+
+def _matches_naive(p: dict, value: float, params: dict) -> bool:
+    """Did the learner give the scenario's tempting wrong answer (at the default settings)?"""
+    naive = p.get("naive")
+    if not naive or params != default_params(p.get("params") or []):
+        return False
+    tol = prediction_tolerance(p.get("answer") or {})
+    return abs(value - naive["value"]) <= max(tol["abs"], tol["rel"] * abs(naive["value"]), 1e-9)
 
 
 def _predicted(d, item_id: int, session_id: int):
@@ -225,16 +249,32 @@ def instruction(item_id: int, session_id: int) -> dict:
     p = jload(row["payload"], {})
     misconception = None
     naive = p.get("naive")
-    if naive and att["verdict"] != "hit" and jload(att["params"], {}) == default_params(p.get("params") or []):
-        tol = prediction_tolerance(p.get("answer") or {})
-        if abs(att["value"] - naive["value"]) <= max(tol["abs"], tol["rel"] * abs(naive["value"]), 1e-9):
-            misconception = naive.get("why_md")
+    if naive and att["verdict"] != "hit" and _matches_naive(p, att["value"], jload(att["params"], {})):
+        misconception = naive.get("why_md")
     return {
         "explanation_md": p.get("explanation_md") or "",
         "worked_example_md": p.get("worked_example_md"),
         "misconception_md": misconception,
         "citations": citation_views(d, p.get("citations") or [], _is_epub(d, row["book_id"])),
+        "scaffold": _scaffold(d, row["book_id"], att["verdict"]),
     }
+
+
+def _scaffold(d, book_id: int, verdict: str) -> str:
+    """How much of the worked example to show. Worked examples help novices and hold experts
+    back (expertise reversal), so they fade as the learner's recent solve rate rises:
+    "full" (shown), "faded" (collapsed: try it first), "none" (on request only)."""
+    rows = d.all(
+        """SELECT a.correct FROM attempts a JOIN items i ON i.id = a.item_id
+           WHERE i.book_id = ? AND a.phase = 'answer' AND a.correct IS NOT NULL ORDER BY a.id DESC LIMIT 12""",
+        [book_id],
+    )
+    if len(rows) < 6:
+        return "full"
+    rate = sum(r["correct"] for r in rows) / len(rows)
+    if rate > 0.9 and verdict == "hit":
+        return "none"
+    return "faded" if rate > 0.8 else "full"
 
 
 class BridgeBody(BaseModel):
@@ -277,38 +317,160 @@ def variants(node_id: int) -> list[dict]:
     return [item_view(r) for r in rows]
 
 
+ANSWERABLE = ("variant", "recall", "micro", "oral")
+CONTEXTS = ("practice", "review", "prove", "micro", "presleep")
+
+
 class AnswerBody(BaseModel):
-    session_id: int
+    session_id: int | None = None  # omitted for the micro and pre-sleep queues
     text: str | None = None
     choice_index: int | None = None
     confidence: int = 2
     latency_ms: int = 0
+    context: str | None = None  # practice (default) | review | prove | micro | presleep
+    spoken: bool = False  # the text is a speech transcript
+
+
+def ambient_session(d, book_id: int) -> int:
+    """The session that answers given outside a sitting (micro-retrieval, the pre-sleep five)
+    are logged under: one per book per local day."""
+    from .learn import local_day
+
+    day = local_day()
+    row = d.one("SELECT id FROM sessions WHERE kind = 'ambient' AND book_id = ? AND note = ?", [book_id, day])
+    return row["id"] if row else d.insert("sessions", kind="ambient", book_id=book_id, started_at=now_iso(), note=day)
+
+
+def add_study_time(d, node_id: int | None, seconds: float) -> None:
+    """Time on a node counts toward its chapter's study time (the experiment's denominator)."""
+    if node_id is None or seconds <= 0:
+        return
+    secs = min(seconds, 4 * 3600)
+    d.run("UPDATE nodes SET study_seconds = study_seconds + ? WHERE id = ?", [secs, node_id])
+    d.run("UPDATE chapters SET study_seconds = study_seconds + ? WHERE id = (SELECT chapter_id FROM nodes WHERE id = ?)", [secs, node_id])
+
+
+def _source_for(role: str, context: str) -> str:
+    if role in ("recall", "micro", "oral"):
+        return "presleep" if context == "presleep" else role
+    return {"review": "review", "prove": "review", "presleep": "presleep", "micro": "micro"}.get(context, "practice")
+
+
+async def commit_answer(d, row, body: AnswerBody, *, when=None) -> dict:
+    """Grade and record one answer to an unsealed item. Shared by the live endpoint and the
+    offline sync, which replays answers given on the phone with their original timestamps."""
+    ts = when.isoformat(timespec="seconds") if when else now_iso()
+    context = body.context if body.context in CONTEXTS else "practice"
+    session_id = body.session_id if body.session_id is not None else ambient_session(d, row["book_id"])
+    p = jload(row["payload"], {})
+    conf = body.confidence if body.confidence in (1, 2, 3) else 2
+    repeat = d.val("SELECT COUNT(*) FROM attempts WHERE item_id = ? AND phase = 'answer'", [row["id"]], 0) > 0
+    out: dict = {"citations": node_citations(d, row["node_id"])}
+
+    if row["kind"] == "free":
+        text = (body.text or "").strip()
+        graded, pending = None, 0
+        try:
+            graded = await grader.grade_free(
+                get_llm(), question_md=(p.get("setup_md") or "") + "\n\n" + (p.get("question_md") or ""), points=p.get("points") or [],
+                answer=text, role="examiner" if row["role"] == "oral" else "grader",
+            )
+        except Exception as e:  # the session goes on: the learner checks their own answer against the model answer
+            log.warning("grader unavailable: %s", e)
+            pending = 1
+        score = graded["score"] if graded else None
+        correct = None if graded is None else int(graded["passed"])
+        aid = d.insert(
+            "attempts",
+            session_id=session_id, item_id=row["id"], phase="answer", response=text, correct=correct, score=score, grade=jdump(graded) if graded else None,
+            confidence=conf, latency_ms=body.latency_ms, context=context, pending=pending, ts=ts,
+        )
+        out.update(
+            {
+                "attempt_id": aid, "correct": bool(correct) if correct is not None else None, "value": None, "exact": None, "correct_index": None,
+                "solution_md": p.get("model_answer_md") or "", "score": score, "pending": bool(pending),
+                "points": graded["points"] if graded else [{"point_md": x, "met": None, "note": ""} for x in p.get("points") or []],
+                "wrong_claims": graded["wrong_claims"] if graded else [], "feedback_md": graded["feedback_md"] if graded else "",
+            }
+        )
+        learner_correct = score
+    else:
+        if row["kind"] == "choice" and body.choice_index is None:
+            raise HTTPException(422, "Choose an option.")
+        g = grade(row, body.text, body.choice_index)
+        aid = d.insert(
+            "attempts",
+            session_id=session_id, item_id=row["id"], phase="answer", response=body.text, value=g["value"], choice_index=g["choice_index"],
+            exact=row["exact"], correct=int(g["correct"]), confidence=conf, latency_ms=body.latency_ms, context=context, ts=ts,
+        )
+        out.update(
+            {
+                "attempt_id": aid, "correct": g["correct"], "value": g["value"], "exact": row["exact"] if row["kind"] == "numeric" else None,
+                "correct_index": g["display_correct_index"], "solution_md": p.get("solution_md") or p.get("why_md") or "",
+            }
+        )
+        learner_correct = bool(g["correct"])
+    out["learner"] = lm.record(
+        d, row["node_id"], source=_source_for(row["role"], context), correct=learner_correct, item=row, attempt_id=aid, session_id=session_id,
+        confidence=conf, latency_ms=body.latency_ms, repeat=repeat, when=when,
+    )
+    if context in ("micro", "presleep") or body.session_id is None:
+        add_study_time(d, row["node_id"], body.latency_ms / 1000 + 8)
+    return out
+
+
+@router.get("/items/{item_id}")
+def get_item(item_id: int) -> dict:
+    """One unsealed, answerable item, without its answer."""
+    return item_view(_item(item_id, ANSWERABLE))
 
 
 @router.post("/items/{item_id}/answer")
-def answer(item_id: int, body: AnswerBody) -> dict:
+async def answer(item_id: int, body: AnswerBody) -> dict:
     d = db()
-    row = _item(item_id, ("variant",))
-    need(d.one("SELECT id FROM sessions WHERE id = ?", [body.session_id]), "session")
-    if row["kind"] == "choice" and body.choice_index is None:
-        raise HTTPException(422, "Choose an option.")
-    g = grade(row, body.text, body.choice_index)
-    p = jload(row["payload"], {})
-    aid = d.insert(
-        "attempts",
-        session_id=body.session_id, item_id=item_id, phase="answer", response=body.text, value=g["value"], choice_index=g["choice_index"],
-        exact=row["exact"], correct=int(g["correct"]), confidence=body.confidence if body.confidence in (1, 2, 3) else 2,
-        latency_ms=body.latency_ms, ts=now_iso(),
+    row = _item(item_id, ANSWERABLE)
+    if row["status"] != "verified":
+        raise HTTPException(404, "item not found")
+    if body.session_id is not None:
+        need(d.one("SELECT id FROM sessions WHERE id = ?", [body.session_id]), "session")
+    return await commit_answer(d, row, body)
+
+
+class SpotCheckBody(BaseModel):
+    agree: bool
+    score: float | None = None  # the learner's own score (0..1) when they disagree, or when the grader was unavailable
+    note: str | None = None
+
+
+@router.post("/attempts/{attempt_id}/spot-check")
+def spot_check(attempt_id: int, body: SpotCheckBody) -> dict:
+    """The learner's check on a model-graded answer. A disagreement replaces the grade, and
+    the learner model is recomputed from its log with the corrected outcome."""
+    d = db()
+    att = need(d.one("SELECT a.*, i.node_id, i.kind FROM attempts a JOIN items i ON i.id = a.item_id WHERE a.id = ?", [attempt_id]), "attempt")
+    if att["kind"] != "free":
+        raise HTTPException(400, "Only model-graded answers can be spot-checked.")
+    score = att["score"]
+    if not body.agree or att["pending"]:
+        if body.score is None:
+            raise HTTPException(422, "Give your own score when you disagree with the grade.")
+        score = min(1.0, max(0.0, body.score))
+    d.run(
+        """INSERT INTO grade_checks (attempt_id, agree, score, note, ts) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(attempt_id) DO UPDATE SET agree = excluded.agree, score = excluded.score, note = excluded.note, ts = excluded.ts""",
+        [attempt_id, int(body.agree and not att["pending"]), score, body.note, now_iso()],
     )
-    return {
-        "attempt_id": aid,
-        "correct": g["correct"],
-        "value": g["value"],
-        "exact": row["exact"] if row["kind"] == "numeric" else None,
-        "correct_index": g["display_correct_index"],
-        "solution_md": p.get("solution_md") or "",
-        "citations": node_citations(d, row["node_id"]),
-    }
+    if score != att["score"] or att["pending"]:
+        d.update("attempts", attempt_id, score=score, correct=int(score >= grader.PASS_SCORE), pending=0)
+        ev = d.one("SELECT id FROM learner_events WHERE attempt_id = ?", [attempt_id])
+        if ev:
+            d.run("UPDATE learner_events SET correct = ?, error_type = ? WHERE id = ?", [score, None if score >= grader.PASS_SCORE else "wrong", ev["id"]])
+            lm.rebuild_node(d, att["node_id"])
+        elif att["node_id"] is not None:
+            item = d.one("SELECT * FROM items WHERE id = ?", [att["item_id"]])
+            lm.record(d, att["node_id"], source=_source_for(item["role"], att["context"] or "practice"), correct=score, item=item, attempt_id=attempt_id,
+                      session_id=att["session_id"], confidence=att["confidence"], latency_ms=att["latency_ms"])
+    return {"ok": True, "score": score}
 
 
 class CompleteBody(BaseModel):
