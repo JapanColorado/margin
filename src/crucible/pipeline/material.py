@@ -217,7 +217,7 @@ async def build_mission(b, node_id: int, system: str, chunk_text: dict[int, str]
         checked, tool_checked, ((free_rep, free_facts),) = await asyncio.gather(
             verify.verify_problems(b.llm, numeric, solver_model=s.models["solver"], job_id=b.job_id),
             verify.verify_problems(b.llm, choice, solver_model=s.models["solver"], job_id=b.job_id),
-            verify.verify_free(b.llm, [out.get("boundary") or {}], chunk_text, max_points=3, job_id=b.job_id),
+            verify.verify_free(b.llm, [out.get("boundary") or {}], chunk_text, max_points=4, job_id=b.job_id),
         )
         for k, ((r_num, _), (r_tool, _)) in enumerate(zip(checked, tool_checked), 1):
             rep.add(f"situation_{k}_answer", r_num.ok, "exact code and the independent solver agree" if r_num.ok else r_num.failures())

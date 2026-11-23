@@ -761,8 +761,8 @@ reach the same number.
 - `solution_md`: first say which tool applies and what in the situation shows it, then solve.
 - `theme`: two or three words naming the setting (e.g. "A/B testing", "ride-hailing fees").
 - `boundary`: a free-text prompt asking when the component would NOT apply to situations like \
-these two, and what would have to change for it to stop applying. 2 to 3 `points`; \
-`model_answer_md` of at most 80 words.
+these two, and what would have to change for it to stop applying. 2 to 4 `points`; \
+`model_answer_md` of at most 100 words.
 
 {free_rules}
 {code_rules}
@@ -904,7 +904,7 @@ asks for a specific change in the situation it models (a different kind of tax, 
 buyer group, a cap, a different starting state), so that the learner must rewrite part of the \
 model. `reference_js` is your own correct `model(params)` for the changed situation, \
 `exact_py` its closed form (`def exact(params):`), `params` 1 to 3 sliders valid for BOTH \
-versions. The learner's model is accepted when it agrees with the exact answer across the \
+versions (each with a short noun-phrase `label` of at most four words). The learner's model is accepted when it agrees with the exact answer across the \
 parameter ranges, so the brief must pin the changed situation down completely. The starter \
 must be correct for the original situation and give a different number from the reference.
 - "memo": a short memo (at most 300 words) to a named non-expert reader who must decide \
