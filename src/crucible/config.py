@@ -16,14 +16,16 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-# Role -> model. Roles follow the design doc's routing: Opus for offline generation where
-# quality matters, Sonnet where latency or independence matters, Haiku for cheap extraction.
+# Role -> model. The design doc routes offline generation to Opus; the build moved the author
+# roles to Sonnet and transcription to Haiku on 29 November 2026 because Opus authoring was about
+# 85% of the measured cost. The Verifier still gates everything, and the blind solver moved to
+# Opus so that it stays a different model from the author.
 DEFAULT_MODELS = {
     "structure": "claude-haiku-5-5",  # chapter detection when a PDF has no bookmarks
-    "transcribe": "claude-sonnet-5-5",  # page -> Markdown + LaTeX
-    "cartographer": "claude-opus-5-5",  # knowledge components + edges
-    "smith": "claude-opus-5-5",  # scenarios, sims, items
-    "solver": "claude-sonnet-5-5",  # independent blind solve (a different model on purpose)
+    "transcribe": "claude-haiku-5-5",  # page -> Markdown + LaTeX
+    "cartographer": "claude-sonnet-5-5",  # knowledge components + edges
+    "smith": "claude-sonnet-5-5",  # scenarios, sims, items
+    "solver": "claude-opus-5-5",  # independent blind solve (must differ from smith's model)
     "tutor": "claude-sonnet-5-5",  # in-session bridge text
     "grader": "claude-haiku-5-5",  # short free-text answers against a rubric
     "examiner": "claude-sonnet-5-5",  # oral explanations, capstones, arguments put to the apprentice
@@ -101,7 +103,7 @@ adjudicate = "rich"      # "rich": a third model adjudicates author-vs-solver di
 token = ""               # set this before exposing the server beyond 127.0.0.1 (e.g. over Tailscale)
 
 # [models]               # override any role's model
-# smith = "claude-opus-5-5"
+# smith = "claude-opus-5-5"   # if you move smith, keep solver on a different model
 # [effort]
 # smith = "high"
 """

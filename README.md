@@ -188,11 +188,13 @@ for their measures.
 List-price equivalents; on a subscription they draw on your plan's limits instead. Measured
 figures are in [`docs/REMAINING.md`](docs/REMAINING.md).
 
-- Model routing: Opus 5.5 writes (concepts, items, episodes, missions), Sonnet 5.5 transcribes,
-  solves blind, tutors, referees arguments, examines oral answers and plays the apprentice,
-  Haiku 5.5 grades short free-text answers, Fable 5.2 adjudicates disputes on scene and quantum
-  items only. Change any role under `[models]` / `[effort]`.
-- Rules of thumb at medium effort: fresh review material about $0.30 per concept; an apprentice
+- Model routing: Sonnet 5.5 writes (concepts, items, episodes, missions), tutors, referees
+  arguments, examines oral answers and plays the apprentice; Opus 5.5 solves blind, so that the
+  solver is never the model that wrote the item; Haiku 5.5 transcribes pages and grades short
+  free-text answers; Fable 5.2 adjudicates disputes on scene and quantum items only. Change any
+  role under `[models]` / `[effort]`, keeping `solver` different from `smith`.
+- Rules of thumb at medium effort, measured while Opus 5.5 was the author (expect roughly half
+  with Sonnet; not yet re-measured): fresh review material about $0.30 per concept; an apprentice
   episode or a mission about $0.50; study material for a concept about $1; a whole live session's
   in-session calls (tutor, grading, referee) a few cents.
 - Every model call is cached by a hash of its full input. Re-running or resuming a job repeats
