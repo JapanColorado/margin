@@ -1,0 +1,149 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+Crucible is a single-user learning tool: it compiles a textbook (PDF/EPUB) into verified practice
+material and schedules daily study sessions. A Python backend (FastAPI + SQLite + the Claude Agent
+SDK) lives in `src/crucible/`; a React + Vite + TypeScript PWA lives in `web/`.
+
+Read these before non-trivial work:
+
+- `docs/api.md`: the HTTP contract between server and UI. `web/src/api/types.ts` mirrors it type
+  for type. A change to an endpoint touches all of: the route in `src/crucible/api/`, `docs/api.md`,
+  `types.ts`, `web/src/api/client.ts`, and the in-memory mock (`web/src/api/mock*.ts`).
+- `docs/REMAINING.md`: what was verified, what was not, where the build deviates from the design.
+- `docs/design.md`: the design and the evidence behind it (Part 2 is the system design).
+- `web/README.md`: detailed UI architecture (session blocks, simulation sandbox protocol, offline
+  sessions, service worker, the mock's scripted behaviours, what each e2e script walks).
+
+## Commands
+
+This repository uses **pixi** (`pixi.toml`, `pixi.lock`): Python 3.13, Node and the libraries come from
+conda-forge; `fsrs`, `pywebpush`, `pymupdf` and crucible itself (editable) from PyPI. `pyproject.toml`
+holds only package metadata and pytest/ruff settings. `web/` uses **npm**, run with the environment's Node
+(through the pixi tasks below, or after `pixi shell`), which the Python verifier also needs to run
+simulations. Add a dependency with `pixi add <pkg>` (or `pixi add --pypi <pkg>` when it is not on
+conda-forge) and keep the list in `pyproject.toml` in step. `pymupdf` must stay PyPI-only: listing
+it as a conda dependency as well installs both builds over each other.
+
+```bash
+pixi install                               # Python, Node and all dependencies (pixi.toml, pixi.lock)
+pixi run web-install && pixi run web-build # npm install; typecheck (tsc --noEmit) + build into web/dist, served by `crucible serve`
+pixi run crucible doctor                   # auth mode, Node, sandbox, push, token
+pixi run crucible serve                    # http://127.0.0.1:8000 (--reload available)
+```
+
+Tests:
+
+```bash
+pixi run pytest                                # whole suite: no model calls, but ~20 min on 4 cores (sandbox verification)
+pixi run pytest tests/test_learner.py          # learner model / scheduler / Director only: seconds
+pixi run pytest tests/test_units.py::test_name # a single test
+pixi run e2e                                   # mock build + Playwright smoke tests of every screen
+pixi run e2e session                           # only e2e scripts whose name contains "session"
+BASE=http://127.0.0.1:8000 CHAPTER=<id> pixi run node web/e2e/real.cjs   # UI against a running server
+```
+
+The full pytest run is slow; prefer the narrowest test file while iterating. `asyncio_mode = "auto"`,
+so async tests need no decorator.
+
+UI development:
+
+```bash
+pixi run web-dev    # :5173, proxies /api to a running `crucible serve` on :8000
+pixi run web-mock   # same UI on in-memory fixtures, no backend
+```
+
+There is no lint step configured beyond `tsc --noEmit` in the web build. Ruff's only setting is
+`line-length = 180`.
+
+## Architecture
+
+### Backend flow
+
+`ingest/` (PDF/EPUB → chapters → page-anchored chunks) → `pipeline/` (author model writes
+concepts, items, scenarios; the Verifier accepts or rejects them) → SQLite → `learner/` (model,
+scheduler, plan, Director composing daily sessions) → `api/` (FastAPI routers) → `web/`.
+
+- **`llm.py` is the only place that calls Claude**, through the Claude Agent SDK. Calls are
+  tool-less, JSON-schema structured, cached by a hash of the full input, and metered into
+  `llm_calls`. Models are chosen by *role* (`smith`, `solver`, `tutor`, `grader`, `examiner`,
+  `apprentice`, `transcribe`, …) configured under `[models]` / `[effort]`. Auth mode
+  `subscription` (default) deliberately drops `ANTHROPIC_API_KEY` from the environment.
+- **Jobs (`jobs.py`, `pipeline/build.py::run_job`)** are asyncio tasks in whichever process starts
+  them (server or CLI). Every pipeline step is idempotent and model calls are cached, so "resume"
+  means "run it again". Jobs pause on `RateLimited` and resume at the reset; `BudgetExceeded`
+  stops a runaway job. Keep new pipeline steps idempotent.
+- **The Verifier (`pipeline/verify.py`)** is the core safety property: nothing reaches the learner
+  unverified. Numeric items need agreement between (1) author-written exact Python run in the
+  sandbox, (2) author-written JavaScript simulation (`trial` / `model` / `scene` forms), and
+  (3) a blind solver on a different model; scene and quantum disputes go to an adjudicator.
+  Free-text items are checked against a rubric that must quote the book.
+- **`sandbox/`** runs model-written code: Python via `py_child.py`, JS via `node_runner.js`, both
+  launched by `launch.py` (bubblewrap when available, plus resource limits; `CRUCIBLE_NO_BWRAP`
+  disables bwrap). **`sandbox/sim_core.js` is shared with the browser**: `web/` imports that very
+  file as raw text so the verifier and the UI cannot drift. Changes to it affect both sides.
+- **`learner/model.py`** folds a replayable event log into per-node state (knowledge-tracing
+  mastery, FSRS-6 memory, transfer flags). State must stay reconstructible by replay
+  (`rebuild_node`), e.g. after a grade is corrected.
+- **`db.py`**: one short-lived SQLite connection per operation (WAL), safe from the event loop,
+  job tasks and threads. Schema is `schema.sql` (`CREATE TABLE IF NOT EXISTS`); a column added to
+  an existing table must also be listed in `DB._ADDED_COLUMNS`, since databases are migrated in
+  place and never rewritten.
+- **`config.py`**: defaults ← `$CRUCIBLE_HOME/config.toml` ← `CRUCIBLE_*` environment variables.
+  All data (books, database, generated material) lives in `~/.local/share/crucible/`
+  (`CRUCIBLE_HOME` overrides), never in the repository.
+- **`api/app.py`** serves `/api/*` plus the built UI from `web/dist` (SPA fallback). With
+  `server.token` set, every `/api/*` call except `/api/auth` requires it.
+
+### Server-enforced invariants
+
+These are rules of the product, enforced in the API and asserted in tests. Do not weaken them:
+
+- No exact value, explanation or solution is returned before an attempt for that item is committed
+  (403 otherwise).
+- Sealed items are served only inside their test, never with solutions, and sealed results are
+  measurement only: they never feed back into teaching or scheduling (only the transfer flags).
+- A review is a fresh surface (new verified problem), not a repeat, until stock runs out.
+- A chat export is redacted locally (`redact.py`) before anything reaches a model; push messages
+  carry only `{kind, n, book_id}`.
+
+### Testing seams
+
+`tests/conftest.py` makes the whole pipeline run offline:
+
+- a tiny probability "book" generated on the fly as PDF and EPUB;
+- `Scripted`, a stand-in model installed with `llm.set_llm(FakeLLM(script))`; it dispatches on
+  `role` and on marker strings in the prompt, so changing prompt wording in `pipeline/prompts.py`
+  can break its matching. `script.calls` records `(role, task)` for assertions;
+- the `env` fixture (isolated `CRUCIBLE_HOME`, fresh DB via `db.set_db`), and `graph_book`
+  (a mapped book with Stage 0 material and a `TestClient`);
+- `util.shift_clock(delta)` moves `util.now()`; spacing, memory and sealed-test delays all read
+  that clock, so use `util.now()` / `now_iso()` in new code, never `datetime.now()` directly.
+
+### Web UI
+
+Every screen calls the single `api` object in `web/src/api/index.ts`, which forwards to the HTTP
+client, the in-memory mock (`VITE_MOCK=1`), or an offline session's stand-in
+(`offline/api.ts`, installed with `setApiOverride`). An offline session reuses the same session
+page and blocks as an online one; `lib/grading.ts` is a port of the server's number parser and
+grading rules and must be kept in step with `util.parse_number` / `api/common.py::grade`.
+
+Model-written simulation code never runs in the app's origin: page → sandboxed `srcdoc` iframe →
+Blob Web Worker built from `sim_core.js` + `web/src/sim/runner_src.js`. A scene's answer is
+withheld inside the sandbox until the prediction is committed.
+
+The e2e scripts run against the mock build, so new screens and endpoints need mock support to be
+covered. They also enforce layout and copy rules at every screenshot: nothing wider than the
+viewport, nothing tappable under 40px on a phone, no exclamation marks in interface copy, and no
+browser console errors.
+
+`public/sw.js` is plain JS with no build step; bump `VERSION` in it when cached assets of earlier
+deployments must be dropped.
+
+## Repository hygiene
+
+Books (`*.pdf`, `*.epub`) and databases (`*.db`) are gitignored and must stay out of history; a
+textbook PDF sits untracked in the repository root for local use.

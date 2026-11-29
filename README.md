@@ -57,15 +57,38 @@ fed back into what you are taught or when.
 
 ## Setup
 
-Requirements: Python 3.13+, [uv](https://docs.astral.sh/uv/), Node 20+ (to build the UI, and to
-verify simulations). Optional but recommended: `bubblewrap` (`sudo apt install bubblewrap`).
+Requirements: [pixi](https://pixi.sh), which installs Python 3.13, Node (to build the UI, and to
+verify simulations) and every library from `pixi.toml`. Optional but recommended: `bubblewrap` (`sudo apt install bubblewrap`).
 
 ```bash
-uv sync
-(cd web && npm install && npm run build)
-uv run crucible doctor      # auth mode, Node, the sandbox, the memory model, push, access token
-uv run crucible serve       # http://127.0.0.1:8000
+pixi install
+pixi run web-install && pixi run web-build
+pixi run crucible doctor      # auth mode, Node, the sandbox, the memory model, push, access token
+pixi run crucible serve       # http://127.0.0.1:8000
 ```
+
+Open http://127.0.0.1:8000. With an empty library the **setup guide** opens: it runs the same
+checks as `crucible doctor`, offers the starter textbooks (or an upload of your own), takes your
+interests for transfer missions, sets a plan, and ends on Today. It can be skipped, and run
+again from System.
+
+### Starter textbooks
+
+Five openly licensed textbooks come with part of their build in [`starters/`](starters/README.md):
+the knowledge graph of the opening chapters and verified study material for the first one or two.
+Importing one makes no model call, so the first session can start at once; everything beyond
+what is bundled is written on your machine, as for any other book.
+
+```bash
+pixi run crucible starter list              # what there is, each licence, what is already built
+pixi run crucible starter import micro      # or --all; also a button in the setup guide and the Library
+```
+
+The repository holds the builds, not the books: import fetches each book's file from its
+publisher and checks it against the catalogue. If that fails the built material is imported
+anyway (without page images), and importing again retries. Four of the five are OpenStax books
+under CC BY-NC-SA 4.0, so their bundles are non-commercial and share-alike too; licences and
+credits are in [`starters/README.md`](starters/README.md).
 
 ### Claude access: one switch
 
@@ -83,14 +106,14 @@ signed in as yourself. Do not distribute a build that logs in with a subscriptio
 ## Using it
 
 ```bash
-uv run crucible add ~/books/micro.pdf           # PDF or EPUB; lists the chapters it found
-uv run crucible build graph 1                   # the whole book's knowledge graph (Stage 1)
-uv run crucible build diagnostic 1              # placement items, then take the diagnostic in the UI
-uv run crucible build chapter 1 2               # Stage 0 material for chapter 2 (optional: prepare does this as you go)
-uv run crucible prepare 1                       # write what the next sessions need, now
-uv run crucible today 1                         # what is due and what comes next
-uv run crucible resume 3                        # continue a paused or failed job
-uv run crucible usage                           # model usage by role
+pixi run crucible add ~/books/micro.pdf           # PDF or EPUB; lists the chapters it found
+pixi run crucible build graph 1                   # the whole book's knowledge graph (Stage 1)
+pixi run crucible build diagnostic 1              # placement items, then take the diagnostic in the UI
+pixi run crucible build chapter 1 2               # Stage 0 material for chapter 2 (optional: prepare does this as you go)
+pixi run crucible prepare 1                       # write what the next sessions need, now
+pixi run crucible today 1                         # what is due and what comes next
+pixi run crucible resume 3                        # continue a paused or failed job
+pixi run crucible usage                           # model usage by role
 ```
 
 ### Every day
@@ -123,7 +146,7 @@ token = "something long and random"
 ```
 
 ```bash
-uv run crucible serve                       # stays on 127.0.0.1
+pixi run crucible serve                       # stays on 127.0.0.1
 tailscale serve --bg 8000                   # https://<machine>.<tailnet>.ts.net, tailnet only
 ```
 
@@ -212,7 +235,9 @@ src/crucible/
   experiment.py     the self-experiment proper
   push.py           Web Push pings
   api/              FastAPI routes (contract: docs/api.md)
+  starter.py        starter textbooks: export a built book as a bundle, import one
   jobs.py, cli.py   resumable jobs, command line
+starters/           catalog.json and one bundle per starter textbook (see starters/README.md)
 web/                React + Vite + TypeScript UI, installable (see web/README.md)
 tests/              offline test suite: a generated fixture book and a scripted model
 ```
@@ -220,17 +245,19 @@ tests/              offline test suite: a generated fixture book and a scripted 
 ## Tests
 
 ```bash
-uv run pytest                       # no model calls; about 20 minutes on 4 cores
-uv run pytest tests/test_learner.py # the learner model, scheduler and Director alone: seconds
-(cd web && npm run e2e)             # UI smoke tests against in-memory fixtures
-BASE=http://127.0.0.1:8000 CHAPTER=<id> node web/e2e/real.cjs   # UI against a running server
+pixi run pytest                       # no model calls; about 20 minutes on 4 cores
+pixi run pytest tests/test_learner.py # the learner model, scheduler and Director alone: seconds
+pixi run e2e                          # UI smoke tests against in-memory fixtures
+BASE=http://127.0.0.1:8000 CHAPTER=<id> pixi run node web/e2e/real.cjs   # UI against a running server
 ```
 
 ## Data and privacy
 
 Books, the database and all generated material live in `~/.local/share/crucible/` (override with
 `CRUCIBLE_HOME`). Nothing is written into this repository; do not commit a book or a database to
-a public one. Page content is sent to Claude for transcription and generation; in subscription
+a public one. The one exception is deliberate: `starters/` holds builds of openly licensed books,
+written by `crucible starter export`, which leaves out everything about a learner (attempts,
+mastery, plans, profile, and missions, which are written from one person's interests). Page content is sent to Claude for transcription and generation; in subscription
 mode that traffic falls under your consumer plan's data settings, in API-key mode under the
 commercial terms. A chat export is never sent unredacted and never stored raw. Push messages
 carry a kind and a count, nothing else, and pass through your browser vendor's push service.

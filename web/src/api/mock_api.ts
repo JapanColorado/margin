@@ -1,14 +1,16 @@
 // The whole in-memory API (VITE_MOCK=1): Stages 0-1 from mock.ts, Stage 2 from mock_learn.ts,
 // Stage 3 from mock_stage3.ts, Stage 4 and the experiment from mock_stage4.ts, the offline
-// bundle and its sync from mock_offline.ts.
+// bundle and its sync from mock_offline.ts, the starter textbooks and the first-run guide from
+// mock_starters.ts.
 import { Api, ApiError } from "./types";
 import { mockCore } from "./mock";
 import { mockLearn, withSessionBookkeeping } from "./mock_learn";
 import { mockStage3 } from "./mock_stage3";
 import { mockStage4, tokenHeld, tokenRequired } from "./mock_stage4";
 import { mockOffline } from "./mock_offline";
+import { mockStarters } from "./mock_starters";
 
-const online = { ...mockCore, ...mockLearn, ...mockStage3, ...mockStage4, ...withSessionBookkeeping({ ...mockCore, ...mockStage3 }) };
+const online = { ...mockCore, ...mockLearn, ...mockStage3, ...mockStage4, ...mockStarters, ...withSessionBookkeeping({ ...mockCore, ...mockStage3 }) };
 const assembled: Api = { ...online, ...mockOffline(online as unknown as Api) };
 
 // The fixtures signal an error by throwing on the spot. The HTTP client never does that: it

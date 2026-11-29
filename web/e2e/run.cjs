@@ -60,6 +60,9 @@ function waitFor(url, tries = 60) {
       ["pwa.cjs", "dark", "desktop"],
       ["offline.cjs", "light", "phone"],
       ["offline.cjs", "dark", "desktop"],
+      // The setup guide and the starter textbooks.
+      ["welcome.cjs", "light", "phone"],
+      ["welcome.cjs", "dark", "desktop"],
     ];
     // `npm run e2e -- session` runs only the scripts whose name contains "session".
     const only = process.argv[2];

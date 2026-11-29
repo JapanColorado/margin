@@ -139,6 +139,64 @@ export interface Book {
   diagnostic_bank: { status: BuildStatus; n_items: number; n_nodes_covered: number };
 }
 
+// ---- starter textbooks and the first-run guide ----
+
+export interface StarterLicense {
+  name: string; // e.g. "CC BY-NC-SA 4.0"
+  url: string | null;
+  note: string | null;
+}
+
+/** What comes prebuilt with a starter. */
+export interface StarterBuilt {
+  n_chapters: number; // chapters in the book
+  n_chapters_mapped: number; // chapters whose concepts are in the knowledge graph
+  n_concepts: number;
+  n_items: number; // verified questions included
+  ready_chapters: { number: number | null; title: string }[]; // chapters with study material ready
+  has_diagnostic: boolean; // a placement diagnostic bank is included
+}
+
+export interface Starter {
+  slug: string;
+  title: string;
+  author: string;
+  subject: string;
+  blurb: string; // one or two sentences
+  license: StarterLicense;
+  attribution: string; // the credit line the licence requires
+  homepage: string | null; // the publisher's page for the book
+  n_pages: number;
+  download_mb: number; // size of the source PDF fetched on import
+  built: StarterBuilt;
+  book_id: number | null; // set when already in the library
+  file_missing: boolean; // in the library, but its PDF could not be fetched (page images unavailable)
+}
+
+export interface StarterImport {
+  book: Book;
+  file: "downloaded" | "present" | "missing";
+  note: string | null;
+}
+
+export type OnboardingStep = "setup" | "book" | "you" | "plan" | "start";
+
+export interface Onboarding {
+  show: boolean; // send a first-time visitor to the guide
+  started_at: string | null;
+  completed_at: string | null;
+  step: string | null; // where the guide was left (an OnboardingStep)
+  book_id: number | null; // the book chosen in the guide
+  n_books: number;
+}
+
+export interface OnboardingBody {
+  step?: string;
+  book_id?: number | null;
+  completed?: boolean;
+  restart?: boolean;
+}
+
 /** "profile" jobs have book_id 0. */
 export type JobKind = "chapter" | "graph" | "diagnostic_bank" | "structure" | "prepare" | "profile" | "cumulative_exam" | "capstone";
 
@@ -1298,6 +1356,13 @@ export interface Api {
   deleteExperiment(id: number): Promise<{ ok: true }>;
   registerExperiment(id: number): Promise<Experiment>;
   experimentById(id: number): Promise<Experiment>;
+
+  // Starter textbooks and the first-run guide
+  starters(): Promise<Starter[]>;
+  /** Synchronous (it downloads the PDF) and idempotent; a failed download still imports the book. */
+  importStarter(slug: string): Promise<StarterImport>;
+  onboarding(): Promise<Onboarding>;
+  setOnboarding(body: OnboardingBody): Promise<Onboarding>;
 }
 
 export class ApiError extends Error {

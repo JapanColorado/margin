@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from .. import __version__
 from ..db import get_db
 from ..jobs import JobRunner
-from . import books, graph, learn, stage3, stage4, study, tests
+from . import books, graph, learn, onboarding, stage3, stage4, study, tests
 
 
 def web_dist() -> Path | None:
@@ -43,7 +43,7 @@ async def lifespan(app: FastAPI):
 
 def create_app() -> FastAPI:
     app = FastAPI(title="Crucible", version=__version__, lifespan=lifespan)
-    for r in (books.router, study.router, tests.router, graph.router, learn.router, stage3.router, stage4.router):
+    for r in (books.router, study.router, tests.router, graph.router, learn.router, stage3.router, stage4.router, onboarding.router):
         app.include_router(r)
 
     @app.middleware("http")

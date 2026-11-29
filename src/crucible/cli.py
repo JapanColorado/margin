@@ -11,6 +11,8 @@
     crucible today 1                     what is due and what comes next
     crucible resume 3                    continue a paused / failed job
     crucible usage                       model usage by role
+    crucible starter list                openly licensed textbooks whose builds ship with the repository
+    crucible starter import <slug>       put one in the library (fetches the book's file from its publisher)
     crucible serve                       web UI + API on http://127.0.0.1:8000
 """
 
@@ -25,6 +27,8 @@ import typer
 app = typer.Typer(add_completion=False, no_args_is_help=True, help="Crucible: turn a textbook into verified practice.")
 build_app = typer.Typer(no_args_is_help=True, help="Run a build in the foreground.")
 app.add_typer(build_app, name="build")
+starter_app = typer.Typer(no_args_is_help=True, help="Starter textbooks: openly licensed books whose builds ship with the repository.")
+app.add_typer(starter_app, name="starter")
 
 
 def _setup() -> None:
@@ -137,7 +141,7 @@ def books() -> None:
     db = get_db()
     rows = db.all("SELECT id FROM books ORDER BY id")
     if not rows:
-        typer.echo("No books yet. Add one with: crucible add path/to/book.pdf")
+        typer.echo("No books yet. Add one with `crucible add path/to/book.pdf`, or import a starter: `crucible starter list`.")
     for r in rows:
         _print_book(db, r["id"])
 
@@ -178,6 +182,68 @@ def build_diagnostic(book_id: int) -> None:
     from .jobs import create_job
 
     _run_job(create_job(get_db(), "diagnostic_bank", book_id))
+
+
+@starter_app.command("list")
+def starter_list() -> None:
+    """The starter textbooks, their licences, and what is already built for each."""
+    from . import starter
+
+    rows = starter.list_starters()
+    if not rows:
+        typer.echo(f"No starters found in {starter.starters_dir()}.")
+    for r in rows:
+        b = r["built"]
+        ready = ", ".join(str(c["number"]) if c["number"] is not None else c["title"] for c in b["ready_chapters"]) or "none"
+        where = f"book {r['book_id']}" + (" (file missing)" if r["file_missing"] else "") if r["book_id"] else "not imported"
+        typer.echo(f"{r['slug']:<10} {r['title']} by {r['author']}  [{where}]")
+        typer.echo(f"{'':<10} {r['subject']}; {r['license']['name']}; {r['n_pages']} pages, {r['download_mb']:.0f} MB to fetch")
+        typer.echo(f"{'':<10} built: {b['n_chapters_mapped']} chapter(s) mapped, {b['n_concepts']} concepts, {b['n_items']} verified items; ready to study: chapter(s) {ready}")
+
+
+@starter_app.command("import")
+def starter_import(
+    slugs: list[str] = typer.Argument(None, help="Starters to import (see `crucible starter list`)."),
+    all_: bool = typer.Option(False, "--all", help="Import every starter."),
+    no_download: bool = typer.Option(False, "--no-download", help="Import what was built without fetching the book's file."),
+) -> None:
+    """Put starter textbooks in the library. Nothing is sent to a model."""
+    from . import starter
+    from .db import get_db
+
+    db = get_db()
+    wanted = [e["slug"] for e in starter.load_catalog()] if all_ else list(slugs or [])
+    if not wanted:
+        raise typer.BadParameter("name a starter, or pass --all; see `crucible starter list`")
+    for slug in wanted:
+        try:
+            out = starter.import_starter(slug, db, download=not no_download)
+        except starter.StarterError as e:
+            typer.echo(str(e))
+            raise typer.Exit(1) from None
+        typer.echo(("imported" if out["created"] else "already in the library") + f": {slug} (file {out['file']})")
+        if out["note"]:
+            typer.echo(f"note: {out['note']}")
+        _print_book(db, out["book_id"])
+
+
+@starter_app.command("export")
+def starter_export(book_id: int, slug: str) -> None:
+    """For maintainers: write a built book into starters/ as a bundle, and update the
+    catalogue's measured fields. Learner history and personalised material are left out."""
+    from . import starter
+
+    try:
+        entry = starter.write_starter(book_id, slug)
+    except starter.StarterError as e:
+        typer.echo(str(e))
+        raise typer.Exit(1) from None
+    b = entry["built"]
+    size = (starter.starters_dir() / entry["bundle"]).stat().st_size
+    typer.echo(f"wrote {starter.starters_dir() / entry['bundle']} ({size / 1e6:.2f} MB): {b['n_chapters_mapped']} chapter(s) mapped, {b['n_concepts']} concepts, {b['n_items']} items")
+    missing = [k for k in ("subject", "blurb", "attribution") if not entry.get(k)] + ([] if entry["license"].get("name") else ["license"]) + ([] if entry["source"].get("url") else ["source.url"])
+    if missing:
+        typer.echo(f"fill in by hand in catalog.json: {', '.join(missing)}")
 
 
 @app.command()

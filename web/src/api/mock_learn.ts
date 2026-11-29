@@ -433,7 +433,7 @@ function planView(bookId: number): Plan {
 // ---------- material: what is ready to be learned ----------
 
 /** Book 2 has nothing written yet; a prepare job changes that. */
-const prepared = new Set<number>([1]);
+export const prepared = new Set<number>([1]);
 const stockNeeds: Record<number, { review: number; study: number }> = { 1: { review: 4, study: 2 }, 2: { review: 0, study: 3 } };
 const activePrepare = (bookId: number) => jobs.find((j) => j.book_id === bookId && j.kind === "prepare" && (j.status === "queued" || j.status === "running" || j.status === "paused"));
 

@@ -1,5 +1,5 @@
 // Shared plumbing for the smoke tests from Stage 2 on (session.cjs, stage23.cjs, scene.cjs,
-// oral.cjs, capstone.cjs, experiment.cjs, pwa.cjs, offline.cjs): one browser page
+// oral.cjs, capstone.cjs, experiment.cjs, pwa.cjs, offline.cjs, welcome.cjs): one browser page
 // in the chosen viewport and colour scheme, console/page errors collected, screenshots named
 // after the viewport and scheme, and layout checks made at every screenshot.
 //

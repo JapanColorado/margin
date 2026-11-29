@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect } from "react";
-import { Link, NavLink, Route, Routes, useLocation } from "react-router-dom";
-import { MOCK } from "./api";
+import { Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { api, MOCK } from "./api";
 import { Badge, Spinner } from "./components/controls";
 import { TokenGate } from "./components/TokenGate";
 import { loadSettings } from "./lib/settings";
@@ -20,6 +20,7 @@ import { StudyPage } from "./pages/Study";
 import { SystemPage } from "./pages/System";
 import { TestsPage, TestTakePage } from "./pages/Tests";
 import { BookRedirect, TodayPage } from "./pages/Today";
+import { WelcomePage } from "./pages/Welcome";
 
 // The knowledge map pulls in cytoscape + dagre; load it only when the map is opened.
 const GraphPage = lazy(() => import("./pages/GraphPage").then((m) => ({ default: m.GraphPage })));
@@ -38,6 +39,23 @@ export function App() {
   // shown. A server without settings is fine: the taps then carry their names only.
   useEffect(() => {
     loadSettings().catch(() => undefined);
+  }, []);
+  // A first visit goes to the setup guide, but only from the Library's own address: a deep link
+  // is never taken away, and without a connection or an answer the Library simply stays.
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (window.location.pathname !== "/" || navigator.onLine === false) return;
+    let live = true;
+    api.onboarding().then(
+      (o) => {
+        if (live && o.show && window.location.pathname === "/") navigate("/welcome", { replace: true });
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
     <div className="shell">
@@ -101,6 +119,7 @@ export function App() {
           <Route path="/books/:id/diagnostic" element={<DiagnosticPage />} />
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="/system" element={<SystemPage />} />
+          <Route path="/welcome" element={<WelcomePage />} />
           <Route
             path="*"
             element={

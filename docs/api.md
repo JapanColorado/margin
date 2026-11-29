@@ -123,8 +123,51 @@ interface Job {
 | GET | `/api/jobs/{id}` | | `Job` |
 | POST | `/api/jobs/{id}/cancel` | | `Job` |
 | POST | `/api/jobs/{id}/resume` | | `Job` — for paused, failed or cancelled jobs; finished work is kept |
-| GET | `/api/books/{id}/pages/{n}/image` | | `image/png` render of PDF page `n` (404 for EPUB) |
+| GET | `/api/books/{id}/pages/{n}/image` | | `image/png` render of PDF page `n` (404 for EPUB, and for a book whose file is not in the library) |
 | GET | `/api/chunks/{id}` | | `{id, text_md, page_start, page_end, section}` |
+
+## Starter textbooks and the setup guide
+
+A starter is an openly licensed textbook whose build ships with the repository (`starters/`):
+transcribed pages, the knowledge graph, verified items, sealed chapter tests. Importing one
+makes no model call.
+
+```ts
+interface StarterLicense { name: string; url: string | null; note: string | null }
+interface StarterBuilt {
+  n_chapters: number;
+  n_chapters_mapped: number;                   // chapters whose concepts are in the graph
+  n_concepts: number;
+  n_items: number;                             // verified questions in the bundle
+  ready_chapters: { number: number | null; title: string }[];   // study material ready
+  has_diagnostic: boolean;
+}
+interface Starter {
+  slug: string; title: string; author: string; subject: string; blurb: string;
+  license: StarterLicense;
+  attribution: string;                         // the credit line the licence asks for; clients show it
+  homepage: string | null;
+  n_pages: number;
+  download_mb: number;                         // the book's file, fetched from its publisher on import
+  built: StarterBuilt;
+  book_id: number | null;                      // set when it is in the library
+  file_missing: boolean;                       // in the library, but its file could not be fetched
+}
+interface Onboarding {
+  show: boolean;                               // send a first-time visitor to the setup guide
+  started_at: string | null; completed_at: string | null;
+  step: "setup" | "book" | "you" | "plan" | "start" | null;   // where the guide was left
+  book_id: number | null;                      // the book chosen in the guide
+  n_books: number;
+}
+```
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/starters` | | `Starter[]` |
+| POST | `/api/starters/{slug}/import` | | `{book: Book, file: "downloaded"\|"present"\|"missing", note: string \| null}` — synchronous; fetching the file can take a minute. Repeatable: a starter already in the library is returned as it is, and a missing file is fetched again. A failed download does not fail the import: `file` is `"missing"`, `note` says why, page images answer 404, and everything already built works. A file whose checksum differs from the catalogue's is linked only when its pages match the bundle's (a re-issue; `note` says so). 404 for an unknown slug |
+| GET | `/api/onboarding` | | `Onboarding` — `show` is true while the guide is not completed and either the library is empty or the guide was begun. A library that has books and never saw the guide gets `show: false` |
+| PUT | `/api/onboarding` | `{step?, book_id?, completed?: boolean, restart?: boolean}` | `Onboarding` — `completed: true` ends the guide (also "skip"); `restart: true` opens it again at `setup`. 400 for an unknown step, 404 for an unknown book |
 
 ## Stage 0 — study (Predict → Collide → Explain → practise)
 

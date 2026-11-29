@@ -1,14 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, Book, BuildRequest, ChapterSummary, Job } from "../api";
+import { BookUpload } from "../components/BookUpload";
 import { Badge, ErrorNote, Modal, Spinner } from "../components/controls";
 import { BuildBadge, isActive, JobCard } from "../components/JobCard";
+import { StarterShelf } from "../components/StarterShelf";
 import { errText, fmtDuration } from "../lib/format";
 import { useAsync, useInterval } from "../lib/hooks";
 
 export function LibraryPage() {
   const books = useAsync(() => api.books(), []);
   const jobs = useAsync(() => api.jobs(), []);
+  const starters = useAsync(() => api.starters(), []);
+  // Starters imported on this visit stay on the shelf, so their card can say how it went.
+  const [imported, setImported] = useState<string[]>([]);
   const active = (jobs.data ?? []).filter(isActive);
   const anyActive = active.length > 0;
 
@@ -27,6 +32,24 @@ export function LibraryPage() {
     books.reload();
     jobs.reload();
   };
+  const empty = !!books.data && books.data.length === 0;
+  // An empty library shows the shelf first. It stays there after a starter is imported from it,
+  // so the card can say how the import went.
+  const [wasEmpty, setWasEmpty] = useState(false);
+  useEffect(() => {
+    if (empty) setWasEmpty(true);
+  }, [empty]);
+  const prominent = empty || (wasEmpty && imported.length > 0);
+  // With books in the library, the shelf lists what is not in it yet (and any whose PDF is missing).
+  const shelf = (starters.data ?? []).filter((s) => s.book_id === null || s.file_missing || imported.includes(s.slug));
+  const notYet = shelf.filter((s) => s.book_id === null).length;
+  const shelfProps = {
+    onImported: (_r: unknown, s: { slug: string }) => {
+      setImported((x) => (x.includes(s.slug) ? x : [...x, s.slug]));
+      books.reload();
+      starters.reload();
+    },
+  };
   const titleOf = (id: number) => books.data?.find((b) => b.id === id)?.title;
   const recentFailed = (jobs.data ?? []).filter((j) => j.status === "error").slice(0, 2);
 
@@ -39,7 +62,15 @@ export function LibraryPage() {
         </div>
       </div>
 
-      <Upload onUploaded={refresh} />
+      {prominent && (
+        <section className="section starter-section" aria-labelledby="starters-head">
+          <h2 id="starters-head">Start with a starter textbook</h2>
+          <p className="muted">Open textbooks whose knowledge map and study material are already written and verified, so you can begin studying straight away. Or add a textbook of your own below.</p>
+          {starters.loading && !starters.data ? <Spinner /> : starters.error ? <ErrorNote error={starters.error} onRetry={starters.reload} /> : <StarterShelf starters={starters.data ?? []} {...shelfProps} />}
+        </section>
+      )}
+
+      <BookUpload onUploaded={refresh} primary={!prominent} title={prominent ? "Or add a textbook of your own" : undefined} />
 
       {(anyActive || recentFailed.length > 0) && (
         <section className="section" style={{ marginTop: 20 }}>
@@ -58,75 +89,21 @@ export function LibraryPage() {
           <Spinner />
         ) : books.error ? (
           <ErrorNote error={books.error} onRetry={books.reload} />
-        ) : books.data && books.data.length === 0 ? (
-          <div className="empty">No books yet. Upload a PDF or EPUB to begin.</div>
-        ) : (
+        ) : empty ? null : (
           books.data?.map((b) => <BookCard key={b.id} book={b} jobs={jobs.data ?? []} onChanged={refresh} />)
         )}
       </section>
+
+      {!prominent && books.data && shelf.length > 0 && (
+        <details className="card more-card starter-more" data-testid="starter-more">
+          <summary>
+            Starter textbooks{notYet > 0 && <span className="muted"> · {notYet} not in your library yet</span>}
+          </summary>
+          <p className="muted small">Open textbooks whose knowledge map and study material are already written and verified, so they can be studied straight away.</p>
+          <StarterShelf starters={shelf} {...shelfProps} />
+        </details>
+      )}
     </>
-  );
-}
-
-function Upload({ onUploaded }: { onUploaded: () => void }) {
-  const input = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
-  const [over, setOver] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [note, setNote] = useState<string | null>(null);
-
-  const upload = async (file: File | undefined) => {
-    if (!file) return;
-    if (!/\.(pdf|epub)$/i.test(file.name)) {
-      setError("Only PDF and EPUB files are supported.");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    setNote(null);
-    try {
-      const res = await api.uploadBook(file);
-      setNote(
-        res.job_id !== null
-          ? `Added “${res.book.title}”. It has no usable table of contents, so chapters are being detected with a model call.`
-          : `Added “${res.book.title}” with ${res.book.chapters.length} chapters.`,
-      );
-      onUploaded();
-    } catch (e) {
-      setError(errText(e));
-    } finally {
-      setBusy(false);
-      if (input.current) input.current.value = "";
-    }
-  };
-
-  return (
-    <div
-      className={`dropzone${over ? " is-over" : ""}`}
-      onDragOver={(e) => {
-        e.preventDefault();
-        setOver(true);
-      }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        setOver(false);
-        void upload(e.dataTransfer.files[0]);
-      }}
-    >
-      <div>
-        <b>Add a textbook</b>
-        <div className="muted small">Drop a PDF or EPUB here. It stays on this machine.</div>
-        {note && <div className="small" style={{ marginTop: 6 }}>{note}</div>}
-        {error && <div className="field-error">{error}</div>}
-      </div>
-      <div>
-        <input ref={input} type="file" accept=".pdf,.epub,application/pdf,application/epub+zip" hidden onChange={(e) => void upload(e.target.files?.[0])} />
-        <button className="btn btn-primary" disabled={busy} onClick={() => input.current?.click()}>
-          {busy ? "Uploading…" : "Choose file"}
-        </button>
-      </div>
-    </div>
   );
 }
 

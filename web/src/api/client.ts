@@ -172,4 +172,9 @@ export const httpApi: Api = {
   deleteExperiment: (id) => del(`/api/experiments/${id}`),
   registerExperiment: (id) => post(`/api/experiments/${id}/register`),
   experimentById: (id) => get(`/api/experiments/${id}`),
+
+  starters: () => get("/api/starters"),
+  importStarter: (slug) => post(`/api/starters/${encodeURIComponent(slug)}/import`, {}),
+  onboarding: () => get("/api/onboarding"),
+  setOnboarding: (body) => put("/api/onboarding", body),
 };

@@ -89,6 +89,9 @@ async def delete_book(book_id: int, request: Request) -> dict:
     d.run("DELETE FROM books WHERE id = ?", [book_id])
     d.run("DELETE FROM jobs WHERE book_id = ?", [book_id])
     d.run("DELETE FROM kv WHERE key = ?", [f"reconciled:{book_id}"])
+    for r in d.all("SELECT key, value FROM kv WHERE key LIKE 'starter:%'"):
+        if r["value"] == str(book_id):
+            d.run("DELETE FROM kv WHERE key = ?", [r["key"]])
     try:
         os.unlink(b["source_path"])
     except OSError:
@@ -185,6 +188,8 @@ def page_image(book_id: int, page_no: int) -> Response:
     b = need(d.one("SELECT * FROM books WHERE id = ?", [book_id]), "book")
     if b["format"] != "pdf":
         raise HTTPException(404, "page images exist only for PDFs")
+    if not Path(b["source_path"]).exists():
+        raise HTTPException(404, "this book's file is not in the library (re-import the starter, or `crucible add` the file)")
     try:
         png = pdf_mod.render_page_png(b["source_path"], page_no)
     except IndexError:

@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { Badge, ErrorNote, Spinner, Stat } from "../components/controls";
 import { isActive, JobCard } from "../components/JobCard";
@@ -22,6 +24,20 @@ export function SystemPage() {
   );
   const titleOf = (id: number) => books.data?.find((b) => b.id === id)?.title;
   const h = health.data;
+  const navigate = useNavigate();
+  const [guideBusy, setGuideBusy] = useState(false);
+  const [guideError, setGuideError] = useState<unknown>(null);
+  const runGuide = async () => {
+    setGuideBusy(true);
+    setGuideError(null);
+    try {
+      await api.setOnboarding({ restart: true });
+      navigate("/welcome");
+    } catch (e) {
+      setGuideError(e);
+      setGuideBusy(false);
+    }
+  };
   const u = usage.data;
 
   return (
@@ -78,6 +94,23 @@ export function SystemPage() {
             </ul>
           </div>
         )}
+      </section>
+
+      <section className="section" data-testid="guide-again">
+        <div className="card">
+          <div className="row row-between">
+            <div>
+              <h2 style={{ margin: 0 }}>Setup guide</h2>
+              <p className="muted small" style={{ margin: "2px 0 0" }}>
+                The steps of a first visit: these checks, a book, a little about you, and a plan.
+              </p>
+            </div>
+            <button className="btn" disabled={guideBusy} onClick={() => void runGuide()}>
+              Run the setup guide again
+            </button>
+          </div>
+          {guideError !== null && <ErrorNote error={guideError} />}
+        </div>
       </section>
 
       <section className="section" id="settings">

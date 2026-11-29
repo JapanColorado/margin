@@ -26,15 +26,15 @@ bundled, so the UI works offline.
 
 | Path | What |
 |---|---|
-| `src/api/` | `types.ts` (the contract), `client.ts` (HTTP), `index.ts` (the `api` object every screen calls: it forwards to the HTTP client, the mock, or an offline session's stand-in, and retries after the access-token prompt), `auth.ts` (that prompt's state), and the in-memory mock (`VITE_MOCK=1` only): `mock.ts` (Stages 0-1, plus the items, learner model, stand-in grader and jobs every stage shares), `mock_learn.ts` (Stage 2), `mock_stage3.ts` (Stage 3), `mock_stage4.ts` (capstones, cumulative exam, grading record, token, push, the experiment), `mock_offline.ts` (bundle and sync), `mock_api.ts` (assembles them) |
+| `src/api/` | `types.ts` (the contract), `client.ts` (HTTP), `index.ts` (the `api` object every screen calls: it forwards to the HTTP client, the mock, or an offline session's stand-in, and retries after the access-token prompt), `auth.ts` (that prompt's state), and the in-memory mock (`VITE_MOCK=1` only): `mock.ts` (Stages 0-1, plus the items, learner model, stand-in grader and jobs every stage shares), `mock_learn.ts` (Stage 2), `mock_stage3.ts` (Stage 3), `mock_stage4.ts` (capstones, cumulative exam, grading record, token, push, the experiment), `mock_offline.ts` (bundle and sync), `mock_starters.ts` (starter textbooks and the setup guide), `mock_api.ts` (assembles them) |
 | `src/sim/` | Simulation sandbox: `sandbox.ts` (iframe + worker plumbing), `runner_src.js` (trial batching and pacing; model sweeps; scenes, and withholding a scene's answer) |
-| `src/components/` | `SimView` (random trials: convergence chart, tally/histogram), `CurveView` (deterministic models: response curve), `SceneView` (drawn scenes), `chart.ts` (shared canvas helpers), `plots.tsx` (the Progress charts), `GraphCanvas` (cytoscape), `Markdown`, form controls (`controls.tsx`), `concept.tsx` (the Predict → Collide → Explain → Learn flow, shared by the chapter study page and the daily session), `answer.tsx` (answering one item; rubric marks, spot-check, the note on what an answer did to the learner model), `transcript.tsx` (where a free-text answer comes from: typed, or spoken and transcribed by the browser), `Capstone`, `CumulativeExam`, `PushSetting`, `TokenGate`, `summary.tsx`, `SettingsCard`, `JobCard` |
+| `src/components/` | `SimView` (random trials: convergence chart, tally/histogram), `CurveView` (deterministic models: response curve), `SceneView` (drawn scenes), `chart.ts` (shared canvas helpers), `plots.tsx` (the Progress charts), `GraphCanvas` (cytoscape), `Markdown`, form controls (`controls.tsx`), `concept.tsx` (the Predict → Collide → Explain → Learn flow, shared by the chapter study page and the daily session), `answer.tsx` (answering one item; rubric marks, spot-check, the note on what an answer did to the learner model), `transcript.tsx` (where a free-text answer comes from: typed, or spoken and transcribed by the browser), `Capstone`, `CumulativeExam`, `PushSetting`, `TokenGate`, `summary.tsx`, `SettingsCard`, `JobCard`, `StarterShelf` (a card per starter textbook: licence and credit line, what is prebuilt, import and retry; the Library and the setup guide), `BookUpload` (the Library's drop zone, also in the guide), `ProfileAbout` (interests, projects, background: Profile and the guide), `PlanForm` (goal, minutes, days, exam date and the forecast: the Plan page and the guide) |
 | `src/session/` | The blocks of a daily session: `blocks.tsx` (recall/practice, concept, self-explanation, oral), `Apprentice.tsx`, `Mission.tsx`, `common.tsx` |
 | `src/offline/` | Offline sessions: `idb.ts` (a promise wrapper over IndexedDB), `store.ts` (what the device keeps), `api.ts` (an `Api` built from the bundle, with local grading and the event log), `OfflinePanel.tsx` (the Today page's side: download, stored, start, sync) |
 | `src/pwa/` | `register.ts` (registers `public/sw.js`, production builds only) |
 | `src/lib/` | `sim.ts` (which contract a scenario uses, which parameter to sweep, the one-sentence description of a curve), `grading.ts` (the server's number parser and grading rules, for offline grading), `settings.ts` (settings fetched once and shared), `online.ts`, `mode.ts` (is this an offline session), `book.ts` (the last-used book), `format.ts`, `hooks.ts`, `params.ts` |
 | `src/pages/` | One file per route |
-| `src/styles.css`, `src/styles/` | The base stylesheet, and one file per group of screens (`learn.css` shared idioms, `session.css`, `today.css`, `progress.css`, `profile.css`, `capstone.css`, `experiment.css`, `offline.css`), each imported by the pages that use it |
+| `src/styles.css`, `src/styles/` | The base stylesheet, and one file per group of screens (`learn.css` shared idioms, `session.css`, `today.css`, `progress.css`, `profile.css`, `capstone.css`, `experiment.css`, `offline.css`, `welcome.css` (the setup guide and the starter shelf)), each imported by the pages that use it |
 | `public/` | Served as it is from the site root: `manifest.webmanifest`, `sw.js` (the service worker, plain JS), `icons/` |
 | `scripts/` | `make-icons.cjs` (draws the icons with Playwright) |
 | `e2e/` | Playwright smoke tests against the mock build (see "Smoke tests"); `lib.cjs` is their shared plumbing and layout checks; `real.cjs` runs against a live server |
@@ -43,7 +43,8 @@ bundled, so the UI works offline.
 
 | Route | Screen |
 |---|---|
-| `/` | Library: upload, chapter table, builds and live job progress; each book links to its Today and Progress |
+| `/` | Library: upload, chapter table, builds and live job progress; each book links to its Today and Progress. Starter textbooks: first when the library is empty, otherwise a folded section under the books listing those not imported yet. A first visit is sent to `/welcome` (see below) |
+| `/welcome` | The setup guide: Setup (what Crucible is, the health checks, with the fix for a missing Claude sign-in or Node) → Book (a starter, an upload, or a book already in the library) → You (interests, projects, background; optional) → Plan (minutes, days, goal: the chapters that are ready by default; the forecast once saved) → Start (summary, Open Today, the diagnostic and the map). The server remembers the step and the book; "Skip setup" and finishing end it |
 | `/today`, `/progress` | Redirect to the last-used book (kept in `localStorage`), or the only book; otherwise a short list to pick from |
 | `/books/:id/today` | Today: what is due / learnable / learned / mastered, the plan's forecast, start or continue the daily session (the outline follows the minutes, light day and concept chosen), "Prepare now" when material has to be written, offline sessions (download, sync), "Write a cumulative exam", ways into the queues. Without a connection: what is stored on the device, and "Start the offline session" |
 | `/books/:id/offline` | A session run from the offline bundle: the same page and blocks as `/sessions/:dailyId`, talking to `offline/api.ts` |
@@ -60,7 +61,23 @@ bundled, so the UI works offline.
 | `/books/:id/experiment` | The self-experiment proper: protocol and pair builder, the draft (pairs, pre-registration with preview), registration behind a confirmation, then the frozen text, the builds, the units by pair with their tests, speed-ups by delay, the kill rule, exclusions |
 | `/books/:id/graph` | Knowledge map (Layers / By chapter; coloured by Mastery or by Memory weather; optional plan path) and link review |
 | `/books/:id/diagnostic` | Adaptive diagnostic |
-| `/system` | Health checks, auth mode, settings (time zone, micro-retrieval times, bedtime, push notifications for this device), usage, builds |
+| `/system` | Health checks, auth mode, "Run the setup guide again", settings (time zone, micro-retrieval times, bedtime, push notifications for this device), usage, builds |
+
+## The setup guide
+
+On load, `App.tsx` asks `api.onboarding()` once, and only when the address is `/` and the
+device is online. When `show` is true it replaces `/` with `/welcome`; a deep link is never
+redirected, and a failed request leaves the Library where it is. The guide sends
+`setOnboarding({step})` on every step (the first one marks it started) and `{book_id}` when a
+book is chosen, so a guide left half way resumes there. The plan and start steps need a book;
+without one the guide stays at the book step. "Skip setup" and every way out of the last step
+send `{completed: true}`. System's "Run the setup guide again" sends `{restart: true}` and opens
+`/welcome`. When a step changes, its heading takes the focus.
+
+Importing a starter (`api.importStarter`) is a single request that can take a minute, because the
+server downloads the PDF. A failed download still imports the book (`file: "missing"`): the card
+says that pages of the book cannot be shown and offers "Try the download again", which is the same
+request (it is idempotent).
 
 ## The daily session
 
@@ -206,6 +223,11 @@ State lives in memory and is lost on a full page load, so follow links rather th
 - `?sw=1` registers the service worker in the mock build (`?sw=0` removes it). With it, the
   browser's offline mode works as it does against a real server: the app starts from the
   cache and every API call fails.
+- The setup guide is finished in the mock, so nothing is redirected. `?mockwelcome=new` (kept
+  in localStorage) starts like a first visit: an empty library, a guide never run, and a health
+  check saying Claude is not signed in. `?mockwelcome=started` keeps the books and leaves the
+  guide at the book step; `?mockwelcome=0` goes back to the default. Three starter textbooks;
+  "Calculus Volume 1" fails its download the first time.
 - **A Large Synthetic Textbook** (book 2) is brand new: empty reports, and nothing to learn
   until "Prepare now" has run.
 - The stand-in grader marks a key point as met when the answer contains certain words. Three
@@ -237,6 +259,7 @@ console error fails a script. Screenshots go to `e2e/shots/`, named after the vi
 | `capstone.cjs` | model capstone fail → fix → pass, code kept over a reload; writing a capstone; memo with a 503, then graded; derivation history |
 | `experiment.cjs` | create (and a refused unit) → edit text and pairs → register behind the confirmation → the report while building, empty, partial and complete |
 | `pwa.cjs` | manifest and icons; the service worker registering and caching; starting offline; the token prompt; the push toggle, a test ping, and the worker's notifications |
+| `welcome.cjs` | the setup guide on a first visit (a deep link left alone, the checks with the sign-in fix, importing a starter, "About you" skipped, a plan for the ready chapters, the summary, Today); the Library's folded shelf with a failed download and its retry; resuming, Back and focus, "Skip setup"; an empty library's shelf; "Run the setup guide again" |
 | `offline.cjs` | download the bundle, go offline, a whole session (with a reload in the middle), sync with the real grades beside the provisional ones, a duplicate sync, the provisional second session with a scene |
 
 What the tests fake, because a headless browser cannot do the real thing: speech recognition

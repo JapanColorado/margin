@@ -1,0 +1,191 @@
+{
+  "starters": [
+    {
+      "slug": "odds",
+      "title": "Odds & Ends",
+      "author": "Jonathan Weisberg",
+      "subject": "Probability",
+      "blurb": "An introduction to probability and decision-making with a visual emphasis: trees, tables and diagrams before formulas. Written for a first university course in philosophy.",
+      "license": {
+        "name": "Open access (no formal licence)",
+        "url": "https://jonathanweisberg.org/vip/",
+        "note": "The author describes the book as open access and open source, \"so other instructors can modify it to their liking\", but publishes no licence text. Ask the author before redistributing this bundle beyond personal use."
+      },
+      "attribution": "Odds & Ends: Introducing Probability & Decision with a Visual Emphasis, by Jonathan Weisberg (jonathanweisberg.org/vip). Transcribed and adapted into study material by Crucible.",
+      "homepage": "https://jonathanweisberg.org/vip/",
+      "source": {
+        "url": "https://jonathanweisberg.org/vip/_main.pdf",
+        "sha256": "97764814b1f08ee290d87ed73fb7d30efccb22254e7c7ae4b0265d15a070680a",
+        "format": "pdf",
+        "bytes": 12124562
+      },
+      "bundle": "odds.json.gz",
+      "n_pages": 237,
+      "built": {
+        "n_chapters": 26,
+        "n_chapters_mapped": 24,
+        "n_concepts": 344,
+        "n_items": 502,
+        "ready_chapters": [
+          {
+            "number": 1,
+            "title": "The Monty Hall Problem"
+          },
+          {
+            "number": 6,
+            "title": "Conditional Probability"
+          },
+          {
+            "number": 8,
+            "title": "Bayes' Theorem"
+          }
+        ],
+        "has_diagnostic": true
+      }
+    },
+    {
+      "slug": "micro",
+      "title": "Principles of Microeconomics 3e",
+      "author": "David Shapiro, Daniel MacDonald and Steven A. Greenlaw",
+      "subject": "Economics",
+      "blurb": "A first course in microeconomics: scarcity and choice, demand and supply, elasticity, costs, market structures and market failures.",
+      "license": {
+        "name": "CC BY-NC-SA 4.0",
+        "url": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+        "note": "Non-commercial use only. The material Crucible built from this book is an adaptation and is shared under the same licence."
+      },
+      "attribution": "Principles of Microeconomics 3e, by David Shapiro, Daniel MacDonald and Steven A. Greenlaw. © 2022 Rice University (OpenStax), licensed CC BY-NC-SA 4.0. Access for free at openstax.org. Transcribed and adapted into study material by Crucible; changes were made.",
+      "homepage": "https://openstax.org/details/books/principles-microeconomics-3e",
+      "source": {
+        "url": "https://assets.openstax.org/oscms-prodcms/media/documents/principles-microeconomics-3e_-_WEB.pdf",
+        "sha256": "65a1856faa91d5fdef9c630928029c6e4e188a9580d9128fcbc9138c4f4a583f",
+        "format": "pdf",
+        "bytes": 29247593
+      },
+      "bundle": "micro.json.gz",
+      "n_pages": 595,
+      "built": {
+        "n_chapters": 28,
+        "n_chapters_mapped": 6,
+        "n_concepts": 102,
+        "n_items": 198,
+        "ready_chapters": [
+          {
+            "number": 1,
+            "title": "Welcome to Economics!"
+          },
+          {
+            "number": 2,
+            "title": "Choice in a World of Scarcity"
+          }
+        ],
+        "has_diagnostic": false
+      }
+    },
+    {
+      "slug": "stats",
+      "title": "Introductory Statistics 2e",
+      "author": "Barbara Illowsky and Susan Dean",
+      "subject": "Statistics",
+      "blurb": "A first course in statistics for students outside mathematics: sampling, describing data, probability, distributions, confidence intervals and hypothesis tests.",
+      "license": {
+        "name": "CC BY-NC-SA 4.0",
+        "url": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+        "note": "Non-commercial use only. The material Crucible built from this book is an adaptation and is shared under the same licence."
+      },
+      "attribution": "Introductory Statistics 2e, by Barbara Illowsky and Susan Dean. © 2023 Rice University (OpenStax), licensed CC BY-NC-SA 4.0. Access for free at openstax.org. Transcribed and adapted into study material by Crucible; changes were made.",
+      "homepage": "https://openstax.org/details/books/introductory-statistics-2e",
+      "source": {
+        "url": "https://assets.openstax.org/oscms-prodcms/media/documents/introductory-statistics-2e_-_WEB.pdf",
+        "sha256": "a79a953b75e570030c74ea6f700b8bd70f41dc8c01bf4e9618e6a0adba3a382a",
+        "format": "pdf",
+        "bytes": 23503369
+      },
+      "bundle": "stats.json.gz",
+      "n_pages": 847,
+      "built": {
+        "n_chapters": 24,
+        "n_chapters_mapped": 3,
+        "n_concepts": 59,
+        "n_items": 151,
+        "ready_chapters": [
+          {
+            "number": 1,
+            "title": "Sampling and Data"
+          }
+        ],
+        "has_diagnostic": false
+      }
+    },
+    {
+      "slug": "calc1",
+      "title": "Calculus Volume 1",
+      "author": "Gilbert Strang and Edwin \"Jed\" Herman",
+      "subject": "Mathematics",
+      "blurb": "Single-variable calculus: functions, limits, derivatives and their applications, and integration.",
+      "license": {
+        "name": "CC BY-NC-SA 4.0",
+        "url": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+        "note": "Non-commercial use only. The material Crucible built from this book is an adaptation and is shared under the same licence."
+      },
+      "attribution": "Calculus Volume 1, by Gilbert Strang and Edwin \"Jed\" Herman. © 2016 Rice University (OpenStax), licensed CC BY-NC-SA 4.0. Access for free at openstax.org. Transcribed and adapted into study material by Crucible; changes were made.",
+      "homepage": "https://openstax.org/details/books/calculus-volume-1",
+      "source": {
+        "url": "https://assets.openstax.org/oscms-prodcms/media/documents/calculus-volume-1_-_WEB.pdf",
+        "sha256": "7303513c1927b9b6d04d150502e769cc1821638a24c774e2f6bba82bf9875990",
+        "format": "pdf",
+        "bytes": 52104540
+      },
+      "bundle": "calc1.json.gz",
+      "n_pages": 769,
+      "built": {
+        "n_chapters": 13,
+        "n_chapters_mapped": 3,
+        "n_concepts": 59,
+        "n_items": 100,
+        "ready_chapters": [
+          {
+            "number": 1,
+            "title": "Functions and Graphs"
+          }
+        ],
+        "has_diagnostic": false
+      }
+    },
+    {
+      "slug": "physics1",
+      "title": "University Physics Volume 1",
+      "author": "William Moebs, Samuel J. Ling and Jeff Sanny",
+      "subject": "Physics",
+      "blurb": "Calculus-based mechanics: units and vectors, motion, Newton's laws, work and energy, momentum, rotation, gravitation, oscillations and waves.",
+      "license": {
+        "name": "CC BY-NC-SA 4.0",
+        "url": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+        "note": "Non-commercial use only. The material Crucible built from this book is an adaptation and is shared under the same licence."
+      },
+      "attribution": "University Physics Volume 1, by William Moebs, Samuel J. Ling and Jeff Sanny. © 2016 Rice University (OpenStax), licensed CC BY-NC-SA 4.0. Access for free at openstax.org. Transcribed and adapted into study material by Crucible; changes were made.",
+      "homepage": "https://openstax.org/details/books/university-physics-volume-1",
+      "source": {
+        "url": "https://assets.openstax.org/oscms-prodcms/media/documents/university-physics-volume-1_-_WEB.pdf",
+        "sha256": "93652b69c43197d10dc83438b813b5f7515e61e7ea4336da8636ff902cb4aba8",
+        "format": "pdf",
+        "bytes": 81497906
+      },
+      "bundle": "physics1.json.gz",
+      "n_pages": 959,
+      "built": {
+        "n_chapters": 28,
+        "n_chapters_mapped": 4,
+        "n_concepts": 71,
+        "n_items": 126,
+        "ready_chapters": [
+          {
+            "number": 1,
+            "title": "Units and Measurement"
+          }
+        ],
+        "has_diagnostic": false
+      }
+    }
+  ]
+}

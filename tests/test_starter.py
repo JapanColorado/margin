@@ -1,0 +1,240 @@
+"""Starter textbooks (export a built book, import it into another library) and the setup guide."""
+
+from __future__ import annotations
+
+import gzip
+import json
+from pathlib import Path
+
+import pymupdf
+import pytest
+from fastapi.testclient import TestClient
+
+from crucible import config as config_mod
+from crucible import db as db_mod
+from crucible import starter
+from crucible.ingest.structure import add_book
+from crucible.jobs import create_job
+from crucible.pipeline.build import run_job
+from crucible.util import jload, now_iso
+
+
+def fresh_home(tmp_path, monkeypatch, name: str):
+    """Another empty library, as on another machine. The scripted model stays in place."""
+    monkeypatch.setenv("CRUCIBLE_HOME", str(tmp_path / name))
+    config_mod.reset_settings_cache()
+    db_mod.set_db(None)
+    return config_mod.get_settings(), db_mod.get_db()
+
+
+def set_source(directory: Path, slug: str, url: str) -> None:
+    path = directory / "catalog.json"
+    cat = json.loads(path.read_text())
+    next(e for e in cat["starters"] if e["slug"] == slug)["source"]["url"] = url
+    path.write_text(json.dumps(cat))
+
+
+@pytest.fixture
+async def exported(env, pdf_path, tmp_path, monkeypatch):
+    """The fixture book built (chapter 2 for study, chapter 1 as a baseline, graph, diagnostic
+    bank), given some learner history, and exported as the starter "tiny".
+    Yields (starters directory, bundle, source db, book id)."""
+    _, db, _ = env
+    book_id, _ = add_book(pdf_path)
+    ch1 = db.one("SELECT id FROM chapters WHERE book_id = ? AND number = 1", [book_id])["id"]
+    ch2 = db.one("SELECT id FROM chapters WHERE book_id = ? AND number = 2", [book_id])["id"]
+    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch2], baseline=False))
+    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch1], baseline=True))
+    await run_job(create_job(db, "graph", book_id, chapter_ids=[]))
+    await run_job(create_job(db, "diagnostic_bank", book_id))
+    # Things that must not travel: what the learner did, and material written for them.
+    node = db.one("SELECT * FROM nodes WHERE chapter_id = ? AND status = 'active' ORDER BY ord", [ch2])
+    db.run("UPDATE nodes SET p_mastery = 0.9, studied_at = ?, study_seconds = 300 WHERE id = ?", [now_iso(), node["id"]])
+    db.run("UPDATE chapters SET study_seconds = 600 WHERE id = ?", [ch2])
+    proto = db.one("SELECT * FROM items WHERE node_id = ? AND role = 'variant'", [node["id"]])
+    db.insert(
+        "items", book_id=book_id, chapter_id=ch2, node_id=node["id"], role="mission", kind="numeric", status="verified", created_at=now_iso(),
+        payload=json.dumps({"setup_md": "MY-BIKE-SHOP", "tool_node_ids": [node["id"], None]}), exact=proto["exact"],
+    )
+    db.insert("plans", book_id=book_id, created_at=now_iso(), updated_at=now_iso())
+
+    directory = tmp_path / "starters"
+    monkeypatch.setenv("CRUCIBLE_STARTERS", str(directory))
+    entry = starter.write_starter(book_id, "tiny", db)
+    set_source(directory, "tiny", Path(db.one("SELECT source_path FROM books WHERE id = ?", [book_id])["source_path"]).as_uri())
+    assert entry["built"]["n_chapters_mapped"] == 2 and entry["built"]["has_diagnostic"]
+    assert [c["number"] for c in entry["built"]["ready_chapters"]] == [2]
+    with gzip.open(directory / "tiny.json.gz") as f:
+        raw = f.read().decode()
+    yield directory, json.loads(raw), raw, db, book_id
+
+
+def counts(db, book_id: int) -> dict:
+    q = lambda sql: db.val(sql, [book_id], 0)  # noqa: E731
+    return {
+        "nodes": q("SELECT COUNT(*) FROM nodes WHERE book_id = ? AND status = 'active'"),
+        "edges": q("SELECT COUNT(*) FROM edges WHERE book_id = ? AND status = 'active'"),
+        "chunks": q("SELECT COUNT(*) FROM chunks WHERE book_id = ?"),
+        "citations": q("SELECT COUNT(*) FROM node_citations nc JOIN nodes n ON n.id = nc.node_id WHERE n.book_id = ?"),
+        "study_items": q("SELECT COUNT(*) FROM items WHERE book_id = ? AND status = 'verified' AND role IN ('prediction', 'variant', 'diagnostic', 'sealed_check')"),
+    }
+
+
+def test_bundle_holds_content_and_nothing_about_a_learner(exported):
+    _, bundle, raw, db, book_id = exported
+    t = bundle["tables"]
+    assert "MY-BIKE-SHOP" not in raw and "p_mastery" not in raw and "study_seconds" not in raw
+    assert all(i["role"] != "mission" for i in t["items"])
+    by_number = {c["number"]: c for c in t["chapters"]}
+    # The baseline chapter is exported as a chapter that is mapped but not built: its sealed
+    # test (somebody's experiment) stays behind, and so do its held-out exercises.
+    assert by_number[1]["stage0_status"] == "none" and by_number[1]["condition"] is None and by_number[1]["graph_status"] == "ready"
+    assert by_number[2]["stage0_status"] == "ready"
+    assert [s["chapter_id"] for s in t["sealed_tests"]] == [by_number[2]["id"]]
+    sealed = {i["id"] for i in t["items"] if i["role"] == "sealed_test"}
+    assert sealed and sealed == set(t["sealed_tests"][0]["item_ids"])
+    assert set(bundle["kv"]["exercises"]) == {str(by_number[2]["id"])}
+    assert bundle["fingerprint"] and len(t["pages"]) == bundle["book"]["n_pages"]
+
+
+def test_import_into_another_library(exported, tmp_path, monkeypatch, epub_path):
+    from crucible.api.app import create_app
+
+    directory, bundle, _, src_db, src_book = exported
+    want = counts(src_db, src_book)
+    src_pred = src_db.one("SELECT * FROM items WHERE book_id = ? AND role = 'prediction' ORDER BY id", [src_book])
+
+    s, db = fresh_home(tmp_path, monkeypatch, "home2")
+    add_book(epub_path)  # so that no row keeps the number it had in the source library
+    with TestClient(create_app()) as client:
+        listed = client.get("/api/starters").json()
+        assert [x["slug"] for x in listed] == ["tiny"] and listed[0]["book_id"] is None and listed[0]["built"]["n_concepts"] == want["nodes"]
+        assert client.post("/api/starters/nope/import").status_code == 404
+        out = client.post("/api/starters/tiny/import").json()
+        assert out["file"] == "downloaded" and out["note"] is None
+        book = out["book"]
+        book_id = book["id"]
+        assert book_id != src_book and counts(db, book_id) == want
+        assert book["graph"]["status"] == "ready" and book["diagnostic_bank"]["n_nodes_covered"] == 6
+        by_number = {c["number"]: c for c in book["chapters"]}
+        assert by_number[2]["stage0"]["status"] == "ready" and by_number[2]["stage0"]["n_items"] == 12
+        assert by_number[1]["stage0"]["status"] == "none" and by_number[1]["condition"] is None
+
+        # Nothing of the learner arrived, and nothing points outside the new book.
+        assert db.val("SELECT COUNT(*) FROM nodes WHERE book_id = ? AND (p_mastery IS NOT NULL OR studied_at IS NOT NULL OR study_seconds > 0)", [book_id], 0) == 0
+        assert db.val("SELECT COUNT(*) FROM plans") == 0 and db.val("SELECT COUNT(*) FROM items WHERE role = 'mission'") == 0
+        own_chunks = {r["id"] for r in db.all("SELECT id FROM chunks WHERE book_id = ?", [book_id])}
+        own_items = {r["id"] for r in db.all("SELECT id FROM items WHERE book_id = ?", [book_id])}
+        assert {r["chunk_id"] for r in db.all("SELECT nc.chunk_id FROM node_citations nc JOIN nodes n ON n.id = nc.node_id WHERE n.book_id = ?", [book_id])} <= own_chunks
+        test = db.one("SELECT * FROM sealed_tests WHERE book_id = ?", [book_id])
+        assert set(jload(test["item_ids"])) <= own_items and test["taken_at"] is None and test["available_at"] is None
+        for r in db.all("SELECT value FROM kv WHERE key LIKE 'exercises:%'"):
+            assert {e["chunk"] for e in jload(r["value"])} <= own_chunks
+        assert db.kv_get(f"reconciled:{book_id}") == [c["id"] for c in book["chapters"] if c["number"] in (1, 2)]
+
+        # The same question gives the same verified answer, and the book can be studied.
+        pred = db.one("SELECT * FROM items WHERE book_id = ? AND role = 'prediction' ORDER BY id", [book_id])
+        assert pred["exact"] == src_pred["exact"] and jload(pred["payload"])["question_md"] == jload(src_pred["payload"])["question_md"]
+        assert client.get(f"/api/concepts/{pred['node_id']}/scenario").status_code == 200
+        today = client.get(f"/api/books/{book_id}/today")
+        assert today.status_code == 200
+        png = client.get(f"/api/books/{book_id}/pages/1/image")
+        assert png.status_code == 200 and png.content[:4] == b"\x89PNG"
+        assert db.val("SELECT COUNT(*) FROM pages WHERE book_id = ? AND raw_text != ''", [book_id], 0) > 0
+
+        # Importing again changes nothing.
+        again = client.post("/api/starters/tiny/import").json()
+        assert again["book"]["id"] == book_id and again["file"] == "present" and len(client.get("/api/books").json()) == 2
+        assert client.get("/api/starters").json()[0]["book_id"] == book_id
+
+        # Deleting the book makes the starter importable again.
+        assert client.delete(f"/api/books/{book_id}").status_code == 200
+        assert client.get("/api/starters").json()[0]["book_id"] is None
+
+
+def test_import_when_the_file_cannot_be_fetched_or_was_reissued(exported, tmp_path, monkeypatch):
+    from crucible.api.app import create_app
+
+    directory, bundle, _, src_db, src_book = exported
+    original = Path(src_db.one("SELECT source_path FROM books WHERE id = ?", [src_book])["source_path"])
+    s, db = fresh_home(tmp_path, monkeypatch, "home3")
+    set_source(directory, "tiny", (tmp_path / "gone.pdf").as_uri())
+    with TestClient(create_app()) as client:
+        out = client.post("/api/starters/tiny/import").json()
+        book_id = out["book"]["id"]
+        assert out["file"] == "missing" and "could not be fetched" in out["note"]
+        assert counts(db, book_id) == counts(src_db, src_book)  # everything built is there all the same
+        st = client.get("/api/starters").json()[0]
+        assert st["book_id"] == book_id and st["file_missing"] is True
+        assert client.get(f"/api/books/{book_id}/pages/1/image").status_code == 404
+        assert client.get(f"/api/books/{book_id}/today").status_code == 200
+
+        # A file with other pages under the same address is refused ...
+        other = pymupdf.open()
+        for i in range(bundle["book"]["n_pages"]):
+            other.new_page().insert_text((72, 72), f"Page {i} of an unrelated book. " + "Nothing here matches. " * 30, fontsize=8)
+        other.save(tmp_path / "other.pdf")
+        set_source(directory, "tiny", (tmp_path / "other.pdf").as_uri())
+        out = client.post("/api/starters/tiny/import").json()
+        assert out["file"] == "missing" and "no longer line up" in out["note"]
+
+        # ... and the same pages in a re-issued file (another checksum) are accepted and linked.
+        doc = pymupdf.open(original)
+        doc.set_metadata({"title": "A re-issue"})
+        doc.save(tmp_path / "reissue.pdf")
+        set_source(directory, "tiny", (tmp_path / "reissue.pdf").as_uri())
+        out = client.post("/api/starters/tiny/import").json()
+        assert out["book"]["id"] == book_id and out["file"] == "downloaded" and "re-issued" in out["note"]
+        assert client.get("/api/starters").json()[0]["file_missing"] is False
+        assert client.get(f"/api/books/{book_id}/pages/1/image").status_code == 200
+        assert db.val("SELECT COUNT(*) FROM pages WHERE book_id = ? AND raw_text != ''", [book_id], 0) > 0
+        assert len(client.get("/api/books").json()) == 1
+        assert client.post("/api/starters/tiny/import").json()["file"] == "present"
+
+
+def test_setup_guide_state(env, pdf_path, tmp_path, monkeypatch):
+    from crucible.api.app import create_app
+
+    monkeypatch.setenv("CRUCIBLE_STARTERS", str(tmp_path / "none"))
+    with TestClient(create_app()) as client:
+        assert client.get("/api/starters").json() == []
+        o = client.get("/api/onboarding").json()
+        assert o == {"show": True, "started_at": None, "completed_at": None, "step": None, "book_id": None, "n_books": 0}
+        assert client.put("/api/onboarding", json={"step": "nowhere"}).status_code == 400
+        assert client.put("/api/onboarding", json={"book_id": 99}).status_code == 404
+        book_id, _ = add_book(pdf_path)
+        # A guide that was begun stays open once the library has a book ...
+        o = client.put("/api/onboarding", json={"step": "you", "book_id": book_id}).json()
+        assert o["show"] and o["step"] == "you" and o["book_id"] == book_id and o["started_at"] and o["n_books"] == 1
+        o = client.put("/api/onboarding", json={"completed": True}).json()
+        assert not o["show"] and o["completed_at"]
+        o = client.put("/api/onboarding", json={"restart": True}).json()
+        assert o["show"] and o["step"] == "setup" and o["completed_at"] is None and o["book_id"] == book_id
+        client.put("/api/onboarding", json={"completed": True})
+        client.delete(f"/api/books/{book_id}")
+        assert client.get("/api/onboarding").json()["book_id"] is None
+
+    # ... but a library that already has books and never saw the guide is left alone.
+    _, db = fresh_home(tmp_path, monkeypatch, "home-existing")
+    add_book(pdf_path)
+    with TestClient(create_app()) as client:
+        assert client.get("/api/onboarding").json()["show"] is False
+
+
+def test_shipped_starters_are_complete(env, monkeypatch):
+    """The catalogue in the repository: every starter has its bundle, a licence, a credit line
+    and a download address, and the bundle is the book the catalogue says it is."""
+    monkeypatch.delenv("CRUCIBLE_STARTERS", raising=False)
+    _, db, _ = env
+    raw = json.loads((starter.starters_dir() / "catalog.json").read_text())["starters"]
+    entries = starter.load_catalog()
+    assert entries and len(entries) == len(raw)  # none is left without a bundle
+    for e in entries:
+        bundle = starter.load_bundle(e)
+        assert bundle["book"]["sha256"] == e["source"]["sha256"] and bundle["book"]["n_pages"] == e["n_pages"]
+        assert e["license"]["name"] and e["attribution"] and e["source"]["url"].startswith("https://") and e["source"]["bytes"] > 0
+        assert e["built"] == starter.built_summary(bundle) and e["built"]["ready_chapters"] and e["built"]["n_concepts"] > 0
+        assert all(i["role"] != "mission" for i in bundle["tables"]["items"])
+        book_id = starter.import_starter(e["slug"], db, download=False)["book_id"]
+        assert db.val("SELECT COUNT(*) FROM nodes WHERE book_id = ? AND status = 'active'", [book_id]) == e["built"]["n_concepts"]
+    assert len(starter.list_starters(db)) == len(entries) and all(s["file_missing"] for s in starter.list_starters(db))
