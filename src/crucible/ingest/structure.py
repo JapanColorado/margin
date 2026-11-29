@@ -6,8 +6,10 @@ digests to find the chapter starts (see `detect_chapters_with_model`).
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import shutil
+import statistics
 from pathlib import Path
 
 from ..config import Settings, get_settings
@@ -72,6 +74,10 @@ def add_book(path: str | Path, db: DB | None = None, settings: Settings | None =
             pages = [(p, pdf_mod.page_text(doc, p), int(pdf_mod.page_needs_model(doc, p))) for p in range(1, doc.page_count + 1)]
         title, author, n_pages = info.title, info.author, info.n_pages
         page_rows = [(p, raw, None, None, needs) for p, raw, needs in pages]
+        same = _same_book_fuller_copy(db, spans, {p: raw for p, raw, _ in pages}, n_pages)
+        if same is not None:
+            _relink(db, s, same, dest, digest, n_pages, spans, page_rows, notes)
+            return same, False
     else:
         info = epub_mod.read_epub(dest)
         spans = info.chapters
@@ -94,6 +100,77 @@ def add_book(path: str | Path, db: DB | None = None, settings: Settings | None =
     if notes:
         db.kv_set(f"book_notes:{book_id}", notes)
     return book_id, len(spans) == 0
+
+
+def _words_alike(a: str, b: str) -> float:
+    return difflib.SequenceMatcher(None, a.split(), b.split(), autojunk=False).ratio()
+
+
+def _same_book_fuller_copy(db: DB, spans: list[ChapterSpan], text: dict[int, str], n_pages: int) -> int | None:
+    """Is this PDF another copy of a book already in the library: the same pages in the same
+    places, and at least as many of them (the whole book where the library has an excerpt, or a
+    cleaner export of the same edition)? Returns that book's id.
+
+    The file's checksum is different, so the evidence has to be the content, and it has to be
+    strong, because everything built for the book cites page numbers: every chapter the library
+    knows must start on the same page under the same title here, and a spread of the stored
+    pages must read the same, page for page."""
+    for book in db.all("SELECT id, n_pages FROM books WHERE format = 'pdf' ORDER BY id"):
+        if n_pages < book["n_pages"]:
+            continue
+        chapters = db.all("SELECT title, page_start, page_end FROM chapters WHERE book_id = ? ORDER BY ord", [book["id"]])
+        if not chapters or len(spans) < len(chapters):
+            continue
+        if any((c["title"], c["page_start"]) != (sp.title, sp.page_start) for c, sp in zip(chapters, spans)):
+            continue
+        # Only the last known chapter may have been cut short by the end of an excerpt.
+        if any(c["page_end"] != sp.page_end for c, sp in zip(chapters[:-1], spans)):
+            continue
+        stored = {r["page_no"]: r["raw_text"] for r in db.all("SELECT page_no, raw_text FROM pages WHERE book_id = ?", [book["id"]])}
+        wordy = sorted(p for p, t in stored.items() if len(t.split()) >= 40 and p in text)
+        if len(wordy) < min(8, book["n_pages"]):
+            continue
+        step = max(1, len(wordy) // 80)
+        scores = [_words_alike(stored[p], text[p]) for p in wordy[::step]]
+        if statistics.median(scores) >= 0.9 and sum(x >= 0.75 for x in scores) >= 0.9 * len(scores):
+            return book["id"]
+    return None
+
+
+def _relink(db: DB, s: Settings, book_id: int, dest: Path, digest: str, n_pages: int, spans: list[ChapterSpan], page_rows: list[tuple], notes: list[str]) -> None:
+    """Point an existing book at another copy of its file (see `_same_book_fuller_copy`).
+    Everything built for it is kept: stored pages and their transcriptions are left as they
+    are, pages and chapters the old file did not have are added."""
+    book = db.one("SELECT * FROM books WHERE id = ?", [book_id])
+    chapters = db.all("SELECT id, title, number, page_end FROM chapters WHERE book_id = ? ORDER BY ord", [book_id])
+    notes = list(notes)
+    grown = n_pages - book["n_pages"]
+    notes.append(
+        f"Re-linked to another copy of this book's file ({n_pages} pages, was {book['n_pages']}); everything built so far is kept."
+        + (f" {len(spans) - len(chapters)} chapter(s) and {grown} pages are new." if grown else "")
+    )
+    with db.tx() as con:
+        con.execute("UPDATE books SET source_path = ?, sha256 = ?, n_pages = ? WHERE id = ?", [str(dest), digest, n_pages, book_id])
+        have = {r["page_no"] for r in con.execute("SELECT page_no FROM pages WHERE book_id = ?", [book_id]).fetchall()}
+        con.executemany(
+            "INSERT INTO pages (book_id, page_no, raw_text, markdown, source, needs_model) VALUES (?, ?, ?, ?, ?, ?)",
+            [(book_id, *row) for row in page_rows if row[0] not in have],
+        )
+        for i, (c, sp) in enumerate(zip(chapters, spans)):
+            if c["page_end"] != sp.page_end:
+                con.execute("UPDATE chapters SET page_end = ? WHERE id = ?", [sp.page_end, c["id"]])
+                if con.execute("SELECT 1 FROM chunks WHERE chapter_id = ? LIMIT 1", [c["id"]]).fetchone():
+                    notes.append(f"\"{c['title']}\" was processed from the shorter file, which ended at page {c['page_end']}; the chapter runs to page {sp.page_end}.")
+            if c["number"] is None and sp.number is not None:
+                con.execute("UPDATE chapters SET number = ? WHERE id = ?", [sp.number, c["id"]])
+        con.executemany(
+            "INSERT INTO chapters (book_id, number, ord, title, page_start, page_end) VALUES (?, ?, ?, ?, ?, ?)",
+            [(book_id, c.number, i, c.title, c.page_start, c.page_end) for i, c in enumerate(spans) if i >= len(chapters)],
+        )
+    db.kv_set(f"book_notes:{book_id}", notes)
+    old = Path(book["source_path"])
+    if old != dest and old.parent == s.books_dir and old.exists():
+        old.unlink()  # the library's copy of the file this one replaces
 
 
 def _insert_chapters(con, book_id: int, spans: list[ChapterSpan]) -> None:

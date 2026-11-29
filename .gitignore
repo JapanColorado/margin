@@ -16,6 +16,8 @@ web/test-results/
 web/playwright-report/
 
 # Local data: books and the database never belong in the repository
+*.pdf
+*.epub
 *.db
 *.db-wal
 *.db-shm

@@ -34,10 +34,18 @@ class SandboxError(RuntimeError):
 
 def _ro_paths() -> list[str]:
     """Everything a Python or Node child needs to read."""
-    paths = {str(HERE), sys.prefix, sys.base_prefix, sys.exec_prefix, str(Path(sys.executable).resolve().parent.parent)}
-    node = shutil.which("node")
-    if node:
-        paths.add(str(Path(node).resolve().parent.parent))
+    paths = {str(HERE), sys.prefix, sys.base_prefix, sys.exec_prefix}
+    # An interpreter is often reached through a chain of symlinks (a uv venv links to
+    # `cpython-3.13-…/bin/python3.13`, and that directory is itself a link to `cpython-3.13.14-…`).
+    # Every hop has to exist inside the sandbox, not just the final target.
+    for exe in (sys.executable, shutil.which("node")):
+        hop = Path(exe) if exe else None
+        for _ in range(16):
+            if hop is None:
+                break
+            paths.add(str(hop.parent.parent))
+            paths.add(str(hop.resolve().parent.parent))
+            hop = (hop.parent / os.readlink(hop)) if hop.is_symlink() else None
     return sorted(p for p in paths if p and os.path.exists(p))
 
 

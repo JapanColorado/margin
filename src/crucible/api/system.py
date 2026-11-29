@@ -39,7 +39,9 @@ def health_checks() -> list[dict]:
         except Exception:
             ver = "?"
         perm = "with Node's permission model" if jsrunner._permission_flags() else "without Node's permission model (older Node)"
-        checks.append({"name": "node", "ok": True, "detail": f"{ver} at {node}; simulations are verified {perm}"})
+        old = ver[1:].split(".")[0].isdigit() and int(ver[1:].split(".")[0]) < 20
+        note = "; older than Node 20, which building the web UI (`npm run build`) needs" if old else ""
+        checks.append({"name": "node", "ok": True, "detail": f"{ver} at {node}; simulations are verified {perm}{note}"})
     else:
         checks.append({"name": "node", "ok": False, "detail": "node not found: simulations cannot be verified, so no Predict-then-Run scenario will pass"})
 

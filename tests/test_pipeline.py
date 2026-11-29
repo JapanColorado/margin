@@ -37,6 +37,47 @@ def test_pdf_structure_from_bookmarks(env, pdf_path):
     assert os.path.exists(new_path) and db.val("SELECT COUNT(*) FROM chapters WHERE book_id = ?", [book_id]) == 2
 
 
+def test_a_fuller_copy_of_the_same_book_is_relinked_and_a_lookalike_is_not(env, pdf_path, tmp_path):
+    """The library holds an excerpt; the whole book arrives as a different file. Same pages in
+    the same places: the book is kept, with what was built for it, and grows."""
+    import os
+
+    _, db, _ = env
+    doc = pymupdf.open(str(pdf_path))
+    toc = doc.get_toc()
+    doc.select([0])
+    doc.set_toc([[lvl, title, page if page == 1 else -1] for lvl, title, page in toc])  # bookmarks past the cut dangle
+    excerpt = tmp_path / "excerpt.pdf"
+    doc.save(str(excerpt))
+    doc.close()
+
+    book_id, _ = add_book(excerpt)
+    assert db.val("SELECT COUNT(*) FROM chapters WHERE book_id = ?", [book_id]) == 1
+    chapter_id = db.val("SELECT id FROM chapters WHERE book_id = ?", [book_id])
+    db.run("UPDATE pages SET markdown = 'transcribed once', source = 'model' WHERE book_id = ? AND page_no = 1", [book_id])
+    old_copy = db.val("SELECT source_path FROM books WHERE id = ?", [book_id])
+
+    assert add_book(pdf_path) == (book_id, False)
+    assert db.val("SELECT COUNT(*) FROM books") == 1
+    book = db.one("SELECT * FROM books WHERE id = ?", [book_id])
+    assert book["n_pages"] == 2 and os.path.exists(book["source_path"]) and not os.path.exists(old_copy)
+    chapters = db.all("SELECT * FROM chapters WHERE book_id = ? ORDER BY ord", [book_id])
+    assert [(c["id"] == chapter_id, c["number"], c["title"], c["page_start"]) for c in chapters] == [(True, 1, "Counting Outcomes", 1), (False, 2, "Conditional Probability", 2)]
+    pages = db.all("SELECT * FROM pages WHERE book_id = ? ORDER BY page_no", [book_id])
+    assert [pg["markdown"] for pg in pages] == ["transcribed once", None]  # stored work kept, new page added
+    assert any("Re-linked" in n for n in db.kv_get(f"book_notes:{book_id}", []))
+    assert add_book(pdf_path) == (book_id, False)  # and from now on it is simply the same file
+
+    # Same bookmarks, different pages: another book, not another copy.
+    other = pymupdf.open()
+    for i in range(2):
+        other.new_page().insert_textbox(pymupdf.Rect(72, 72, 520, 700), " ".join(f"unrelated{i}word{k}" for k in range(120)), fontsize=10)
+    other.set_toc(toc)
+    other.save(str(tmp_path / "lookalike.pdf"))
+    other.close()
+    assert add_book(tmp_path / "lookalike.pdf")[0] != book_id
+
+
 async def test_pdf_without_bookmarks_uses_the_model(env, tmp_path):
     _, db, script = env
     book_id, needs_model = add_book(make_pdf(tmp_path / "plain.pdf", bookmarks=False))
