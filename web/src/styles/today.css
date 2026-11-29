@@ -1,0 +1,234 @@
+/* Today and the plan editor. */
+
+.session-card h2 {
+  margin-bottom: 8px;
+}
+.summary-score {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin: 8px 0 4px;
+}
+.plan-line {
+  margin: 0 0 6px;
+}
+.plan-ok {
+  color: var(--ok);
+}
+.plan-late {
+  color: var(--warn);
+}
+.more-today {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+/* what to learn next: 2-3 choices */
+.frontier {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 8px;
+}
+.frontier-card {
+  font: inherit;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+.frontier-card:hover {
+  background: var(--surface-2);
+}
+.frontier-card.is-on {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.frontier-name {
+  font-weight: 600;
+}
+.frontier-desc {
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+.frontier-meta {
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.outline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 0.92rem;
+}
+.outline li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  border-bottom: 1px dotted var(--border);
+  font-variant-numeric: tabular-nums;
+}
+.outline li:last-child {
+  border-bottom: 0;
+}
+.outline .outline-total {
+  color: var(--muted);
+}
+
+.start-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+.start-minutes {
+  width: 110px;
+  margin-bottom: 0;
+}
+
+/* ways in */
+.entries {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.entry {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  min-height: 62px;
+}
+.entry:hover {
+  text-decoration: none;
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+}
+.entry-title {
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.entry-count {
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.entry-text {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+/* reviews coming due: a week of small bars */
+.due-strip {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 6px;
+  margin-top: 10px;
+}
+.due-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.76rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.due-bar {
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  max-width: 44px;
+  height: 46px;
+  border-bottom: 1px solid var(--border-strong);
+}
+.due-bar i {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  border-radius: 3px 3px 0 0;
+  background: var(--chart-bar);
+}
+.due-n {
+  color: var(--text);
+}
+
+/* plan editor */
+.goal-choice {
+  display: grid;
+  gap: 2px;
+}
+.chapter-pick {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 0 18px;
+}
+.plan-time {
+  display: flex;
+  gap: 14px 24px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+.plan-time .field {
+  margin-bottom: 0;
+}
+.plan-time .field > span:first-child {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.plan-time input[type="number"] {
+  width: 110px;
+}
+.plan-time input[type="date"] {
+  width: 170px;
+}
+.days-pick button {
+  min-width: 36px;
+}
+
+@media (max-width: 640px) {
+  .session-card .actions > .btn-large {
+    flex: 1;
+    justify-content: center;
+    min-height: 46px;
+  }
+  .days-pick button {
+    min-width: 40px;
+    padding-left: 0;
+    padding-right: 0;
+  }
+  .entries {
+    grid-template-columns: 1fr 1fr;
+  }
+  .entry {
+    padding: 10px 12px;
+  }
+}

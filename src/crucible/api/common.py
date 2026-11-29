@@ -1,0 +1,287 @@
+"""Shared API helpers: row -> JSON views, option shuffling, answer grading."""
+
+from __future__ import annotations
+
+import random
+from typing import Any
+
+from fastapi import HTTPException
+
+from ..db import DB, get_db
+from ..diagnostic.model import state_of
+from ..grading import is_correct, prediction_tolerance
+from ..sandbox.jsrunner import sim_kind
+from ..util import NumberParseError, jload, parse_number
+
+
+def db() -> DB:
+    return get_db()
+
+
+def need(row: Any, what: str) -> Any:
+    if row is None:
+        raise HTTPException(404, f"{what} not found")
+    return row
+
+
+# ---------------------------------------------------------------- items
+
+
+def answer_spec(ans: dict | None) -> dict | None:
+    if not ans:
+        return None
+    if ans.get("integer"):
+        hint = "Enter a whole number."
+    elif ans.get("kind") == "probability":
+        hint = "A probability from 0 to 1. Decimals, fractions (3/10) and percentages (30%) all work."
+    else:
+        hint = "Decimals and fractions both work."
+    return {"kind": ans.get("kind") or "number", "unit": ans.get("unit"), "hint": hint}
+
+
+def option_order(item_id: int, n: int) -> list[int]:
+    """A fixed shuffle of a choice item's options: display position -> authored index.
+    Authors put the right answer in predictable positions; this removes that cue."""
+    order = list(range(n))
+    random.Random(f"opts-{item_id}").shuffle(order)
+    return order
+
+
+def item_view(row) -> dict:
+    p = jload(row["payload"], {})
+    kind = row["kind"]
+    options = None
+    if kind == "choice":
+        opts = p.get("options_md") or []
+        options = [opts[i] for i in option_order(row["id"], len(opts))]
+    return {
+        "item_id": row["id"],
+        "node_id": row["node_id"],
+        "role": row["role"],
+        "kind": kind,
+        "title": p.get("title"),
+        "setup_md": p.get("setup_md") or "",
+        "question_md": p.get("question_md") or "",
+        "answer": answer_spec(p.get("answer")) if kind == "numeric" else None,
+        "options_md": options,
+        # Free-text items (recall prompts, oral explanations): graded by a model against a rubric.
+        "free": {"seconds": p.get("seconds"), "spoken": row["role"] == "oral"} if kind == "free" else None,
+    }
+
+
+def scenario_view(row) -> dict:
+    p = jload(row["payload"], {})
+    v = item_view(row)
+    v.update(
+        {
+            "params": p.get("params") or [],
+            "sim": {"js": p.get("sim_js") or "", **sim_meta(p)},
+            "tolerance": prediction_tolerance(p.get("answer") or {}),
+        }
+    )
+    return v
+
+
+def sim_meta(p: dict) -> dict:
+    """{kind, estimand, outcome, sweep_param} for an item payload. The kind is read off the code
+    itself, so items stored before the deterministic contract existed still report correctly."""
+    kind = sim_kind(p.get("sim_js"))
+    if kind == "scene":
+        return {"kind": "scene", "estimand": "mean", "outcome": "deterministic", "sweep_param": None}
+    if kind == "model":
+        names = [x["name"] for x in p.get("params") or []]
+        sweep = p.get("sweep_param") if p.get("sweep_param") in names else (names[0] if names else None)
+        return {"kind": "model", "estimand": "mean", "outcome": "deterministic", "sweep_param": sweep}
+    default = "bernoulli" if (p.get("answer") or {}).get("kind") == "probability" else "numeric"
+    return {"kind": "trial", "estimand": p.get("estimand") or "mean", "outcome": p.get("outcome") or default, "sweep_param": None}
+
+
+def grade(row, text: str | None, choice_index: int | None) -> dict:
+    """Grade one answer. Returns {correct, value, choice_index (authored), display_correct_index}.
+    Raises 422 for unreadable numeric input."""
+    p = jload(row["payload"], {})
+    if row["kind"] == "choice":
+        opts = p.get("options_md") or []
+        order = option_order(row["id"], len(opts))
+        authored = order[choice_index] if choice_index is not None and 0 <= choice_index < len(order) else None
+        display_correct = order.index(row["correct_index"]) if row["correct_index"] in order else None
+        return {"correct": authored is not None and authored == row["correct_index"], "value": None, "choice_index": authored, "display_correct_index": display_correct}
+    value = parse_answer(text, p.get("answer") or {})
+    return {
+        "correct": is_correct(value, row["exact"], bool((p.get("answer") or {}).get("integer"))),
+        "value": value,
+        "choice_index": None,
+        "display_correct_index": None,
+    }
+
+
+def parse_answer(text: str | None, ans: dict) -> float:
+    try:
+        value = parse_number(text or "")
+    except NumberParseError as e:
+        raise HTTPException(422, str(e)) from None
+    if ans.get("kind") == "probability" and not -1e-9 <= value <= 1 + 1e-9:
+        raise HTTPException(422, "A probability must be between 0 and 1 (or 0% and 100%).")
+    return value
+
+
+def grade_lenient(row, text: str | None, choice_index: int | None) -> dict:
+    """Like grade(), but unreadable or missing input counts as wrong (tests, diagnostic)."""
+    if row["kind"] == "numeric" and not (text or "").strip():
+        return {"correct": False, "value": None, "choice_index": None, "display_correct_index": None}
+    try:
+        return grade(row, text, choice_index)
+    except HTTPException:
+        return {"correct": False, "value": None, "choice_index": None, "display_correct_index": None}
+
+
+# ---------------------------------------------------------------- citations
+
+
+def citation_views(d: DB, cites: list[dict], is_epub: bool) -> list[dict]:
+    out = []
+    for c in cites or []:
+        ch = d.one("SELECT page_start, section FROM chunks WHERE id = ?", [c["chunk_id"]])
+        if ch is None:
+            continue
+        out.append({"chunk_id": c["chunk_id"], "page": None if is_epub else ch["page_start"], "quote": c["quote"], "section": ch["section"]})
+    return out
+
+
+def node_citations(d: DB, node_id: int | None) -> list[dict]:
+    if node_id is None:
+        return []
+    rows = d.all(
+        """SELECT nc.chunk_id, nc.quote, b.format FROM node_citations nc JOIN nodes n ON n.id = nc.node_id
+           JOIN books b ON b.id = n.book_id WHERE nc.node_id = ?""",
+        [node_id],
+    )
+    if not rows:
+        return []
+    return citation_views(d, [{"chunk_id": r["chunk_id"], "quote": r["quote"]} for r in rows], rows[0]["format"] == "epub")
+
+
+# ---------------------------------------------------------------- chapters / books
+
+
+def chapter_summary(d: DB, c) -> dict:
+    n_concepts = d.val("SELECT COUNT(*) FROM nodes WHERE chapter_id = ? AND status = 'active'", [c["id"]], 0)
+    n_items = d.val("SELECT COUNT(*) FROM items WHERE chapter_id = ? AND status = 'verified' AND role IN ('prediction', 'variant')", [c["id"]], 0)
+    n_rej = d.val("SELECT COUNT(*) FROM items WHERE chapter_id = ? AND status = 'rejected' AND role IN ('prediction', 'variant', 'sealed_test')", [c["id"]], 0)
+    from ..ingest.pdf import is_front_or_back_matter
+
+    return {
+        "id": c["id"],
+        "number": c["number"],
+        "title": c["title"],
+        "matter": is_front_or_back_matter(c["title"]),  # cover, contents, index ...: not a unit of study
+        "page_start": c["page_start"],
+        "page_end": c["page_end"],
+        "condition": c["condition"],
+        "stage0": {"status": c["stage0_status"], "n_concepts": n_concepts if c["stage0_status"] != "none" else 0, "n_items": n_items, "n_rejected": n_rej},
+        "graph": {"status": c["graph_status"], "n_nodes": n_concepts},
+        "study": {"total_seconds": round(c["study_seconds"] or 0, 1), "completed_at": c["study_completed_at"], "running_since": c["timer_started_at"]},
+    }
+
+
+def _job_running(d: DB, book_id: int, kind: str) -> bool:
+    return d.val("SELECT COUNT(*) FROM jobs WHERE book_id = ? AND kind = ? AND status IN ('queued', 'running', 'paused')", [book_id, kind], 0) > 0
+
+
+def book_view(d: DB, b) -> dict:
+    chapters = d.all("SELECT * FROM chapters WHERE book_id = ? ORDER BY ord", [b["id"]])
+    n_nodes = d.val("SELECT COUNT(*) FROM nodes WHERE book_id = ? AND status = 'active'", [b["id"]], 0)
+    n_edges = d.val("SELECT COUNT(*) FROM edges WHERE book_id = ? AND status = 'active'", [b["id"]], 0)
+    reconciled = d.kv_get(f"reconciled:{b['id']}", [])
+    if _job_running(d, b["id"], "graph"):
+        gstatus = "building"
+    elif reconciled:
+        gstatus = "ready"
+    elif d.val("SELECT COUNT(*) FROM jobs WHERE book_id = ? AND kind = 'graph' AND status = 'error'", [b["id"]], 0):
+        gstatus = "error"
+    else:
+        gstatus = "none"
+    n_diag = d.val("SELECT COUNT(*) FROM items WHERE book_id = ? AND role = 'diagnostic' AND status = 'verified'", [b["id"]], 0)
+    n_cov = d.val("SELECT COUNT(DISTINCT node_id) FROM items WHERE book_id = ? AND role = 'diagnostic' AND status = 'verified'", [b["id"]], 0)
+    dstatus = "building" if _job_running(d, b["id"], "diagnostic_bank") else ("ready" if n_diag else "none")
+    return {
+        "id": b["id"],
+        "title": b["title"],
+        "author": b["author"],
+        "format": b["format"],
+        "n_pages": b["n_pages"],
+        "created_at": b["created_at"],
+        "chapters": [chapter_summary(d, c) for c in chapters],
+        "graph": {"status": gstatus, "n_nodes": n_nodes, "n_edges": n_edges},
+        "diagnostic_bank": {"status": dstatus, "n_items": n_diag, "n_nodes_covered": n_cov},
+    }
+
+
+# ---------------------------------------------------------------- graph
+
+
+def node_view(d: DB, n, state=None) -> dict:
+    from ..learner import model as lm
+
+    ch = d.one("SELECT number FROM chapters WHERE id = ?", [n["chapter_id"]])
+    n_items = d.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND status = 'verified'", [n["id"]], 0)
+    st = state or lm.get_state(d, n["id"])
+    return {
+        "learner": lm.view(st) if (st.exists or n["p_mastery"] is not None) else None,
+        "studied_at": n["studied_at"],
+        "id": n["id"],
+        "chapter_id": n["chapter_id"],
+        "chapter_number": ch["number"] if ch else None,
+        "name": n["name"],
+        "kind": n["kind"],
+        "description": n["description"],
+        "p_mastery": n["p_mastery"],
+        "state": state_of(n["p_mastery"]),
+        "n_items": n_items,
+    }
+
+
+def edge_view(e) -> dict:
+    return {"id": e["id"], "src": e["src"], "dst": e["dst"], "type": e["type"], "confidence": e["confidence"], "origin": e["origin"], "rationale": e["rationale"]}
+
+
+def node_detail(d: DB, node_id: int) -> dict:
+    n = need(d.one("SELECT * FROM nodes WHERE id = ? AND status = 'active'", [node_id]), "node")
+    return {
+        "node": node_view(d, n),
+        "citations": node_citations(d, node_id),
+        "edges_in": [edge_view(e) for e in d.all("SELECT * FROM edges WHERE dst = ? AND status = 'active'", [node_id])],
+        "edges_out": [edge_view(e) for e in d.all("SELECT * FROM edges WHERE src = ? AND status = 'active'", [node_id])],
+    }
+
+
+# ---------------------------------------------------------------- sealed tests
+
+
+def sealed_test_view(d: DB, t) -> dict:
+    from ..util import now, parse_iso
+
+    book = d.one("SELECT title FROM books WHERE id = ?", [t["book_id"]])
+    ch = d.one("SELECT title, condition FROM chapters WHERE id = ?", [t["chapter_id"]]) if t["chapter_id"] else None
+    if t["taken_at"]:
+        status = "taken"
+    elif t["available_at"] and parse_iso(t["available_at"]) <= now():
+        status = "available"
+    else:
+        status = "locked"
+    return {
+        "id": t["id"],
+        "kind": t["kind"],
+        "book_id": t["book_id"],
+        "book_title": book["title"] if book else "",
+        "chapter_id": t["chapter_id"],
+        "chapter_title": ch["title"] if ch else None,
+        "condition": ch["condition"] if ch else None,
+        "label": t["label"],
+        "n_items": len(jload(t["item_ids"], [])),
+        "available_at": t["available_at"],
+        "status": status,
+        "score": t["score"],
+        "n_correct": t["n_correct"],
+        "taken_at": t["taken_at"],
+    }

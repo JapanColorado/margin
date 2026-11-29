@@ -1,0 +1,357 @@
+/* The daily session and the small queues. Phone first. */
+
+.session,
+.queue {
+  max-width: 760px;
+}
+
+/* ---------- the slim bar with the progress strip ---------- */
+
+.session-bar {
+  margin-bottom: 16px;
+}
+.session-bar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.session-where {
+  min-width: 0;
+}
+.session-tools {
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+.strip {
+  display: flex;
+  gap: 3px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.strip li {
+  flex: 1;
+  min-width: 0;
+}
+.strip-track {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+.strip-fill {
+  display: block;
+  height: 100%;
+  background: color-mix(in srgb, var(--accent) 50%, var(--border));
+  transition: width 0.3s ease;
+}
+.strip li.is-current .strip-track {
+  background: color-mix(in srgb, var(--accent) 30%, var(--border));
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.strip li.is-current .strip-fill {
+  background: var(--accent);
+}
+.strip-label {
+  display: block;
+  margin-top: 5px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.strip li.is-done .strip-label {
+  color: var(--text);
+}
+.strip li.is-current .strip-label {
+  color: var(--accent);
+}
+
+.block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.reading-desc {
+  font-family: var(--font-read);
+  font-size: 1.08rem;
+  line-height: 1.65;
+}
+
+/* ---------- the Flawed Apprentice: a conversation ---------- */
+
+.apprentice-brief {
+  margin: 14px 0 0;
+}
+.thread {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+}
+.bubble {
+  max-width: 92%;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.bubble-them {
+  align-self: flex-start;
+  border-top-left-radius: 3px;
+}
+.bubble-me {
+  align-self: flex-end;
+  border-top-right-radius: 3px;
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 25%, var(--border));
+}
+.bubble-who {
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.bubble-who .muted {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+}
+.bubble p {
+  margin: 0;
+}
+.bubble-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.steps-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.step {
+  font: inherit;
+  width: 100%;
+  text-align: left;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  min-height: 44px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+.step > .prose {
+  flex: 1;
+  min-width: 180px;
+}
+.step:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.step:disabled {
+  cursor: default;
+}
+.step.is-flagged {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--accent-soft);
+}
+.step.is-conceded {
+  border-style: dashed;
+  background: none;
+}
+.step.is-conceded > .prose {
+  text-decoration: line-through;
+  text-decoration-color: var(--muted);
+  color: var(--muted);
+}
+.step-n {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--muted);
+}
+.claimed {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dotted var(--border-strong);
+}
+.claimed b {
+  font-family: var(--font-mono);
+}
+.turn-verdict {
+  align-self: center;
+  max-width: 100%;
+  font-size: 0.86rem;
+  text-align: center;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.turn-ok {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 40%, var(--border));
+  background: var(--ok-soft);
+}
+.turn-warn {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 40%, var(--border));
+  background: var(--warn-soft);
+}
+.turn-bad {
+  color: var(--bad);
+  border-color: color-mix(in srgb, var(--bad) 40%, var(--border));
+  background: var(--bad-soft);
+}
+.composer-flagged {
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+}
+.reveal-lead {
+  margin: 0 0 12px;
+}
+.bug {
+  margin-bottom: 10px;
+}
+.bug-step {
+  font-weight: 650;
+  margin-bottom: 6px;
+}
+.bug dl {
+  margin: 0;
+}
+.bug dt {
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-weight: 600;
+  color: var(--muted);
+  margin-top: 8px;
+}
+.bug dd {
+  margin: 2px 0 0;
+}
+
+/* ---------- mission ---------- */
+
+.case-recap {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 0.92rem;
+}
+.case-recap li {
+  padding: 4px 0;
+}
+
+/* ---------- close and summary ---------- */
+
+.summary-score {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  margin: 12px 0 18px;
+}
+.plan-line {
+  margin: 0 0 6px;
+}
+.plan-ok {
+  color: var(--ok);
+}
+.plan-late {
+  color: var(--warn);
+}
+
+/* ---------- the queues ---------- */
+
+.queue-lead {
+  margin: 0 0 12px;
+}
+.micro-question {
+  margin: 4px 0 14px;
+}
+.micro-question .prose {
+  font-size: 1.2rem;
+  font-weight: 500;
+}
+.micro-choices .choice {
+  min-height: 56px;
+  align-items: center;
+  font-size: 1.05rem;
+}
+.micro-why {
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.block-detail:empty {
+  display: none;
+}
+.session .result-line,
+.queue .result-line {
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+
+@media (max-width: 640px) {
+  .session-count,
+  .wide-only {
+    display: none;
+  }
+  .session-bar-top {
+    flex-wrap: nowrap;
+  }
+  .session-where {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .session-tools {
+    flex-shrink: 0;
+    gap: 2px;
+  }
+  .session .actions > .btn-large,
+  .queue .actions > .btn-large {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: 46px;
+  }
+  .strip-label {
+    display: none;
+  }
+  .strip-track {
+    height: 5px;
+  }
+  .session-bar-top {
+    margin-bottom: 6px;
+  }
+  .bubble {
+    max-width: 100%;
+  }
+  .micro-next {
+    width: 100%;
+    justify-content: center;
+    min-height: 48px;
+  }
+}

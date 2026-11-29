@@ -1,0 +1,67 @@
+/* Offline sessions: the card on Today, the offline Today, the banner over an offline session. */
+
+.offline-banner {
+  max-width: 800px;
+  margin: 0 auto 12px;
+  padding: 8px 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.offline-banner b {
+  color: var(--text);
+}
+.offline-card h3 {
+  margin-top: 0;
+}
+.offline-card .note {
+  align-items: center;
+  flex-wrap: wrap;
+}
+.offline-facts {
+  margin: 0 0 10px;
+}
+.offline-stored {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.offline-stored p {
+  margin: 0;
+  flex: 1 1 260px;
+}
+.sync-session {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  margin-top: 12px;
+}
+.sync-session h4 {
+  margin: 0 0 4px;
+  font-size: 0.95rem;
+}
+.sync-table {
+  font-size: 0.88rem;
+  margin-top: 8px;
+}
+.sync-table td,
+.sync-table th {
+  padding: 6px 8px;
+}
+.sync-table td:first-child {
+  white-space: normal;
+}
+.sync-failed {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  font-size: 0.85rem;
+  color: var(--bad);
+}
+.offline-today .card h2 {
+  margin-top: 0;
+}

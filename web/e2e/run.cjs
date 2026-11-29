@@ -1,0 +1,84 @@
+// Builds the app against the in-memory mock API, serves it, and runs the browser smoke tests.
+//
+//   npm run e2e
+//
+// Needs Playwright with a Chromium it can launch (`npm i -D playwright && npx playwright install
+// chromium`, or a global install). It is deliberately not a dependency of the app.
+const { spawn, spawnSync } = require("node:child_process");
+const http = require("node:http");
+const path = require("node:path");
+
+const root = path.resolve(__dirname, "..");
+const PORT = process.env.E2E_PORT || "4173";
+const BASE = `http://127.0.0.1:${PORT}`;
+const npx = process.platform === "win32" ? "npx.cmd" : "npx";
+
+function waitFor(url, tries = 60) {
+  return new Promise((resolve, reject) => {
+    const attempt = (n) => {
+      http
+        .get(url, (res) => {
+          res.resume();
+          resolve();
+        })
+        .on("error", () => (n <= 0 ? reject(new Error(`server did not start at ${url}`)) : setTimeout(() => attempt(n - 1), 250)));
+    };
+    attempt(tries);
+  });
+}
+
+(async () => {
+  const build = spawnSync(npx, ["vite", "build", "--outDir", "dist-mock"], { cwd: root, stdio: "inherit", env: { ...process.env, VITE_MOCK: "1" } });
+  if (build.status !== 0) process.exit(build.status ?? 1);
+
+  const server = spawn(npx, ["vite", "preview", "--outDir", "dist-mock", "--port", PORT, "--strictPort"], { cwd: root, stdio: "ignore" });
+  let code = 0;
+  try {
+    await waitFor(BASE + "/");
+    // The model (response-curve) flow runs in both colour schemes: its chart reads theme colours.
+    // The Stage 2-3 scripts take a viewport as well (VIEW=phone|desktop): the daily session is
+    // walked on a phone and on a desktop, the other new screens in both schemes and both sizes.
+    const runs = [
+      ["study.cjs", "light"],
+      ["model.cjs", "light"],
+      ["model.cjs", "dark"],
+      ["pages.cjs", "light"],
+      ["session.cjs", "light", "phone"],
+      ["session.cjs", "dark", "desktop"],
+      ["stage23.cjs", "light", "desktop"],
+      ["stage23.cjs", "dark", "phone"],
+      // Stage 4: every new screen in both schemes, once at each size.
+      ["scene.cjs", "light", "desktop"],
+      ["scene.cjs", "dark", "phone"],
+      ["oral.cjs", "light", "phone"],
+      ["oral.cjs", "dark", "desktop"],
+      ["capstone.cjs", "light", "desktop"],
+      ["capstone.cjs", "dark", "phone"],
+      ["experiment.cjs", "light", "phone"],
+      ["experiment.cjs", "dark", "desktop"],
+      ["pwa.cjs", "light", "phone"],
+      ["pwa.cjs", "dark", "desktop"],
+      ["offline.cjs", "light", "phone"],
+      ["offline.cjs", "dark", "desktop"],
+    ];
+    // `npm run e2e -- session` runs only the scripts whose name contains "session".
+    const only = process.argv[2];
+    const results = [];
+    for (const [script, scheme, view] of runs) {
+      if (only && !script.includes(only)) continue;
+      console.log(`\n== ${script} (${scheme}${view ? ", " + view : ""}) ==`);
+      const env = { ...process.env, BASE, SCHEME: process.env.SCHEME || scheme };
+      if (view) env.VIEW = process.env.VIEW || view;
+      const r = spawnSync(process.execPath, [path.join(__dirname, script)], { stdio: "inherit", env });
+      results.push(`${r.status === 0 ? "pass" : "FAIL"}  ${script} (${scheme}${view ? ", " + view : ""})`);
+      if (r.status !== 0) code = 1;
+    }
+    console.log("\n== summary ==\n" + results.join("\n"));
+  } catch (e) {
+    console.error(e.message);
+    code = 1;
+  } finally {
+    server.kill();
+  }
+  process.exit(code);
+})();

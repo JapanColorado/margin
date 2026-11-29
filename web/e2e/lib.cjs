@@ -1,0 +1,126 @@
+// Shared plumbing for the smoke tests from Stage 2 on (session.cjs, stage23.cjs, scene.cjs,
+// oral.cjs, capstone.cjs, experiment.cjs, pwa.cjs, offline.cjs): one browser page
+// in the chosen viewport and colour scheme, console/page errors collected, screenshots named
+// after the viewport and scheme, and layout checks made at every screenshot.
+//
+//   VIEW=phone|desktop   390x844 (touch) or 1280x900        default desktop
+//   SCHEME=light|dark                                        default light
+const { chromium } = require("playwright");
+const path = require("path");
+const fs = require("fs");
+
+const BASE = process.env.BASE || "http://127.0.0.1:4173";
+const VIEW = process.env.VIEW === "phone" ? "phone" : "desktop";
+const SCHEME = process.env.SCHEME === "dark" ? "dark" : "light";
+const OUT = path.join(__dirname, "shots");
+fs.mkdirSync(OUT, { recursive: true });
+
+// opts.init     functions or strings added with addInitScript (they run before the app, on
+//               every load): a fake SpeechRecognition, a mocked PushManager, a message tap
+// opts.context  extra browser-context options (permissions, serviceWorkers, ...)
+// opts.launch   options for chromium.launch. pwa.cjs asks for the full Chromium build
+//               ({channel: "chromium"}): the headless shell that is the default refuses
+//               notification permission whatever is granted. If that build cannot be
+//               launched, the default one is used and the script skips what it cannot do.
+async function open(opts = {}) {
+  let browser;
+  try {
+    browser = await chromium.launch(opts.launch || {});
+  } catch (e) {
+    if (!opts.launch) throw e;
+    console.log(`note: could not launch ${JSON.stringify(opts.launch)} (${e.message.split("\n")[0]}); using the default browser`);
+    browser = await chromium.launch();
+  }
+  const phone = VIEW === "phone";
+  const ctx = await browser.newContext({
+    viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 900 },
+    deviceScaleFactor: phone ? 2 : 1,
+    hasTouch: phone,
+    isMobile: phone,
+    colorScheme: SCHEME,
+    ...(opts.context || {}),
+  });
+  for (const script of opts.init || []) await ctx.addInitScript(script);
+  const page = await ctx.newPage();
+  const errors = [];
+  const fails = [];
+  page.on("console", (m) => m.type() === "error" && errors.push("console: " + m.text()));
+  page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
+
+  const suffix = `-${VIEW}${SCHEME === "dark" ? "-dark" : ""}`;
+  const check = (name, ok, detail = "") => {
+    console.log(`${ok ? "ok  " : "FAIL"} ${name}${detail ? " — " + detail : ""}`);
+    if (!ok) fails.push(name);
+    return ok;
+  };
+  const text = async (sel) => ((await page.textContent(sel)) || "").replace(/\s+/g, " ").trim();
+  const count = (sel) => page.locator(sel).count();
+
+  // What must hold on every screen: nothing wider than the viewport; on a phone, nothing meant
+  // to be tapped is under 40px tall; and the copy stays plain (no exclamation marks).
+  async function audit(name) {
+    const r = await page.evaluate((isPhone) => {
+      const out = { overflow: document.documentElement.scrollWidth - window.innerWidth, small: [], shout: [] };
+      const visible = (el) => {
+        const b = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        return b.width > 0 && b.height > 0 && cs.visibility !== "hidden" && cs.display !== "none";
+      };
+      if (isPhone) {
+        const sel = "main button, main a.btn, main a.entry, main summary, main .check-row, main .check, .nav a, main input[type=range], main select";
+        for (const el of document.querySelectorAll(sel)) {
+          if (!visible(el) || el.closest(".prose") || el.closest(".modal")) continue;
+          const b = el.getBoundingClientRect();
+          if (b.height < 39.5) out.small.push(`${el.tagName.toLowerCase()}.${String(el.className).split(" ").filter(Boolean).join(".")} "${(el.textContent || "").trim().slice(0, 24)}" ${Math.round(b.height)}px`);
+        }
+      }
+      // Markdown from the fixtures (the apprentice's voice, textbook quotes) is not interface copy.
+      const main = document.querySelector("main");
+      if (main) {
+        const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+        let n;
+        while ((n = walker.nextNode())) {
+          const t = n.textContent || "";
+          if (!t.includes("!")) continue;
+          const el = n.parentElement;
+          if (!el || el.closest(".prose, .katex, pre, code, .bubble, .excerpt, .your-attempt, textarea, .job-log")) continue;
+          out.shout.push(t.trim().slice(0, 60));
+        }
+      }
+      return out;
+    }, VIEW === "phone");
+    if (r.overflow > 1) check(`${name}: no sideways overflow`, false, `${r.overflow}px wider than the viewport`);
+    if (r.small.length) check(`${name}: tap targets at least 40px`, false, r.small.slice(0, 6).join(" | "));
+    if (r.shout.length) check(`${name}: plain copy`, false, r.shout.slice(0, 3).join(" | "));
+  }
+
+  const shot = async (name, full = true) => {
+    await audit(name);
+    await page.screenshot({ path: path.join(OUT, name + suffix + ".png"), fullPage: full });
+  };
+
+  const step = async (name, fn) => {
+    try {
+      await fn();
+      console.log("ok   [" + name + "]");
+    } catch (e) {
+      fails.push(name);
+      console.log("FAIL [" + name + "] - " + e.message.split("\n")[0]);
+      await page.screenshot({ path: path.join(OUT, "fail-" + name.replace(/\W+/g, "-") + suffix + ".png"), fullPage: true }).catch(() => {});
+    }
+  };
+
+  const finish = async (label) => {
+    await browser.close();
+    if (errors.length) console.log("BROWSER ERRORS:\n" + errors.join("\n"));
+    if (errors.length || fails.length) {
+      console.log(`FAILED ${label} (${VIEW}, ${SCHEME}): ${fails.length} check(s), ${errors.length} browser error(s)`);
+      process.exit(1);
+    }
+    console.log(`${label} ok (${VIEW}, ${SCHEME})`);
+  };
+
+  return { page, ctx, browser, BASE, VIEW, SCHEME, check, text, count, shot, step, finish, errors, fails };
+}
+
+module.exports = { open };

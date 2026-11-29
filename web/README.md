@@ -1,0 +1,341 @@
+# Crucible web UI
+
+React + Vite + TypeScript single-page app for Stages 0 to 4, installable as a phone app (a
+PWA) that can run the next sessions without a connection. It talks to the Python server
+through the contract in [`../docs/api.md`](../docs/api.md); `src/api/types.ts` mirrors that file
+type for type.
+
+## Run
+
+```bash
+npm install
+
+npm run dev        # http://localhost:5173, proxies /api to http://127.0.0.1:8000 (crucible serve)
+npm run dev:mock   # same UI on in-memory fixtures; no backend needed
+npm run build      # typecheck + production build into dist/ (served by `crucible serve`)
+npm run e2e        # mock build + browser smoke tests of every screen (needs Playwright)
+npm run e2e -- session   # only the scripts whose name contains "session"
+E2E_PORT=4199 npm run e2e   # serve the mock build on another port (default 4173)
+node scripts/make-icons.cjs   # redraw public/icons/*.png (only when the mark or colours change)
+```
+
+Nothing is loaded from a CDN: KaTeX (with its fonts), cytoscape and the Markdown pipeline are
+bundled, so the UI works offline.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `src/api/` | `types.ts` (the contract), `client.ts` (HTTP), `index.ts` (the `api` object every screen calls: it forwards to the HTTP client, the mock, or an offline session's stand-in, and retries after the access-token prompt), `auth.ts` (that prompt's state), and the in-memory mock (`VITE_MOCK=1` only): `mock.ts` (Stages 0-1, plus the items, learner model, stand-in grader and jobs every stage shares), `mock_learn.ts` (Stage 2), `mock_stage3.ts` (Stage 3), `mock_stage4.ts` (capstones, cumulative exam, grading record, token, push, the experiment), `mock_offline.ts` (bundle and sync), `mock_api.ts` (assembles them) |
+| `src/sim/` | Simulation sandbox: `sandbox.ts` (iframe + worker plumbing), `runner_src.js` (trial batching and pacing; model sweeps; scenes, and withholding a scene's answer) |
+| `src/components/` | `SimView` (random trials: convergence chart, tally/histogram), `CurveView` (deterministic models: response curve), `SceneView` (drawn scenes), `chart.ts` (shared canvas helpers), `plots.tsx` (the Progress charts), `GraphCanvas` (cytoscape), `Markdown`, form controls (`controls.tsx`), `concept.tsx` (the Predict → Collide → Explain → Learn flow, shared by the chapter study page and the daily session), `answer.tsx` (answering one item; rubric marks, spot-check, the note on what an answer did to the learner model), `transcript.tsx` (where a free-text answer comes from: typed, or spoken and transcribed by the browser), `Capstone`, `CumulativeExam`, `PushSetting`, `TokenGate`, `summary.tsx`, `SettingsCard`, `JobCard` |
+| `src/session/` | The blocks of a daily session: `blocks.tsx` (recall/practice, concept, self-explanation, oral), `Apprentice.tsx`, `Mission.tsx`, `common.tsx` |
+| `src/offline/` | Offline sessions: `idb.ts` (a promise wrapper over IndexedDB), `store.ts` (what the device keeps), `api.ts` (an `Api` built from the bundle, with local grading and the event log), `OfflinePanel.tsx` (the Today page's side: download, stored, start, sync) |
+| `src/pwa/` | `register.ts` (registers `public/sw.js`, production builds only) |
+| `src/lib/` | `sim.ts` (which contract a scenario uses, which parameter to sweep, the one-sentence description of a curve), `grading.ts` (the server's number parser and grading rules, for offline grading), `settings.ts` (settings fetched once and shared), `online.ts`, `mode.ts` (is this an offline session), `book.ts` (the last-used book), `format.ts`, `hooks.ts`, `params.ts` |
+| `src/pages/` | One file per route |
+| `src/styles.css`, `src/styles/` | The base stylesheet, and one file per group of screens (`learn.css` shared idioms, `session.css`, `today.css`, `progress.css`, `profile.css`, `capstone.css`, `experiment.css`, `offline.css`), each imported by the pages that use it |
+| `public/` | Served as it is from the site root: `manifest.webmanifest`, `sw.js` (the service worker, plain JS), `icons/` |
+| `scripts/` | `make-icons.cjs` (draws the icons with Playwright) |
+| `e2e/` | Playwright smoke tests against the mock build (see "Smoke tests"); `lib.cjs` is their shared plumbing and layout checks; `real.cjs` runs against a live server |
+
+## Routes
+
+| Route | Screen |
+|---|---|
+| `/` | Library: upload, chapter table, builds and live job progress; each book links to its Today and Progress |
+| `/today`, `/progress` | Redirect to the last-used book (kept in `localStorage`), or the only book; otherwise a short list to pick from |
+| `/books/:id/today` | Today: what is due / learnable / learned / mastered, the plan's forecast, start or continue the daily session (the outline follows the minutes, light day and concept chosen), "Prepare now" when material has to be written, offline sessions (download, sync), "Write a cumulative exam", ways into the queues. Without a connection: what is stored on the device, and "Start the offline session" |
+| `/books/:id/offline` | A session run from the offline bundle: the same page and blocks as `/sessions/:dailyId`, talking to `offline/api.ts` |
+| `/books/:id/plan` | Plan editor: whole book or chosen chapters, minutes a day, days a week, exam date; shows the resulting forecast |
+| `/sessions/:dailyId` | The daily session: walks the blocks in order and resumes at the first one not done (see below) |
+| `/books/:id/micro`, `/books/:id/presleep` | Micro-retrieval (one tap per question) and the pre-sleep five |
+| `/books/:id/progress` | Progress: Memory, Calibration and Apprentice A/B tabs (`?tab=calibration`, `?tab=ab`) |
+| `/profile` | Profile: interests, projects, background; the staged chat-export import (a sample by default, and "Read everything that would be sent" before the send button); derived claims and priors |
+| `/chapters/:id` | Chapter: concepts, start/continue session, baseline timer, mark complete, the capstone (write one; a model to code against checks, or a memo / derivation graded against a rubric), sealed tests |
+| `/chapters/:id/study` | Study session: Predict → Collide → Explain → Learn → Practise (`?node=ID` for one concept) |
+| `/audit` | Item audit (error-rate measure) |
+| `/tests`, `/tests/:id` | Sealed tests (chapter, diagnostic check, cumulative): list, "Write a cumulative exam", take once, score only |
+| `/experiment` | The pilot report (every chapter built for either arm); links to each book's experiment proper |
+| `/books/:id/experiment` | The self-experiment proper: protocol and pair builder, the draft (pairs, pre-registration with preview), registration behind a confirmation, then the frozen text, the builds, the units by pair with their tests, speed-ups by delay, the kill rule, exclusions |
+| `/books/:id/graph` | Knowledge map (Layers / By chapter; coloured by Mastery or by Memory weather; optional plan path) and link review |
+| `/books/:id/diagnostic` | Adaptive diagnostic |
+| `/system` | Health checks, auth mode, settings (time zone, micro-retrieval times, bedtime, push notifications for this device), usage, builds |
+
+## The daily session
+
+`pages/Session.tsx` follows "How a client walks a `DailySession`" in the contract. The block on
+screen is always the first one that is not `done` (inside a recall or practice block, the first
+item that is not done), so leaving and coming back resumes in the right place; the server holds
+the state, the page holds none that matters. "End session" jumps to the close block.
+
+| Block | What the page does |
+|---|---|
+| `forecast` | 0-100% → `dailyForecast` |
+| `recall`, `practice` | per item: `item` → `answer` (`context` is `practice` when `reason` is `new`, else `review`) → `blockDone` with `item_id` when the learner moves on. The concept's name is shown before the answer only for `new` items |
+| `concept` | `components/concept.tsx` with the daily `session_id`, then `blockDone` (never `completeConcept`). `reading: true`, or a scenario that has gone missing: the node's description and citations, and "I've read it" |
+| `self_explain` | `selfExplainContext` (the scenario at its defaults, the learner's own prediction, the true value, the tempting answer's value), a timed textarea → `selfExplain`, rubric and spot-check → `blockDone`. Why the tempting answer tempts (`tempting.why_md`) is the first key point of the rubric, so it is shown only after the text is handed in |
+| `apprentice` | `session/Apprentice.tsx`: flag steps and argue, or accept the solution; 422 and 503 leave the turn unused; the conversation is rebuilt from `ApprenticeEpisode.turns` on resume |
+| `mission` | `session/Mission.tsx`: two situations (tool, number, confidence), then the boundary question; the pair type is shown only when the server sends it |
+| `oral` | a free-text item spoken aloud: the browser's speech recognition (`SpeechRecognition` / `webkitSpeechRecognition`, continuous, interim results, `navigator.language`) fills an editable transcript; a countdown from `item.free.seconds` starts with the speech and counts overtime instead of cutting off; typing is always possible. Sent with `context: "review"` and `spoken: true` only when recognition produced the text. No API (Firefox, most desktop Safari) or a refused microphone: it says so and the field is typed into |
+| `close` | "want to come back?" 1-5, optional forecast of tomorrow's recall → `endDaily`, then the summary |
+
+Time: each item and block reports its own active seconds to `blockDone`. Apprentice turns and
+mission situations already carry their time in their own calls, so those two blocks report only
+what is left over. The whole session's active time survives a reload (`localStorage`) and goes to
+`endDaily`.
+
+Block titles are generic ("New concept", "Flawed Apprentice"); the concept's name is
+`Block.node_name` and is shown only where it cannot give the method away: after the prediction
+for a new concept, after the exchange for the apprentice, after both situations of a mission,
+with the result of a review.
+
+Everything a model grades (free-text items, self-explanations, the mission's boundary answer)
+is shown through `FreeGradeView` in `components/answer.tsx`: score, rubric marks, wrong claims,
+feedback, the model answer, and a spot-check. When the grader was unreachable (`pending`) the
+spot-check is required before moving on. A spot-check that changes a grade comes back with the
+node's state in the learner model, which is shown with it.
+
+## How simulations are isolated
+
+Simulation code is written by a model, so it never runs in the app's origin:
+
+```
+app page ──postMessage──▶ <iframe sandbox="allow-scripts" srcdoc> ──▶ Blob Web Worker
+```
+
+- The iframe has an opaque origin: no cookies, no storage, no access to the page, and no
+  credentialed access to `/api`.
+- Inside it, a Web Worker built from `sim_core.js` + `runner_src.js` runs the trials, so a slow
+  or runaway simulation cannot freeze the UI. Cancelling a run destroys the iframe.
+- `sim_core.js` is imported as raw text from `../src/crucible/sandbox/sim_core.js` — the very file
+  the Node verifier runs before an item ships — so the browser and the verifier cannot drift.
+- If a browser refuses a Worker inside the sandboxed frame, the runner falls back to time-sliced
+  execution in the frame itself (same code, same messages).
+
+## Three kinds of simulation
+
+`ScenarioView.sim.kind` says which contract the model-written code follows (a missing `kind`,
+as in scenarios stored before the field existed, means `"trial"`):
+
+| | `"trial"` | `"model"` | `"scene"` |
+|---|---|---|---|
+| Code defines | `trial(params, rng)`: one random trial | `model(params)`: one number, no randomness | `scene(params)`: a drawing (curves, marked points, shaded regions) whose answer is a feature of it |
+| Shown by | `SimView`: the running estimate settling as trials accumulate | `CurveView`: a response curve, revealed left to right | `SceneView`: the drawing itself, redrawn as the sliders move |
+| Sandbox message | `run` → `progress`… `done` | `sweep` → `curve` | `scene` → `scene` |
+
+For a model, the curve is the model's value as one parameter (`sim.sweep_param`, else the first
+slider) sweeps its slider range with the others held fixed: every integer when the parameter is
+an integer with at most 80 values, otherwise about 60 evenly spaced points, always including
+the current value. The learner's prediction is a point at the setting it was made for; the true
+value appears on the curve only when the reveal finishes. In the Explore step, moving the swept
+slider travels along the curve already drawn; moving any other slider redraws it. A setting
+where the model has no answer (it throws, or returns a non-finite number) is a gap in the curve.
+
+A scene is part of the question, so unlike the other two it is on screen **before** the
+prediction. Its answer must not be: the sandbox is asked with `withhold: true`, and
+`withholdAnswer()` in `runner_src.js` removes the answer from the scene before it is posted to
+the page (so the page does not hold it early, not even in memory): `answer` and
+`derived.from_picture` are null; when the answer is a marked point's coordinate, that point,
+every other point sharing one of its coordinates, and every region with a corner at the
+answer's coordinate are left out; when it is a region's area the region is drawn but its size
+is not stated; when it is a curve's height, points standing at that x are left out. After the
+prediction the full scene is asked for, what was held back fades in, and the prediction is
+drawn as a dashed line against the true value. In the Explore step every slider movement
+re-evaluates the scene (at most once per animation frame, one request in flight) over a faint
+ghost of the drawing at the starting values; the number shown is `api.exact`'s once it
+arrives, the scene's own until then. A scene that throws shows the same error line as the
+other two forms. The canvas has a text alternative (`aria-label`) and a visible key under it
+that lists the marked points and shaded areas with their numbers; both list only what is drawn.
+Curve colours are four fixed hues (`--scene-1..4` in `styles.css`), checked pairwise for
+colour-vision deficiency and contrast in both schemes; curves of the same `group` share a hue.
+
+### Message protocol
+
+Page → frame:
+
+```ts
+{ type: "run", runId, code, params, seed, estimand: "mean" | "variance",
+  outcome: "bernoulli" | "numeric", totalTrials, statBatches, pace?: { early, late } }
+{ type: "sweep", runId, code, params, name, values }      // name: the parameter swept, or null
+{ type: "scene", runId, code, params, withhold }          // withhold: keep the answer in the sandbox
+```
+
+Frame → page:
+
+```ts
+{ type: "ready", mode: "worker" | "inline" }            // once, after the worker probe
+{ type: "progress" | "done", runId,
+  n, accepted,                 // trials run / trials not rejected by the condition
+  estimate, se,                // SimCore.summarise over equal-size batches (batch-means SE)
+  min, max, batches, total,
+  samples: { value, label }[], // the first 12 trials
+  tally: { success, fail } | null,                                   // bernoulli outcomes
+  hist: { lo, hi, bins, counts, integer } | null }                    // numeric outcomes
+{ type: "curve", runId, xs, ys, value }                  // a sweep: ys[i] null where the model fails
+{ type: "scene", runId, scene, withheld,                // SimCore.evaluateScene(SimCore.compileScene(code), params),
+  hidden: { points, regions } }                         // minus the answer when withheld; how much was left out
+{ type: "error", runId, message }
+```
+
+A `run` or `sweep` always gets a fresh worker (terminating it is the only way to stop a tight
+loop). A `scene` reuses the worker when it is idle, and the compiled function with it, because
+a slider drag asks for the same code at many settings.
+
+Trials are grouped into `statBatches` equal batches for the statistics. Only the first batch is
+split into small growing chunks (10, 20, 50, … trials, ~260 ms apart) so the learner watches the
+estimate settle; the rest arrive ~45 ms apart. A 200,000-trial run takes about 4–5 seconds.
+
+## The mock (`npm run dev:mock`)
+
+State lives in memory and is lost on a full page load, so follow links rather than reloading.
+
+- **Odds & Ends** (book 1) is mid-course: a saved plan, queues with questions, reports with data.
+  Its session contains every block type. The suggested concept ("Conditional probability") comes
+  with a Flawed Apprentice episode that has two planted errors; picking "Expected waiting time"
+  on the Today page gives one with none; picking "The tax wedge" gives a concept whose scenario
+  is a drawn scene (also at `/chapters/1/study?node=108`; `?node=109` is a scene that throws at
+  some slider values and whose answer is an area).
+- Capstones: chapter 1 has a model to write (the starter fails four of its five checks),
+  chapter 6 has none until "Write the capstone" has run (then a memo whose examiner is
+  unreachable the first time, 503), chapter 7 a derivation with an earlier attempt.
+- The experiment: book 1 has none. `localStorage["crucible.mock.experiment"] = "partial"` or
+  `"complete"` (then reload) starts it with one registered weeks ago, to see the later states.
+- `?mocktoken=1` makes the mock demand an access token (`let-me-in`) like a server with
+  `server.token` set; `?mocktoken=0` switches that off again.
+- `?sw=1` registers the service worker in the mock build (`?sw=0` removes it). With it, the
+  browser's offline mode works as it does against a real server: the app starts from the
+  cache and every API call fails.
+- **A Large Synthetic Textbook** (book 2) is brand new: empty reports, and nothing to learn
+  until "Prepare now" has run.
+- The stand-in grader marks a key point as met when the answer contains certain words. Three
+  phrases reach the failure paths by hand: an answer containing `grader offline` comes back
+  ungraded (`pending`), an apprentice argument containing `referee offline` gets a 503, and a
+  capstone text containing `examiner offline` gets a 503.
+  The third question of the pre-sleep five is always ungraded the first time.
+- Profile import: any `.zip` gives the same redacted preview. It contains a name ("Priya") that
+  no rule catches; add it under "Names to strip", upload again, and it is replaced. A second
+  uncued name ("Tomasz") is only in the full text, not in the sample.
+- `window.__crucibleMock` is the mock API itself, for the smoke tests (fast-forwarding a
+  session, seeing what a screen sent).
+
+## Smoke tests
+
+`npm run e2e` builds the mock bundle, serves it, and runs every script (the list is in
+`e2e/run.cjs`). All but the three oldest take `VIEW=phone|desktop` and `SCHEME=light|dark`,
+and at every screenshot check that nothing is wider than the viewport, that on a phone nothing
+tappable is under 40px tall, and that the interface copy has no exclamation marks. Any browser
+console error fails a script. Screenshots go to `e2e/shots/`, named after the viewport and scheme.
+
+| Script | What it walks |
+|---|---|
+| `study.cjs`, `model.cjs`, `pages.cjs` | Stage 0-1: the random-trial flow, the response-curve flow, every other screen |
+| `session.cjs` | a whole daily session, every block type |
+| `stage23.cjs` | Today (and its outline following the options), plan, Progress (with the grading record), queues, Profile with the import and its full view, settings, the map, the cumulative exam |
+| `scene.cjs` | a drawn scene: the answer withheld before the prediction (in the DOM, in the canvas's text alternative, and in what the sandbox posts), the reveal, sliders, a scene that throws, as a session block, in the audit |
+| `oral.cjs` | the oral block with a scripted fake `SpeechRecognition`: live transcript, an edit, `spoken: true`, spot-check; a refused microphone with overtime and a self-scored answer; no speech API at all |
+| `capstone.cjs` | model capstone fail → fix → pass, code kept over a reload; writing a capstone; memo with a 503, then graded; derivation history |
+| `experiment.cjs` | create (and a refused unit) → edit text and pairs → register behind the confirmation → the report while building, empty, partial and complete |
+| `pwa.cjs` | manifest and icons; the service worker registering and caching; starting offline; the token prompt; the push toggle, a test ping, and the worker's notifications |
+| `offline.cjs` | download the bundle, go offline, a whole session (with a reload in the middle), sync with the real grades beside the provisional ones, a duplicate sync, the provisional second session with a scene |
+
+What the tests fake, because a headless browser cannot do the real thing: speech recognition
+(a scripted stand-in), the push subscription (`PushManager.subscribe` returns a made-up one)
+and push delivery (the worker's `push` handler is driven through the DevTools protocol, not by
+a push service), and "offline" (the browser's offline mode). Nothing is installed. `pwa.cjs`
+launches the full Chromium build (`channel: "chromium"`), because the default headless shell
+refuses notification permission whatever is granted; if that build is missing it falls back
+and prints `SKIP push`.
+
+## The installable app
+
+### Access token
+
+When the server has `server.token` set, every `/api/*` call except `/api/auth` answers 401
+without it. `src/api/index.ts` catches a 401, opens one full-screen prompt
+(`components/TokenGate.tsx`), posts the token to `/api/auth` (the server answers with an
+HttpOnly cookie), and retries the request that failed; requests that fail meanwhile wait on the
+same prompt. A wrong token says so and the prompt stays.
+
+### Manifest, icons, service worker
+
+`public/manifest.webmanifest` (standalone, starts at `/today`, light-scheme colours) and
+`public/icons/` are linked from `index.html`. The icons are drawn by
+`node scripts/make-icons.cjs` (Playwright rasterising an SVG of the top bar's mark); the PNGs
+are committed, so run it only when the mark or the colours change.
+
+`public/sw.js` is plain JavaScript with no build step. `crucible serve` serves the files of
+`dist/` at the site root, so `/sw.js` and `/manifest.webmanifest` work as they are, and the
+worker's scope is the whole app. It is registered by production builds only (not by
+`vite dev`; in the mock build only with `?sw=1`). What it does:
+
+- navigations: network first, the answer kept as the app shell, the shell served when the
+  network fails;
+- `/assets/*`, `/icons/*`, the manifest: cache first (asset names are content-hashed);
+- `/api/*`: never touched, never cached;
+- nothing is precached by name. On installation, and on every online start, it reads the
+  shell and caches what the shell refers to: the entry script and stylesheet, the chunks named
+  in the entry script, the `woff2` fonts named in the stylesheet. One online visit is enough
+  to start offline;
+- `push`: a notification with fixed text from `{kind, n}` alone ("3 quick questions are due",
+  "Tonight's five are ready", "Test notification"); `notificationclick` focuses an open window
+  and routes it (or opens one) to `/books/{book_id}/micro`, `/presleep`, or `/today`;
+- the cache is versioned (`VERSION` in `sw.js`); older versions are deleted on activation.
+
+Limits: assets of earlier deployments stay in the cache until `VERSION` is bumped. A page
+image in a citation is an `/api` request and is not available offline (the quote is).
+
+### Push notifications
+
+System → Settings → "Notify this device" (`components/PushSetting.tsx`). It needs a secure
+context, a service worker and Web Push, and says which is missing; then it asks for
+notification permission, subscribes with the server's VAPID key (`api.pushKey()`), sends the
+subscription (`api.pushSubscribe`) and sets `Settings.push`. Switching it off unsubscribes this
+device and sets `push: false`. A ping carries only `{kind, n, book_id}`, and passes through the
+browser vendor's push service.
+
+### Offline sessions
+
+On Today, "Make the next two sessions available offline" stores `api.offlineBundle(bookId, 2)`
+in IndexedDB (`crucible-offline`, stores `bundles` and `sessions`). Without a connection
+(`navigator.onLine` false, or a request that got no answer at all), Today shows what is stored
+and "Start the offline session".
+
+An offline session runs on the **same** session page and blocks as an online one.
+`pages/OfflineSession.tsx` builds an `Api` from the bundle (`offline/api.ts`) and installs it
+with `setApiOverride`: while it is on screen, every `api.x()` call is answered on the device.
+That stand-in:
+
+- serves items, scenarios, missions and node descriptions from the bundle (no apprentice
+  blocks: they need the referee);
+- reads a `sealed` blob (base64 of JSON: encoded, not encrypted) only after the attempt it
+  answers has been written to the log;
+- grades numeric and choice answers and predictions by the server's rules, ported in
+  `lib/grading.ts` (the number parser; within 2%, or the exact value rounded to 2-4 significant
+  figures; whole numbers exact; hit / near / miss by the scenario's tolerance);
+- answers free text, self-explanations and mission boundary answers as `pending`, with the
+  model answer and the rubric points; the existing "score yourself" path then collects a
+  provisional score, which stays on the device;
+- has no bridge, no learner-model notes, and no exact value away from the default slider
+  settings (the explore step shows the simulation's own number and says so);
+- writes every event, in the contract's `OfflineEvent` form with its time, to IndexedDB before
+  the call answers. A reload or a closed tab resumes at the first block that is not done.
+
+Back online, Today shows "1 offline session to sync" → `api.offlineSync`. The report shows the
+server's summary and, for each written answer, the grader's score beside the provisional one.
+If the grader was unreachable during the sync too (`pending`), the provisional score is sent
+through the spot-check for that attempt and stands as the grade. The synced log is deleted
+(a `duplicate` answer is treated the same), and refreshing the stored sessions is suggested,
+because the second one was composed before the sync.
+
+Limits: speech recognition generally needs the network, so offline the oral block is typed; an
+offline session's log has no place for the note or the forecast of tomorrow, so the close block
+does not ask for them; reporting an item needs the server.
+
+## Rules the UI relies on the server for
+
+Online, the UI never grades anything and never holds an answer early: exact values,
+explanations and solutions only arrive in responses to a committed prediction or answer (a
+scene's answer is stripped inside the sandbox until then). Offline it grades only from the
+bundle, and only after the attempt is in the log. Scenario text may contain `{{name}}`
+placeholders, which the UI fills with the current slider values (`src/lib/params.ts`).
