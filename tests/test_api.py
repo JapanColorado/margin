@@ -35,10 +35,15 @@ def test_health_and_library(built):
     h = client.get("/api/health").json()
     assert h["auth_mode"] == "subscription" and {c["name"] for c in h["checks"]} >= {"node", "sandbox", "auth"}
     books = client.get("/api/books").json()
-    assert len(books) == 1 and books[0]["graph"]["status"] == "ready" and books[0]["diagnostic_bank"]["n_nodes_covered"] == 6
+    # Chapter 1 is textbook only, so it has no placement questions: the bank covers chapter 2's three concepts.
+    assert len(books) == 1 and books[0]["graph"]["status"] == "ready" and books[0]["diagnostic_bank"]["n_nodes_covered"] == 3
     by_id = {c["id"]: c for c in books[0]["chapters"]}
     assert by_id[ch2]["stage0"] == {"status": "ready", "n_concepts": 3, "n_items": 12, "n_rejected": 0}
     assert by_id[ch1]["condition"] == "baseline"
+    assert by_id[ch1]["placement"]["status"] == "excluded" and by_id[ch1]["placement"]["excluded_reason"] == "textbook_only"
+    assert by_id[ch2]["placement"] == {"status": "ready", "excluded_reason": None, "n_nodes_covered": 3, "topup": False}
+    bank = books[0]["diagnostic_bank"]
+    assert bank["n_nodes_total"] == 3 and bank["taken"] is False and bank["topup_chapter_ids"] == [] and books[0]["n_concepts_studied"] == 0
     assert client.get("/api/usage").json()["calls"] == 0  # the scripted model records nothing
     assert client.get("/api/nope").status_code == 404
     png = client.get(f"/api/books/{book_id}/pages/1/image")
@@ -220,7 +225,8 @@ def test_adaptive_diagnostic_run(built):
     assert client.get(f"/api/books/{book_id}/diagnostic/latest").json() is None
     prog = client.post(f"/api/books/{book_id}/diagnostic", json={"time_budget_min": 20, "max_items": 10}).json()
     run = prog["run_id"]
-    assert prog["status"] == "running" and prog["n_answered"] == 0 and sum(prog["counts"].values()) == 6
+    # The quiz places chapter 2 only: chapter 1 is textbook only.
+    assert prog["status"] == "running" and prog["n_answered"] == 0 and sum(prog["counts"].values()) == 3 and prog["chapter_ids"] is None
 
     asked = []
     for step in range(10):
@@ -245,9 +251,15 @@ def test_adaptive_diagnostic_run(built):
     assert client.post(f"/api/diagnostic/{run}/answer", json={"item_id": 1, "text": "1", "confidence": 2}).status_code == 409
 
     fin = client.post(f"/api/diagnostic/{run}/finish").json()
-    assert fin["progress"]["status"] == "finished"
+    assert fin["progress"]["status"] == "finished" and fin["progress"]["covered_chapter_ids"] == [ch2]
     nodes = client.get(f"/api/books/{book_id}/graph").json()["nodes"]
-    assert all(n["p_mastery"] is not None for n in nodes) and any(n["state"] == "cleared" for n in nodes)
+    assert all((n["p_mastery"] is not None) == (n["chapter_id"] == ch2) for n in nodes) and any(n["state"] == "cleared" for n in nodes)
+    # What will not be taught: the concepts placed as known. Those placed just below get a
+    # two-question check first (test_learner.py), so they are not counted.
+    from crucible.learner import model as lm
+
+    placed = [n["p_mastery"] for n in nodes if n["p_mastery"] is not None]
+    assert fin["progress"]["n_not_taught"] == sum(1 for p in placed if p >= lm.PLACED_LEARNED) == fin["progress"]["counts"]["cleared"]
     if fin["check_test_id"]:
         check = next(t for t in client.get("/api/sealed-tests").json() if t["id"] == fin["check_test_id"])
         assert check["kind"] == "diagnostic_check" and check["status"] == "available"
@@ -322,3 +334,105 @@ def test_memory_model_fit_and_reset(env, monkeypatch):
         assert back["fitted"] is False and back["parameters"] == list(lm.DEFAULT_PARAMETERS)
         assert "default parameters" in next(c for c in client.get("/api/health").json()["checks"] if c["name"] == "memory model")["detail"]
     assert lm.get_state(db, nid).stability == stability
+
+
+def _answer_all(client, db, run: int, right: bool = True) -> list[int]:
+    """Answer every question the quiz asks (correctly, or "I don't know"); returns the concepts asked."""
+    asked = []
+    for _ in range(20):
+        nxt = client.get(f"/api/diagnostic/{run}/next").json()
+        if nxt["done"]:
+            break
+        item = nxt["item"]
+        row = db.one("SELECT * FROM items WHERE id = ?", [item["item_id"]])
+        asked.append(row["node_id"])
+        if not right:
+            body = {"item_id": item["item_id"], "dont_know": True, "confidence": 1, "latency_ms": 5}
+        elif item["kind"] == "choice":
+            correct_text = json.loads(row["payload"])["options_md"][row["correct_index"]]
+            body = {"item_id": item["item_id"], "choice_index": item["options_md"].index(correct_text), "confidence": 3, "latency_ms": 5}
+        else:
+            body = {"item_id": item["item_id"], "text": repr(row["exact"]), "confidence": 3, "latency_ms": 5}
+        assert client.post(f"/api/diagnostic/{run}/answer", json=body).status_code == 200
+    return asked
+
+
+async def test_a_chapter_prepared_after_the_quiz_gets_a_top_up(env, pdf_path):
+    """Placement questions come with each chapter; a chapter prepared after the quiz was taken is
+    offered a short quiz over its own concepts, which keeps the earlier placement of the others."""
+    _, db, _script = env
+    book_id, _ = add_book(pdf_path)
+    ch1 = db.val("SELECT id FROM chapters WHERE book_id = ? AND number = 1", [book_id])
+    ch2 = db.val("SELECT id FROM chapters WHERE book_id = ? AND number = 2", [book_id])
+    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch1], baseline=False))
+    from crucible.api.app import create_app
+
+    with TestClient(create_app()) as client:
+        book = client.get(f"/api/books/{book_id}").json()
+        bank = book["diagnostic_bank"]
+        assert bank["status"] == "ready" and bank["n_nodes_covered"] == 3 and bank["taken"] is False and bank["topup_chapter_ids"] == []
+        assert book["graph"]["status"] == "none" and book["graph"]["n_nodes"] == 3  # prepared without the whole-book map
+        assert client.post(f"/api/books/{book_id}/diagnostic", json={"chapter_ids": [ch2]}).status_code == 409  # chapter 2 has no questions yet
+
+        run1 = client.post(f"/api/books/{book_id}/diagnostic", json={"max_items": 10}).json()["run_id"]
+        _answer_all(client, db, run1, right=True)
+        fin1 = client.post(f"/api/diagnostic/{run1}/finish").json()["progress"]
+        assert fin1["covered_chapter_ids"] == [ch1] and fin1["chapter_ids"] is None
+        placed1 = {r["id"]: r["p_mastery"] for r in db.all("SELECT id, p_mastery FROM nodes WHERE chapter_id = ?", [ch1])}
+        assert all(p is not None for p in placed1.values())
+        book = client.get(f"/api/books/{book_id}").json()
+        assert book["diagnostic_bank"]["taken"] is True and book["diagnostic_bank"]["topup_chapter_ids"] == []
+        assert next(c for c in book["chapters"] if c["id"] == ch1)["placement"]["status"] == "taken"
+
+        # Chapter 2 is prepared later: it comes with placement questions and is offered a top-up.
+        job = create_job(db, "chapter", book_id, chapter_ids=[ch2], baseline=False)
+        assert client.get(f"/api/books/{book_id}").json()["diagnostic_bank"]["topup_chapter_ids"] == []  # not while it is being prepared
+        await run_job(job)
+        db.update("jobs", job, status="done")  # what the job runner records
+        book = client.get(f"/api/books/{book_id}").json()
+        assert book["diagnostic_bank"]["topup_chapter_ids"] == [ch2]
+        by_id = {c["id"]: c for c in book["chapters"]}
+        assert by_id[ch2]["placement"]["status"] == "ready" and by_id[ch2]["placement"]["topup"] is True and by_id[ch1]["placement"]["topup"] is False
+        assert client.get(f"/api/chapters/{ch2}").json()["placement"]["topup"] is True
+
+        # Starting a quiz while another runs sets the first aside: it places nothing and cannot go on.
+        stale = client.post(f"/api/books/{book_id}/diagnostic", json={"chapter_ids": [ch2]}).json()
+        first_item = client.get(f"/api/diagnostic/{stale['run_id']}/next").json()["item"]
+        topup = client.post(f"/api/books/{book_id}/diagnostic", json={"chapter_ids": [ch2], "max_items": 10}).json()
+        assert topup["chapter_ids"] == [ch2] and sum(topup["counts"].values()) == 3  # it counts chapter 2's concepts only
+        old = db.one("SELECT * FROM diagnostic_runs WHERE id = ?", [stale["run_id"]])
+        assert old["status"] == "abandoned" and db.one("SELECT ended_at FROM sessions WHERE id = ?", [old["session_id"]])["ended_at"]
+        assert client.get(f"/api/diagnostic/{stale['run_id']}/next").status_code == 409
+        r = client.post(f"/api/diagnostic/{stale['run_id']}/answer", json={"item_id": first_item["item_id"], "dont_know": True, "confidence": 1})
+        assert r.status_code == 409 and "set aside" in r.json()["detail"]
+        assert client.post(f"/api/diagnostic/{stale['run_id']}/finish").status_code == 409
+        assert client.get(f"/api/books/{book_id}/diagnostic/latest").json()["run_id"] == topup["run_id"]
+
+        # The top-up asks only about chapter 2 and writes estimates only there.
+        ch2_nodes = {r["id"] for r in db.all("SELECT id FROM nodes WHERE chapter_id = ?", [ch2])}
+        asked = _answer_all(client, db, topup["run_id"], right=False)
+        assert asked and set(asked) <= ch2_nodes
+        fin2 = client.post(f"/api/diagnostic/{topup['run_id']}/finish").json()["progress"]
+        assert fin2["covered_chapter_ids"] == [ch2] and fin2["chapter_ids"] == [ch2] and sum(fin2["counts"].values()) == 3
+        assert {r["id"]: r["p_mastery"] for r in db.all("SELECT id, p_mastery FROM nodes WHERE chapter_id = ?", [ch1])} == placed1
+        assert all(db.val("SELECT p_mastery FROM nodes WHERE id = ?", [n]) is not None for n in ch2_nodes)
+        assert client.get(f"/api/books/{book_id}").json()["diagnostic_bank"]["topup_chapter_ids"] == []
+        assert db.val("SELECT COUNT(*) FROM learner_events WHERE source = 'diagnostic' AND node_id IN (SELECT id FROM nodes WHERE chapter_id = ?)", [ch1]) == 3
+
+
+async def test_a_queued_chapter_says_so_and_is_not_queued_twice(env, pdf_path):
+    _, db, _ = env
+    book_id, _ = add_book(pdf_path)
+    ch1 = db.val("SELECT id FROM chapters WHERE book_id = ? AND number = 1", [book_id])
+    job = create_job(db, "chapter", book_id, chapter_ids=[ch1], baseline=False)
+    db.update("jobs", job, status="paused")  # waiting (a usage limit, say): not started again here
+    from crucible.api.app import create_app
+
+    with TestClient(create_app()) as client:
+        book = client.get(f"/api/books/{book_id}").json()
+        assert next(c for c in book["chapters"] if c["id"] == ch1)["stage0"]["status"] == "queued"
+        assert book["diagnostic_bank"]["status"] == "building"  # its placement questions are on their way
+        assert client.post(f"/api/books/{book_id}/build", json={"kind": "chapter", "chapter_ids": [ch1]}).json() == {"job_id": job}
+        assert db.val("SELECT COUNT(*) FROM jobs WHERE kind = 'chapter'") == 1
+        db.update("chapters", ch1, stage0_status="building")
+        assert client.get(f"/api/chapters/{ch1}").json()["stage0"]["status"] == "building"

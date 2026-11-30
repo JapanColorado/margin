@@ -184,7 +184,7 @@ details.more-details > summary:hover {
   gap: 4px;
   padding: 6px 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-s);
   background: none;
   color: var(--muted);
   font: inherit;
@@ -222,7 +222,7 @@ details.more-details > summary:hover {
 .nav-menu a {
   display: block;
   padding: 8px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-s);
   color: var(--text);
 }
 .nav-menu a:hover,
@@ -245,7 +245,7 @@ details.more-details > summary:hover {
   display: inline-flex;
   align-items: center;
   padding: 6px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-s);
   color: var(--muted);
   font-weight: 500;
   white-space: nowrap;
@@ -320,7 +320,7 @@ details.more-details > summary:hover {
   background: var(--accent-soft);
   margin: 0 -10px;
   padding: 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-s);
   border-top-color: transparent;
 }
 .glossary dt {

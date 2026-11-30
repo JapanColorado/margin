@@ -118,12 +118,30 @@ async def build(book_id: int, body: BuildBody, request: Request) -> dict:
     if body.kind == "chapter":
         if not ids:
             raise HTTPException(400, "chapter_ids is required for a chapter build")
-        job_id = create_job(d, "chapter", book_id, chapter_ids=ids, baseline=body.baseline)
+        # A chapter already waiting or being prepared is not queued a second time.
+        from ..diagnostic.scope import active_chapter_jobs
+
+        active = active_chapter_jobs(d, book_id)
+        in_job = {c: jid for jid, chs, _b in active for c in chs}
+        fresh = [c for c in dict.fromkeys(ids) if c not in in_job]
+        if not fresh:
+            job_id = in_job[ids[0]]
+            r = runner(request)
+            if d.val("SELECT status FROM jobs WHERE id = ?", [job_id]) == "queued" and not r.is_tracked(job_id):
+                r.start(job_id)  # left queued by a process that is gone
+            return {"job_id": job_id}
+        job_id = create_job(d, "chapter", book_id, chapter_ids=fresh, baseline=body.baseline)
     elif body.kind == "graph":
         job_id = create_job(d, "graph", book_id, chapter_ids=ids)
     else:
-        if d.val("SELECT COUNT(*) FROM nodes WHERE book_id = ? AND status = 'active'", [book_id], 0) == 0:
-            raise HTTPException(409, "Build the knowledge graph first: there are no nodes to write placement items for.")
+        from ..diagnostic.scope import eligible_chapter_ids
+
+        eligible = eligible_chapter_ids(d, book_id)
+        marks = ",".join("?" for _ in eligible) or "NULL"
+        if d.val(f"SELECT COUNT(*) FROM nodes WHERE status = 'active' AND chapter_id IN ({marks})", eligible, 0) == 0:
+            if d.val("SELECT COUNT(*) FROM nodes WHERE book_id = ? AND status = 'active'", [book_id], 0):
+                raise HTTPException(409, "Every chapter with concepts is part of your experiment or studied from the textbook only, so none of them gets placement questions.")
+            raise HTTPException(409, "This book has no concepts to write placement questions for yet. Map its concepts or prepare a chapter first.")
         job_id = create_job(d, "diagnostic_bank", book_id)
     runner(request).start(job_id)
     return {"job_id": job_id}

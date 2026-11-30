@@ -8,7 +8,7 @@
 //   orange (--chart-prediction)  what the learner said would happen
 import { FONT, niceTicks, Theme, useCanvas } from "./chart";
 
-const SMALL = "11px system-ui, -apple-system, 'Segoe UI', sans-serif";
+const SMALL = "11px 'DM Sans Variable', system-ui, -apple-system, 'Segoe UI', sans-serif";
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
 interface Frame {

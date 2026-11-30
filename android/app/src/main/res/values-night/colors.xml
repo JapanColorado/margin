@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark scheme (prefers-color-scheme: dark); field is the surface colour. -->
+    <color name="bg">#14110e</color>
+    <color name="ink">#f3ece4</color>
+    <color name="muted">#a59f94</color>
+    <color name="accent">#ff7a2f</color>
+    <color name="on_accent">#1a0d04</color>
+    <color name="field">#201b17</color>
+    <color name="error">#ec8478</color>
+</resources>

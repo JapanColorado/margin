@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The one place the app's own colours live (the web UI draws everything else). The owner's chosen
+         visual direction (30 November 2026); the web theme's bg matches (#f4f3ee / #14110e). The
+         comments name the web custom property of the same role, without its leading dashes. -->
+    <color name="bg">#f4f3ee</color>        <!-- bg: status and navigation bars, native screens -->
+    <color name="ink">#15171c</color>       <!-- text -->
+    <color name="muted">#6c675f</color>     <!-- muted -->
+    <color name="accent">#ff8a3c</color>    <!-- accent: buttons -->
+    <color name="on_accent">#1f0e02</color> <!-- accent-ink: text on accent buttons -->
+    <color name="field">#ffffff</color>     <!-- surface: text field background -->
+    <color name="error">#a83428</color>     <!-- bad -->
+    <!-- The launcher icon matches the web's (web/scripts/make-icons.cjs, ACCENT and PAPER there): the accent
+         mark on the text colour, in both schemes. Change these with that script's colours. -->
+    <color name="icon_bg">#15171c</color>
+    <color name="icon_mark">#ff8a3c</color>
+</resources>

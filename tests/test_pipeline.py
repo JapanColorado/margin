@@ -200,6 +200,13 @@ async def test_chapter_build_verifies_repairs_and_seals(env, pdf_path):
     test = db.one("SELECT * FROM sealed_tests WHERE chapter_id = ?", [ch["id"]])
     assert test["label"] == "+7d" and sorted(json.loads(test["item_ids"])) == sorted(i["id"] for i in sealed) and test["available_at"] is None
 
+    # Placement questions come with the chapter: a placement item and its sealed check per concept.
+    assert script.calls.count(("smith", "diagnostic")) == 1
+    for n in nodes:
+        roles = [r["role"] for r in db.all("SELECT role FROM items WHERE node_id = ? AND role IN ('diagnostic', 'sealed_check') AND status = 'verified' ORDER BY id", [n["id"]])]
+        assert roles == ["diagnostic", "sealed_check"], roles
+    assert "placement questions for 3 of 3 concept(s)" in db.val("SELECT log FROM jobs WHERE id = ?", [job])
+
     # Running the job again does nothing new: every step is idempotent.
     n_calls = len(script.calls)
     await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch["id"]], baseline=False))
@@ -242,6 +249,85 @@ async def test_baseline_build_makes_only_the_sealed_test(env, pdf_path):
     assert db.val("SELECT COUNT(*) FROM items WHERE chapter_id = ? AND role IN ('prediction', 'variant')", [ch["id"]]) == 0
     assert db.val("SELECT COUNT(*) FROM sealed_tests WHERE chapter_id = ?", [ch["id"]]) == 1
     assert ("smith", "concept") not in script.calls
+    # The textbook-only arm gets no placement questions, not even from the quiz's own job.
+    assert ("smith", "diagnostic") not in script.calls
+    await run_job(create_job(db, "diagnostic_bank", book_id))
+    assert ("smith", "diagnostic") not in script.calls
+    assert db.val("SELECT COUNT(*) FROM items WHERE chapter_id = ? AND role IN ('diagnostic', 'sealed_check')", [ch["id"]]) == 0
+
+
+async def test_experiment_chapters_never_get_placement_questions(env, pdf_path):
+    """A pre-test would contaminate the self-experiment: its units get no placement items from
+    a chapter build or from the quiz's own job, and are never in a placement quiz."""
+    from fastapi.testclient import TestClient
+
+    from crucible import experiment as ex
+    from crucible.api.app import create_app
+
+    _, db, script = env
+    book_id, _ = add_book(pdf_path)
+    ch1, ch2 = (db.val("SELECT id FROM chapters WHERE book_id = ? AND number = ?", [book_id, k]) for k in (1, 2))
+    ex.create(db, book_id, "Pilot", [[ch1, ch2]])  # a draft is enough
+    # Built for study (as registration builds the Crucible arm): study material, no placement items.
+    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch1], baseline=False))
+    assert db.one("SELECT stage0_status FROM chapters WHERE id = ?", [ch1])["stage0_status"] == "ready"
+    assert ("smith", "concept") in script.calls and ("smith", "diagnostic") not in script.calls
+    await run_job(create_job(db, "graph", book_id, chapter_ids=[]))
+    await run_job(create_job(db, "diagnostic_bank", book_id))
+    assert ("smith", "diagnostic") not in script.calls
+    assert db.val("SELECT COUNT(*) FROM items WHERE role IN ('diagnostic', 'sealed_check')") == 0
+
+    # Even if placement items existed (written before the chapter joined the experiment), the
+    # quiz would not ask them and the library would not offer them.
+    node = db.one("SELECT * FROM nodes WHERE chapter_id = ? AND status = 'active' ORDER BY ord", [ch2])
+    db.insert("items", book_id=book_id, chapter_id=ch2, node_id=node["id"], role="diagnostic", kind="numeric", source="generated", sealed=0,
+              status="verified", payload=json.dumps({"question_md": "?", "answer": {"kind": "number"}}), exact=1.0, verification="{}", created_at="2026-01-01T00:00:00+00:00")
+    with TestClient(create_app()) as client:
+        book = client.get(f"/api/books/{book_id}").json()
+        assert book["diagnostic_bank"]["n_items"] == 0 and book["diagnostic_bank"]["n_nodes_total"] == 0 and book["diagnostic_bank"]["topup_chapter_ids"] == []
+        assert {c["placement"]["excluded_reason"] for c in book["chapters"]} == {"experiment"}
+        r = client.post(f"/api/books/{book_id}/diagnostic", json={})
+        assert r.status_code == 409 and "no placement questions" in r.json()["detail"]
+        r = client.post(f"/api/books/{book_id}/diagnostic", json={"chapter_ids": [ch2]})
+        assert r.status_code == 409 and "experiment" in r.json()["detail"]
+        assert client.post(f"/api/books/{book_id}/diagnostic", json={"chapter_ids": [999]}).status_code == 400
+        r = client.post(f"/api/books/{book_id}/build", json={"kind": "diagnostic_bank"})
+        assert r.status_code == 409 and "experiment" in r.json()["detail"]
+
+
+async def test_turned_down_placement_questions_are_retried_then_left_alone(env, pdf_path):
+    _, db, script = env
+    from . import conftest
+
+    book_id, _ = add_book(pdf_path)
+    ch1 = db.val("SELECT id FROM chapters WHERE book_id = ? AND number = 1", [book_id])
+    await run_job(create_job(db, "graph", book_id, chapter_ids=[ch1]))
+    real = conftest.Scripted.__call__
+
+    def wrong(self, role, system, prompt, schema, docs):
+        if role == "smith" and "placement-test items" in prompt:
+            self.calls.append((role, "diagnostic"))
+            keys = re.findall(r"^- ([a-z0-9-]+): ", prompt, re.M)
+            return {"items": [{"node": k, "problem": conftest.BAD} for k in keys for _ in range(2)]}
+        return real(self, role, system, prompt, schema, docs)
+
+    nodes = db.all("SELECT id FROM nodes WHERE chapter_id = ? AND status = 'active'", [ch1])
+    rejected = lambda: {db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'diagnostic' AND status = 'rejected'", [n["id"]]) for n in nodes}  # noqa: E731
+    conftest.Scripted.__call__ = wrong
+    try:
+        await run_job(create_job(db, "diagnostic_bank", book_id))
+        assert script.calls.count(("smith", "diagnostic")) == 1 and rejected() == {2}
+        # Every item turned down: the next run tries again (2 per concept, so up to 4 turned down) ...
+        await run_job(create_job(db, "diagnostic_bank", book_id))
+        assert script.calls.count(("smith", "diagnostic")) == 2 and rejected() == {4}
+        # ... and then leaves those concepts alone, so reruns cannot keep spending model calls.
+        await run_job(create_job(db, "diagnostic_bank", book_id))
+        assert script.calls.count(("smith", "diagnostic")) == 2
+    finally:
+        conftest.Scripted.__call__ = real
+    await run_job(create_job(db, "diagnostic_bank", book_id))
+    assert script.calls.count(("smith", "diagnostic")) == 2
+    assert db.val("SELECT COUNT(*) FROM items WHERE role = 'diagnostic' AND status = 'verified'") == 0
 
 
 async def test_graph_and_diagnostic_bank(env, pdf_path):

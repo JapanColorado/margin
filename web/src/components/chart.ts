@@ -1,5 +1,6 @@
 // Canvas helpers shared by the simulation views (SimView: random trials; CurveView:
 // deterministic response curves; SceneView: drawn scenes).
+import { onSchemeChange } from "../lib/theme";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export interface Theme {
@@ -50,10 +51,7 @@ export function useCanvas(draw: (ctx: CanvasRenderingContext2D, w: number, h: nu
   // Re-read colours when the OS theme flips.
   const [scheme, setScheme] = useState(0);
   useEffect(() => {
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const on = () => setScheme((s) => s + 1);
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
+    return onSchemeChange(() => setScheme((s) => s + 1));
   }, []);
   useEffect(() => {
     const el = ref.current;
@@ -83,4 +81,4 @@ export function niceTicks(lo: number, hi: number, count: number): number[] {
   return ticks;
 }
 
-export const FONT = "12px system-ui, -apple-system, 'Segoe UI', sans-serif";
+export const FONT = "12px 'DM Sans Variable', system-ui, -apple-system, 'Segoe UI', sans-serif";

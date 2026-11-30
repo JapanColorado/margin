@@ -37,16 +37,25 @@ const { open } = require("./lib.cjs");
     await page.keyboard.press("Escape");
     check("nav: How it works is always there", (await count('.topbar a.nav-help[href="/help"]')) === 1);
     check("library: each book links to Today and Progress", (await count("[data-book-id='1'] a:has-text('Today')")) === 1 && (await count("[data-book-id='1'] a:has-text('Progress')")) === 1);
-    // A 360px screen: everything fits in one row, nothing scrolls sideways.
+    // A 360px screen: the top bar keeps the name, More and help on one row; the three
+    // destinations are one row in the bar at the bottom; nothing scrolls sideways.
     const size = page.viewportSize();
     await page.setViewportSize({ width: 360, height: 740 });
     const bar = await page.evaluate(() => {
       const top = document.querySelector(".topbar");
-      const tops = new Set(Array.from(top.querySelectorAll(".nav a, .nav-more-btn, .nav-help")).map((a) => Math.round(a.getBoundingClientRect().top)));
+      const rows = (sel) => new Set(Array.from(top.querySelectorAll(sel)).map((a) => Math.round(a.getBoundingClientRect().top))).size;
+      const nav = top.querySelector(".nav").getBoundingClientRect();
       const right = Math.max(...Array.from(top.children).map((c) => c.getBoundingClientRect().right));
-      return { height: Math.round(top.getBoundingClientRect().height), rows: tops.size, right: Math.round(right), overflow: document.documentElement.scrollWidth - window.innerWidth };
+      return {
+        height: Math.round(top.getBoundingClientRect().height),
+        topRows: rows(".nav-more-btn, .nav-help"),
+        tabRows: rows(".nav a"),
+        tabsAtBottom: Math.round(nav.bottom) === window.innerHeight,
+        right: Math.round(right),
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      };
     });
-    check("nav at 360px: one row, all of it on screen", bar.height <= 52 && bar.rows === 1 && bar.right <= 360 && bar.overflow <= 1, JSON.stringify(bar));
+    check("nav at 360px: a one-row top bar, the three destinations in one row at the bottom, all of it on screen", bar.height <= 56 && bar.topRows === 1 && bar.tabRows === 1 && bar.tabsAtBottom && bar.right <= 360 && bar.overflow <= 1, JSON.stringify(bar));
     await page.screenshot({ path: require("path").join(__dirname, "shots", `nav-360${t.SCHEME === "dark" ? "-dark" : ""}.png`) });
     await page.click(".nav-more-btn");
     await page.click('.nav-menu a:has-text("Settings")');

@@ -402,7 +402,7 @@ function StartStep({ book, aboutSaved, plan, busy, onFinish }: { book: Book; abo
   const p = loaded.data;
   const ready = book.chapters.filter((c) => c.stage0.status === "ready" && c.condition !== "baseline");
   const mapped = book.graph.status === "ready";
-  const diagnostic = book.diagnostic_bank.status === "ready";
+  const diagnostic = book.diagnostic_bank.n_items > 0;
   const goal = p ? (p.goal_chapter_ids.length === 0 && p.goal_node_ids.length === 0 ? "the whole book" : plural(p.goal_chapter_ids.length, "chapter")) : null;
   return (
     <>
@@ -421,6 +421,16 @@ function StartStep({ book, aboutSaved, plan, busy, onFinish }: { book: Book; abo
               : mapped
                 ? "Nothing yet. The first chapter is prepared when you ask for it on Today."
                 : "Nothing yet. Map the book’s concepts from the Library first; that uses your Claude plan."}
+          </dd>
+          <dt>
+            <Term k="placement">Placement quiz</Term>
+          </dt>
+          <dd data-testid="welcome-placement">
+            {diagnostic
+              ? book.diagnostic_bank.taken
+                ? "Taken."
+                : "Ready, and optional: take it below before your first session, or skip it."
+              : "Not yet. Its questions are written with each chapter you prepare, and the book’s card in the Library offers the quiz once the first chapter is ready."}
           </dd>
           <dt>Plan</dt>
           <dd>

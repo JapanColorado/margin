@@ -145,7 +145,13 @@ function buildBook(s: MockStarter): Book {
     created_at: iso(),
     chapters,
     graph: mapped > 0 ? { status: "ready", n_nodes: nodes.length, n_edges: edges.length } : { status: "none", n_nodes: 0, n_edges: 0 },
-    diagnostic_bank: s.built.has_diagnostic ? { status: "ready", n_items: Math.round(nodes.length * 1.5), n_nodes_covered: nodes.length } : { status: "none", n_items: 0, n_nodes_covered: 0 },
+    diagnostic_bank: {
+      ...(s.built.has_diagnostic ? { status: "ready" as const, n_items: Math.round(nodes.length * 1.5), n_nodes_covered: nodes.length } : { status: "none" as const, n_items: 0, n_nodes_covered: 0 }),
+      n_nodes_total: nodes.length,
+      taken: false,
+      topup_chapter_ids: [],
+    },
+    n_concepts_studied: 0,
   };
 }
 

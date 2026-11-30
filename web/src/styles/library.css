@@ -43,6 +43,72 @@
   margin: 0 0 12px;
   font-size: 0.9rem;
 }
+/* Where the book stands (Added · Mapped · First chapter · Placement · Studying), then its one next step. */
+.book-trail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  list-style: none;
+  margin: 10px 0 12px;
+  padding: 0;
+  font-size: 0.85rem;
+}
+.book-trail li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+.book-trail li[data-state="done"],
+.book-trail li[data-state="partial"] {
+  color: inherit;
+}
+.book-trail-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  font-size: 0.7rem;
+}
+.book-trail li[data-state="done"] .book-trail-mark {
+  background: var(--ok-soft);
+  border-color: var(--ok);
+  color: var(--ok);
+}
+.book-trail li[data-state="partial"] .book-trail-mark {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.book-next {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.book-next > p {
+  margin: 0;
+}
+.book-next-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.book-manage .is-bad {
+  color: var(--bad);
+}
+.job-stage {
+  margin-top: 4px;
+}
 .book-chapters td.chapter-status {
   white-space: nowrap;
 }

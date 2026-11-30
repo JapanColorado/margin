@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, BuildStatus, Job, JobStatus } from "../api";
+import { api, BuildStatus, ChapterSummary, Job, JobStatus } from "../api";
 import { errText, fmtDate, fmtUntil, fmtUsd, plural } from "../lib/format";
 import { useNow } from "../lib/hooks";
 import { Badge, Meter } from "./controls";
@@ -28,11 +28,17 @@ const KIND_LABEL: Record<Job["kind"], string> = {
   capstone: "Chapter project",
 };
 
-/** What the job is doing, in a sentence. */
-function doing(job: Job): string {
+/** "chapter 3, Truth Tables", or the title alone for a chapter without a number. */
+export const chapterName = (c: Pick<ChapterSummary, "number" | "title">) => (c.number !== null ? `chapter ${c.number}, ${c.title}` : c.title);
+
+/** What the job is doing, in a sentence. `chapters` (the book's) lets it name the chapter. */
+function doing(job: Job, chapters?: ChapterSummary[]): string {
   switch (job.kind) {
-    case "chapter":
-      return job.chapter_ids.length > 1 ? `Writing and checking the questions for ${plural(job.chapter_ids.length, "chapter")}` : "Writing and checking the chapter’s questions";
+    case "chapter": {
+      const named = (chapters ?? []).filter((c) => job.chapter_ids.includes(c.id));
+      if (job.chapter_ids.length === 1 && named.length === 1) return `Preparing ${chapterName(named[0])}`;
+      return job.chapter_ids.length > 1 ? `Preparing ${plural(job.chapter_ids.length, "chapter")}` : "Preparing a chapter";
+    }
     case "graph":
       return "Reading the book and mapping its concepts";
     case "diagnostic_bank":
@@ -52,6 +58,33 @@ function doing(job: Job): string {
   }
 }
 
+/** The server's stage names, in plain words. The part after a colon names a chapter. */
+const STAGE_WORDS: [RegExp, string][] = [
+  [/^transcrib/, "Reading the pages"],
+  [/^extracting (concepts|knowledge components)/, "Finding the concepts"],
+  [/^building study material/, "Writing and checking the study questions"],
+  [/^study material/, "Writing and checking study material"],
+  [/^sealed test/, "Writing the unseen tests"],
+  [/^writing placement/, "Writing the placement questions"],
+  [/^linking chapters/, "Linking the chapters"],
+  [/^finding chapters/, "Finding the chapters"],
+  [/^fresh review material/, "Writing fresh review questions"],
+  [/^(apprentice|mission) material/, "Writing practice for later sessions"],
+  [/^capstone/, "Writing the project"],
+];
+
+/** The current stage in plain words, or null when there is nothing useful to say. */
+export function stageText(job: Job): string | null {
+  const stage = (job.progress.stage || "").trim();
+  if (!stage || stage === "queued" || stage === "done") return null;
+  const hit = STAGE_WORDS.find(([re]) => re.test(stage.toLowerCase()));
+  if (!hit) return null;
+  const at = stage.indexOf(":");
+  // With one chapter the headline already names it.
+  const where = at > 0 && job.chapter_ids.length !== 1 ? `: ${stage.slice(at + 1).trim()}` : "";
+  return hit[1] + where;
+}
+
 export function BuildBadge({ status }: { status: BuildStatus }) {
   if (status === "none") return <span className="muted">–</span>;
   const tone = status === "ready" ? "ok" : status === "building" ? "info" : "bad";
@@ -59,7 +92,7 @@ export function BuildBadge({ status }: { status: BuildStatus }) {
   return <Badge tone={tone}>{name}</Badge>;
 }
 
-export function JobCard({ job, bookTitle, onChanged }: { job: Job; bookTitle?: string; onChanged?: () => void }) {
+export function JobCard({ job, bookTitle, chapters, onChanged }: { job: Job; bookTitle?: string; chapters?: ChapterSummary[]; onChanged?: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const now = useNow(job.status === "paused" && !!job.resume_at, 30_000);
@@ -76,12 +109,13 @@ export function JobCard({ job, bookTitle, onChanged }: { job: Job; bookTitle?: s
     }
   };
   const { stage, done, total, detail } = job.progress;
+  const named = (chapters ?? []).filter((c) => job.chapter_ids.includes(c.id));
   const until = fmtUntil(job.resume_at, now);
   const sentence =
     job.status === "running"
-      ? `${doing(job)}. It carries on if you leave this page.`
+      ? `${doing(job, chapters)}. It carries on if you leave this page.`
       : job.status === "queued"
-        ? `${doing(job)}. Waiting to start.`
+        ? `${doing(job, chapters)}. Waiting to start.`
         : job.status === "paused"
           ? job.resume_at
             ? `Paused for the usage limit. It resumes ${fmtDate(job.resume_at)}${until ? ` (${until})` : ""}, and nothing done so far is lost.`
@@ -97,6 +131,7 @@ export function JobCard({ job, bookTitle, onChanged }: { job: Job; bookTitle?: s
         <div className="row">
           <b>{KIND_LABEL[job.kind] ?? job.kind}</b>
           {bookTitle && <span className="muted">· {bookTitle}</span>}
+          {job.kind === "chapter" && !isActive(job) && named.length > 0 && <span className="muted">· {named.map(chapterName).join("; ")}</span>}
         </div>
         <div className="row">
           {isActive(job) && (
@@ -112,6 +147,11 @@ export function JobCard({ job, bookTitle, onChanged }: { job: Job; bookTitle?: s
         </div>
       </div>
       <div className={job.status === "error" ? "job-say is-bad" : "job-say"}>{sentence}</div>
+      {job.status === "running" && stageText(job) && (
+        <div className="job-stage small" data-testid="job-stage">
+          Now: {stageText(job)}
+        </div>
+      )}
       {isActive(job) && (
         <div className="job-progress">
           <Meter value={done} max={Math.max(total, 1)} tone="info" />

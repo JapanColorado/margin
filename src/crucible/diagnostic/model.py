@@ -123,6 +123,8 @@ class DiagnosticModel:
         self._log_leak = np.log(self.leak_vec)
         self._log_1leak = np.log1p(-self.leak_vec)
         self.llr = np.zeros(n)  # sum over answers of log P(r | m=1) - log P(r | m=0)
+        # Node indices whose uncertainty question selection tries to reduce (None: all of them).
+        self.focus: np.ndarray | None = None
         self.B = np.clip(self.rng.beta(prior[0], prior[1], size=(self.total, self.n_groups)), 0.03, 0.97)
         self.X = self._prior_sample()
         self.samples = self.X[:chains].copy()
@@ -256,15 +258,17 @@ class DiagnosticModel:
         p = np.clip(p, 1e-6, 1 - 1e-6)
         return -(p * np.log2(p) + (1 - p) * np.log2(1 - p))
 
-    def expected_gain(self, candidates: list[Candidate]) -> np.ndarray:
-        """Expected reduction, in bits, of the summed uncertainty over all nodes from asking
-        one question on each candidate node."""
+    def expected_gain(self, candidates: list[Candidate], focus: np.ndarray | None = None) -> np.ndarray:
+        """Expected reduction, in bits, of the summed uncertainty over the focus nodes (all
+        nodes by default) from asking one question on each candidate node."""
         if not candidates:
             return np.zeros(0)
-        M = self.samples.astype(np.float32)  # S x N
-        S = M.shape[0]
+        full = self.samples.astype(np.float32)  # S x N
+        S = full.shape[0]
         cols = np.array([self.index[c.node_id] for c in candidates])
-        Mv = M[:, cols]  # S x K
+        Mv = full[:, cols]  # S x K
+        focus = self.focus if focus is None else focus
+        M = full if focus is None else full[:, focus]
         pm = np.array([likelihoods(c.kind, True, 2, n_options=c.n_options) for c in candidates], dtype=np.float32)  # K x 2
         w_correct = Mv * pm[:, 0] + (1 - Mv) * pm[:, 1]  # S x K
         w_wrong = 1.0 - w_correct

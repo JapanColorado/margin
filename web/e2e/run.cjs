@@ -66,6 +66,9 @@ function waitFor(url, tries = 60) {
       // The setup guide and the starter textbooks.
       ["welcome.cjs", "light", "phone"],
       ["welcome.cjs", "dark", "desktop"],
+      // A book from upload to study: map, first chapter, placement quiz, a later chapter's top-up.
+      ["placement.cjs", "light", "phone"],
+      ["placement.cjs", "dark", "desktop"],
     ];
     // `npm run e2e -- session` runs only the scripts whose name contains "session".
     const only = process.argv[2];

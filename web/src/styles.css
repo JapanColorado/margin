@@ -2,16 +2,44 @@
 
 :root {
   color-scheme: light dark;
-  --bg: #f8f6f2;
+  --bg: #f4f3ee;
   --surface: #ffffff;
-  --surface-2: #f2efe9;
-  --text: #1f1d1a;
-  --muted: #6c675f;
-  --border: #e2ddd3;
-  --border-strong: #cfc8bb;
-  --accent: #a8481f;
-  --accent-ink: #ffffff;
-  --accent-soft: #f6e6dc;
+  --surface-2: #ecebe5;
+  --text: #15171c;
+  --muted: #5c606b;
+  --border: #e1e0d9;
+  --border-strong: #c6c5bc;
+  /* --accent is the orange that reads as text and outlines; --accent-fill is the brighter one
+     that sits behind --accent-ink (primary buttons, the current step). */
+  --accent: #a84407;
+  --accent-fill: #ff8a3c;
+  --accent-ink: #1f0e02;
+  --accent-soft: #ffe3cf;
+  /* The start-session card: ink in the light scheme, a raised surface in the dark one. */
+  --hero: #15171c;
+  --hero-text: #ffffff;
+  --hero-muted: #c9ccd4;
+  /* Parts of a session, each with its own colour: the colour as text, a soft fill, a strong
+     fill, and the ink that reads on the strong fill. A part is also always named in words. */
+  --part-review: #1d4fb8;
+  --part-review-soft: #dbe8ff;
+  --part-review-fill: #5b9bff;
+  --part-concept: #a84407;
+  --part-concept-soft: #ffe3cf;
+  --part-concept-fill: #ff8a3c;
+  --part-mistake: #a81f63;
+  --part-mistake-soft: #ffd9ea;
+  --part-mistake-fill: #f25fa5;
+  --part-apply: #12683f;
+  --part-apply-soft: #d3f4e3;
+  --part-apply-fill: #3fcf8e;
+  --part-aloud: #5b35b5;
+  --part-aloud-soft: #e6dcff;
+  --part-aloud-fill: #b08cff;
+  --part-plain: #15171c;
+  --part-plain-soft: #ecebe5;
+  --part-plain-fill: #c6c5bc;
+  --part-ink: #14110e;
   --ok: #2a7347;
   --ok-soft: #dfeee4;
   --warn: #9a6614;
@@ -23,7 +51,7 @@
   --fog: #b9b3a8;
   --chart-estimate: #2c5d8f;
   --chart-band: rgba(44, 93, 143, 0.16);
-  --chart-prediction: #a8481f;
+  --chart-prediction: #a84407;
   --chart-exact: #2a7347;
   --chart-bar: #8eaac6;
   /* Curves of a drawn scene: four hues in a fixed order. Lines cross, so every pair was checked
@@ -44,29 +72,53 @@
   --weather-cloudy: #b9c9d9;
   --weather-rain: #6f9bd1;
   --weather-storm: #6a4fa3;
-  --weather-clear-ink: #1f1d1a;
-  --weather-cloudy-ink: #1f1d1a;
+  --weather-clear-ink: #15171c;
+  --weather-cloudy-ink: #15171c;
   --weather-rain-ink: #0f2138;
   --weather-storm-ink: #ffffff;
-  --shadow: 0 1px 2px rgba(31, 29, 26, 0.06), 0 4px 14px rgba(31, 29, 26, 0.05);
-  --radius: 8px;
-  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
-  --font-read: Charter, "Bitstream Charter", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --shadow: 0 2px 6px rgba(21, 23, 28, 0.08), 0 12px 32px rgba(21, 23, 28, 0.1);
+  --radius: 16px;
+  --radius-s: 12px;
+  --radius-l: 22px;
+  /* Both faces are bundled (main.tsx), so the app looks the same on every device and offline. */
+  --font-ui: "DM Sans Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "DM Sans Variable", system-ui, sans-serif;
+  --font-read: var(--font-ui);
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
 }
 
+/* Dark: the device's setting, unless light was chosen in the app (lib/theme.ts). The same
+   values follow once more for dark chosen in the app: keep the two blocks identical. */
 @media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #161513;
-    --surface: #1f1e1b;
-    --surface-2: #282622;
-    --text: #ebe7df;
-    --muted: #a59f94;
-    --border: #35322c;
-    --border-strong: #4a463e;
-    --accent: #e39063;
-    --accent-ink: #1b140f;
-    --accent-soft: #3a2a20;
+  :root:not([data-theme="light"]) {
+    --bg: #14110e;
+    --surface: #201b17;
+    --surface-2: #2a241f;
+    --text: #f3ece4;
+    --muted: #b5a797;
+    --border: #3a322a;
+    --border-strong: #4d4338;
+    --accent: #ff8b47;
+    --accent-fill: #ff7a2f;
+    --accent-ink: #1a0d04;
+    --accent-soft: #3d2616;
+    --hero: #201b17;
+    --hero-text: #f3ece4;
+    --hero-muted: #cdbfb0;
+    --part-review: #8db8ff;
+    --part-review-soft: #1c2740;
+    --part-concept: #ff8b47;
+    --part-concept-soft: #3d2616;
+    --part-concept-fill: #ff7a2f;
+    --part-mistake: #f58fbe;
+    --part-mistake-soft: #3d1c2c;
+    --part-apply: #5fd9a0;
+    --part-apply-soft: #163325;
+    --part-aloud: #c2a6ff;
+    --part-aloud-soft: #2c2244;
+    --part-plain: #f3ece4;
+    --part-plain-soft: #2a241f;
+    --part-plain-fill: #6b5f52;
     --ok: #74c493;
     --ok-soft: #1f3327;
     --warn: #e0b257;
@@ -78,7 +130,7 @@
     --fog: #5a564e;
     --chart-estimate: #86b3e0;
     --chart-band: rgba(134, 179, 224, 0.2);
-    --chart-prediction: #e39063;
+    --chart-prediction: #ff8b47;
     --chart-exact: #74c493;
     --chart-bar: #5f7d9b;
     --scene-1: #4299dc;
@@ -97,8 +149,73 @@
     --weather-cloudy-ink: #101214;
     --weather-rain-ink: #f2f5fa;
     --weather-storm-ink: #150c26;
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 14px rgba(0, 0, 0, 0.25);
+    --shadow: 0 2px 6px rgba(0, 0, 0, 0.35), 0 12px 32px rgba(0, 0, 0, 0.35);
   }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #14110e;
+  --surface: #201b17;
+  --surface-2: #2a241f;
+  --text: #f3ece4;
+  --muted: #b5a797;
+  --border: #3a322a;
+  --border-strong: #4d4338;
+  --accent: #ff8b47;
+  --accent-fill: #ff7a2f;
+  --accent-ink: #1a0d04;
+  --accent-soft: #3d2616;
+  --hero: #201b17;
+  --hero-text: #f3ece4;
+  --hero-muted: #cdbfb0;
+  --part-review: #8db8ff;
+  --part-review-soft: #1c2740;
+  --part-concept: #ff8b47;
+  --part-concept-soft: #3d2616;
+  --part-concept-fill: #ff7a2f;
+  --part-mistake: #f58fbe;
+  --part-mistake-soft: #3d1c2c;
+  --part-apply: #5fd9a0;
+  --part-apply-soft: #163325;
+  --part-aloud: #c2a6ff;
+  --part-aloud-soft: #2c2244;
+  --part-plain: #f3ece4;
+  --part-plain-soft: #2a241f;
+  --part-plain-fill: #6b5f52;
+  --ok: #74c493;
+  --ok-soft: #1f3327;
+  --warn: #e0b257;
+  --warn-soft: #3a301a;
+  --bad: #ec8478;
+  --bad-soft: #3d2320;
+  --info: #86b3e0;
+  --info-soft: #1f2e3e;
+  --fog: #5a564e;
+  --chart-estimate: #86b3e0;
+  --chart-band: rgba(134, 179, 224, 0.2);
+  --chart-prediction: #ff8b47;
+  --chart-exact: #74c493;
+  --chart-bar: #5f7d9b;
+  --scene-1: #4299dc;
+  --scene-2: #e15e8e;
+  --scene-3: #9a6a17;
+  --scene-4: #8c54c3;
+  --map-cleared: #2f6b47;
+  --map-borderline: #7a5f1f;
+  --map-not-mastered: #7c352d;
+  --map-unknown: #2e2c28;
+  --weather-clear: #ab8e1f;
+  --weather-cloudy: #77848f;
+  --weather-rain: #2d5fae;
+  --weather-storm: #a784ea;
+  --weather-clear-ink: #16130a;
+  --weather-cloudy-ink: #101214;
+  --weather-rain-ink: #f2f5fa;
+  --weather-storm-ink: #150c26;
+  --shadow: 0 2px 6px rgba(0, 0, 0, 0.35), 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
 }
 
 * {
@@ -227,7 +344,7 @@ pre {
 .brand-mark {
   width: 16px;
   height: 14px;
-  background: var(--accent);
+  background: var(--accent-fill);
   clip-path: polygon(0 0, 100% 0, 84% 100%, 16% 100%);
 }
 .brand {
@@ -248,7 +365,7 @@ pre {
 }
 .nav a {
   padding: 6px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-s);
   color: var(--muted);
   font-weight: 500;
   white-space: nowrap;
@@ -307,11 +424,10 @@ pre {
 
 .card {
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
+  border: 0;
+  border-radius: var(--radius-l);
   padding: 18px 20px;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 .card-head {
   display: flex;
@@ -367,7 +483,7 @@ pre {
   font: inherit;
   font-weight: 550;
   padding: 7px 13px;
-  border-radius: 6px;
+  border-radius: var(--radius-s);
   border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--text);
@@ -387,12 +503,13 @@ pre {
   cursor: not-allowed;
 }
 .btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
   color: var(--accent-ink);
+  font-weight: 700;
 }
 .btn-primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 88%, black);
+  background: color-mix(in srgb, var(--accent-fill) 88%, black);
 }
 .btn-ghost {
   border-color: transparent;
@@ -420,7 +537,7 @@ pre {
   color: var(--text);
   background: var(--surface);
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-s);
   padding: 7px 10px;
   width: 100%;
 }
@@ -918,7 +1035,7 @@ th.num {
   font: inherit;
   font-weight: 550;
   padding: 7px 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-s);
   border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--text);
@@ -1802,7 +1919,7 @@ details[open] > summary {
 .tabs {
   display: inline-flex;
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-s);
   overflow: hidden;
 }
 .tabs button {
@@ -1839,7 +1956,7 @@ details[open] > summary {
   color: var(--muted);
   background: color-mix(in srgb, var(--surface) 90%, transparent);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-s);
   padding: 6px 10px;
   pointer-events: none;
 }
@@ -1868,7 +1985,7 @@ details[open] > summary {
   color: var(--muted);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-s);
   padding: 6px 12px;
 }
 .legend-dot {
@@ -2282,7 +2399,7 @@ details[open] > summary {
   padding: 8px 10px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-s);
   color: var(--text);
   font: inherit;
   text-align: left;

@@ -1,9 +1,10 @@
 // Where the text of a free-text answer comes from: typed, or spoken and transcribed by the
-// browser (Web Speech API). Both sources have the same shape, so nothing that uses one has to
-// know which it is.
+// browser (Web Speech API), or inside the Android app by the phone's own speech recognition
+// (lib/native.ts). All sources have the same shape, so nothing that uses one has to know which it is.
 import { ComponentType, useCallback, useEffect, useRef, useState } from "react";
 import { fmtClock } from "../lib/format";
 import { useNow } from "../lib/hooks";
+import { inApp, NativeRecognition } from "../lib/native";
 
 export interface TranscriptInputProps {
   value: string;
@@ -111,6 +112,7 @@ interface Recognition {
 }
 
 function recognitionCtor(): (new () => Recognition) | null {
+  if (inApp()) return NativeRecognition;
   const w = window as unknown as { SpeechRecognition?: new () => Recognition; webkitSpeechRecognition?: new () => Recognition };
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
@@ -125,6 +127,16 @@ const SPEECH_ERRORS: Record<string, string> = {
   network: "The browser could not reach its speech service. Type your answer below.",
   "language-not-supported": "The browser's speech service does not support this device's language. Type your answer below.",
 };
+
+/** The same, inside the Android app, where the phone rather than a browser does the listening. */
+const APP_SPEECH_ERRORS: Record<string, string> = {
+  "not-allowed": "Crucible is not allowed to use the microphone. Allow it in the phone's settings for the Crucible app to speak your answer, or type it below.",
+  "service-not-allowed": "This phone has no speech recognition service. Type your answer below.",
+  "audio-capture": "The microphone could not be used. Type your answer below.",
+  network: "The phone could not reach its speech service. Type your answer below.",
+  "language-not-supported": "The phone's speech service does not support this language. Type your answer below.",
+};
+const speechErrors = (): Record<string, string> => (inApp() ? APP_SPEECH_ERRORS : SPEECH_ERRORS);
 
 const join = (...parts: string[]) =>
   parts
@@ -212,8 +224,9 @@ function SpeechInput({ value, onChange, disabled, seconds, placeholder, onSubmit
         setProblem("Nothing was heard. Check the microphone and start again, or type your answer.");
         return;
       }
-      setProblem(SPEECH_ERRORS[e.error] ?? `Speech recognition stopped (${e.error}). Type your answer below, or start again.`);
-      if (e.error in SPEECH_ERRORS) setBlocked(true);
+      const errors = speechErrors();
+      setProblem(errors[e.error] ?? `Speech recognition stopped (${e.error}). Type your answer below, or start again.`);
+      if (e.error in errors) setBlocked(true);
     };
     r.onend = () => {
       rec.current = null;
@@ -261,7 +274,9 @@ function SpeechInput({ value, onChange, disabled, seconds, placeholder, onSubmit
               {state === "starting" ? "Starting…" : listening ? "Stop" : value.trim() ? "Speak some more" : "Start speaking"}
             </button>
             <p className="muted small speech-privacy" data-testid="speech-privacy">
-              Your browser turns the speech into text, and to do that it sends the audio to its own speech service. Crucible receives only the text.
+              {inApp()
+                ? "The phone's speech service turns the speech into text, and may send the audio to its provider to do that. Crucible receives only the text."
+                : "Your browser turns the speech into text, and to do that it sends the audio to its own speech service. Crucible receives only the text."}
             </p>
           </div>
         )

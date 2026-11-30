@@ -203,14 +203,15 @@ CREATE TABLE IF NOT EXISTS diagnostic_runs (
   id INTEGER PRIMARY KEY,
   book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
   session_id INTEGER,
-  status TEXT NOT NULL DEFAULT 'running',
+  status TEXT NOT NULL DEFAULT 'running', -- running | finished | abandoned (set aside when another was started)
   time_budget_seconds REAL NOT NULL,
   max_items INTEGER NOT NULL,
   seed INTEGER NOT NULL,
   current_item_id INTEGER,
   started_at TEXT NOT NULL,
   finished_at TEXT,
-  summary TEXT                       -- JSON
+  summary TEXT,                      -- JSON
+  chapter_ids TEXT                   -- JSON list: a top-up over these chapters only; NULL = the whole book
 );
 
 CREATE TABLE IF NOT EXISTS diagnostic_responses (

@@ -1,30 +1,56 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { api, Confidence, DiagnosticNext, DiagnosticProgress, MasteryState } from "../api";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { api, ChapterSummary, Confidence, DiagnosticNext, DiagnosticProgress, MasteryState } from "../api";
 import { AnswerInput, ChoiceList, ConfidenceTap, ErrorNote, ItemPrompt, Spinner, Stat } from "../components/controls";
 import { ScreenIntro, Term } from "../components/help";
 import { STATUS_NAME, STATUS_TERM } from "../lib/glossary";
-import { errText, fmtClock } from "../lib/format";
-import { useAsync, useKey, useNow } from "../lib/hooks";
+import { errText, fmtClock, plural } from "../lib/format";
+import { useAsync, useInterval, useKey, useNow } from "../lib/hooks";
 
 const STATES: MasteryState[] = ["cleared", "borderline", "not_mastered", "unknown"];
 
+const chapterLabel = (c: Pick<ChapterSummary, "number" | "title">) => (c.number !== null ? `Chapter ${c.number}` : `“${c.title}”`);
+/** "Chapter 9", "Chapters 9 and 10", "Chapters 9, 10 and 11". */
+function chapterList(cs: ChapterSummary[]): string {
+  if (cs.length === 1) return chapterLabel(cs[0]);
+  const names = cs.map((c) => (c.number !== null ? String(c.number) : `“${c.title}”`));
+  return `Chapters ${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+const sameScope = (a: number[] | null | undefined, b: number[] | null) => JSON.stringify([...(a ?? [])].sort()) === JSON.stringify([...(b ?? [])].sort());
+
+type Finish = { progress: DiagnosticProgress; check_test_id: number | null };
+
 export function DiagnosticPage() {
   const bookId = Number(useParams().id);
+  const [params] = useSearchParams();
+  const scopeIds = (params.get("chapters") ?? "")
+    .split(",")
+    .map((x) => Number(x))
+    .filter((x) => Number.isInteger(x) && x > 0);
+  const scope = scopeIds.length ? scopeIds : null;
   const book = useAsync(() => api.book(bookId), [bookId]);
   const latest = useAsync(() => api.latestDiagnostic(bookId), [bookId]);
   const [progress, setProgress] = useState<DiagnosticProgress | null>(null);
-  const [finish, setFinish] = useState<{ progress: DiagnosticProgress; check_test_id: number | null } | null>(null);
-  const [budget, setBudget] = useState(30);
+  const [finish, setFinish] = useState<Finish | null>(null);
+  const [budget, setBudget] = useState(scope ? 10 : 30);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const b = book.data;
+  const scoped = scope && b ? scope.map((id) => b.chapters.find((c) => c.id === id)).filter((c): c is ChapterSummary => !!c) : [];
+  const excluded = scoped.filter((c) => c.placement?.status === "excluded");
+  const bank = b?.diagnostic_bank;
+  const hasQuestions = !b ? false : scope ? scoped.some((c) => (c.placement?.n_nodes_covered ?? 0) > 0) : (bank?.n_items ?? 0) > 0;
+  const preparing = !!b && bank?.status === "building" && !hasQuestions;
+  // While questions are being written, look again every few seconds; Begin turns on when they are there.
+  useInterval(() => book.reload(), 3000, preparing);
 
   const start = async () => {
     setBusy(true);
     setError(null);
     try {
       setFinish(null);
-      setProgress(await api.startDiagnostic(bookId, { time_budget_min: budget }));
+      setProgress(await api.startDiagnostic(bookId, { time_budget_min: budget, ...(scope ? { chapter_ids: scope } : {}) }));
     } catch (e) {
       setError(errText(e));
     } finally {
@@ -32,14 +58,28 @@ export function DiagnosticPage() {
     }
   };
 
+  const build = async (body: Parameters<typeof api.build>[1]) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.build(bookId, body);
+      book.reload();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const title = scoped.length ? `Placement quiz: ${chapterList(scoped)}` : "Placement quiz";
   const head = (
     <>
       <div className="crumbs">
-        <Link to="/">Library</Link> / {book.data?.title ?? "Book"}
+        <Link to="/">Library</Link> / {b?.title ?? "Book"}
       </div>
       <div className="page-head">
         <div>
-          <h1>Placement quiz</h1>
+          <h1>{title}</h1>
         </div>
       </div>
       <ScreenIntro id="placement" title="Find out where to start" help="placement">
@@ -53,10 +93,16 @@ export function DiagnosticPage() {
           <li>If you do not know, say so. A lucky guess only puts you in the wrong place.</li>
         </ul>
       </ScreenIntro>
+      {scoped.length > 0 && (
+        <p className="muted" data-testid="placement-scope">
+          A short top-up for {chapterList(scoped)}, prepared after you took the placement quiz. It asks only about {scoped.length === 1 ? "this chapter" : "these chapters"} and
+          keeps what the earlier quiz found for the rest of the book.
+        </p>
+      )}
     </>
   );
 
-  if ((latest.loading && !latest.data) || (book.loading && !book.data)) {
+  if ((latest.loading && !latest.data) || (book.loading && !b)) {
     return (
       <div className="page-narrow" style={{ margin: "0 auto" }}>
         {head}
@@ -69,84 +115,157 @@ export function DiagnosticPage() {
     return (
       <div className="page-narrow" style={{ margin: "0 auto" }}>
         {head}
-        <Summary bookId={bookId} progress={finish.progress} checkTestId={finish.check_test_id} onRestart={() => setFinish(null)} />
+        <Summary
+          bookId={bookId}
+          finish={finish}
+          onBack={() => {
+            // Leave the finished run: the quiz page as it is now, not the runner again.
+            setFinish(null);
+            setProgress(null);
+            latest.reload();
+            book.reload();
+          }}
+        />
       </div>
     );
   }
 
-  const running = progress ?? (latest.data && latest.data.status === "running" ? latest.data : null);
-  if (running && progress) {
+  if (progress && progress.status === "running") {
     return (
       <div className="page-narrow" style={{ margin: "0 auto" }}>
         {head}
-        <Runner key={running.run_id} initial={running} onFinished={setFinish} />
+        <Runner key={progress.run_id} initial={progress} onFinished={setFinish} />
       </div>
     );
   }
 
-  const bankReady = book.data?.diagnostic_bank.status === "ready";
   const prior = latest.data;
+  const inProgress = prior && prior.status === "running" ? prior : null;
+  const priorScope = prior?.chapter_ids?.length ? (b?.chapters.filter((c) => prior.chapter_ids?.includes(c.id)) ?? []) : [];
+  // The next thing to do when there are no questions yet, as a button that does it.
+  const firstUnprepared = (scoped.length ? scoped : (b?.chapters ?? [])).find(
+    (c) => !c.matter && c.stage0.status !== "ready" && c.placement?.status !== "excluded" && c.condition !== "baseline",
+  );
+  const canWriteBank = !scope && (bank?.n_nodes_total ?? 0) > 0;
 
   return (
     <div className="page-narrow" style={{ margin: "0 auto" }}>
       {head}
       {error && <ErrorNote error={error} />}
-      {!bankReady && (
-        <div className="note note-warn">
+      {excluded.length > 0 ? (
+        <div className="note note-warn" data-testid="placement-excluded">
           <span>
-            The placement questions for this book are not ready yet. They are prepared from the <Link to="/">library</Link>, once the concept map is built.
+            {chapterList(excluded)} {excluded.length === 1 ? "is" : "are"}{" "}
+            {excluded.every((c) => c.placement?.excluded_reason === "experiment") ? "part of your experiment" : "not part of the placement quiz"}, so{" "}
+            {excluded.length === 1 ? "it is" : "they are"} never in the placement quiz.
           </span>
         </div>
-      )}
-      {prior && prior.status === "running" && (
-        <div className="card">
+      ) : preparing ? (
+        <div className="note note-info" data-testid="placement-preparing">
+          <span>
+            The placement questions {scoped.length ? `for ${chapterList(scoped)}` : "for this book"} are being written and checked now. This page looks again every few seconds,
+            and Begin turns on when they are ready.
+          </span>
+        </div>
+      ) : !hasQuestions ? (
+        <div className="card" data-testid="placement-none">
+          <h2>No placement questions yet</h2>
+          {firstUnprepared && !canWriteBank ? (
+            <>
+              <p className="muted">
+                Placement questions are written when a chapter is prepared. Preparing {chapterLabel(firstUnprepared)} writes its study questions and its placement questions. It uses
+                model time and runs in the background, so you can leave this page.
+              </p>
+              <div className="actions">
+                <button className="btn btn-primary" disabled={busy} onClick={() => void build({ kind: "chapter", chapter_ids: [firstUnprepared.id] })}>
+                  Prepare {chapterLabel(firstUnprepared)}
+                </button>
+              </div>
+            </>
+          ) : canWriteBank ? (
+            <>
+              <p className="muted">
+                This book’s concepts are mapped, but no placement questions have been written for them. Writing them uses model time and runs in the background, so you can leave
+                this page.
+              </p>
+              <div className="actions">
+                <button className="btn btn-primary" disabled={busy} onClick={() => void build({ kind: "diagnostic_bank" })}>
+                  Write the placement questions
+                </button>
+              </div>
+            </>
+          ) : (
+            <p className="muted">
+              Its concepts have to be mapped first. <Link to="/">Open the Library</Link> to map them.
+            </p>
+          )}
+        </div>
+      ) : null}
+
+      {inProgress ? (
+        <div className="card" data-testid="placement-in-progress">
           <h2>A placement quiz is in progress</h2>
           <p className="muted">
-            {prior.n_answered} answered, {fmtClock(prior.elapsed_seconds)} used of {fmtClock(prior.time_budget_seconds)}.
+            {inProgress.chapter_ids?.length && b ? `${chapterList(b.chapters.filter((c) => inProgress.chapter_ids?.includes(c.id)))} only. ` : ""}
+            {inProgress.n_answered} answered, {fmtClock(inProgress.elapsed_seconds)} used of {fmtClock(inProgress.time_budget_seconds)}.
           </p>
           <div className="actions">
-            <button className="btn btn-primary btn-large" onClick={() => setProgress(prior)}>
+            <button className="btn btn-primary btn-large" onClick={() => setProgress(inProgress)}>
               Resume
             </button>
+            {hasQuestions && excluded.length === 0 && (
+              <button className="btn" disabled={busy} onClick={() => void start()}>
+                Discard and start again
+              </button>
+            )}
           </div>
+          {hasQuestions && excluded.length === 0 && <p className="muted small">Starting again sets this one aside: nothing it found so far is kept.</p>}
         </div>
+      ) : (
+        <>
+          {prior && prior.status === "finished" && (
+            <div className="card">
+              <h2>{priorScope.length ? `Last placement quiz: ${chapterList(priorScope)}` : "Last placement quiz"}</h2>
+              <StateSummary progress={prior} />
+              <div className="actions">
+                <Link className="btn" to={`/books/${bookId}/graph`}>
+                  Open the map
+                </Link>
+              </div>
+            </div>
+          )}
+          {excluded.length === 0 && (
+            <div className="card">
+              <h2>{prior && prior.status === "finished" && sameScope(prior.chapter_ids, scope) ? "Take the placement quiz again" : "Start the placement quiz"}</h2>
+              <p className="muted">Answer without notes or tools. “I don't know” tells Crucible more than a guess.</p>
+              <label className="field" style={{ maxWidth: 260 }}>
+                <span>How long, at most</span>
+                <select className="input" value={budget} onChange={(e) => setBudget(Number(e.target.value))}>
+                  {[10, 20, 30, 40].map((m) => (
+                    <option key={m} value={m}>
+                      {m} minutes
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="actions">
+                <button className="btn btn-primary btn-large" disabled={busy || !hasQuestions} onClick={() => void start()}>
+                  Begin
+                </button>
+                {!hasQuestions && <span className="muted small">{preparing ? "Waiting for the questions." : "There are no questions to ask yet."}</span>}
+              </div>
+            </div>
+          )}
+        </>
       )}
-      {prior && prior.status === "finished" && (
-        <div className="card">
-          <h2>Last placement quiz</h2>
-          <StateSummary progress={prior} />
-          <div className="actions">
-            <Link className="btn" to={`/books/${bookId}/graph`}>
-              Open the map
-            </Link>
-          </div>
-        </div>
-      )}
-      <div className="card">
-        <h2>{prior ? "Take the placement quiz again" : "Start the placement quiz"}</h2>
-        <p className="muted">Answer without notes or tools. “I don't know” tells Crucible more than a guess.</p>
-        <label className="field" style={{ maxWidth: 260 }}>
-          <span>How long</span>
-          <select className="input" value={budget} onChange={(e) => setBudget(Number(e.target.value))}>
-            {[10, 20, 30, 40].map((m) => (
-              <option key={m} value={m}>
-                {m} minutes
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="actions">
-          <button className="btn btn-primary btn-large" disabled={busy || !bankReady} onClick={() => void start()}>
-            Begin
-          </button>
-        </div>
-      </div>
     </div>
   );
 }
 
 function StateSummary({ progress }: { progress: DiagnosticProgress }) {
   const total = STATES.reduce((s, k) => s + (progress.counts[k] ?? 0), 0) || 1;
+  // "Not seen yet" only when there is any: after a quiz, every concept has a place.
+  const shown = STATES.filter((s) => s !== "unknown" || (progress.counts.unknown ?? 0) > 0);
   return (
     <>
       <div className="state-bar" role="img" aria-label={STATES.map((s) => `${STATUS_NAME[s]} ${progress.counts[s] ?? 0}`).join(", ")}>
@@ -155,7 +274,7 @@ function StateSummary({ progress }: { progress: DiagnosticProgress }) {
         ))}
       </div>
       <div className="state-legend">
-        {STATES.map((s) => (
+        {shown.map((s) => (
           <span key={s}>
             <i className={`legend-dot state-${s}`} />
             <Term k={STATUS_TERM[s]} /> <b>{progress.counts[s] ?? 0}</b>
@@ -339,41 +458,53 @@ function Runner({ initial, onFinished }: { initial: DiagnosticProgress; onFinish
   );
 }
 
-function Summary({
-  bookId,
-  progress,
-  checkTestId,
-  onRestart,
-}: {
-  bookId: number;
-  progress: DiagnosticProgress;
-  checkTestId: number | null;
-  onRestart: () => void;
-}) {
+function Summary({ bookId, finish, onBack }: { bookId: number; finish: Finish; onBack: () => void }) {
+  const { progress, check_test_id: checkTestId } = finish;
+  const known = progress.counts.cleared ?? 0;
+  // What daily sessions will not teach: the concepts placed as known (the server's count).
+  const notTaught = progress.n_not_taught ?? known;
+  const shaky = progress.counts.borderline ?? 0;
   return (
     <div className="card" data-testid="diagnostic-summary">
       <h2>Placement quiz finished</h2>
       <p className="muted">
-        {progress.n_answered} questions in {fmtClock(progress.elapsed_seconds)}. The concept map now shows what you know.
+        {plural(progress.n_answered, "question")} in {fmtClock(progress.elapsed_seconds)}. The concept map now shows what you know.
       </p>
       <StateSummary progress={progress} />
-      <p style={{ marginTop: 14 }}>
-        {(progress.counts.cleared ?? 0) === 1 ? "1 concept counts" : `${progress.counts.cleared ?? 0} concepts count`} as <Term k="known" /> without studying, so you will not be
-        taught {(progress.counts.cleared ?? 0) === 1 ? "it" : "them"} again.{" "}
+      <p style={{ marginTop: 14 }} data-testid="not-taught">
+        {notTaught === 0 ? (
+          "Every concept will be taught, starting where you are."
+        ) : (
+          <>
+            Daily sessions will not teach the {notTaught === 1 ? "concept" : `${notTaught} concepts`} marked <Term k="known" />.
+          </>
+        )}
+        {shaky > 0 && (
+          <>
+            {" "}
+            {shaky === 1 ? "The one marked" : "Those marked"} <Term k="shaky" /> {shaky === 1 ? "gets" : "get"} two quick questions first, or {shaky === 1 ? "is" : "are"} taught,
+            and nothing that builds on {shaky === 1 ? "it" : "them"} opens until then.
+          </>
+        )}
+      </p>
+      <p className="muted">
         {checkTestId !== null
-          ? "A short placement check, on questions you have not seen, confirms that. If you pass it, they can safely be skipped."
-          : "There was no spare unseen question to confirm this with."}
+          ? "A short placement check, on questions you have not seen, measures how accurate this placement was. Its result changes nothing about what you are taught."
+          : "There was no spare unseen question for a placement check this time."}
       </p>
       <div className="actions">
-        <Link className="btn btn-primary" to={`/books/${bookId}/graph`}>
-          Open the map
+        <Link className="btn btn-primary" to={`/books/${bookId}/today`}>
+          Open Today
         </Link>
         {checkTestId !== null && (
           <Link className="btn" to={`/tests/${checkTestId}`}>
             Take the placement check
           </Link>
         )}
-        <button className="btn btn-ghost" onClick={onRestart}>
+        <Link className="btn" to={`/books/${bookId}/graph`}>
+          Open the map
+        </Link>
+        <button className="btn btn-ghost" onClick={onBack}>
           Back
         </button>
       </div>

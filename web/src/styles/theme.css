@@ -1,0 +1,329 @@
+/* The look: type, shapes, the shell, and the colour of each part of a session.
+   Loaded after styles.css (main.tsx); tokens live there, in :root. */
+
+/* ---------- type ---------- */
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.12;
+}
+h1 {
+  font-size: 2rem;
+  font-weight: 800;
+}
+h2 {
+  font-size: 1.35rem;
+}
+h3 {
+  font-size: 1.08rem;
+  letter-spacing: -0.01em;
+}
+.score-big,
+.glance-num b,
+.stat-value {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+/* ---------- controls ---------- */
+
+.btn {
+  border-color: transparent;
+  background: var(--surface-2);
+  font-weight: 600;
+  padding: 8px 14px;
+}
+.btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--surface-2) 86%, var(--text));
+}
+.btn-ghost {
+  background: transparent;
+}
+.btn-danger {
+  background: var(--bad-soft);
+  border-color: transparent;
+}
+.btn-large {
+  padding: 12px 22px;
+  border-radius: var(--radius);
+  font-family: var(--font-display);
+  font-size: 1.08rem;
+}
+.btn-primary,
+.btn-primary:hover:not(:disabled) {
+  border-color: transparent;
+}
+.btn-primary {
+  background: var(--accent-fill);
+}
+.btn-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent-fill) 88%, black);
+}
+
+/* The first-visit note on a screen: a quiet panel, not a second accent colour. */
+.intro {
+  background: var(--surface-2);
+  border: 0;
+  border-radius: var(--radius-l);
+  padding: 16px 18px;
+}
+
+/* ---------- shell ---------- */
+
+.topbar {
+  height: 56px;
+  border-bottom: 0;
+}
+.brand {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 1.2rem;
+  letter-spacing: -0.02em;
+}
+.brand-mark {
+  width: 26px;
+  height: 26px;
+  clip-path: none;
+  border-radius: 9px;
+  background: var(--text);
+  position: relative;
+}
+.brand-mark::after {
+  content: "";
+  position: absolute;
+  inset: 8px 6px 6px;
+  background: var(--accent-fill);
+  clip-path: polygon(0 0, 100% 0, 82% 100%, 18% 100%);
+}
+.nav a {
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+.nav a.active,
+.nav a.active:hover {
+  background: var(--text);
+  color: var(--bg);
+}
+
+/* On a phone the three destinations are a bar under the thumb. The top bar keeps the name,
+   the More menu and help. (No backdrop filter here: it would trap the fixed bar inside it.) */
+@media (max-width: 640px) {
+  .topbar {
+    background: var(--bg);
+    backdrop-filter: none;
+  }
+  .topbar .brand {
+    margin-right: auto;
+  }
+  .topbar .brand-name {
+    display: inline;
+  }
+  .nav {
+    position: fixed;
+    z-index: 30;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    padding: 8px 14px calc(8px + env(safe-area-inset-bottom));
+    background: var(--bg);
+    border-top: 1px solid var(--border);
+    overflow: visible;
+  }
+  .topbar .nav a {
+    justify-content: center;
+    min-height: 48px;
+    padding: 0 8px;
+    font-size: 0.95rem;
+  }
+  .page {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+  .page-wide {
+    padding-bottom: calc(64px + env(safe-area-inset-bottom));
+  }
+  h1 {
+    font-size: 1.65rem;
+  }
+}
+
+/* ---------- the parts of a session ---------- */
+
+[data-part] {
+  --part: var(--part-plain);
+  --part-soft: var(--part-plain-soft);
+  --part-fill: var(--part-plain-fill);
+}
+[data-part="review"] {
+  --part: var(--part-review);
+  --part-soft: var(--part-review-soft);
+  --part-fill: var(--part-review-fill);
+}
+[data-part="concept"] {
+  --part: var(--part-concept);
+  --part-soft: var(--part-concept-soft);
+  --part-fill: var(--part-concept-fill);
+}
+[data-part="mistake"] {
+  --part: var(--part-mistake);
+  --part-soft: var(--part-mistake-soft);
+  --part-fill: var(--part-mistake-fill);
+}
+[data-part="apply"] {
+  --part: var(--part-apply);
+  --part-soft: var(--part-apply-soft);
+  --part-fill: var(--part-apply-fill);
+}
+[data-part="aloud"] {
+  --part: var(--part-aloud);
+  --part-soft: var(--part-aloud-soft);
+  --part-fill: var(--part-aloud-fill);
+}
+
+/* The strip shows what is coming as well as what is done: each part in its own colour,
+   pale until reached, solid once done, ringed while current. */
+.strip {
+  gap: 5px;
+}
+.strip .strip-track {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--part-soft);
+}
+.strip .strip-fill,
+.strip li.is-current .strip-fill {
+  background: var(--part-fill);
+  border-radius: 5px;
+}
+.strip li.is-current .strip-track {
+  background: var(--part-soft);
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--part-fill);
+}
+.strip li.is-current .strip-label,
+.strip li.is-done .strip-label {
+  color: var(--part);
+}
+.session-bar {
+  margin-bottom: 18px;
+}
+.session-bar-top {
+  margin-bottom: 12px;
+}
+.session .session-name {
+  gap: 7px;
+  padding: 5px 12px 5px 10px;
+  border-radius: 999px;
+  background: var(--part-soft);
+  color: var(--part);
+  font-family: var(--font-display);
+  font-size: 1.02rem;
+}
+.part-icon {
+  flex: none;
+}
+/* The question takes the colour of the part it belongs to. */
+.session .item-question {
+  background: var(--part-soft);
+  border-left: 0;
+  border-radius: var(--radius);
+}
+@media (max-width: 640px) {
+  .strip .strip-track {
+    height: 10px;
+  }
+}
+
+/* ---------- Today: the session card is the one loud thing on the screen ---------- */
+
+.card.session-card {
+  --surface: #23262e;
+  --surface-2: #2e323c;
+  --text: #ffffff;
+  --muted: #c9ccd4;
+  --border: #3b404b;
+  --border-strong: #535967;
+  --accent: #ffb37a;
+  --accent-soft: #4a2d17;
+  --ok: #74c493;
+  --ok-soft: #1f3327;
+  --warn: #e0b257;
+  --warn-soft: #3a301a;
+  --bad: #ec8478;
+  --bad-soft: #3d2320;
+  --info: #86b3e0;
+  --info-soft: #1f2e3e;
+  background: var(--hero);
+  color: var(--text);
+  padding: 22px;
+}
+.card.session-card h2 {
+  font-size: 1.7rem;
+  font-weight: 700;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .card.session-card {
+    --surface: #2a241f;
+    --surface-2: #342c26;
+    --text: #f3ece4;
+    --muted: #cdbfb0;
+    --border: #4d4338;
+    --border-strong: #5f5347;
+    --accent: #ff8b47;
+    --accent-soft: #3d2616;
+  }
+}
+:root[data-theme="dark"] .card.session-card {
+  --surface: #2a241f;
+  --surface-2: #342c26;
+  --text: #f3ece4;
+  --muted: #cdbfb0;
+  --border: #4d4338;
+  --border-strong: #5f5347;
+  --accent: #ff8b47;
+  --accent-soft: #3d2616;
+}
+
+/* ---------- light / dark choice, in the More menu ---------- */
+
+.theme-pick {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px 6px;
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+}
+.theme-pick-name {
+  font-weight: 600;
+}
+.theme-pick-options {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+.theme-pick-options button {
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.theme-pick-options button[aria-pressed="true"] {
+  background: var(--text);
+  color: var(--bg);
+}

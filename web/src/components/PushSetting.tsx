@@ -4,9 +4,13 @@
 // Push); (2) the learner allows notifications; (3) the device subscribes with the server's
 // VAPID key and the subscription is sent to the server, and Settings.push is switched on.
 // Turning it off removes this device's subscription and switches Settings.push off.
+//
+// Inside the Android app (lib/native.ts) there is no Web Push: the app asks the server itself
+// what is due and shows the notifications, so this only reports the app's switch and opens it.
 import { useCallback, useEffect, useState } from "react";
 import { api, Settings } from "../api";
 import { errText, plural } from "../lib/format";
+import { inApp, onNative, sendNative } from "../lib/native";
 import { setSettings } from "../lib/settings";
 import { serviceWorkerWanted } from "../pwa/register";
 
@@ -30,6 +34,71 @@ function keyBytes(b64url: string): Uint8Array<ArrayBuffer> {
 }
 
 export function PushSetting({ settings }: { settings: Settings }) {
+  return inApp() ? <AppNotifications /> : <WebPushSetting settings={settings} />;
+}
+
+/** Notifications shown by the Android app: on or off there, and a test that needs no server. */
+function AppNotifications() {
+  const [state, setState] = useState<{ enabled: boolean; permission: boolean } | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => {
+    const off = onNative((m) => {
+      if (m.type === "notifications.state") setState({ enabled: m.enabled === true, permission: m.permission === true });
+    });
+    sendNative({ type: "notifications.state" });
+    // Coming back from the app's settings screen may have changed them.
+    const again = () => {
+      if (document.visibilityState === "visible") sendNative({ type: "notifications.state" });
+    };
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      off();
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, []);
+  const on = !!state?.enabled && state.permission;
+  return (
+    <div className="field push-setting" data-testid="push-setting" data-push={state === null ? "unknown" : on ? "on" : "off"}>
+      <span>Notifications on this device</span>
+      <div className="field-hint" data-testid="push-app">
+        {state === null
+          ? "…"
+          : on
+            ? "On. The Crucible app notifies this phone at the quick-question times and half an hour before bedtime."
+            : state.enabled
+              ? "Switched on in the app, but Android does not allow Crucible to show notifications. Allow them in the app's settings."
+              : "Off. Switch them on in the app's settings."}
+      </div>
+      <div className="push-row">
+        <button type="button" className="btn btn-small" onClick={() => sendNative({ type: "open-settings" })} data-testid="push-app-settings">
+          App settings
+        </button>
+        <button
+          type="button"
+          className="btn btn-small"
+          disabled={!on}
+          onClick={() => {
+            sendNative({ type: "notifications.test" });
+            setNote("A test notification should appear now.");
+          }}
+          data-testid="push-test"
+        >
+          Send a test notification
+        </button>
+      </div>
+      {note && (
+        <div className="field-hint" data-testid="push-note">
+          {note}
+        </div>
+      )}
+      <div className="field-hint" data-testid="push-honest">
+        A notification carries only its kind and a count, never a question or an answer. The app asks this server for them directly; nothing passes through a push service.
+      </div>
+    </div>
+  );
+}
+
+function WebPushSetting({ settings }: { settings: Settings }) {
   const why = unavailable();
   const [subscribed, setSubscribed] = useState<boolean | null>(null); // this device; null while unknown
   const [devices, setDevices] = useState<number | null>(null);

@@ -121,6 +121,12 @@ async def test_push_pings_are_content_free_and_fire_once(graph_book, monkeypatch
     slot = (local - timedelta(minutes=3)).strftime("%H:%M")
     st = client.put("/api/settings", json={"micro_times": [slot], "bedtime": (local + timedelta(hours=5)).strftime("%H:%M"), "push": False}).json()
     assert st["push"] is True, "push is per device: it is on while any device is subscribed, whatever is sent"
+    # A polling client (the Android app) is told the same slot, kind, count and book, and when to ask next.
+    due = client.get("/api/push/due").json()
+    assert [(x["kind"], x["slot"]) for x in due["due"]] == [("micro", f"{local.date().isoformat()} {slot}")]
+    assert set(due["due"][0]) == {"kind", "slot", "n", "book_id"} and due["due"][0]["n"] >= 1 and due["due"][0]["book_id"] == book_id
+    assert datetime.fromisoformat(due["next_at"]) == local.replace(second=0, microsecond=0) + timedelta(hours=4, minutes=30), "the next slot: half an hour before bedtime"
+    assert db.val("SELECT COUNT(*) FROM push_log") == 0 and client.get("/api/push/due").json() == due, "polling is read-only"
     fired = push.tick(db)
     assert len(fired) == 1 and fired[0]["kind"] == "micro" and fired[0]["n_sent"] == 1
     assert set(sent[-1]) == {"to", "kind", "n", "book_id"} and sent[-1]["kind"] == "micro" and sent[-1]["n"] >= 1, "a count and a kind: no content"
@@ -134,6 +140,16 @@ async def test_push_pings_are_content_free_and_fire_once(graph_book, monkeypatch
     assert client.get("/api/settings").json()["push"] is False
     db.run("DELETE FROM push_log")
     assert push.tick(db) == []
+
+
+def test_next_push_slot():
+    tz = timezone(timedelta(hours=9))
+    noon = datetime(2026, 11, 30, 12, 0, tzinfo=tz)
+    s = {"micro_times": ["10:30", "15:00"], "bedtime": "23:00"}
+    assert push.next_slot(s, noon) == noon.replace(hour=15)
+    assert push.next_slot(s, noon.replace(hour=22)) == noon.replace(hour=22, minute=30), "half an hour before bedtime"
+    assert push.next_slot(s, noon.replace(hour=22, minute=30)) == datetime(2026, 12, 1, 10, 30, tzinfo=tz), "strictly after now, else tomorrow"
+    assert push.next_slot({"micro_times": [], "bedtime": None}, noon) is None
 
 
 def test_access_token_guards_the_api(env, monkeypatch):

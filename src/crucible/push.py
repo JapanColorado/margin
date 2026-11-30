@@ -9,6 +9,10 @@ way a web app that is not open can be reached. Requires HTTPS on the phone side 
 Pings are sent by `tick()`, called once a minute by the server: at each of the learner's
 micro-retrieval times if the micro queue is non-empty, and half an hour before their bedtime
 if the day's "hardest five" exist. Each slot fires at most once.
+
+A client that cannot receive Web Push (the Android app's WebView has no PushManager) polls
+`due()` instead, through `GET /api/push/due`: the same slots and counts, read-only, with the
+time of the next slot so it knows when to ask again. It shows each slot once itself.
 """
 
 from __future__ import annotations
@@ -16,7 +20,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from .db import DB
 from .util import jdump, jload, now, now_iso
@@ -94,30 +98,72 @@ def send(db: DB, payload: dict) -> int:
     return sent
 
 
+def _at(local_now: datetime, hhmm: str) -> datetime:
+    h, m = (int(x) for x in hhmm.split(":"))
+    return local_now.replace(hour=h, minute=m, second=0, microsecond=0)
+
+
 def due_slots(settings: dict, local_now: datetime) -> list[tuple[str, str]]:
     """(kind, slot label) for every ping whose time has just come."""
     out = []
     day = local_now.date().isoformat()
-
-    def at(hhmm: str) -> datetime:
-        h, m = (int(x) for x in hhmm.split(":"))
-        return local_now.replace(hour=h, minute=m, second=0, microsecond=0)
-
     for t in settings.get("micro_times") or []:
-        if timedelta(0) <= local_now - at(t) < WINDOW:
+        if timedelta(0) <= local_now - _at(local_now, t) < WINDOW:
             out.append(("micro", f"{day} {t}"))
     bed = settings.get("bedtime")
     if bed:
-        when = at(bed) - PRESLEEP_LEAD
+        when = _at(local_now, bed) - PRESLEEP_LEAD
         if timedelta(0) <= local_now - when < WINDOW:
             out.append(("presleep", f"{day} {bed}"))
     return out
 
 
+def next_slot(settings: dict, local_now: datetime) -> datetime | None:
+    """The start of the next slot strictly after `local_now` (today's or tomorrow's); None with no slots."""
+    starts = [_at(local_now, t) for t in settings.get("micro_times") or []]
+    if settings.get("bedtime"):
+        starts.append(_at(local_now, settings["bedtime"]) - PRESLEEP_LEAD)
+    out = None
+    for s in starts:
+        if s <= local_now:
+            s += timedelta(days=1)
+        out = s if out is None or s < out else out
+    return out
+
+
+def waiting(db: DB, kind: str) -> tuple[int, int] | None:
+    """(count, book id) of the book with the most waiting for a ping of this kind; None when nothing waits."""
+    from .api.learn import day_start
+    from .learner import scheduler
+
+    best: tuple[int, int] | None = None
+    for b in db.all("SELECT id FROM books ORDER BY id"):
+        n = len(scheduler.micro_queue(db, b["id"])) if kind == "micro" else len(scheduler.presleep_queue(db, b["id"], day_start(), now()))
+        if n and (best is None or n > best[0]):
+            best = (n, b["id"])
+    return best
+
+
+def due(db: DB) -> dict:
+    """What a polling client should show now: the slots whose time has come, each with the same
+    kind, count and book id a push would carry (n = 0: nothing waits, show nothing), and when the
+    next slot starts. Read-only: it neither sends nor records anything, so each device keeps its own
+    "shown once" record."""
+    from .api.learn import local_now, user_settings
+
+    settings = user_settings(db)
+    loc = local_now()
+    out = []
+    for kind, slot in due_slots(settings, loc):
+        best = waiting(db, kind)
+        out.append({"kind": kind, "slot": slot, "n": best[0] if best else 0, "book_id": best[1] if best else None})
+    nxt = next_slot(settings, loc)
+    return {"due": out, "next_at": nxt.astimezone(timezone.utc).isoformat(timespec="seconds") if nxt else None}
+
+
 def tick(db: DB) -> list[dict]:
     """Send whatever is due now. Safe to call as often as you like: each slot fires once."""
-    from .api.learn import day_start, local_now, user_settings
-    from .learner import scheduler
+    from .api.learn import local_now, user_settings
 
     settings = user_settings(db)
     if db.val("SELECT COUNT(*) FROM push_subscriptions", default=0) == 0:  # notifications are per device: no device, no ping
@@ -126,11 +172,7 @@ def tick(db: DB) -> list[dict]:
     for kind, slot in due_slots(settings, local_now()):
         if db.one("SELECT 1 FROM push_log WHERE kind = ? AND slot = ?", [kind, slot]):
             continue
-        best: tuple[int, int] | None = None  # (count, book id): ping about the book with the most waiting
-        for b in db.all("SELECT id FROM books ORDER BY id"):
-            n = len(scheduler.micro_queue(db, b["id"])) if kind == "micro" else len(scheduler.presleep_queue(db, b["id"], day_start(), now()))
-            if n and (best is None or n > best[0]):
-                best = (n, b["id"])
+        best = waiting(db, kind)  # ping about the book with the most waiting
         n_sent = send(db, {"kind": kind, "n": best[0], "book_id": best[1]}) if best else 0
         db.run("INSERT OR IGNORE INTO push_log (kind, slot, n_items, n_sent, ts) VALUES (?, ?, ?, ?, ?)", [kind, slot, best[0] if best else 0, n_sent, now_iso()])
         fired.append({"kind": kind, "slot": slot, "n_items": best[0] if best else 0, "n_sent": n_sent})

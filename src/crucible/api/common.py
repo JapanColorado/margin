@@ -177,12 +177,26 @@ def node_citations(d: DB, node_id: int | None) -> list[dict]:
 # ---------------------------------------------------------------- chapters / books
 
 
-def chapter_summary(d: DB, c) -> dict:
+def chapter_summary(d: DB, c, sc=None) -> dict:
+    """`sc` is the book's diagnostic.scope.BookScope, when the caller lists many chapters."""
+    from ..diagnostic import scope
+    from ..ingest.pdf import is_front_or_back_matter
+
+    sc = sc or scope.book_scope(d, c["book_id"])
     n_concepts = d.val("SELECT COUNT(*) FROM nodes WHERE chapter_id = ? AND status = 'active'", [c["id"]], 0)
     n_items = d.val("SELECT COUNT(*) FROM items WHERE chapter_id = ? AND status = 'verified' AND role IN ('prediction', 'variant')", [c["id"]], 0)
     n_rej = d.val("SELECT COUNT(*) FROM items WHERE chapter_id = ? AND status = 'rejected' AND role IN ('prediction', 'variant', 'sealed_test')", [c["id"]], 0)
-    from ..ingest.pdf import is_front_or_back_matter
-
+    status = c["stage0_status"]
+    if c["id"] in sc.queued and status not in ("building", "ready"):
+        status = "queued"  # in a chapter job that has not reached it yet
+    excluded = sc.excluded.get(c["id"])
+    covered = sc.covered_nodes.get(c["id"], 0)
+    if excluded:
+        pstatus = "excluded"
+    elif not covered:
+        pstatus = "none"
+    else:
+        pstatus = "taken" if c["id"] in sc.covered else "ready"
     return {
         "id": c["id"],
         "number": c["number"],
@@ -191,9 +205,14 @@ def chapter_summary(d: DB, c) -> dict:
         "page_start": c["page_start"],
         "page_end": c["page_end"],
         "condition": c["condition"],
-        "stage0": {"status": c["stage0_status"], "n_concepts": n_concepts if c["stage0_status"] != "none" else 0, "n_items": n_items, "n_rejected": n_rej},
+        "stage0": {"status": status, "n_concepts": n_concepts if c["stage0_status"] != "none" else 0, "n_items": n_items, "n_rejected": n_rej},
         "graph": {"status": c["graph_status"], "n_nodes": n_concepts},
         "study": {"total_seconds": round(c["study_seconds"] or 0, 1), "completed_at": c["study_completed_at"], "running_since": c["timer_started_at"]},
+        # Is this chapter in the placement quiz? "excluded": never (experiment, textbook only,
+        # front or back matter); "none": no placement questions yet; "ready": questions not yet
+        # in a finished quiz; "taken": placed by a finished quiz. `topup`: offer a short quiz on
+        # this chapter alone (the book's quiz was taken before it had placement questions).
+        "placement": {"status": pstatus, "excluded_reason": excluded, "n_nodes_covered": covered, "topup": c["id"] in sc.topup},
     }
 
 
@@ -202,6 +221,8 @@ def _job_running(d: DB, book_id: int, kind: str) -> bool:
 
 
 def book_view(d: DB, b) -> dict:
+    from ..diagnostic import scope
+
     chapters = d.all("SELECT * FROM chapters WHERE book_id = ? ORDER BY ord", [b["id"]])
     n_nodes = d.val("SELECT COUNT(*) FROM nodes WHERE book_id = ? AND status = 'active'", [b["id"]], 0)
     n_edges = d.val("SELECT COUNT(*) FROM edges WHERE book_id = ? AND status = 'active'", [b["id"]], 0)
@@ -214,9 +235,27 @@ def book_view(d: DB, b) -> dict:
         gstatus = "error"
     else:
         gstatus = "none"
-    n_diag = d.val("SELECT COUNT(*) FROM items WHERE book_id = ? AND role = 'diagnostic' AND status = 'verified'", [b["id"]], 0)
-    n_cov = d.val("SELECT COUNT(DISTINCT node_id) FROM items WHERE book_id = ? AND role = 'diagnostic' AND status = 'verified'", [b["id"]], 0)
-    dstatus = "building" if _job_running(d, b["id"], "diagnostic_bank") else ("ready" if n_diag else "none")
+    sc = scope.book_scope(d, b["id"])
+    eligible = [c["id"] for c in chapters if c["id"] not in sc.excluded]
+    n_total = n_diag = 0
+    if eligible:
+        marks = ",".join("?" for _ in eligible)
+        n_total = d.val(f"SELECT COUNT(*) FROM nodes WHERE status = 'active' AND chapter_id IN ({marks})", eligible, 0)
+        n_diag = d.val(
+            f"""SELECT COUNT(*) FROM items i JOIN nodes n ON n.id = i.node_id
+                WHERE i.role = 'diagnostic' AND i.status = 'verified' AND n.status = 'active' AND n.chapter_id IN ({marks})""",
+            eligible,
+            0,
+        )
+    n_cov = sum(k for c, k in sc.covered_nodes.items() if c not in sc.excluded)
+    last_bank = d.val("SELECT status FROM jobs WHERE book_id = ? AND kind = 'diagnostic_bank' ORDER BY id DESC LIMIT 1", [b["id"]])
+    if sc.bank_job or sc.writing:
+        dstatus = "building"  # placement questions are being written (the quiz job, or a chapter job)
+    elif last_bank == "error":
+        dstatus = "error"
+    else:
+        dstatus = "ready" if n_diag else "none"
+    n_studied = d.val(f"SELECT COUNT(DISTINCT node_id) FROM learner_events WHERE book_id = ? AND source NOT IN {scope.NOT_STUDY_SQL}", [b["id"]], 0)
     return {
         "id": b["id"],
         "title": b["title"],
@@ -224,9 +263,17 @@ def book_view(d: DB, b) -> dict:
         "format": b["format"],
         "n_pages": b["n_pages"],
         "created_at": b["created_at"],
-        "chapters": [chapter_summary(d, c) for c in chapters],
+        "chapters": [chapter_summary(d, c, sc) for c in chapters],
         "graph": {"status": gstatus, "n_nodes": n_nodes, "n_edges": n_edges},
-        "diagnostic_bank": {"status": dstatus, "n_items": n_diag, "n_nodes_covered": n_cov},
+        "diagnostic_bank": {
+            "status": dstatus,
+            "n_items": n_diag,
+            "n_nodes_covered": n_cov,
+            "n_nodes_total": n_total,
+            "taken": sc.taken,
+            "topup_chapter_ids": sc.topup,
+        },
+        "n_concepts_studied": n_studied,
     }
 
 

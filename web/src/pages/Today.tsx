@@ -88,7 +88,7 @@ export function TodayPage() {
 
       {c.total === 0 ? (
         <div className="empty">
-          This book has no concept map yet, so there is nothing to plan. Prepare it from the <Link to="/">Library</Link>.
+          This book has no concepts yet, so there is nothing to plan. In the <Link to="/">Library</Link>, press Map its concepts on the book, or prepare a chapter.
         </div>
       ) : (
         <>

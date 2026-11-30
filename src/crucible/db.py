@@ -32,6 +32,7 @@ class DB:
         ("attempts", "context", "TEXT"),  # practice | review | micro | presleep | ...
         ("attempts", "pending", "INTEGER NOT NULL DEFAULT 0"),  # free text waiting for a grade
         ("sealed_tests", "experiment_id", "INTEGER"),
+        ("diagnostic_runs", "chapter_ids", "TEXT"),  # JSON: a top-up's chapters; NULL = the whole book
     ]
 
     def _migrate(self, con: sqlite3.Connection) -> None:

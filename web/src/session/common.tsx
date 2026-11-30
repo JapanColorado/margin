@@ -38,6 +38,38 @@ export const BLOCK_NAME: Record<BlockType, string> = {
   close: "Wrap up",
 };
 
+/** The colour family of each kind of block (the --part-* tokens in styles.css). */
+export type Part = "review" | "concept" | "mistake" | "apply" | "aloud" | "plain";
+export const BLOCK_PART: Record<BlockType, Part> = {
+  forecast: "plain",
+  recall: "review",
+  concept: "concept",
+  apprentice: "mistake",
+  self_explain: "concept",
+  practice: "apply",
+  mission: "apply",
+  oral: "aloud",
+  close: "plain",
+};
+
+const PART_PATH: Record<Part, string> = {
+  review: "M4 12a8 8 0 1 0 2.6-5.9M4 4v4.5h4.5",
+  concept: "M12 3v3M12 18v3M3 12h3M18 12h3M12 8l1.4 2.6L16 12l-2.6 1.4L12 16l-1.4-2.6L8 12l2.6-1.4z",
+  mistake: "M6 6l12 12M18 6L6 18",
+  apply: "M4 20l5-1 10-10-4-4L5 15z",
+  aloud: "M12 4v9M8.5 8v5a3.5 3.5 0 0 0 7 0V8a3.5 3.5 0 0 0-7 0zM5.5 12.5a6.5 6.5 0 0 0 13 0M12 19v2",
+  plain: "M5 12.5l4.5 4.5L19 7.5",
+};
+
+/** The small picture that goes with a part's colour, so colour is never the only cue. */
+export function PartIcon({ part }: { part: Part }) {
+  return (
+    <svg className="part-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={PART_PATH[part]} />
+    </svg>
+  );
+}
+
 /**
  * Why each kind of block is in a session, one sentence, behind the "?" beside its name in the
  * session bar. Most are glossary words; practice has no entry of its own.

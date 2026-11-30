@@ -3,7 +3,7 @@
 // The offline bundle and its sync live in mock_offline.ts.
 
 import { Api, ApiError, BuildStatus, Capstone, CapstoneResult, ChapterSummary, Citation, Condition, Experiment, ExperimentUnitView, GradingStats, SealedTestSummary } from "./types";
-import { DAY, MockRubric, PASS_SCORE, addItem, books, chapters, cite, delay, fail, freeAttempts, gradeFree, graphs, iso, learners, newId, sealedTests, seeded, startJob, testStatus } from "./mock";
+import { DAY, MockRubric, PASS_SCORE, addItem, books, chapters, cite, delay, fail, freeAttempts, gradeFree, graphs, iso, learners, newId, sealedTests, seeded, setExperimentChapters, startJob, testStatus } from "./mock";
 import { SimSandbox } from "../sim/sandbox";
 
 const flag = (name: string): string | null => {
@@ -285,6 +285,8 @@ interface MockExperiment {
 const experiments: MockExperiment[] = [];
 const exp = (id: number) => experiments.find((e) => e.id === id) ?? fail(404, "Experiment not found");
 const newest = (bookId: number) => [...experiments].reverse().find((e) => e.book_id === bookId) ?? null;
+// An experiment's units, draft or registered, are never in the placement quiz (mock.ts deriveBook).
+setExperimentChapters(() => new Set(experiments.flatMap((e) => e.pairs.flat())));
 
 function prereg(bookId: number, name: string, pairs: number[][]): string {
   const book = books.find((b) => b.id === bookId);
@@ -620,6 +622,7 @@ export const mockStage4 = {
     return delay({ ok: true as const, n_devices: devices.size });
   },
   pushTest: () => delay({ sent: devices.size, n_devices: devices.size }, 400),
+  pushDue: () => delay({ due: [], next_at: null }),
 
   authState: () => delay({ required: tokenRequired(), ok: !tokenRequired() || tokenHeld() }, 30),
   auth: (token) => {

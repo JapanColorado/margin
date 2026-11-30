@@ -5,9 +5,11 @@ cached, so a job that is cancelled, rate-limited or crashes can simply be run ag
 
   chapter job (Stage 0):  pages -> chunks -> concepts -> per concept: Predict-then-Run
                           scenario + instruction + practice variants -> sealed test forms
+                          -> placement items (not for baseline or experiment chapters)
   graph job (Stage 1):    pages -> chunks -> concepts for every chapter -> cross-chapter
                           reconciliation -> acyclic prerequisite graph
-  diagnostic bank job:    placement items (+ sealed check items) for every node
+  diagnostic bank job:    placement items (+ sealed check items) for every node of the
+                          chapters the placement quiz may cover (diagnostic/scope.py)
 """
 
 from __future__ import annotations
@@ -704,6 +706,25 @@ class Builder:
                 if self.db.val("SELECT stage0_status FROM chapters WHERE id = ?", [cid]) == "building":
                     self.db.update("chapters", cid, stage0_status="error")
             raise
+        if baseline:
+            return
+        # Placement questions come with each chapter, so the placement quiz (or a short top-up
+        # of it) can cover the chapter as soon as it is ready. Never for a chapter of the
+        # self-experiment: a pre-test would contaminate it. The chapters are already ready, so
+        # a failure here (a usage limit, say) leaves them studyable and a rerun writes the rest.
+        from ..diagnostic import scope
+
+        if not chapter_ids:
+            return
+        book_id = self.db.val("SELECT book_id FROM chapters WHERE id = ?", [chapter_ids[0]])
+        eligible = set(scope.eligible_chapter_ids(self.db, book_id))
+        ready = [c for c in chapter_ids if self.db.val("SELECT stage0_status FROM chapters WHERE id = ?", [c]) == "ready"]
+        left_out = [c for c in ready if c not in eligible]
+        if left_out:
+            self.ctx.log(f"no placement questions for {len(left_out)} chapter(s): part of the experiment or textbook only")
+        targets = [c for c in ready if c in eligible]
+        if targets:
+            await self.build_placement_items(targets)
 
     def graph_chapters(self, book_id: int) -> list[Any]:
         """Chapters worth mapping: everything except front and back matter."""
@@ -803,29 +824,52 @@ class Builder:
         self.ctx.log(f"linked chapters: {n_dup} duplicate(s) merged, {n_edge} cross-chapter edge(s) added, {len(removed)} cycle edge(s) removed")
 
     async def run_diagnostic_bank_job(self, book_id: int) -> None:
-        """Placement items for every node that lacks them."""
+        """Placement items for every concept that lacks them, in the chapters the placement quiz
+        may cover (never an experiment's units: see diagnostic/scope.py)."""
+        from ..diagnostic import scope
+
+        eligible = set(scope.eligible_chapter_ids(self.db, book_id))
+        chapters = self.db.all("SELECT id FROM chapters WHERE book_id = ? AND graph_status = 'ready' ORDER BY ord", [book_id])
+        skipped = [c["id"] for c in chapters if c["id"] not in eligible]
+        if skipped:
+            self.ctx.log(f"{len(skipped)} chapter(s) left out: part of the experiment, textbook only, or front or back matter")
+        await self.build_placement_items([c["id"] for c in chapters if c["id"] in eligible])
+
+    def placement_needs(self, node_id: int, per_node: int) -> int | None:
+        """None when this concept needs no (more) placement items; otherwise how many earlier
+        attempts were turned down. A concept needs items while it has no verified one, up to
+        2 * per_node turned-down items: after that a rerun leaves it alone, so a concept the
+        author cannot write a checkable question for does not cost model calls on every run."""
+        if self.db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'diagnostic' AND status = 'verified'", [node_id], 0):
+            return None
+        rejected = self.db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'diagnostic' AND status = 'rejected'", [node_id], 0)
+        return None if rejected >= 2 * per_node else rejected
+
+    async def build_placement_items(self, chapter_ids: list[int]) -> dict[int, int]:
+        """Placement items, plus a sealed check item each, for every active concept of these
+        chapters that has no verified placement item yet. Callers pass only chapters the
+        placement quiz may cover. Idempotent. Returns {chapter id: concepts with a verified item}."""
         solver_model = self.s.models["solver"]
         per_node = max(1, self.s.diag_items_per_node)
-        chapters = self.db.all("SELECT * FROM chapters WHERE book_id = ? AND graph_status = 'ready' ORDER BY ord", [book_id])
-        work: list[tuple[Any, list[Any]]] = []
-        for ch in chapters:
-            need = [
-                n
-                for n in self.active_nodes(ch["id"])
-                if self.db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role IN ('diagnostic', 'sealed_check')", [n["id"]], 0) == 0
-            ]
+        work: list[tuple[Any, list[Any], int]] = []  # (chapter, concepts, earlier turned-down items)
+        for cid in chapter_ids:
+            ch = self.db.one("SELECT * FROM chapters WHERE id = ?", [cid])
+            need = [(n, r) for n in self.active_nodes(cid) if (r := self.placement_needs(n["id"], per_node)) is not None]
             for i in range(0, len(need), 5):
-                work.append((ch, need[i : i + 5]))
-        self.ctx.stage("writing placement items", sum(len(g) for _, g in work))
+                group = need[i : i + 5]
+                work.append((ch, [n for n, _ in group], max(r for _, r in group)))
+        self.ctx.stage("writing placement questions", sum(len(g) for _, g, _ in work))
         systems: dict[int, str] = {}
 
-        async def one(ch, group) -> None:
+        async def one(ch, group, retry: int) -> None:
             if ch["id"] not in systems:
                 systems[ch["id"]] = self.chapter_context(ch["id"])[2]
             by_key = {n["key"]: n for n in group}
             listing = "\n".join(f"- {n['key']}: {n['name']} ({n['kind']}). {n['description']}" for n in group)
             task = prompts.DIAGNOSTIC_ITEMS_TASK.format(per_node=per_node, nodes=listing, code_rules=prompts.CODE_RULES, problem_fields=prompts.PROBLEM_FIELDS)
-            out = await self.llm.structured("smith", systems[ch["id"]], task, prompts.NODE_ITEMS_SCHEMA, job_id=self.job_id)
+            # A retry after turned-down items must not be answered from the cache with the same items.
+            salt = f"try{retry}" if retry else ""
+            out = await self.llm.structured("smith", systems[ch["id"]], task, prompts.NODE_ITEMS_SCHEMA, job_id=self.job_id, salt=salt)
             got = [(by_key[it["node"]], it["problem"]) for it in out.get("items", []) if it.get("node") in by_key]
             checked = await verify.verify_problems(self.llm, [p for _, p in got], solver_model=solver_model, job_id=self.job_id)
             n_ok: dict[int, int] = {}
@@ -839,16 +883,23 @@ class Builder:
                     _insert_item(con, node, role, p.get("kind", "numeric"), "generated", sealed, rep.ok, _problem_payload(p, facts), facts.get("exact"), facts.get("correct_index"), rep.as_json())
             missing = [n["name"] for n in group if n_ok.get(n["id"], 0) == 0]
             if missing:
-                self.ctx.log(f"no verified placement item for: {', '.join(missing)}")
+                self.ctx.log(f"{ch['title']}: no checked placement question for {', '.join(missing)}")
             self.ctx.tick(len(group), ch["title"])
 
         # Warm each chapter's prompt cache with its first group, then fan out.
         first, rest, seen = [], [], set()
-        for ch, g in work:
-            (rest if ch["id"] in seen else first).append((ch, g))
+        for ch, g, r in work:
+            (rest if ch["id"] in seen else first).append((ch, g, r))
             seen.add(ch["id"])
-        await asyncio.gather(*(one(ch, g) for ch, g in first))
-        await asyncio.gather(*(one(ch, g) for ch, g in rest))
+        await asyncio.gather(*(one(ch, g, r) for ch, g, r in first))
+        await asyncio.gather(*(one(ch, g, r) for ch, g, r in rest))
+        out = {}
+        for cid in chapter_ids:
+            ch = self.db.one("SELECT title FROM chapters WHERE id = ?", [cid])
+            nodes = self.active_nodes(cid)
+            out[cid] = sum(1 for n in nodes if self.db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'diagnostic' AND status = 'verified'", [n["id"]], 0))
+            self.ctx.log(f"{ch['title']}: placement questions for {out[cid]} of {len(nodes)} concept(s)")
+        return out
 
     async def run_structure_job(self, book_id: int) -> None:
         self.ctx.stage("finding chapters", 1)

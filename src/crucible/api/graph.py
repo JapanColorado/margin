@@ -265,6 +265,7 @@ def review_stats(book_id: int) -> dict:
 class DiagStart(BaseModel):
     time_budget_min: float | None = None
     max_items: int | None = None
+    chapter_ids: list[int] | None = None  # a top-up over these chapters only
 
 
 @router.post("/books/{book_id}/diagnostic")
@@ -273,24 +274,27 @@ def diagnostic_start(book_id: int, body: DiagStart | None = None) -> dict:
     need(d.one("SELECT id FROM books WHERE id = ?", [book_id]), "book")
     body = body or DiagStart()
     try:
-        run_id = diag.start_run(d, book_id, body.time_budget_min, body.max_items)
+        run_id = diag.start_run(d, book_id, body.time_budget_min, body.max_items, body.chapter_ids or None)
     except diag.DiagnosticError as e:
-        raise HTTPException(409, str(e)) from None
+        raise HTTPException(e.status, str(e)) from None
     return diag.progress(d, run_id)
 
 
 @router.get("/books/{book_id}/diagnostic/latest")
 def diagnostic_latest(book_id: int) -> dict | None:
     d = db()
-    row = d.one("SELECT id FROM diagnostic_runs WHERE book_id = ? ORDER BY id DESC LIMIT 1", [book_id])
-    return diag.progress(d, row["id"]) if row else None
+    run_id = diag.latest_run_id(d, book_id)
+    return diag.progress(d, run_id) if run_id else None
 
 
 @router.get("/diagnostic/{run_id}/next")
 def diagnostic_next(run_id: int) -> dict:
     d = db()
     need(d.one("SELECT id FROM diagnostic_runs WHERE id = ?", [run_id]), "diagnostic run")
-    return diag.next_item(d, run_id)
+    try:
+        return diag.next_item(d, run_id)
+    except diag.DiagnosticError as e:
+        raise HTTPException(e.status, str(e)) from None
 
 
 class DiagAnswer(BaseModel):
@@ -309,7 +313,7 @@ def diagnostic_answer(run_id: int, body: DiagAnswer) -> dict:
     try:
         diag.record_answer(d, run_id, body.item_id, body.text, body.choice_index, body.dont_know, body.confidence, body.latency_ms)
     except diag.DiagnosticError as e:
-        raise HTTPException(409, str(e)) from None
+        raise HTTPException(e.status, str(e)) from None
     return {"progress": diag.progress(d, run_id)}
 
 
@@ -317,5 +321,8 @@ def diagnostic_answer(run_id: int, body: DiagAnswer) -> dict:
 def diagnostic_finish(run_id: int) -> dict:
     d = db()
     need(d.one("SELECT id FROM diagnostic_runs WHERE id = ?", [run_id]), "diagnostic run")
-    check_id = diag.finish_run(d, run_id)
+    try:
+        check_id = diag.finish_run(d, run_id)
+    except diag.DiagnosticError as e:
+        raise HTTPException(e.status, str(e)) from None
     return {"progress": diag.progress(d, run_id), "check_test_id": check_id}

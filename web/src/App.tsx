@@ -1,3 +1,4 @@
+import { getTheme, setTheme, Theme } from "./lib/theme";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { api, MOCK } from "./api";
@@ -75,8 +76,42 @@ function MoreMenu({ path }: { path: string }) {
               <span className="nav-menu-text">{m.text}</span>
             </Link>
           ))}
+          <ThemePick />
         </div>
       )}
+    </div>
+  );
+}
+
+const THEMES: { value: Theme; name: string }[] = [
+  { value: "system", name: "Auto" },
+  { value: "light", name: "Light" },
+  { value: "dark", name: "Dark" },
+];
+
+/** Light, dark, or the device's own setting. Kept on this device. */
+function ThemePick() {
+  const [theme, pick] = useState<Theme>(getTheme);
+  return (
+    <div className="theme-pick" role="group" aria-label="Theme">
+      <span className="theme-pick-name">Theme</span>
+      <span className="theme-pick-options">
+        {THEMES.map((t) => (
+          <button
+            key={t.value}
+            type="button"
+            aria-pressed={theme === t.value}
+            title={t.value === "system" ? "Follow this device's setting" : undefined}
+            data-testid={`theme-${t.value}`}
+            onClick={() => {
+              setTheme(t.value);
+              pick(t.value);
+            }}
+          >
+            {t.name}
+          </button>
+        ))}
+      </span>
     </div>
   );
 }

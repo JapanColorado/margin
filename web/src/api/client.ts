@@ -164,6 +164,7 @@ export const httpApi: Api = {
   pushSubscribe: (subscription) => post("/api/push/subscribe", { subscription }),
   pushUnsubscribe: (endpoint) => post("/api/push/unsubscribe", { endpoint }),
   pushTest: () => post("/api/push/test"),
+  pushDue: () => get("/api/push/due"),
   authState: () => get("/api/auth"),
   auth: (token) => post("/api/auth", { token }),
   offlineBundle: (bookId, sessions) => get(`/api/books/${bookId}/offline-bundle${q({ sessions })}`),

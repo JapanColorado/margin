@@ -46,6 +46,7 @@ def compose(
     states = lm.states_for_book(db, book_id)
     for nid in assume_learned or ():
         if nid in states and not states[nid].learned:
+            states[nid].placed = False  # supposed studied in the first session
             states[nid].p = lm.LEARNED + 0.05
             states[nid].stability, states[nid].difficulty, states[nid].last_review_at = lm.first_stability(), 5.0, when - timedelta(days=1)
     path = plan_mod.path_set(db, book_id, g)

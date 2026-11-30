@@ -48,6 +48,10 @@ PRIOR_CAP_PROFILE = 0.60  # chat history is weak evidence (design, section 2.4)
 P_MIN, P_MAX = 0.01, 0.98
 
 LEARNED = 0.80  # enough to build on: prerequisites at this level open the next node
+# ... unless the only evidence is the placement quiz: then only its "known" (diagnostic.model.CLEARED)
+# counts as learned, and a concept it placed from 0.5 up to that gets the two-question check
+# (the scheduler's "prove" pair) before it is skipped and anything built on it opens.
+PLACED_LEARNED = 0.90
 MASTERY_P = 0.95  # the design's mastery rule, with ...
 SPACING = timedelta(hours=24)  # ... two correct answers on distinct surfaces this far apart
 TRANSFER_DELAY = timedelta(days=7)
@@ -282,6 +286,9 @@ class State_:
     calib_hit: float = 0.0
     first_studied_at: str | None = None
     exists: bool = False
+    # Mastery came from the placement quiz alone: no study evidence since (sealed results do
+    # not count either way). Folded from the event log like everything else (`_apply`).
+    placed: bool = False
 
     def recall(self, when: datetime) -> float | None:
         if self.stability is None or self.last_review_at is None:
@@ -294,7 +301,7 @@ class State_:
 
     @property
     def learned(self) -> bool:
-        return self.p >= LEARNED
+        return self.p >= (PLACED_LEARNED if self.placed else LEARNED)
 
 
 def _from_row(r) -> State_:
@@ -321,10 +328,14 @@ def initial_p(db: DB, node) -> float:
 
 def get_state(db: DB, node_id: int) -> State_:
     r = db.one("SELECT * FROM learner_state WHERE node_id = ?", [node_id])
-    if r is not None:
-        return _from_row(r)
     node = db.one("SELECT * FROM nodes WHERE id = ?", [node_id])
-    return State_(node_id=node_id, book_id=node["book_id"], p=initial_p(db, node))
+    # nodes.mastery_source is the source of the last evidence that moved mastery (see _save).
+    placed = node["mastery_source"] == "diagnostic"
+    if r is not None:
+        st = _from_row(r)
+        st.placed = placed
+        return st
+    return State_(node_id=node_id, book_id=node["book_id"], p=initial_p(db, node), placed=placed and node["p_mastery"] is not None)
 
 
 def states_for_book(db: DB, book_id: int) -> dict[int, State_]:
@@ -332,11 +343,13 @@ def states_for_book(db: DB, book_id: int) -> dict[int, State_]:
     stored = {r["node_id"]: _from_row(r) for r in db.all("SELECT * FROM learner_state WHERE book_id = ?", [book_id])}
     priors = {r["node_id"]: r["prior"] for r in db.all("SELECT p.node_id, p.prior FROM node_priors p JOIN nodes n ON n.id = p.node_id WHERE n.book_id = ?", [book_id])}
     out: dict[int, State_] = {}
-    for n in db.all("SELECT id, book_id, p_mastery FROM nodes WHERE book_id = ? AND status = 'active'", [book_id]):
+    for n in db.all("SELECT id, book_id, p_mastery, mastery_source FROM nodes WHERE book_id = ? AND status = 'active'", [book_id]):
+        placed = n["mastery_source"] == "diagnostic"
         if n["id"] in stored:
             out[n["id"]] = stored[n["id"]]
+            out[n["id"]].placed = placed
         elif n["p_mastery"] is not None:
-            out[n["id"]] = State_(n["id"], book_id, clip(float(n["p_mastery"])))
+            out[n["id"]] = State_(n["id"], book_id, clip(float(n["p_mastery"])), placed=placed)
         elif n["id"] in priors:
             out[n["id"]] = State_(n["id"], book_id, clip(min(PRIOR_CAP_PROFILE, float(priors[n["id"]]))))
         else:
@@ -394,6 +407,7 @@ def _apply(st: State_, ev: dict, target: float, earlier_surface) -> None:
     iso = when.isoformat(timespec="seconds")
 
     if source == "diagnostic":
+        st.placed = True
         st.p = clip(ev["p_after"])
         from ..diagnostic.model import CLEARED
 
@@ -403,6 +417,8 @@ def _apply(st: State_, ev: dict, target: float, earlier_surface) -> None:
             st.due_at = when + timedelta(days=interval_days(CLEARED_STABILITY_DAYS, target))
         return
 
+    if source not in MEASUREMENT_ONLY:
+        st.placed = False  # study evidence: the placement quiz is no longer all there is
     if source == "implicit":
         c = ev["credit"]
         if st.stability is None or st.last_review_at is None:

@@ -14,7 +14,7 @@ export function ChapterPage() {
   const ch = useAsync(() => api.chapter(id), [id]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const building = ch.data?.stage0.status === "building";
+  const building = ch.data?.stage0.status === "building" || ch.data?.stage0.status === "queued";
   useInterval(() => ch.reload(), 3000, building);
 
   if (ch.loading && !ch.data) return <Spinner />;
@@ -74,19 +74,33 @@ export function ChapterPage() {
 
       {error && <ErrorNote error={error} />}
 
+      {c.placement?.topup && (
+        <p className="note note-info" data-testid="chapter-topup">
+          <span>
+            {c.number !== null ? `Chapter ${c.number}` : "This chapter"} is ready. <Link to={`/books/${c.book_id}/diagnostic?chapters=${c.id}`}>Check what you already know in it</Link>,
+            so you are not taught it again.
+          </span>
+        </p>
+      )}
+
       {c.stage0.status !== "ready" ? (
         <div className="card" data-testid="chapter-unprepared">
-          <h2>{c.stage0.status === "building" ? "Being prepared" : c.stage0.status === "error" ? "Preparing this chapter failed" : "Not prepared yet"}</h2>
+          <h2>
+            {c.stage0.status === "building" ? "Being prepared" : c.stage0.status === "queued" ? "Waiting to start" : c.stage0.status === "error" ? "Preparing this chapter failed" : "Not prepared yet"}
+          </h2>
           <p className="muted" style={{ marginTop: 8 }}>
             {c.stage0.status === "building" ? (
               "Its questions are being written and checked. The concepts appear here once they pass."
+            ) : c.stage0.status === "queued" ? (
+              "It is queued behind other work on this book, and starts by itself. Nothing more to do here."
             ) : (
               <>
-                This chapter has to be <Term k="prepared" /> before you can study it. That takes a few minutes and uses your Claude access.
+                This chapter has to be <Term k="prepared" /> before you can study it. Preparing writes and checks its questions
+                {c.placement?.status === "excluded" ? "" : ", with its placement questions"}. It uses model time and runs in the background, so you can leave this page.
               </>
             )}
           </p>
-          {c.stage0.status !== "building" && (
+          {(c.stage0.status === "none" || c.stage0.status === "error") && (
             <>
               <div className="actions">
                 <button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.build(c.book_id, { kind: "chapter", chapter_ids: [c.id] }))}>
@@ -176,6 +190,24 @@ function ChapterNumbers({ chapter: c }: { chapter: ChapterDetail }) {
         </dd>
         <dt>Time studied</dt>
         <dd>{fmtDuration(c.study.total_seconds)} of active time</dd>
+        {c.placement && (
+          <>
+            <dt>
+              <Term k="placement">Placement quiz</Term>
+            </dt>
+            <dd data-testid="chapter-placement">
+              {c.placement.status === "excluded"
+                ? c.placement.excluded_reason === "experiment"
+                  ? "not in it (part of the experiment)"
+                  : "not in it"
+                : c.placement.status === "taken"
+                  ? "in it, taken"
+                  : c.placement.status === "ready"
+                    ? "in it"
+                    : "no placement questions yet"}
+            </dd>
+          </>
+        )}
         {c.condition && (
           <>
             <dt>

@@ -13,7 +13,7 @@ import { useActiveTimer, useAsync, useKey } from "../lib/hooks";
 import { useOfflineMode } from "../lib/mode";
 import { ApprenticeBlock } from "../session/Apprentice";
 import { ConceptBlock, OralBlock, RetrievalBlock, SelfExplainBlock } from "../session/blocks";
-import { BLOCK_LABEL, BLOCK_NAME, BlockProps, BlockWhy, useBlockDone } from "../session/common";
+import { BLOCK_LABEL, BLOCK_NAME, BLOCK_PART, BlockProps, BlockWhy, PartIcon, useBlockDone } from "../session/common";
 import { MissionBlock } from "../session/Mission";
 import "../styles/learn.css";
 import "../styles/session.css";
@@ -138,7 +138,7 @@ export function SessionView({ dailyId, summary }: { dailyId: number; summary?: (
   const unfinished = session.blocks.filter((b) => !b.done && b.type !== "close").length;
 
   return (
-    <div className="study session" style={{ margin: "0 auto" }}>
+    <div className="study session" data-part={BLOCK_PART[block?.type ?? "close"]} style={{ margin: "0 auto" }}>
       <SessionBar session={session} current={current} read={clock.read} ending={ending} onEnd={() => setEnding(true)} />
       <SessionIntro />
       {block === undefined || block.type === "close" ? (
@@ -205,6 +205,7 @@ function SessionBar({ session, current, read, ending, onEnd }: { session: DailyS
       <div className="session-bar-top">
         <div className="session-where">
           <span className="session-name">
+            <PartIcon part={BLOCK_PART[block?.type ?? "close"]} />
             <b>{block ? BLOCK_NAME[block.type] : BLOCK_NAME.close}</b>
             {block && <BlockWhy type={block.type} />}
           </span>
@@ -228,7 +229,7 @@ function SessionBar({ session, current, read, ending, onEnd }: { session: DailyS
       </div>
       <ol className="strip" aria-label="Progress through the session">
         {session.blocks.map((b, i) => (
-          <li key={i} className={b.done ? "is-done" : i === current ? "is-current" : ""} aria-current={i === current ? "step" : undefined} aria-label={BLOCK_NAME[b.type]}>
+          <li key={i} className={b.done ? "is-done" : i === current ? "is-current" : ""} data-part={BLOCK_PART[b.type]} aria-current={i === current ? "step" : undefined} aria-label={BLOCK_NAME[b.type]}>
             <span className="strip-track">
               <span className="strip-fill" style={{ width: `${share(b) * 100}%` }} />
             </span>

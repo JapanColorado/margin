@@ -234,9 +234,13 @@ export function GraphPage() {
                 </label>
               )}
               <div className="block-label">Tools</div>
-              <Link className="btn btn-small" to={`/books/${bookId}/diagnostic`}>
-                Placement quiz
-              </Link>{" "}
+              {(book.data?.diagnostic_bank.n_items ?? 0) > 0 && (
+                <>
+                  <Link className="btn btn-small" to={`/books/${bookId}/diagnostic`}>
+                    Placement quiz
+                  </Link>{" "}
+                </>
+              )}
               <button className="btn btn-small" onClick={() => go({ check: true })}>
                 Check the links
               </button>
@@ -263,7 +267,7 @@ export function GraphPage() {
         <div className="graph-canvas">
           {g.nodes.length === 0 ? (
             <div className="empty" style={{ margin: 30 }}>
-              This book has no concept map yet. Prepare it from the <Link to="/">Library</Link>.
+              This book has no concepts yet. In the <Link to="/">Library</Link>, press Map its concepts on the book, or prepare a chapter.
             </div>
           ) : (
             <GraphCanvas

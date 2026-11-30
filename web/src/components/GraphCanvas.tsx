@@ -5,6 +5,7 @@
 //                  chapters it mainly builds on
 //   chapter view   that chapter's concepts, layered by what needs what; the other chapters it
 //                  touches are stubs in a row above (it builds on them) and below (they build on it)
+import { onSchemeChange } from "../lib/theme";
 import cytoscape, { Core, ElementDefinition, StylesheetJson } from "cytoscape";
 import dagre from "cytoscape-dagre";
 import { useEffect, useRef, useState } from "react";
@@ -179,7 +180,7 @@ function barImage(parts: { color: string; n: number }[], p: Palette): string {
 }
 
 function buildStyle(p: Palette): StylesheetJson {
-  const font = "system-ui, -apple-system, 'Segoe UI', sans-serif";
+  const font = "'DM Sans Variable', system-ui, -apple-system, 'Segoe UI', sans-serif";
   return [
     {
       selector: "node.concept",
@@ -310,10 +311,7 @@ export function GraphCanvas({ graph, chapters, view, selectedId, colorMode, edge
   const viewKey = view.kind === "book" ? "book" : `c${view.chapterId}`;
 
   useEffect(() => {
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const on = () => setScheme((s) => s + 1);
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
+    return onSchemeChange(() => setScheme((s) => s + 1));
   }, []);
 
   // (Re)build the drawing when the data, the view or what the colours and links show changes.

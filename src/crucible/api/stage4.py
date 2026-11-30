@@ -194,6 +194,12 @@ async def push_test() -> dict:
     return {"sent": sent, "n_devices": d.val("SELECT COUNT(*) FROM push_subscriptions", default=0)}
 
 
+@router.get("/push/due")
+def push_due() -> dict:
+    """For a client that polls instead of receiving Web Push (the Android app)."""
+    return push.due(db())
+
+
 async def push_loop() -> None:
     """Once a minute, send whatever pings are due. Started by the app's lifespan."""
     from ..db import get_db

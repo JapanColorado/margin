@@ -13,8 +13,8 @@ const { chromium } = require("playwright");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const ACCENT = "#a8481f"; // --accent in src/styles.css (light scheme)
-const PAPER = "#f8f6f2"; // --bg
+const ACCENT = "#15171c"; // --text in src/styles.css (light scheme)
+const PAPER = "#ff8a3c"; // --accent-fill
 const OUT = path.join(__dirname, "..", "public", "icons");
 
 // The mark on a 32-unit grid (the same path as the favicon in index.html), centred at (16, 16.5).

@@ -9,17 +9,18 @@ import "../styles/help.css";
 const STEPS: { title: string; text: string; where?: { to: string; label: string } }[] = [
   {
     title: "Add a textbook",
-    text: "Upload a PDF or EPUB, or pick a starter book. Crucible reads it and lists its concepts: the individual ideas and methods, chapter by chapter, and which ones depend on which.",
+    text: "Upload a PDF or EPUB, or pick a starter book (those come ready). For your own book, press Map its concepts: Crucible reads it and lists its concepts, the individual ideas and methods, chapter by chapter, and which ones depend on which.",
     where: { to: "/", label: "Library" },
   },
   {
-    title: "Crucible prepares the material",
-    text: "For each chapter it writes practice questions and small interactive simulations. Every question is solved three independent ways before you see it, and thrown away unless all three agree. This takes a few minutes per chapter and happens in the background.",
+    title: "Prepare a chapter",
+    text: "Press Prepare on a chapter. Crucible writes its practice questions, small interactive simulations and placement questions. Every question is solved three independent ways before you see it, and thrown away unless all three agree. It takes a few minutes per chapter, uses model time and runs in the background. After each session, Crucible also writes material for the next few concepts by itself, within a daily budget.",
     where: { to: "/", label: "Library" },
   },
   {
     title: "Say what you already know (optional)",
-    text: "A short placement quiz finds the concepts you already have, so the sessions start where you actually are.",
+    text: "A short placement quiz finds the concepts you already have, so the sessions start where you actually are. A book offers it once its first chapter is ready, and a short top-up for each chapter you prepare later.",
+    where: { to: "/", label: "Library" },
   },
   {
     title: "Do one session a day",

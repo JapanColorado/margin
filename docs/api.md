@@ -118,16 +118,42 @@ interface ChapterSummary {
   matter: boolean;                             // cover, contents, index ...: not a unit of study
   page_start: number; page_end: number;       // 1-based, inclusive
   condition: Condition | null;
-  stage0: { status: BuildStatus; n_concepts: number; n_items: number; n_rejected: number; };
+  stage0: { status: BuildStatus | "queued"; n_concepts: number; n_items: number; n_rejected: number; };
+                                               // "queued": in a chapter job that has not reached it yet
   graph: { status: BuildStatus; n_nodes: number; };
   study: { total_seconds: number; completed_at: string | null; running_since: string | null; };
+  placement: ChapterPlacement;
+}
+interface ChapterPlacement {                   // is this chapter in the placement quiz?
+  status: "excluded" | "none" | "ready" | "taken";
+      // excluded: never (see excluded_reason); none: no placement questions yet;
+      // ready: has questions no finished quiz has used; taken: placed by a finished quiz
+  excluded_reason: "experiment" | "textbook_only" | "matter" | null;
+      // a unit of a self-experiment (draft or registered), built as textbook only, or front/back matter
+  n_nodes_covered: number;                     // its concepts with a verified placement question
+  topup: boolean;                              // offer a short quiz over this chapter (see topup_chapter_ids)
 }
 interface Book {
   id: number; title: string; author: string | null; format: "pdf" | "epub";
   n_pages: number; created_at: string;
   chapters: ChapterSummary[];
   graph: { status: BuildStatus; n_nodes: number; n_edges: number; };
-  diagnostic_bank: { status: BuildStatus; n_items: number; n_nodes_covered: number; };
+      // status "ready" only after the whole-book map; chapters prepared one by one leave it
+      // "none" with n_nodes > 0 (partly mapped)
+  diagnostic_bank: {
+    status: BuildStatus;
+      // building: placement questions are being written (a diagnostic_bank job, or a chapter
+      // job for a chapter the quiz may cover); error: the last diagnostic_bank job failed;
+      // ready: questions exist; none: no questions yet
+    n_items: number; n_nodes_covered: number;  // within the chapters the quiz may cover
+    n_nodes_total: number;                     // active concepts in the chapters the quiz may cover
+    taken: boolean;                            // a placement quiz has been finished
+    topup_chapter_ids: number[];
+      // chapters the quiz may cover that have placement questions, were not covered by any
+      // finished quiz, have no study evidence yet, and no job is still writing questions for;
+      // empty until the quiz has been taken
+  };
+  n_concepts_studied: number;                  // concepts with study evidence (not placement, profile or unseen tests)
 }
 interface Job {
   id: number; kind: "chapter" | "graph" | "diagnostic_bank" | "structure" | "prepare" | "profile" | "cumulative_exam" | "capstone";
@@ -147,7 +173,7 @@ interface Job {
 | POST | `/api/books` | multipart `file` (PDF or EPUB) | `{book: Book, job_id: number \| null}` — `job_id` set when chapter detection needs a model call |
 | GET | `/api/books/{id}` | | `Book` |
 | DELETE | `/api/books/{id}` | | `{ok: true}` |
-| POST | `/api/books/{id}/build` | `{kind: "chapter"\|"graph"\|"diagnostic_bank", chapter_ids?: number[], baseline?: boolean}` | `{job_id}` — `kind: "chapter"` builds Stage 0 for each chapter id; `baseline: true` builds only the sealed test and marks the chapter `baseline`; `graph` without `chapter_ids` covers the whole book |
+| POST | `/api/books/{id}/build` | `{kind: "chapter"\|"graph"\|"diagnostic_bank", chapter_ids?: number[], baseline?: boolean}` | `{job_id}` — `kind: "chapter"` builds Stage 0 for each chapter id, then placement questions for those chapters (not with `baseline`, never for a chapter of an experiment); chapters already in a queued, running or paused chapter job are left out, and when none is left the existing job's id is returned instead of a new job; `baseline: true` builds only the sealed test and marks the chapter `baseline`; `graph` without `chapter_ids` covers the whole book; `diagnostic_bank` writes placement questions for every concept lacking one in the chapters the quiz may cover (409 when there is none) |
 | PATCH | `/api/chapters/{id}` | `{title?, page_start?, page_end?, number?}` | `ChapterSummary` — fix a wrongly detected boundary |
 | GET | `/api/jobs` | | `Job[]` newest first |
 | GET | `/api/jobs/{id}` | | `Job` |
@@ -367,7 +393,8 @@ interface GraphNode {
 }
 interface LearnerView {
   p_mastery: number;
-  learned: boolean;                            // p >= 0.80: enough to build on
+  learned: boolean;                            // p >= 0.80: enough to build on (p >= 0.90 when the only
+                                               // evidence is the placement quiz; 0.5-0.90 then gets a "prove" pair)
   mastered: boolean;                           // p >= 0.95 AND two correct answers on distinct surfaces >= 24 h apart
   spaced_ok: boolean;
   recall: number | null;                       // predicted probability of retrieving it right now
@@ -405,20 +432,36 @@ Jobs on one book run one at a time, in the order they were started (`queued` unt
 
 ```ts
 interface DiagnosticProgress {
-  run_id: number; status: "running" | "finished";
+  run_id: number; status: "running" | "finished" | "abandoned";
+                                               // abandoned: set aside when another run was started; it placed nothing
   n_answered: number; elapsed_seconds: number; time_budget_seconds: number; max_items: number;
-  counts: Record<MasteryState, number>;        // current classification of all nodes
+  counts: Record<MasteryState, number>;        // current classification of the run's concepts
   expected_remaining: number;                  // rough estimate of questions left
+  chapter_ids: number[] | null;                // a top-up's chapters; null for the whole book
+  covered_chapter_ids: number[] | null;        // finished runs: the chapters it placed (those in scope that
+                                               // had placement questions); null otherwise and for older runs
+  n_not_taught: number | null;                 // finished runs: concepts placed as known (p >= 0.90, not
+                                               // studied), which daily sessions will not teach; one placed
+                                               // from 0.5 to 0.90 gets a two-question "prove" check first
 }
 ```
 
+A run covers the chapters the quiz may cover (never an experiment's units, a textbook-only
+chapter, or front and back matter), or, with `chapter_ids`, a top-up over those chapters only.
+The model always spans the whole graph; a top-up also starts from the latest answer per concept
+of the book's earlier finished runs, asks only about its own chapters, and on finish writes
+estimates (and builds its placement check) only for them, so earlier placement of other chapters
+is kept. Starting a run while another is running for the book sets the old one aside
+(`abandoned`: no estimates written, its session closed); `next`, `answer` and `finish` on it
+return 409.
+
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| POST | `/api/books/{id}/diagnostic` | `{time_budget_min?: number, max_items?: number}` | `DiagnosticProgress` |
-| GET | `/api/books/{id}/diagnostic/latest` | | `DiagnosticProgress \| null` |
+| POST | `/api/books/{id}/diagnostic` | `{time_budget_min?: number, max_items?: number, chapter_ids?: number[]}` | `DiagnosticProgress` — 400 for a chapter not in the book; 409 for a chapter of an experiment, a textbook-only chapter or front/back matter, and when there are no placement questions to ask |
+| GET | `/api/books/{id}/diagnostic/latest` | | `DiagnosticProgress \| null` — the newest run that was not set aside |
 | GET | `/api/diagnostic/{run_id}/next` | | `{done: boolean, item: ItemView \| null, progress: DiagnosticProgress}` |
 | POST | `/api/diagnostic/{run_id}/answer` | `{item_id, text?: string, choice_index?: number, dont_know?: boolean, confidence: Confidence, latency_ms}` | `{progress: DiagnosticProgress}` — deliberately no right/wrong feedback |
-| POST | `/api/diagnostic/{run_id}/finish` | | `{progress: DiagnosticProgress, check_test_id: number \| null}` — writes mastery estimates to the graph; `check_test_id` is a sealed "diagnostic check" quiz over a sample of cleared nodes |
+| POST | `/api/diagnostic/{run_id}/finish` | | `{progress: DiagnosticProgress, check_test_id: number \| null}` — writes mastery estimates to the graph (the run's concepts only); `check_test_id` is a sealed "diagnostic check" quiz over a sample of cleared nodes. It only measures how accurate the placement was: its result changes nothing about what is taught |
 
 ## Stage 2 — plan, daily session, queues
 
@@ -810,6 +853,7 @@ interface PushPing { kind: "micro" | "presleep" | "test"; n: number; book_id: nu
 | POST | `/api/push/subscribe` | `{subscription: PushSubscriptionJSON}` | `{ok: true, n_devices}` |
 | POST | `/api/push/unsubscribe` | `{endpoint: string}` | `{ok: true, n_devices}` |
 | POST | `/api/push/test` | | `{sent: number, n_devices: number}` — send a test ping now |
+| GET | `/api/push/due` | | `{due: {kind: "micro" \| "presleep", slot: string, n: number, book_id: number \| null}[], next_at: string \| null}` — for a client that polls instead of receiving Web Push (the Android app): the slots whose time has come now, each with the count and book a push would carry (`n` 0: nothing waits, show nothing), and `next_at`, the UTC instant the next slot starts (null with no times set). Read-only: it sends and records nothing, whether or not any device is subscribed; the client shows each `slot` at most once |
 | GET | `/api/auth` | | `{required: boolean, ok: boolean}` — is a token configured, and does this client hold it |
 | POST | `/api/auth` | `{token: string}` | `{ok: true, required}` and an HttpOnly cookie; 401 for a wrong token |
 | GET | `/api/books/{id}/offline-bundle?sessions=2` | | `OfflineBundle` |
@@ -819,7 +863,9 @@ Pings are sent at each `Settings.micro_times` when a micro queue is non-empty an
 before `Settings.bedtime` when the day has a pre-sleep queue, to every subscribed device. To
 turn notifications off on a device, unsubscribe it; other devices are not affected.
 A click on the notification should open `/books/{book_id}/micro` or `/books/{book_id}/presleep`.
-Web Push needs HTTPS (or localhost) on the device.
+Web Push needs HTTPS (or localhost) on the device. The Android app (`android/`) does not use
+Web Push: it polls `/api/push/due` with the Bearer token at each `next_at` and shows the same
+fixed texts itself.
 
 When the server has `server.token` set, every `/api/*` call except `/api/auth` returns `401`
 without it (cookie from `POST /api/auth`, or `Authorization: Bearer`). The client should catch

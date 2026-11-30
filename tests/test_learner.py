@@ -239,6 +239,50 @@ def test_borderline_nodes_get_a_prove_it_instead_of_a_lesson(book):
     assert kinds(scheduler.candidates(d, bid, day(0.01)), book)["b"][0] == "learn"
 
 
+def test_a_concept_the_quiz_placed_just_below_known_gets_the_two_question_check(book):
+    """Placed from 0.80 to 0.90 by the placement quiz alone: not learned yet (dependents stay
+    shut), a prove-it pair instead of being skipped; the same p from study counts as learned."""
+    from crucible.diagnostic.model import CLEARED
+
+    d, bid, n = book["db"], book["book_id"], book["nodes"]
+    assert lm.PLACED_LEARNED == CLEARED
+    lm.apply_diagnostic(d, bid, {n["a"]: 0.85, n["b"]: 0.3}, when=day(0))
+    a = lm.get_state(d, n["a"])
+    assert a.placed and not a.learned and a.stability is None
+    k = kinds(scheduler.candidates(d, bid, day(0)), book)
+    assert k["a"] == ("prove", True) and "b" not in k, "b waits until a is confirmed"
+    assert not lm.states_for_book(d, bid)[n["a"]].learned
+    # The pair is answered: now it is study evidence, and the ordinary threshold applies.
+    answer(book, "a", 0, True, day(0), source="review")
+    answer(book, "a", 1, True, day(0), source="review")
+    a = lm.get_state(d, n["a"])
+    assert not a.placed and a.learned
+    assert kinds(scheduler.candidates(d, bid, day(0.01)), book)["b"][0] == "learn"
+    # Replaying the log gives the same state (and so the same decision).
+    again = lm.rebuild_node(d, n["a"])
+    assert not again.placed and again.learned and again.p == pytest.approx(a.p, abs=1e-4)
+    assert d.val("SELECT mastery_source FROM nodes WHERE id = ?", [n["a"]]) == "study"
+
+
+def test_placed_at_known_is_skipped_and_replays_the_same(book):
+    d, bid, n = book["db"], book["book_id"], book["nodes"]
+    lm.apply_diagnostic(d, bid, {n["a"]: 0.95, n["b"]: 0.85}, when=day(0))
+    assert lm.get_state(d, n["a"]).learned and not lm.get_state(d, n["b"]).learned
+    k = kinds(scheduler.candidates(d, bid, day(0)), book)
+    assert k.get("a", ("review", False))[0] == "review" and k["b"] == ("prove", True)
+    b = lm.rebuild_node(d, n["b"])
+    assert b.placed and not b.learned and b.p == pytest.approx(0.85)
+    assert lm.get_state(d, n["b"]).placed, "the rebuilt state still knows its mastery came from the quiz"
+    # A sealed result is measurement only: it does not turn a placement into study evidence.
+    sealed = d.insert("items", book_id=bid, chapter_id=book["chapters"][0], node_id=n["b"], role="sealed_test", kind="numeric", sealed=1, payload=jdump({"answer": {"kind": "number"}}), exact=1.0, created_at=now_iso())
+    lm.record(d, n["b"], source="sealed", correct=True, item=d.one("SELECT * FROM items WHERE id = ?", [sealed]), when=day(1))
+    assert lm.get_state(d, n["b"]).placed and not lm.get_state(d, n["b"]).learned
+    # The same p reached by study counts as learned.
+    study(book, "c", day(2), n_correct=1)
+    d.run("UPDATE learner_state SET p_mastery = 0.85 WHERE node_id = ?", [n["c"]])
+    assert lm.get_state(d, n["c"]).learned
+
+
 def test_baseline_chapters_are_left_to_the_textbook(book):
     d, bid = book["db"], book["book_id"]
     d.update("chapters", book["chapters"][0], condition="baseline")

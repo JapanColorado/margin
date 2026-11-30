@@ -4,7 +4,10 @@ import { BrowserRouter } from "react-router-dom";
 import { initApi } from "./api";
 import { App } from "./App";
 import { registerServiceWorker } from "./pwa/register";
+import "@fontsource-variable/dm-sans/wght.css";
+import "@fontsource-variable/bricolage-grotesque/wght.css";
 import "./styles.css";
+import "./styles/theme.css";
 
 registerServiceWorker();
 

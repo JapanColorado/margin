@@ -598,7 +598,8 @@ export const books: Book[] = [
     created_at: iso(-9 * DAY),
     chapters,
     graph: { status: "ready", n_nodes: 0, n_edges: 0 },
-    diagnostic_bank: { status: "ready", n_items: 96, n_nodes_covered: 48 },
+    diagnostic_bank: { status: "ready", n_items: 88, n_nodes_covered: 44, n_nodes_total: 44, taken: false, topup_chapter_ids: [] },
+    n_concepts_studied: 0,
   },
   {
     id: 2,
@@ -609,7 +610,8 @@ export const books: Book[] = [
     created_at: iso(-2 * DAY),
     chapters: bigChapters,
     graph: { status: "ready", n_nodes: 0, n_edges: 0 },
-    diagnostic_bank: { status: "none", n_items: 0, n_nodes_covered: 0 },
+    diagnostic_bank: { status: "none", n_items: 0, n_nodes_covered: 0, n_nodes_total: 0, taken: false, topup_chapter_ids: [] },
+    n_concepts_studied: 0,
   },
 ];
 
@@ -1044,7 +1046,7 @@ const attempts = new Map<number, { itemId: number; value: number }>();
 export const retired = new Set<number>();
 const audits: Record<number, { verdict: string; category?: string }> = {};
 const auditSample = [1001, 1101, 1002, 1102, 1202, 1003, 1301, 1201, 1005, 1008];
-export type MockJob = Job & { startedAt: number; durationMs: number; onDone?: () => void; stages?: string[] };
+export type MockJob = Job & { startedAt: number; durationMs: number; onDone?: () => void; stages?: string[]; serial?: boolean; baseline?: boolean; onStart?: () => void };
 export const jobs: MockJob[] = [
   {
     id: 1,
@@ -1063,7 +1065,8 @@ export const jobs: MockJob[] = [
     durationMs: 0,
   },
 ];
-const STAGES = ["transcribe pages", "extract concepts", "generate items", "verify items", "seal tests"];
+// The server's own stage names (pipeline/build.py), so the job card's plain wording is exercised.
+const STAGES = ["transcribing pages", "extracting concepts", "building study material", "sealed test"];
 
 /** Queue a background job that finishes by itself after `durationMs`. */
 export function startJob(kind: Job["kind"], bookId: number, opts: { durationMs?: number; stages?: string[]; chapterIds?: number[]; onDone?: () => void } = {}): MockJob {
@@ -1091,8 +1094,20 @@ export function startJob(kind: Job["kind"], bookId: number, opts: { durationMs?:
 
 export function tickJobs() {
   const now = Date.now();
-  for (const j of jobs) {
+  // Oldest first: build jobs on one book run one at a time, in the order they were started,
+  // as on the server; the others run side by side.
+  for (const j of [...jobs].reverse()) {
     if (j.status !== "queued" && j.status !== "running") continue;
+    if (j.status === "queued" && j.serial) {
+      const busy = jobs.some((o) => o !== j && o.serial && o.book_id === j.book_id && o.status === "running");
+      if (busy) {
+        j.startedAt = now;
+        continue;
+      }
+      j.startedAt = now;
+      j.onStart?.();
+      j.onStart = undefined;
+    }
     const frac = Math.min(1, (now - j.startedAt) / j.durationMs);
     j.status = frac >= 1 ? "done" : "running";
     const total = 20;
@@ -1108,7 +1123,7 @@ export function tickJobs() {
   }
 }
 export const publicJob = (j: MockJob): Job => {
-  const { startedAt: _s, durationMs: _d, onDone: _o, stages: _g, ...rest } = j;
+  const { startedAt: _s, durationMs: _d, onDone: _o, stages: _g, serial: _r, baseline: _b, onStart: _t, ...rest } = j;
   return rest;
 };
 
@@ -1194,15 +1209,120 @@ function auditItem(id: number): AuditItem {
   };
 }
 
+// ---------- the placement quiz: which chapters have questions, which a finished quiz placed ----------
+//
+// As on the server (diagnostic/scope.py): placement questions come with each chapter prepared
+// for study; a chapter of an experiment, a textbook-only chapter and front or back matter never
+// get any; a chapter prepared after the quiz was taken, and not yet studied, is offered a top-up.
+
+interface MockPlacement {
+  questions: Set<number>; // chapters with placement questions
+  covered: Set<number>; // chapters placed by a finished quiz
+  taken: boolean;
+  studied: Set<number>; // chapters with study evidence
+  bankError: boolean;
+}
+const placementState: Record<number, MockPlacement> = {
+  // Odds & Ends: questions for every chapter but the textbook-only one; chapter 1 is being studied.
+  1: { questions: new Set(chapters.filter((c) => c.condition !== "baseline").map((c) => c.id)), covered: new Set(), taken: false, studied: new Set([1]), bankError: false },
+};
+/** The experiment's units (set by mock_stage4.ts): never in the placement quiz. */
+let experimentChapterIds: () => Set<number> = () => new Set();
+export const setExperimentChapters = (fn: () => Set<number>) => {
+  experimentChapterIds = fn;
+};
+
+function placementOf(b: Book): MockPlacement {
+  if (!placementState[b.id]) {
+    // A book made elsewhere in the mock (a starter, an upload): questions for its prepared
+    // chapters when it came with a quiz.
+    const withQuestions = b.diagnostic_bank.n_items > 0 ? b.chapters.filter((c) => c.stage0.status === "ready" || c.graph.n_nodes > 0) : [];
+    placementState[b.id] = { questions: new Set(withQuestions.map((c) => c.id)), covered: new Set(), taken: false, studied: new Set(), bankError: false };
+  }
+  return placementState[b.id];
+}
+
+const isMatter = (c: ChapterSummary) => !!c.matter || /^(contents|index|preface|cover)/i.test(c.title);
+function excludedReason(c: ChapterSummary): "experiment" | "textbook_only" | "matter" | null {
+  if (isMatter(c)) return "matter";
+  if (experimentChapterIds().has(c.id)) return "experiment";
+  if (c.condition === "baseline") return "textbook_only";
+  return null;
+}
+const nodesOf = (bookId: number, chapterId: number) => (graphs[bookId]?.nodes ?? []).filter((n) => n.chapter_id === chapterId);
+const activeBuilds = (bookId: number) => jobs.filter((j) => j.book_id === bookId && j.serial && (j.status === "queued" || j.status === "running"));
+
+/** Fill in what the server computes: placement fields, queued chapters, studied concepts. */
+export function deriveBook(b: Book): Book {
+  const st = placementOf(b);
+  const builds = activeBuilds(b.id);
+  const writing = new Set(builds.filter((j) => j.kind === "chapter" && !j.baseline).flatMap((j) => j.chapter_ids));
+  const bankJob = builds.some((j) => j.kind === "diagnostic_bank");
+  let nTotal = 0;
+  let nCovered = 0;
+  const topup: number[] = [];
+  for (const c of b.chapters) {
+    const inJob = builds.some((j) => j.kind === "chapter" && j.chapter_ids.includes(c.id));
+    if (inJob && c.stage0.status !== "building" && c.stage0.status !== "ready") c.stage0 = { ...c.stage0, status: "queued" };
+    if (!inJob && c.stage0.status === "queued") c.stage0 = { ...c.stage0, status: "none" };
+    const why = excludedReason(c);
+    const n = nodesOf(b.id, c.id).length;
+    const covered = !why && st.questions.has(c.id) ? n : 0;
+    if (!why) {
+      nTotal += n;
+      nCovered += covered;
+    }
+    const topupHere = st.taken && !why && covered > 0 && !st.covered.has(c.id) && !st.studied.has(c.id) && !writing.has(c.id) && !bankJob;
+    if (topupHere) topup.push(c.id);
+    c.placement = { status: why ? "excluded" : !covered ? "none" : st.covered.has(c.id) ? "taken" : "ready", excluded_reason: why, n_nodes_covered: covered, topup: topupHere };
+  }
+  const building = bankJob || [...writing].some((id) => !excludedReason(b.chapters.find((c) => c.id === id) as ChapterSummary));
+  b.diagnostic_bank = {
+    status: building ? "building" : st.bankError ? "error" : nCovered > 0 ? "ready" : "none",
+    n_items: nCovered * 2,
+    n_nodes_covered: nCovered,
+    n_nodes_total: nTotal,
+    taken: st.taken,
+    topup_chapter_ids: topup,
+  };
+  b.n_concepts_studied = b.chapters.filter((c) => st.studied.has(c.id)).reduce((k, c) => k + Math.max(1, nodesOf(b.id, c.id).filter((n) => n.studied_at !== null).length || 3), 0);
+  return b;
+}
+
+/** Concepts for a chapter whose concepts were just found (an uploaded book's map or chapter build). */
+function addConcepts(bookId: number, ch: ChapterSummary, count: number) {
+  const g = graphs[bookId];
+  if (!g || nodesOf(bookId, ch.id).length > 0) return;
+  const base = 700_000 + bookId * 1000 + (ch.number ?? 0) * 20;
+  const names = ["What the chapter opens with", "Its main rule", "A worked case", "Where the rule stops working"];
+  for (let k = 0; k < count; k++) {
+    const name = `${ch.title}: ${names[k % names.length].toLowerCase()}`;
+    g.nodes.push({ id: base + k, chapter_id: ch.id, chapter_number: ch.number, name, kind: k === 1 ? "procedure" : "concept", description: `What “${name}” means and how it is used.`, p_mastery: null, state: "unknown", n_items: 2, studied_at: null, learner: null });
+    if (k > 0) g.edges.push({ id: nextEdgeId++, src: base + k - 1, dst: base + k, type: "prerequisite", confidence: 0.8, origin: "model", rationale: "The later concept is defined in terms of the earlier one." });
+  }
+  ch.graph = { status: "ready", n_nodes: count };
+}
+
+/** The concepts a run places: a top-up's chapters, or every chapter the quiz may cover. */
+function scopeNodes(book: Book, chapterIds: number[] | null): GraphNode[] {
+  const allowed = new Set(chapterIds ?? book.chapters.filter((c) => !excludedReason(c)).map((c) => c.id));
+  return (graphs[book.id]?.nodes ?? []).filter((n) => allowed.has(n.chapter_id));
+}
+function countStates(nodes: GraphNode[]): Record<MasteryState, number> {
+  const counts: Record<MasteryState, number> = { unknown: 0, cleared: 0, borderline: 0, not_mastered: 0 };
+  for (const n of nodes) counts[n.state]++;
+  return counts;
+}
+
 // diagnostic
 interface DiagRun {
   progress: DiagnosticProgress;
   asked: number;
   startedAt: number;
   bookId: number;
+  items: number[];
 }
 const diagRuns = new Map<number, DiagRun>();
-let latestDiag: DiagRun | null = null;
 function diagProgress(r: DiagRun): DiagnosticProgress {
   if (r.progress.status === "running") r.progress.elapsed_seconds = Math.round((Date.now() - r.startedAt) / 1000);
   return r.progress;
@@ -1259,18 +1379,27 @@ export const mockCore = {
   books: () => {
     tickJobs();
     syncBookCounts();
+    books.forEach(deriveBook);
     return delay(books);
   },
   uploadBook: (file) => {
     const id = books.length + 10;
     const title = file.name.replace(/\.(pdf|epub)$/i, "");
     const chs = [mkChapter(id * 100 + 1, 1, "Chapter one", 1), mkChapter(id * 100 + 2, 2, "Chapter two", 11)].map((c) => ({ ...c, graph: { status: "none" as const, n_nodes: 0 } }));
-    const book: Book = { id, title, author: null, format: /\.epub$/i.test(file.name) ? "epub" : "pdf", n_pages: 20, created_at: iso(), chapters: chs, graph: { status: "none", n_nodes: 0, n_edges: 0 }, diagnostic_bank: { status: "none", n_items: 0, n_nodes_covered: 0 } };
+    const book: Book = {
+      id, title, author: null, format: /\.epub$/i.test(file.name) ? "epub" : "pdf", n_pages: 20, created_at: iso(), chapters: chs, graph: { status: "none", n_nodes: 0, n_edges: 0 },
+      diagnostic_bank: { status: "none", n_items: 0, n_nodes_covered: 0, n_nodes_total: 0, taken: false, topup_chapter_ids: [] }, n_concepts_studied: 0,
+    };
     books.push(book);
     graphs[id] = { nodes: [], edges: [], citations: {}, reviews: {}, sample: [] };
-    return delay({ book, job_id: null }, 500);
+    placementState[id] = { questions: new Set(), covered: new Set(), taken: false, studied: new Set(), bankError: false };
+    return delay({ book: deriveBook(book), job_id: null }, 500);
   },
-  book: (id) => delay(books.find((b) => b.id === id) ?? fail(404, "Book not found")),
+  book: (id) => {
+    tickJobs();
+    syncBookCounts();
+    return delay(deriveBook(books.find((b) => b.id === id) ?? fail(404, "Book not found")));
+  },
   deleteBook: (id) => {
     const i = books.findIndex((b) => b.id === id);
     if (i === -1) fail(404, "Book not found");
@@ -1279,15 +1408,31 @@ export const mockCore = {
   },
   build: (bookId, body) => {
     const book = books.find((b) => b.id === bookId) ?? fail(404, "Book not found");
+    const st = placementOf(book);
     const chs = body.kind === "chapter" ? book.chapters.filter((c) => body.chapter_ids?.includes(c.id)) : [];
-    for (const c of chs) c.stage0 = { ...c.stage0, status: "building" };
-    if (body.kind === "graph") book.graph = { ...book.graph, status: "building" };
-    if (body.kind === "diagnostic_bank") book.diagnostic_bank = { ...book.diagnostic_bank, status: "building" };
-    const job = {
+    if (body.kind === "chapter") {
+      if (!chs.length) fail(400, "chapter_ids is required for a chapter build");
+      // A chapter already waiting or being prepared is not queued twice.
+      const fresh = chs.filter((c) => !activeBuilds(bookId).some((j) => j.kind === "chapter" && j.chapter_ids.includes(c.id)));
+      if (!fresh.length) return delay({ job_id: activeBuilds(bookId).find((j) => j.kind === "chapter" && j.chapter_ids.includes(chs[0].id))?.id as number });
+      chs.splice(0, chs.length, ...fresh);
+    }
+    if (body.kind === "diagnostic_bank") {
+      const eligible = book.chapters.filter((c) => !excludedReason(c) && nodesOf(bookId, c.id).length > 0);
+      if (!eligible.length) fail(409, "This book has no concepts to write placement questions for yet. Map its concepts or prepare a chapter first.");
+    }
+    const one = chs.length === 1 ? chs[0].title : "";
+    const stages =
+      body.kind === "chapter"
+        ? ["transcribing pages", `extracting concepts: ${one}`, `building study material: ${one}`, `sealed test: ${one}`, ...(body.baseline ? [] : ["writing placement questions"])]
+        : body.kind === "graph"
+          ? ["transcribing pages", "extracting knowledge components", "linking chapters"]
+          : ["writing placement questions"];
+    const job: MockJob = {
       id: nextId++,
       kind: body.kind,
       book_id: bookId,
-      chapter_ids: body.chapter_ids ?? [],
+      chapter_ids: chs.map((c) => c.id),
       status: "queued" as const,
       progress: { stage: "queued", done: 0, total: 20, detail: null },
       cost_usd: 0,
@@ -1298,16 +1443,33 @@ export const mockCore = {
       log_tail: [],
       startedAt: Date.now(),
       durationMs: 9000,
+      serial: true,
+      baseline: !!body.baseline,
+      stages,
+      onStart: () => {
+        for (const c of chs) c.stage0 = { ...c.stage0, status: "building" };
+        if (body.kind === "graph") book.graph = { ...book.graph, status: "building" };
+      },
       onDone: () => {
         for (const c of chs) {
           c.condition = body.baseline ? "baseline" : "crucible";
           c.stage0 = { status: "ready", n_concepts: body.baseline ? 0 : 3, n_items: body.baseline ? 6 : 12, n_rejected: 0 };
+          addConcepts(bookId, c, 3);
+          // Placement questions come with the chapter: never for textbook only or an experiment's unit.
+          if (!body.baseline && !excludedReason(c)) st.questions.add(c.id);
         }
-        if (body.kind === "graph") book.graph = { ...book.graph, status: "ready" };
-        if (body.kind === "diagnostic_bank") book.diagnostic_bank = { status: "ready", n_items: 96, n_nodes_covered: 48 };
+        if (body.kind === "graph") {
+          for (const c of book.chapters) if (!isMatter(c)) addConcepts(bookId, c, 4);
+          book.graph = { ...book.graph, status: "ready" };
+        }
+        if (body.kind === "diagnostic_bank") {
+          for (const c of book.chapters) if (!excludedReason(c) && nodesOf(bookId, c.id).length > 0) st.questions.add(c.id);
+          st.bankError = false;
+        }
       },
     };
     jobs.unshift(job);
+    for (const c of chs) if (c.stage0.status !== "ready") c.stage0 = { ...c.stage0, status: "queued" };
     return delay({ job_id: job.id });
   },
   patchChapter: (id, body) => {
@@ -1345,6 +1507,7 @@ export const mockCore = {
   chapter: (id) => {
     tickJobs();
     const { book, chapter } = findChapter(id);
+    deriveBook(book);
     const detail: ChapterDetail = {
       ...chapter,
       book_id: book.id,
@@ -1657,34 +1820,63 @@ export const mockCore = {
   reviewStats: (bookId) => delay(reviewStats(bookId)),
 
   startDiagnostic: (bookId, body) => {
-    const n = graphs[bookId]?.nodes.length ?? 0;
+    const book = deriveBook(books.find((b) => b.id === bookId) ?? fail(404, "Book not found"));
+    const st = placementOf(book);
+    let scope: number[] | null = null;
+    if (body.chapter_ids?.length) {
+      scope = [];
+      for (const id of body.chapter_ids) {
+        const c = book.chapters.find((x) => x.id === id) ?? fail(400, `Chapter ${id} is not in this book.`);
+        const name = c.number !== null ? `Chapter ${c.number}` : `“${c.title}”`;
+        const why = excludedReason(c);
+        if (why === "experiment") fail(409, `${name} is part of your experiment, so it is never in the placement quiz.`);
+        if (why === "textbook_only") fail(409, `${name} is studied from the textbook only, so it is never in the placement quiz.`);
+        if (why === "matter") fail(409, `${name} is not a chapter to study, so it has no placement questions.`);
+        scope.push(id);
+      }
+      if (!scope.some((id) => st.questions.has(id))) fail(409, "These chapters have no placement questions yet. They are written when a chapter is prepared.");
+    } else if (book.diagnostic_bank.n_items === 0) {
+      fail(409, "This book has no placement questions yet. They are written when a chapter is prepared.");
+    }
+    // One quiz at a time per book: starting again sets aside the one in progress.
+    for (const r of diagRuns.values()) if (r.bookId === bookId && r.progress.status === "running") r.progress.status = "abandoned";
+    const n = scopeNodes(book, scope).length;
+    const asked = scope ? diagItems.slice(0, 2) : diagItems;
     const run: DiagRun = {
       bookId,
       asked: 0,
       startedAt: Date.now(),
+      items: asked,
       progress: {
         run_id: nextId++,
         status: "running",
         n_answered: 0,
         elapsed_seconds: 0,
         time_budget_seconds: (body.time_budget_min ?? 30) * 60,
-        max_items: body.max_items ?? diagItems.length,
+        max_items: body.max_items ?? asked.length,
         counts: { unknown: n, cleared: 0, borderline: 0, not_mastered: 0 },
-        expected_remaining: diagItems.length,
+        expected_remaining: asked.length,
+        chapter_ids: scope,
+        covered_chapter_ids: null,
+        n_not_taught: null,
       },
     };
     diagRuns.set(run.progress.run_id, run);
-    latestDiag = run;
     return delay(diagProgress(run));
   },
-  latestDiagnostic: (bookId) => delay(latestDiag && latestDiag.bookId === bookId ? diagProgress(latestDiag) : null),
+  latestDiagnostic: (bookId) => {
+    const runs = [...diagRuns.values()].filter((r) => r.bookId === bookId && r.progress.status !== "abandoned");
+    return delay(runs.length ? diagProgress(runs[runs.length - 1]) : null);
+  },
   diagnosticNext: (runId) => {
     const r = diagRuns.get(runId) ?? fail(404, "Diagnostic run not found");
-    const done = r.asked >= diagItems.length || r.progress.status === "finished";
-    return delay({ done, item: done ? null : items[diagItems[r.asked]].view, progress: diagProgress(r) }, 400);
+    if (r.progress.status === "abandoned") fail(409, "This placement quiz was set aside when a new one was started.");
+    const done = r.asked >= r.items.length || r.progress.status === "finished";
+    return delay({ done, item: done ? null : items[r.items[r.asked]].view, progress: diagProgress(r) }, 400);
   },
   diagnosticAnswer: (runId, body) => {
     const r = diagRuns.get(runId) ?? fail(404, "Diagnostic run not found");
+    if (r.progress.status !== "running") fail(409, r.progress.status === "abandoned" ? "This placement quiz was set aside when a new one was started." : "This placement quiz is already finished.");
     const it = items[body.item_id] ?? fail(404, "Item not found");
     // As on the server, the diagnostic grades leniently: an answer that cannot be read (or a
     // "probability" outside 0..1) counts as wrong; it is not refused.
@@ -1698,28 +1890,44 @@ export const mockCore = {
     }
     r.asked++;
     r.progress.n_answered++;
-    r.progress.expected_remaining = Math.max(0, diagItems.length - r.asked);
-    // Evidence spreads over the graph: a right answer clears the node and what it rests on.
-    const g = graphs[r.bookId];
-    const idx = Math.min(g.nodes.length - 1, r.asked * 7);
-    const lo = Math.max(0, idx - 6);
-    for (let i = lo; i <= idx; i++) {
-      const n = g.nodes[i];
-      n.state = correct ? (i === lo ? "borderline" : "cleared") : i === idx ? "not_mastered" : "borderline";
-      n.p_mastery = n.state === "cleared" ? 0.94 : n.state === "borderline" ? 0.5 : 0.1;
+    r.progress.expected_remaining = Math.max(0, r.items.length - r.asked);
+    // Evidence spreads over the run's concepts: a right answer clears the node and what it rests on.
+    const book = books.find((b) => b.id === r.bookId) as Book;
+    const nodes = scopeNodes(book, r.progress.chapter_ids);
+    if (nodes.length) {
+      const step = Math.max(1, Math.floor(nodes.length / Math.max(1, r.items.length)));
+      const idx = Math.min(nodes.length - 1, r.asked * step);
+      const lo = Math.max(0, idx - step);
+      for (let i = lo; i <= idx; i++) {
+        const n = nodes[i];
+        n.state = correct ? (i === lo && step > 1 ? "borderline" : "cleared") : i === idx ? "not_mastered" : "borderline";
+        n.p_mastery = n.state === "cleared" ? 0.94 : n.state === "borderline" ? 0.5 : 0.1;
+      }
     }
-    const counts: Record<MasteryState, number> = { unknown: 0, cleared: 0, borderline: 0, not_mastered: 0 };
-    for (const n of g.nodes) counts[n.state]++;
-    r.progress.counts = counts;
+    r.progress.counts = countStates(nodes);
     return delay({ progress: diagProgress(r) });
   },
   diagnosticFinish: (runId) => {
     const r = diagRuns.get(runId) ?? fail(404, "Diagnostic run not found");
+    if (r.progress.status === "abandoned") fail(409, "This placement quiz was set aside when a new one was started.");
     diagProgress(r);
-    r.progress.status = "finished";
+    if (r.progress.status !== "finished") {
+      const book = books.find((b) => b.id === r.bookId) as Book;
+      const st = placementOf(book);
+      const inScope = r.progress.chapter_ids ?? book.chapters.filter((c) => !excludedReason(c)).map((c) => c.id);
+      const covered = inScope.filter((id) => st.questions.has(id));
+      covered.forEach((id) => st.covered.add(id));
+      st.taken = true;
+      const nodes = scopeNodes(book, r.progress.chapter_ids);
+      r.progress.status = "finished";
+      r.progress.covered_chapter_ids = covered;
+      r.progress.counts = countStates(nodes);
+      // Placed as known (0.90 or more): not taught. Below that, a two-question check or a lesson.
+      r.progress.n_not_taught = nodes.filter((n) => (n.p_mastery ?? 0) >= 0.9).length;
+    }
     let check = sealedTests.find((t) => t.kind === "diagnostic_check" && t.book_id === r.bookId);
     if (!check && r.progress.counts.cleared > 0) {
-      check = { id: 50 + sealedTests.length, kind: "diagnostic_check", book_id: r.bookId, book_title: "Odds & Ends", chapter_id: null, chapter_title: null, condition: null, label: "diagnostic check", n_items: 2, available_at: iso(-1000), status: "available", score: null, n_correct: null, taken_at: null, items: [2201, 2202] };
+      check = { id: 50 + sealedTests.length, kind: "diagnostic_check", book_id: r.bookId, book_title: books.find((b) => b.id === r.bookId)?.title ?? "", chapter_id: null, chapter_title: null, condition: null, label: "diagnostic check", n_items: 2, available_at: iso(-1000), status: "available", score: null, n_correct: null, taken_at: null, items: [2201, 2202] };
       sealedTests.push(check);
     }
     return delay({ progress: r.progress, check_test_id: check ? check.id : null });

@@ -36,7 +36,7 @@ export const GLOSSARY = {
     name: "prepared",
     group: "Material",
     short: "A chapter is prepared once its practice questions and simulations have been written and checked. Until then it cannot be studied.",
-    more: "Preparing a chapter takes a few minutes and uses your Claude access. It normally happens by itself, a little ahead of where you are.",
+    more: "You start preparing a chapter yourself, from the Library or the chapter's page. It takes a few minutes, uses your Claude access and runs in the background; the chapter's placement questions are written with it.",
   },
   checked: {
     name: "checked",

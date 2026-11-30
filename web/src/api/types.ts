@@ -146,9 +146,23 @@ export interface ChapterSummary {
   page_start: number;
   page_end: number;
   condition: Condition | null;
-  stage0: { status: BuildStatus; n_concepts: number; n_items: number; n_rejected: number };
+  /** "queued": in a chapter job that has not reached it yet. */
+  stage0: { status: Stage0Status; n_concepts: number; n_items: number; n_rejected: number };
   graph: { status: BuildStatus; n_nodes: number };
   study: { total_seconds: number; completed_at: string | null; running_since: string | null };
+  /** Is this chapter in the placement quiz? Absent on older servers. */
+  placement?: ChapterPlacement;
+}
+
+export type Stage0Status = BuildStatus | "queued";
+
+export interface ChapterPlacement {
+  /** excluded: never (see excluded_reason); none: no placement questions yet; ready: questions no finished quiz has used; taken: placed by a finished quiz. */
+  status: "excluded" | "none" | "ready" | "taken";
+  excluded_reason: "experiment" | "textbook_only" | "matter" | null;
+  n_nodes_covered: number;
+  /** Offer a short quiz over this chapter alone (see Book.diagnostic_bank.topup_chapter_ids). */
+  topup: boolean;
 }
 
 export interface Book {
@@ -159,8 +173,22 @@ export interface Book {
   n_pages: number;
   created_at: string;
   chapters: ChapterSummary[];
+  /** "ready" only after the whole-book map; chapters prepared one by one leave it "none" with n_nodes > 0. */
   graph: { status: BuildStatus; n_nodes: number; n_edges: number };
-  diagnostic_bank: { status: BuildStatus; n_items: number; n_nodes_covered: number };
+  diagnostic_bank: {
+    /** building: placement questions are being written (the quiz's job, or a chapter job); error: the last quiz job failed. */
+    status: BuildStatus;
+    n_items: number;
+    n_nodes_covered: number;
+    /** Active concepts in the chapters the quiz may cover (never an experiment's). */
+    n_nodes_total: number;
+    /** A placement quiz has been finished. */
+    taken: boolean;
+    /** Chapters prepared after the quiz was taken, not yet studied: offer a short top-up quiz. */
+    topup_chapter_ids: number[];
+  };
+  /** Concepts with study evidence (not placement, profile or unseen tests). */
+  n_concepts_studied: number;
 }
 
 // ---- starter textbooks and the first-run guide ----
@@ -561,13 +589,20 @@ export interface ReviewNext {
 
 export interface DiagnosticProgress {
   run_id: number;
-  status: "running" | "finished";
+  /** abandoned: set aside when another quiz was started; it placed nothing. */
+  status: "running" | "finished" | "abandoned";
   n_answered: number;
   elapsed_seconds: number;
   time_budget_seconds: number;
   max_items: number;
   counts: Record<MasteryState, number>;
   expected_remaining: number;
+  /** A top-up's chapters; null for the whole book. */
+  chapter_ids: number[] | null;
+  /** Finished runs: the chapters it placed (null otherwise, and for older runs). */
+  covered_chapter_ids: number[] | null;
+  /** Finished runs: concepts placed at or above the level daily sessions treat as learned, so not taught. */
+  n_not_taught: number | null;
 }
 
 export interface DiagnosticNext {
@@ -1178,6 +1213,14 @@ export interface OfflineSyncResult {
   sessions: OfflineSyncSession[];
 }
 
+/** `GET /api/push/due`: for a client that polls instead of receiving Web Push (the Android app). */
+export interface PushDue {
+  /** The slots whose time has come; n 0 means nothing waits (show nothing). Show each slot once. */
+  due: { kind: "micro" | "presleep"; slot: string; n: number; book_id: number | null }[];
+  /** UTC instant the next slot starts; null with no times set. */
+  next_at: string | null;
+}
+
 export interface PushKey {
   public_key: string; // VAPID application server key (base64url)
   n_devices: number;
@@ -1311,7 +1354,7 @@ export interface Api {
   reviewEdge(edgeId: number, body: { verdict: ReviewVerdict; note?: string }): Promise<ReviewStats>;
   reviewStats(bookId: number): Promise<ReviewStats>;
 
-  startDiagnostic(bookId: number, body: { time_budget_min?: number; max_items?: number }): Promise<DiagnosticProgress>;
+  startDiagnostic(bookId: number, body: { time_budget_min?: number; max_items?: number; chapter_ids?: number[] }): Promise<DiagnosticProgress>;
   latestDiagnostic(bookId: number): Promise<DiagnosticProgress | null>;
   diagnosticNext(runId: number): Promise<DiagnosticNext>;
   diagnosticAnswer(runId: number, body: DiagnosticAnswerBody): Promise<{ progress: DiagnosticProgress }>;
@@ -1370,6 +1413,7 @@ export interface Api {
   pushSubscribe(subscription: PushSubscriptionJSONLike): Promise<{ ok: true; n_devices: number }>;
   pushUnsubscribe(endpoint: string): Promise<{ ok: true; n_devices: number }>;
   pushTest(): Promise<{ sent: number; n_devices: number }>;
+  pushDue(): Promise<PushDue>;
   authState(): Promise<AuthState>;
   auth(token: string): Promise<{ ok: true; required: boolean }>;
   offlineBundle(bookId: number, sessions?: number): Promise<OfflineBundle>;
