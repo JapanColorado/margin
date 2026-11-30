@@ -67,7 +67,7 @@ async function open(opts = {}) {
         return b.width > 0 && b.height > 0 && cs.visibility !== "hidden" && cs.display !== "none";
       };
       if (isPhone) {
-        const sel = "main button, main a.btn, main a.entry, main summary, main .check-row, main .check, .nav a, main input[type=range], main select";
+        const sel = "main button, main a.btn, main a.entry, main summary, main .check-row, main .check, .nav a, main input[type=range], main select, .topbar .nav-icon, .topbar .nav-help";
         for (const el of document.querySelectorAll(sel)) {
           if (!visible(el) || el.closest(".prose") || el.closest(".modal")) continue;
           const b = el.getBoundingClientRect();

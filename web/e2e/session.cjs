@@ -63,7 +63,7 @@ const { open } = require("./lib.cjs");
     check("confidence taps say what they stand for", /Unsure\s*~40%/.test(await text(".confidence")) && /Certain\s*~95%/.test(await text(".confidence")), await text(".confidence"));
     await page.fill(".input-answer", "abc");
     await page.keyboard.press("Enter");
-    check("recall: nudged for a confidence", (await count("text=How sure are you?")) === 1);
+    check("recall: nudged for a confidence", (await count(".field-hint:has-text(\"Press 1, 2 or 3\")")) === 1);
     await page.keyboard.press("2");
     await page.keyboard.press("Enter");
     await page.waitForSelector(".field-error");

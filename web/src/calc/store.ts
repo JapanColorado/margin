@@ -4,7 +4,7 @@
 // A "site" is an item's prompt on screen, with what its item allows (ItemView.calculator). The
 // panel follows the site it was opened from; when that item leaves the screen it moves to the
 // one that took its place, and closes when no item that allows a calculator is left.
-import { useEffect, useSyncExternalStore, type RefObject } from "react";
+import { useEffect, useState, useSyncExternalStore, type RefObject } from "react";
 import type { CalculatorLevel } from "../api/types";
 
 interface State {
@@ -17,6 +17,8 @@ interface State {
 
 const sites = new Map<Element, CalculatorLevel>();
 const answers = new Map<HTMLInputElement, (value: string) => void>();
+/** Sites whose button is shown beside their answer box rather than under the question. */
+const claimed = new Set<Element>();
 const listeners = new Set<() => void>();
 let state: State = { open: false, site: null, level: "full", version: 0 };
 
@@ -97,4 +99,41 @@ export function answerFor(site: Element | null): ((value: string) => void) | nul
     if (el.tagName === "MAIN") break;
   }
   return null;
+}
+
+/** The site an answer box belongs to: the only one in the nearest enclosing block that has one. */
+function siteFor(input: Element | null): Element | null {
+  for (let el = input?.parentElement ?? null; el && el.tagName !== "BODY"; el = el.parentElement) {
+    const inside = Array.from(sites.keys()).filter((site) => el.contains(site));
+    if (inside.length === 1) return sites.get(inside[0]) === "none" ? null : inside[0];
+    if (inside.length > 1) return null;
+    if (el.tagName === "MAIN") break;
+  }
+  return null;
+}
+
+/**
+ * For a numeric answer box: the site whose calculator button belongs beside it. While the box is
+ * on screen the site's own button (under the question) steps aside; see `useButtonBesideAnswer`.
+ */
+export function useAnswerSite(ref: RefObject<HTMLInputElement | null>): Element | null {
+  const { version } = useCalculatorState();
+  const [site, setSite] = useState<Element | null>(null);
+  useEffect(() => setSite(siteFor(ref.current)), [ref, version]);
+  useEffect(() => {
+    if (!site) return;
+    claimed.add(site);
+    set({ version: state.version + 1 });
+    return () => {
+      claimed.delete(site);
+      set({ version: state.version + 1 });
+    };
+  }, [site]);
+  return site;
+}
+
+/** Whether this site's button is being shown beside its answer box instead. */
+export function useButtonBesideAnswer(ref: RefObject<Element | null>): boolean {
+  useCalculatorState();
+  return ref.current !== null && claimed.has(ref.current);
 }

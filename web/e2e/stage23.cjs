@@ -30,15 +30,19 @@ const { open } = require("./lib.cjs");
     await page.goto(BASE + "/");
     await page.waitForSelector("[data-book-id='1']");
     const links = await page.locator(".nav a").allTextContents();
-    check("nav: three destinations in the bar", links.join("|") === "Today|Library|Progress", links.join("|"));
-    await page.click(".nav-more-btn");
-    const more = await page.locator(".nav-menu .nav-menu-name").allTextContents();
-    check("nav: the rest in the More menu, each with a line saying what it is for", more.join("|") === "Unseen tests|Profile|Question check|Experiment|Settings" && (await count(".nav-menu .nav-menu-text")) === 5, more.join("|"));
-    await page.keyboard.press("Escape");
-    check("nav: How it works is always there", (await count('.topbar a.nav-help[href="/help"]')) === 1);
+    check("nav: four destinations in the bar", links.join("|") === "Today|Library|Progress|Map", links.join("|"));
+    check("nav: the theme switch, Settings and About end the bar", (await count('.topbar [data-testid="theme-toggle"]')) === 1 && (await count('.topbar a[data-testid="nav-settings"][href="/system"]')) === 1 && (await text('.topbar a.nav-help[href="/help"]')).trim() === "About");
+    const before = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    await page.click('[data-testid="theme-toggle"]');
+    const after = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    check("nav: the theme switch changes the theme, and back", before !== after, `${before} -> ${after}`);
+    await page.click('[data-testid="theme-toggle"]');
+    await page.evaluate(() => window.localStorage.removeItem("crucible-theme"));
+    await page.reload();
+    await page.waitForSelector("[data-book-id='1']");
     check("library: each book links to Today and Progress", (await count("[data-book-id='1'] a:has-text('Today')")) === 1 && (await count("[data-book-id='1'] a:has-text('Progress')")) === 1);
-    // A 360px screen: the top bar keeps the name, More and help on one row; the three
-    // destinations are one row in the bar at the bottom; nothing scrolls sideways.
+    // A 360px screen: the top bar keeps the name, the theme, Settings and About on one row; the
+    // four destinations are one row in the bar at the bottom; nothing scrolls sideways.
     const size = page.viewportSize();
     await page.setViewportSize({ width: 360, height: 740 });
     const bar = await page.evaluate(() => {
@@ -48,19 +52,22 @@ const { open } = require("./lib.cjs");
       const right = Math.max(...Array.from(top.children).map((c) => c.getBoundingClientRect().right));
       return {
         height: Math.round(top.getBoundingClientRect().height),
-        topRows: rows(".nav-more-btn, .nav-help"),
+        topRows: rows(".nav-icon, .nav-help"),
         tabRows: rows(".nav a"),
         tabsAtBottom: Math.round(nav.bottom) === window.innerHeight,
         right: Math.round(right),
         overflow: document.documentElement.scrollWidth - window.innerWidth,
       };
     });
-    check("nav at 360px: a one-row top bar, the three destinations in one row at the bottom, all of it on screen", bar.height <= 56 && bar.topRows === 1 && bar.tabRows === 1 && bar.tabsAtBottom && bar.right <= 360 && bar.overflow <= 1, JSON.stringify(bar));
+    check("nav at 360px: a one-row top bar, the four destinations in one row at the bottom, all of it on screen", bar.height <= 56 && bar.topRows === 1 && bar.tabRows === 1 && bar.tabsAtBottom && bar.right <= 360 && bar.overflow <= 1, JSON.stringify(bar));
     await page.screenshot({ path: require("path").join(__dirname, "shots", `nav-360${t.SCHEME === "dark" ? "-dark" : ""}.png`) });
-    await page.click(".nav-more-btn");
-    await page.click('.nav-menu a:has-text("Settings")');
+    await page.click('[data-testid="nav-settings"]');
     await page.waitForSelector('[data-testid="settings-card"]');
-    check("nav at 360px: the More menu reaches the last screen", /\/system$/.test(page.url()));
+    const tabs = await page.locator('[data-testid="settings-tabs"] a').allTextContents();
+    check("nav at 360px: the cog reaches Settings, which holds the profile and the question check", /\/system$/.test(page.url()) && tabs.join("|") === "General|Profile|Question check", tabs.join("|"));
+    await page.goto(BASE + "/map");
+    await page.waitForFunction(() => /\/books\/\d+\/graph$/.test(location.pathname) || document.querySelector("[data-pick-book]"), null, { timeout: 8000 });
+    check("nav: Map goes to a book's concept map, or asks which book", true);
     await page.goto(BASE + "/help");
     await page.waitForSelector('[data-testid="help-loop"]');
     check("help: the loop in six steps, and every term", (await count('[data-testid="help-loop"] > li')) === 6 && (await count('[data-testid="glossary"] dt')) > 30);
@@ -121,10 +128,13 @@ const { open } = require("./lib.cjs");
     await shot("progress-calibration-details");
   });
 
-  await step("progress: spot-the-mistake trial", async () => {
-    await clickText("Trial");
+  await step("progress: the experiments", async () => {
+    await clickText("Experiments");
     await page.waitForSelector('[data-testid="ab-tab"]');
-    check("ab: ?tab=ab in the address", /\?tab=ab$/.test(page.url()), page.url());
+    check("experiments: ?tab=experiments in the address", /\?tab=experiments$/.test(page.url()), page.url());
+    await page.waitForSelector('[data-testid="textbook-experiment-state"]');
+    check("experiments: both are here, the textbook one with its way in", (await count('[data-testid="textbook-experiment"] a[data-testid="open-experiment"]')) === 1 && (await count('[data-testid="textbook-experiment"] a[href="/experiment"]')) === 1, await text('[data-testid="textbook-experiment-state"]'));
+    check("progress: unseen tests are reached from here", (await count('a[data-testid="to-tests"][href="/tests"]')) === 1);
     check("ab: the result in one sentence", /points on unseen questions|Too few unseen test results/.test(await text('[data-testid="ab-result"]')), await text('[data-testid="ab-result"]'));
     await page.waitForTimeout(400);
     await shot("progress-ab-plain");
@@ -243,8 +253,8 @@ const { open } = require("./lib.cjs");
 
   // ---------------------------------------------------------------- profile and import
   await step("profile: about you", async () => {
-    await page.click(".nav-more-btn");
-    await page.click('.nav-menu a:has-text("Profile")');
+    await page.click('[data-testid="nav-settings"]');
+    await page.click('[data-testid="settings-tabs"] a:has-text("Profile")');
     await page.waitForSelector('[data-testid="about-card"]');
     await page.fill('[data-list="Interests"] input', "chess");
     await page.keyboard.press("Enter");
@@ -326,8 +336,7 @@ const { open } = require("./lib.cjs");
 
   // ---------------------------------------------------------------- settings
   await step("settings", async () => {
-    await page.click(".nav-more-btn");
-    await page.click('.nav-menu a:has-text("Settings")');
+    await page.click('[data-testid="nav-settings"]');
     await page.waitForSelector('[data-testid="settings-card"]');
     check("settings: read-only values shown", /Unsure ~40% · Fairly sure ~70% · Certain ~95%/.test(await text('[data-testid="settings-readonly"]')) && /90%/.test(await text('[data-testid="settings-readonly"]')));
     await page.locator('button:has-text("Use this browser\'s zone")').click();
@@ -408,7 +417,7 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector('[data-testid="calibration-tab"] [data-testid="calibration-empty"]');
     check("empty: calibration tab", /No finished session/.test(await text('[data-testid="calibration-tab"]')) && /No predictions yet/.test(await text('[data-testid="predictions-card"]')));
     await shot("progress-calibration-empty");
-    await clickText("Trial");
+    await clickText("Experiments");
     await page.waitForSelector('[data-testid="ab-empty"]');
     check("empty: A/B tab", /No sealed far-transfer result exists yet/.test(await text('[data-testid="ab-note"]')));
     await shot("progress-ab-empty");
@@ -450,14 +459,13 @@ const { open } = require("./lib.cjs");
     await page.locator('.item-answer button:has-text("Next question"), .item-answer button:has-text("Finish")').click();
   };
 
-  await step("session: a light day, ended early", async () => {
+  await step("session: a light session, ended early", async () => {
     await page.goto(BASE + "/books/1/today");
     await page.waitForSelector('[data-testid="today-counts"]');
-    await page.locator("label.check-row", { hasText: "Light day" }).click();
-    check("light day: nothing new to choose", (await count(".frontier-card")) === 0);
-    await clickText("Start session");
+    check("today: no minutes to type, and two ways to start", (await count(".session-card input")) === 0 && (await count('[data-testid="start-light"]')) === 1 && (await count('[data-testid="start-session"]')) === 1);
+    await page.click('[data-testid="start-light"]');
     await page.waitForSelector('[data-testid="forecast-block"]');
-    check("light day: recall and a mission only", (await count(".strip li")) === 4, `${await count(".strip li")} blocks`);
+    check("light session: recall and a mission only", (await count(".strip li")) === 4, `${await count(".strip li")} blocks`);
     await page.fill(".percent-num", "50");
     await clickText("Lock in forecast");
     await answerNumeric(5201, "0.16");
@@ -539,14 +547,10 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector('[data-testid="outline"]');
     check("outline: composed for the plan's minutes at first", (await page.getAttribute('[data-testid="outline"]', "data-preview-minutes")) === "45" && /about 45 min/.test(await text('[data-testid="outline"] .outline-total')), await text('[data-testid="outline"] .outline-total'));
     await shot("today-outline");
-    const full = await count('[data-testid="outline"] li');
-    await page.fill(".start-minutes input", "20");
-    await page.waitForFunction(() => document.querySelector('[data-testid="outline"]')?.getAttribute("data-preview-minutes") === "20", null, { timeout: 8000 });
-    check("outline: refetched for 20 minutes, and shorter", (await count('[data-testid="outline"] li')) < full, `${full} -> ${await count('[data-testid="outline"] li')} rows`);
+    const first = await text('[data-testid="outline"]');
     await page.click('.frontier-card[data-node="43"]');
-    await page.locator("label.check-row", { hasText: "Light day" }).click();
-    await page.waitForFunction(() => /What a light day contains/.test(document.querySelector(".session-card")?.textContent || "") && document.querySelectorAll('[data-testid="outline"] li').length === 3, null, { timeout: 8000 });
-    check("outline: a light day is reviews and Apply it", /Review/.test(await text('[data-testid="outline"]')) && /Apply it/.test(await text('[data-testid="outline"]')) && !/New concept/.test(await text('[data-testid="outline"]')), await text('[data-testid="outline"]'));
+    await page.waitForTimeout(900);
+    check("outline: still a full session after another concept is picked", /New concept/.test(await text('[data-testid="outline"]')) && first.length > 0, await text('[data-testid="outline"]'));
   });
 
   // ---------------------------------------------------------------- cumulative exam

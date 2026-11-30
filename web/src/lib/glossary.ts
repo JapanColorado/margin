@@ -164,7 +164,7 @@ export const GLOSSARY = {
     short: "Two unfamiliar situations where you first choose which method fits, then compute. It checks that you can use a concept outside the setting you learned it in.",
   },
   light_day: {
-    name: "light day",
+    name: "light session",
     group: "A session",
     short: "A ten-minute session for a busy day: quick reviews and one apply-it exercise, nothing new.",
   },

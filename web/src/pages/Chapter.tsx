@@ -86,7 +86,7 @@ export function ChapterPage() {
       {c.stage0.status !== "ready" ? (
         <div className="card" data-testid="chapter-unprepared">
           <h2>
-            {c.stage0.status === "building" ? "Being prepared" : c.stage0.status === "queued" ? "Waiting to start" : c.stage0.status === "error" ? "Preparing this chapter failed" : "Not prepared yet"}
+            {c.stage0.status === "building" ? "Being prepared" : c.stage0.status === "queued" ? "Waiting to prepare" : c.stage0.status === "error" ? "Preparing this chapter failed" : "Not prepared yet"}
           </h2>
           <p className="muted" style={{ marginTop: 8 }}>
             {c.stage0.status === "building" ? (

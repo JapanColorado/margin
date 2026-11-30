@@ -43,31 +43,33 @@ bundled, so the UI works offline.
 
 | Route | Screen |
 |---|---|
-| `/` | Library: upload; each book card has a progress trail (added, mapped, first chapter ready, placement quiz (optional), studying), exactly one primary next step (Map its concepts, Prepare chapter N, Take the placement quiz with Skip, or Study today; a running build's job card takes its place until a chapter is ready), top-up offers for chapters prepared after the quiz, the chapter table, links to the map and Progress, and Manage this book (map again, placement questions for the rest, retake, delete). Starter textbooks: first when the library is empty, otherwise a folded section under the books listing those not imported yet. A first visit is sent to `/welcome` (see below) |
+| `/` | Library: upload; the chapter list leaves out covers, contents and indexes, and keeps appendices behind "Show all"; each book card has a progress trail (added, mapped, first chapter ready, placement quiz (optional), studying), exactly one primary next step (Map its concepts, Prepare chapter N, Take the placement quiz with Skip, or Study today; a running build's job card takes its place until a chapter is ready), top-up offers for chapters prepared after the quiz, the chapter table, links to the map and Progress, and Manage this book (map again, placement questions for the rest, retake, delete). Starter textbooks: first when the library is empty, otherwise a folded section under the books listing those not imported yet. A first visit is sent to `/welcome` (see below) |
 | `/welcome` | The setup guide: Setup (what Crucible is, the health checks, with the fix for a missing Claude sign-in or Node) → Book (a starter, an upload, or a book already in the library) → You (interests, projects, background; optional) → Plan (minutes, days, goal: the chapters that are ready by default; the forecast once saved) → Start (summary, Open Today, the diagnostic and the map). The server remembers the step and the book; "Skip setup" and finishing end it |
-| `/today`, `/progress` | Redirect to the last-used book (kept in `localStorage`), or the only book; otherwise a short list to pick from |
-| `/books/:id/today` | Today: what is due / learnable / learned / mastered, the plan's forecast, start or continue the daily session (the outline follows the minutes, light day and concept chosen), "Prepare now" when material has to be written, offline sessions (download, sync), "Write a cumulative exam", ways into the queues. Without a connection: what is stored on the device, and "Start the offline session" |
+| `/today`, `/progress`, `/map` | Redirect to the last-used book (kept in `localStorage`), or the only book; otherwise a short list to pick from |
+| `/books/:id/today` | Today: what is due / learnable / learned / mastered, the plan's forecast, start or continue the daily session (Start session runs for the plan's minutes a day, Light session is the ten-minute one; the outline follows the concept chosen), "Prepare now" when material has to be written, offline sessions (download, sync), "Write a cumulative exam", ways into the queues. Without a connection: what is stored on the device, and "Start the offline session" |
 | `/books/:id/offline` | A session run from the offline bundle: the same page and blocks as `/sessions/:dailyId`, talking to `offline/api.ts` |
 | `/books/:id/plan` | Plan editor: whole book or chosen chapters, minutes a day, days a week, exam date; shows the resulting forecast |
 | `/sessions/:dailyId` | The daily session: walks the blocks in order and resumes at the first one not done (see below) |
 | `/books/:id/micro`, `/books/:id/presleep` | Micro-retrieval (one tap per question) and the pre-sleep five |
-| `/books/:id/progress` | Progress: Memory, Calibration and Apprentice A/B tabs (`?tab=calibration`, `?tab=ab`) |
-| `/profile` | Profile: interests, projects, background; the staged chat-export import (a sample by default, and "Read everything that would be sent" before the send button); derived claims and priors |
+| `/books/:id/progress` | Progress: Memory, Self-judgement and Experiments tabs (`?tab=calibration`, `?tab=experiments`; the last holds the self-experiment's state with its way in, and the spot-the-mistake trial), and the link to the unseen tests |
+| `/profile` | Settings → Profile: interests, projects, background; the staged chat-export import (a sample by default, and "Read everything that would be sent" before the send button); derived claims and priors |
 | `/chapters/:id` | Chapter: concepts, start/continue session, baseline timer, mark complete, the capstone (write one; a model to code against checks, or a memo / derivation graded against a rubric), sealed tests |
 | `/chapters/:id/study` | Study session: Predict → Collide → Explain → Learn → Practise (`?node=ID` for one concept) |
-| `/audit` | Item audit (error-rate measure) |
+| `/audit` | Settings → Question check: the item audit (error-rate measure) |
 | `/tests`, `/tests/:id` | Sealed tests (chapter, diagnostic check, cumulative): list, "Write a cumulative exam", take once, score only |
 | `/experiment` | The pilot report (every chapter built for either arm); links to each book's experiment proper |
 | `/books/:id/experiment` | The self-experiment proper: protocol and pair builder, the draft (pairs, pre-registration with preview), registration behind a confirmation, then the frozen text, the builds, the units by pair with their tests, speed-ups by delay, the kill rule, exclusions |
 | `/books/:id/graph` | Concept map, at two levels so it never draws a whole book: one tile per chapter, then one chapter's concepts (`?chapter=ID`, `&node=ID`); Options: colours by status or by recall chance, other kinds of link, the plan's goal; the link check (`?check=1`) |
 | `/books/:id/diagnostic` | Placement quiz (adaptive); `?chapters=<ids>` is a top-up over those chapters only |
 | `/help` | How it works: the loop in six steps, what each screen is for, and every term in plain words (the glossary the popovers read from) |
-| `/system` | Health checks, auth mode, "Run the setup guide again", settings (time zone, micro-retrieval times, bedtime, push notifications for this device), usage, builds |
+| `/system` | Settings → General (the cog in the top bar): theme (Auto / Light / Dark), health checks, auth mode, "Run the setup guide again", settings (time zone, micro-retrieval times, bedtime, push notifications for this device), usage, builds |
 
 ## Navigation and built-in explanations
 
-The top bar has three destinations (Today, Library, Progress). Everything else is in the **More**
-menu, each entry with a line saying what it is for, and **How it works** (`/help`) is always there.
+The top bar has four destinations (Today, Library, Progress, Map); on a phone they are a tab bar
+at the bottom. At its right-hand end are a light/dark switch, a cog for **Settings** (general
+settings, Profile and the Question check as three tabs: `/system`, `/profile`, `/audit`), and
+**About** (`/help`). Unseen tests and both experiments are reached from Progress.
 
 The interface explains itself in four ways, all in `components/help.tsx`:
 
@@ -79,8 +81,8 @@ The interface explains itself in four ways, all in `components/help.tsx`:
   its meaning and a link to its entry on `/help`. `<Hint />` is a small "?" for one-off notes.
   Native `title=` is not used for explanations: it does nothing on a phone.
 - `<ScreenIntro id=… />` is a card at the top of a screen on the first visit (remembered per
-  device in `localStorage`, `crucible.intro.<id>`); afterwards an "About this screen" button
-  brings it back. `/help` can reset them all.
+  device in `localStorage`, `crucible.intro.<id>`); once dismissed it is gone, and
+  `/help` can bring them all back.
 - `<MoreDetails>` folds away numbers that are not needed to act. A screen shows its primary action
   and the one or two numbers behind it; statistics, intervals, ids and costs sit in a fold.
 
@@ -299,7 +301,7 @@ State lives in memory and is lost on a full page load, so follow links rather th
 - **A Large Synthetic Textbook** (book 2) is brand new: empty reports, and nothing to learn
   until "Prepare now" has run.
 - Builds started from the Library run one at a time per book, as on the server: a chapter
-  whose job waits shows "Waiting to start", and asking for it again returns the same job.
+  whose job waits shows "Waiting to prepare", and asking for it again returns the same job.
   An uploaded book walks the whole way: Map its concepts (four concepts a chapter), Prepare
   chapter 1 (its placement questions come with it), the placement quiz, then a later chapter's
   top-up offer (`?chapters=` on the quiz page). Chapters of an experiment and textbook-only

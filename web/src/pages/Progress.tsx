@@ -2,7 +2,8 @@
 // each: how much have I learned, what am I about to forget, do I know what I know. The statistics
 // behind every answer (intervals, Brier score, the memory model's own track record, week by week)
 // sit folded under each section. A second tab goes further into self-judgement; a third reports
-// the in-app trial of spot the mistake against explaining it yourself.
+// both experiments: Crucible against the textbook, and spot the mistake against explaining it
+// yourself.
 import { ReactNode, useEffect } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AbArm, AbOutcome, AbReport, api, CalibrationLedger, CalibrationLevel, MemoryReport, RetentionBin, Weather } from "../api";
@@ -16,17 +17,18 @@ import { useAsync } from "../lib/hooks";
 import "../styles/learn.css";
 import "../styles/progress.css";
 
-type Tab = "memory" | "calibration" | "ab";
+type Tab = "memory" | "calibration" | "experiments";
 const TABS: { key: Tab; label: string }[] = [
   { key: "memory", label: "Memory" },
   { key: "calibration", label: "Self-judgement" },
-  { key: "ab", label: "Trial" },
+  { key: "experiments", label: "Experiments" },
 ];
 
 export function ProgressPage() {
   const bookId = Number(useParams().id);
   const [search, setSearch] = useSearchParams();
-  const tab: Tab = TABS.some((t) => t.key === search.get("tab")) ? (search.get("tab") as Tab) : "memory";
+  const asked = search.get("tab") === "ab" ? "experiments" : search.get("tab"); // "ab": the tab's earlier name
+  const tab: Tab = TABS.some((t) => t.key === asked) ? (asked as Tab) : "memory";
   const book = useAsync(() => api.book(bookId), [bookId]);
   useEffect(() => rememberBook(bookId), [bookId]);
 
@@ -38,6 +40,12 @@ export function ProgressPage() {
       <div className="page-head">
         <div>
           <h1>Progress</h1>
+        </div>
+        <div className="linkrow">
+          <Link className="btn btn-small" to="/tests" data-testid="to-tests">
+            Unseen tests
+          </Link>
+          <Hint k="unseen_test" />
         </div>
       </div>
       <ScreenIntro id="progress" title="How you are doing">
@@ -51,7 +59,7 @@ export function ProgressPage() {
           </button>
         ))}
       </div>
-      {tab === "memory" ? <MemoryTab bookId={bookId} /> : tab === "calibration" ? <CalibrationTab bookId={bookId} /> : <AbTab bookId={bookId} />}
+      {tab === "memory" ? <MemoryTab bookId={bookId} /> : tab === "calibration" ? <CalibrationTab bookId={bookId} /> : <ExperimentsTab bookId={bookId} />}
     </div>
   );
 }
@@ -660,6 +668,59 @@ function BiasBar({ value }: { value: number | null }) {
       </span>
       <span className="bias-num">{fmtPoints(value)}</span>
     </span>
+  );
+}
+
+// ================================================================ the experiments
+
+/** Both experiments Crucible can run on you: against the textbook, and between two follow-ups. */
+function ExperimentsTab({ bookId }: { bookId: number }) {
+  return (
+    <div data-testid="experiments-tab">
+      <TextbookExperiment bookId={bookId} />
+      <AbTab bookId={bookId} />
+    </div>
+  );
+}
+
+/** The self-experiment, in a sentence, with the way in to set it up or read it in full. */
+function TextbookExperiment({ bookId }: { bookId: number }) {
+  const exp = useAsync(() => api.experiment(bookId), [bookId]);
+  const e = exp.data ?? null;
+  const tests = e ? e.units.flatMap((u) => u.tests) : [];
+  const taken = tests.filter((t) => t.status === "taken").length;
+  return (
+    <div className="card" data-testid="textbook-experiment" data-status={e?.status ?? "none"}>
+      <h2>Does Crucible beat the textbook for you?</h2>
+      <p>
+        Matched chapters are studied one each way, <Term k="pair">in pairs</Term>: one with Crucible, one from the textbook and its own questions alone. They are compared on <Term k="unseen_test">unseen tests</Term> 1, 7 and 28 days later.
+        It is optional, and costs the study time for every chapter in it.
+      </p>
+      {exp.loading && exp.data === undefined ? (
+        <Spinner />
+      ) : exp.error ? (
+        <ErrorNote error={exp.error} onRetry={exp.reload} />
+      ) : (
+        <p className="answer" data-testid="textbook-experiment-state">
+          {e === null
+            ? "Not set up for this book."
+            : e.status === "draft"
+              ? `${e.name} is drafted with ${plural(e.pairs.length, "pair")}, and not registered yet.`
+              : `${e.name} is ${e.status === "finished" ? "finished" : "running"}: ${plural(e.pairs.length, "pair")}, ${taken} of ${plural(tests.length, "unseen test")} taken. ${e.summary.kill_rule.text}`}
+        </p>
+      )}
+      <div className="actions">
+        <Link className="btn" to={`/books/${bookId}/experiment`} data-testid="open-experiment">
+          {e === null ? "Set it up" : e.status === "draft" ? "Continue setting up" : "Open the experiment"}
+        </Link>
+        <span>
+          <Link className="btn btn-ghost" to="/experiment">
+            Pilot report
+          </Link>
+          <Hint k="pilot" />
+        </span>
+      </div>
+    </div>
   );
 }
 

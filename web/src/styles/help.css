@@ -145,15 +145,6 @@
   gap: 8px;
   margin-top: 10px;
 }
-.intro-reopen {
-  display: flex;
-  justify-content: flex-end;
-  margin: -6px 0 8px;
-}
-.intro-reopen .btn {
-  color: var(--muted);
-}
-
 /* ---------- folded detail ---------- */
 
 details.more-details {
@@ -170,94 +161,6 @@ details.more-details > summary:hover {
 }
 .more-details-body {
   margin-top: 8px;
-}
-
-/* ---------- the More menu ---------- */
-
-.nav-more {
-  position: relative;
-  flex-shrink: 0;
-}
-.nav-more-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 10px;
-  border: 0;
-  border-radius: var(--radius-s);
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.nav-more-btn:hover,
-.nav-more-btn[aria-expanded="true"],
-.nav-more-btn.active {
-  color: var(--text);
-  background: var(--surface-2);
-}
-.nav-more-btn::after {
-  content: "";
-  width: 6px;
-  height: 6px;
-  margin: -3px 0 0 2px;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: rotate(45deg);
-}
-.nav-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 60;
-  width: min(330px, calc(100vw - 20px));
-  padding: 6px;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-}
-.nav-menu a {
-  display: block;
-  padding: 8px 10px;
-  border-radius: var(--radius-s);
-  color: var(--text);
-}
-.nav-menu a:hover,
-.nav-menu a.active {
-  background: var(--surface-2);
-  text-decoration: none;
-}
-.nav-menu-name {
-  display: block;
-  font-weight: 600;
-}
-.nav-menu-text {
-  display: block;
-  color: var(--muted);
-  font-size: 0.84rem;
-  line-height: 1.35;
-}
-.nav-help {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  padding: 6px 10px;
-  border-radius: var(--radius-s);
-  color: var(--muted);
-  font-weight: 500;
-  white-space: nowrap;
-}
-.nav-help:hover,
-.nav-help.active {
-  color: var(--text);
-  background: var(--surface-2);
-  text-decoration: none;
-}
-.nav-help-short {
-  display: none;
 }
 
 /* ---------- How it works ---------- */
@@ -350,34 +253,8 @@ details.more-details > summary:hover {
     height: 40px;
     margin: -11px -8px -11px -6px;
   }
-  .nav-more-btn,
-  .nav-help {
-    min-height: 40px;
-    padding-inline: 8px;
-  }
-  .nav-help-long {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  .nav-help-short {
-    display: inline;
-  }
   .topbar .nav a {
     padding-inline: 8px;
-  }
-  .topbar .brand-name {
-    display: none;
-  }
-  .nav-menu {
-    position: fixed;
-    top: 54px;
-    right: 10px;
-  }
-  .nav-menu a {
-    padding: 10px;
   }
   details.more-details > summary {
     padding-block: 10px;

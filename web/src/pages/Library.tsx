@@ -124,7 +124,7 @@ export function LibraryPage() {
 /** A chapter's state for the learner, in plain words. */
 type ChapterState = "none" | "queued" | "building" | "error" | "ready" | "studied";
 const chapterState = (c: ChapterSummary): ChapterState => (c.stage0.status === "ready" ? (c.study.completed_at ? "studied" : "ready") : c.stage0.status);
-const STATE_NAME: Record<ChapterState, string> = { none: "Not prepared", queued: "Waiting to start", building: "Preparing", error: "Preparing failed", ready: "Ready", studied: "Studied" };
+const STATE_NAME: Record<ChapterState, string> = { none: "Not prepared", queued: "Waiting to prepare", building: "Preparing", error: "Preparing failed", ready: "Ready", studied: "Studied" };
 const STATE_TONE: Record<ChapterState, "neutral" | "info" | "bad" | "ok" | "accent"> = { none: "neutral", queued: "neutral", building: "info", error: "bad", ready: "accent", studied: "ok" };
 
 /** "Chapter 3" (or the title, for a chapter without a number), for buttons and offers. */
@@ -189,8 +189,13 @@ function BookCard({ book, jobs, onChanged }: { book: Book; jobs: Job[]; onChange
     }
   };
 
-  const many = book.chapters.length > 12;
-  const chapters = many && !showAll ? book.chapters.slice(0, 12) : book.chapters;
+  // The list is the book's chapters. Covers, contents pages and indexes are never listed;
+  // appendices and other unnumbered sections wait behind "Show all".
+  const sections = book.chapters.filter((c) => !c.matter || c.stage0.status !== "none");
+  const numbered = sections.filter((c) => c.number !== null);
+  const main = numbered.length > 0 ? numbered : sections;
+  const many = main.length > 12 || sections.length > main.length;
+  const chapters = !many || showAll ? sections : main.slice(0, 12);
   const bank = book.diagnostic_bank;
   const mine = jobs.filter((j) => j.book_id === book.id);
   const active = mine.filter(isActive);
@@ -342,7 +347,7 @@ function BookCard({ book, jobs, onChanged }: { book: Book; jobs: Job[]; onChange
       </div>
       {many && (
         <button className="btn btn-ghost btn-small" style={{ marginTop: 8 }} onClick={() => setShowAll((s) => !s)}>
-          {showAll ? "Show fewer" : `Show all ${book.chapters.length} chapters`}
+          {showAll ? "Show fewer" : main.length > 12 ? `Show all ${main.length} chapters${sections.length > main.length ? " and the appendices" : ""}` : "Show appendices and other sections"}
         </button>
       )}
 
@@ -354,7 +359,7 @@ function BookCard({ book, jobs, onChanged }: { book: Book; jobs: Job[]; onChange
           <div className="book-manage">
             <div className="muted small">
               {book.author ? `${book.author} · ` : ""}
-              {book.format.toUpperCase()} · {book.n_pages} {book.format === "pdf" ? "pages" : "sections"} · {plural(book.chapters.length, "chapter")}
+              {book.format.toUpperCase()} · {book.n_pages} {book.format === "pdf" ? "pages" : "sections"} · {plural(main.length, "chapter")}
             </div>
             <div className="book-manage-row" data-testid="manage-map">
               <div>

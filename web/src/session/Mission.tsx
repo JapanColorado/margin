@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from "react";
 import { api, ApiError, BoundaryResult, Confidence, LearnerDelta, Mission, MissionCase } from "../api";
 import { FreeGradeView, LearnerNote } from "../components/answer";
 import { useCalculatorSite } from "../calc/store";
-import { CalculatorButton } from "../components/Calculator";
 import { AnswerInput, Badge, ChoiceList, ConfidenceTap, Spinner } from "../components/controls";
 import { Markdown } from "../components/Markdown";
 import { errText, fmtNum } from "../lib/format";
@@ -191,11 +190,6 @@ function CaseCard({
           <div className="item-question" style={{ marginTop: 0, marginBottom: 12 }}>
             <Markdown>{c.question_md}</Markdown>
           </div>
-          {!res && (
-            <div className="calc-open-row" style={{ marginTop: 0, marginBottom: 8 }}>
-              <CalculatorButton site={site} />
-            </div>
-          )}
           {!res && (
             <AnswerInput
               spec={c.answer}

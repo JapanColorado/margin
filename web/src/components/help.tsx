@@ -4,7 +4,8 @@
 //   <Term k="due">due today</Term>      tap shows what it means (text from lib/glossary.ts)
 //   <Hint text="…" />                   a small "?" button for one-off explanations
 //   <ScreenIntro id="today" …>          a card shown the first time a screen is opened; once
-//                                       dismissed it leaves an "About this screen" button behind
+//                                       dismissed it is gone (About → "Show the introductions
+//                                       again" brings them all back)
 //   <MoreDetails>                       secondary numbers, folded away until asked for
 import { ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -200,8 +201,8 @@ export function resetIntros(): void {
 }
 
 /**
- * What a screen is for and what to do on it. Shown in full until "Got it"; afterwards only an
- * "About this screen" button, which brings it back. Remembered per device.
+ * What a screen is for and what to do on it. Shown until "Got it", then not at all.
+ * Remembered per device.
  */
 export function ScreenIntro({ id, title, children, help }: { id: string; title: string; children: ReactNode; /** Anchor on the How it works page. */ help?: string }) {
   const [open, setOpen] = useState(() => !introSeen(id));
@@ -213,18 +214,7 @@ export function ScreenIntro({ id, title, children, help }: { id: string; title: 
     }
     setOpen(false);
   };
-  if (!open) {
-    return (
-      <div className="intro-reopen">
-        <button type="button" className="btn btn-ghost btn-small" onClick={() => setOpen(true)} data-testid="intro-reopen">
-          <span className="hint-mark" aria-hidden="true">
-            ?
-          </span>
-          About this screen
-        </button>
-      </div>
-    );
-  }
+  if (!open) return null;
   return (
     <section className="intro" aria-label={title} data-testid="screen-intro" data-intro={id}>
       <h2 className="intro-title">{title}</h2>

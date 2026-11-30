@@ -229,3 +229,9 @@
     padding-bottom: 64vh;
   }
 }
+
+/* Beside the answer box it fills. */
+.answer-row .calc-open-btn {
+  flex-shrink: 0;
+  margin-left: auto;
+}

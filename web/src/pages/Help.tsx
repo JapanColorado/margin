@@ -41,13 +41,13 @@ const STEPS: { title: string; text: string; where?: { to: string; label: string 
 
 const SCREENS: { to: string; name: string; text: string }[] = [
   { to: "/today", name: "Today", text: "Start or continue today's session. Also the quick questions and the bedtime five." },
-  { to: "/", name: "Library", text: "Your books and their chapters. Add a book, prepare a chapter, open the concept map." },
-  { to: "/progress", name: "Progress", text: "How much you have learned, what you are about to forget, and how well you judge your own answers." },
-  { to: "/tests", name: "Unseen tests", text: "Tests on questions you have never practised. Taken once, score only." },
-  { to: "/profile", name: "Profile", text: "Your interests and background, used to choose examples. Optional." },
-  { to: "/audit", name: "Question check", text: "Check a sample of the questions by hand. Optional; it measures how reliable the material is." },
-  { to: "/experiment", name: "Experiment", text: "Compare studying with Crucible against plain reading, chapter against chapter. Optional." },
-  { to: "/system", name: "Settings", text: "Reminder times, notifications, health checks and usage." },
+  { to: "/", name: "Library", text: "Your books and their chapters. Add a book, prepare a chapter." },
+  { to: "/progress", name: "Progress", text: "How much you have learned, what you are about to forget, and how well you judge your own answers. Unseen tests and the experiments are here too." },
+  { to: "/map", name: "Map", text: "The concept map: every concept in the book, chapter by chapter, and what each one builds on." },
+  { to: "/tests", name: "Unseen tests", text: "Tests on questions you have never practised. Taken once, score only. Reached from Progress." },
+  { to: "/system", name: "Settings", text: "The cog in the top bar: theme, reminder times, notifications, health checks and usage." },
+  { to: "/profile", name: "Profile", text: "In Settings. Your interests and background, used to choose examples. Optional." },
+  { to: "/audit", name: "Question check", text: "In Settings. Check a sample of the questions by hand. Optional; it measures how reliable the material is." },
 ];
 
 export function HelpPage() {

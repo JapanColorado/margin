@@ -370,7 +370,8 @@ details.more-card[open] > summary {
 .page-tabs::-webkit-scrollbar {
   display: none;
 }
-.page-tabs button {
+.page-tabs button,
+.page-tabs a {
   font: inherit;
   font-weight: 550;
   padding: 10px 14px;
@@ -382,10 +383,15 @@ details.more-card[open] > summary {
   cursor: pointer;
   white-space: nowrap;
 }
-.page-tabs button:hover {
+.page-tabs a {
+  text-decoration: none;
+}
+.page-tabs button:hover,
+.page-tabs a:hover {
   color: var(--text);
 }
-.page-tabs button.is-on {
+.page-tabs button.is-on,
+.page-tabs a.active {
   color: var(--text);
   border-bottom-color: var(--accent);
 }

@@ -3,7 +3,7 @@ import { api, AnswerSpec, Citation, Confidence, ItemView } from "../api";
 import { errText } from "../lib/format";
 import { useKey } from "../lib/hooks";
 import { useSettings } from "../lib/settings";
-import { useCalculatorAnswer, useCalculatorSite } from "../calc/store";
+import { useAnswerSite, useButtonBesideAnswer, useCalculatorAnswer, useCalculatorSite } from "../calc/store";
 import { CalculatorButton } from "./Calculator";
 import { Markdown } from "./Markdown";
 import "../styles/calculator.css";
@@ -113,7 +113,7 @@ export function ConfidenceTap({
   );
   return (
     <div className="confidence" role="radiogroup" aria-label="How confident are you?">
-      <span className="confidence-label">Confidence</span>
+      <span className="confidence-label">How sure are you?</span>
       {([1, 2, 3] as Confidence[]).map((c) => (
         <button
           key={c}
@@ -230,6 +230,7 @@ export function AnswerInput({
     if (autoFocus) ref.current?.focus();
   }, [autoFocus]);
   useCalculatorAnswer(ref, onChange, disabled);
+  const site = useAnswerSite(ref); // the calculator's button sits beside the box it fills
   const isProb = spec?.kind === "probability";
   return (
     <div className="answer-input">
@@ -254,6 +255,7 @@ export function AnswerInput({
           aria-invalid={!!error}
         />
         {spec?.unit && <span className="answer-unit">{spec.unit}</span>}
+        {site && <CalculatorButton site={{ current: site }} />}
       </div>
       {error ? (
         <div className="field-error">{error}</div>
@@ -327,6 +329,7 @@ export function ItemPrompt({
   const ref = useRef<HTMLDivElement>(null);
   const level = calculator ? (item.calculator ?? "full") : "none";
   useCalculatorSite(ref, level, `${item.setup_md}\n${item.question_md}`);
+  const beside = useButtonBesideAnswer(ref);
   return (
     <div className="item-prompt" ref={ref} data-calculator={level}>
       {showTitle && item.title && <h2 className="item-title">{item.title}</h2>}
@@ -334,7 +337,7 @@ export function ItemPrompt({
       <div className="item-question">
         <Markdown>{item.question_md}</Markdown>
       </div>
-      {level !== "none" && (
+      {level !== "none" && !beside && (
         <div className="calc-open-row">
           <CalculatorButton site={ref} />
         </div>

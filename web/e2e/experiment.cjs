@@ -23,7 +23,7 @@ const { open } = require("./lib.cjs");
     check("pilot report links to the experiment proper, per book", (await count("[data-proper-book]")) === 2 && /pilot/i.test(await text("h1")));
     await page.click('[data-proper-book="1"]');
     await page.waitForSelector('[data-testid="experiment-none"]');
-    check("nav: More (holding Experiment) stays lit, and there is a way back to the pilot", /\bactive\b/.test((await page.getAttribute(".nav-more-btn", "class")) || "") && (await count('a:has-text("Pilot report")')) === 1);
+    check("nav: Progress (holding the experiments) stays lit, and there is a way back to the pilot", /\bactive\b/.test((await page.getAttribute('.nav a[href="/progress"]', "class")) || "") && (await count('a:has-text("Pilot report")')) === 1);
     const proto = await text('[data-testid="protocol"]');
     check("protocol in plain steps", (await count('[data-testid="protocol"] li')) === 6 && /assigned by chance/.test(proto) && /1, 7 and 28 days/.test(proto), proto.slice(0, 100));
     check("says nothing happens before registration", /Nothing is assigned or prepared until you register/.test(await text('[data-testid="experiment-none"]')));

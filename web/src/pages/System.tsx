@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, HealthCheck } from "../api";
 import { Badge, ErrorNote, Spinner, Stat } from "../components/controls";
+import { SettingsHead, ThemePick } from "../components/SettingsHead";
 import { Hint, MoreDetails, ScreenIntro, Term } from "../components/help";
 import { isActive, JobCard } from "../components/JobCard";
 import { MemoryModelCard } from "../components/MemoryModelCard";
@@ -86,11 +87,7 @@ export function SystemPage() {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>Settings</h1>
-        </div>
-      </div>
+      <SettingsHead />
       <ScreenIntro id="settings" title="Your settings">
         <p>
           Choose when <Term k="quick_questions" /> and the <Term k="bedtime_five" /> are offered, whether this device gets a notification, and your time zone.
@@ -101,6 +98,7 @@ export function SystemPage() {
       {health.error ? <ErrorNote error={health.error} onRetry={health.reload} /> : failing.length > 0 && <HealthProblems checks={failing} />}
 
       <section className="section" id="settings">
+        <ThemePick />
         <SettingsCard />
       </section>
 

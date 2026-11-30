@@ -5,6 +5,7 @@ import { ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, Profile, ProfileClaim, ProfileImport } from "../api";
 import { Badge, ErrorNote, Spinner } from "../components/controls";
+import { SettingsHead } from "../components/SettingsHead";
 import { Hint, MoreDetails, ScreenIntro, Term } from "../components/help";
 import { AboutCard, ListEditor } from "../components/ProfileAbout";
 import { isActive, JobCard } from "../components/JobCard";
@@ -19,11 +20,7 @@ export function ProfilePage() {
   const p = profile.data;
   return (
     <div className="page-narrow profile" style={{ margin: "0 auto" }}>
-      <div className="page-head">
-        <div>
-          <h1>Profile</h1>
-        </div>
-      </div>
+      <SettingsHead />
       <ScreenIntro id="profile" title="Your profile">
         <p>
           Crucible uses what you say about yourself to choose examples from your own world, for instance in <Term k="apply" /> exercises, and as a weak first guess at what you already know.

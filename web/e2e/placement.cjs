@@ -1,6 +1,6 @@
 // A book's way from upload to study, against the MOCK build (see run.cjs): upload → map its
 // concepts → prepare chapter 1 (its placement questions come with it) → the placement quiz →
-// Study today; then chapter 2, queued behind another job ("Waiting to start", no second job),
+// Study today; then chapter 2, queued behind another job ("Waiting to prepare", no second job),
 // prepared later → its top-up offer on the card and on the chapter page → the top-up quiz,
 // scoped to that chapter. On the way: the progress trail advancing, exactly one primary
 // button per card, the job card naming the chapter and its stage, a quiz in progress offering
@@ -139,7 +139,7 @@ const { open } = require("./lib.cjs");
     const row = `${card()} tr[data-chapter-id]:has-text("Chapter two")`;
     await page.click(`${row} button:has-text("Prepare")`);
     await page.waitForSelector(`${row}[data-chapter-state="queued"]`, { timeout: 8000 });
-    check("row: waiting to start, no button", /Waiting to start/.test(await text(row)) && (await count(`${row} button`)) === 0);
+    check("row: waiting to start, no button", /Waiting to prepare/.test(await text(row)) && (await count(`${row} button`)) === 0);
     const chId = await page.getAttribute(row, "data-chapter-id");
     const before = await page.evaluate(() => window.__crucibleMock.jobs().then((js) => js.length));
     const again = await page.evaluate((id) => window.__crucibleMock.build(Number(id) > 0 ? Number(document.querySelector(`[data-chapter-id="${id}"]`).closest("[data-book-id]").dataset.bookId) : 0, { kind: "chapter", chapter_ids: [Number(id)] }), chId);

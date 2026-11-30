@@ -1,5 +1,5 @@
-import { getTheme, setTheme, Theme } from "./lib/theme";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { onSchemeChange, setTheme, shownScheme } from "./lib/theme";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { api, MOCK } from "./api";
 import { CalculatorHost } from "./components/Calculator";
@@ -32,87 +32,30 @@ const GraphPage = lazy(() => import("./pages/GraphPage").then((m) => ({ default:
 // Today and Progress live under a book (/books/:id/…); these patterns keep their nav entries
 // lit on every screen that belongs to them.
 const TODAY = /^\/(today$|sessions\/|books\/\d+\/(today|plan|micro|presleep|offline)$)/;
-const PROGRESS = /^\/(progress$|books\/\d+\/progress$)/;
-const EXPERIMENT = /^\/(experiment$|books\/\d+\/experiment$)/;
+// Unseen tests and the experiments are reached from Progress, and belong to it.
+const PROGRESS = /^\/(progress$|tests(\/|$)|experiment$|books\/\d+\/(progress|experiment)$)/;
 
-// Everything that is not part of the daily routine sits in the More menu, each with a line
-// saying what it is for.
-const MORE: { to: string; name: string; text: string; lit: RegExp }[] = [
-  { to: "/tests", name: "Unseen tests", text: "Take a test on questions you have never practised, to measure what you really learned.", lit: /^\/tests/ },
-  { to: "/profile", name: "Profile", text: "Your interests and background, used to pick examples you will care about.", lit: /^\/profile/ },
-  { to: "/audit", name: "Question check", text: "Check a sample of Crucible's questions by hand, to see how often the material is wrong.", lit: /^\/audit/ },
-  { to: "/experiment", name: "Experiment", text: "Test whether Crucible beats plain reading for you, chapter against chapter.", lit: EXPERIMENT },
-  { to: "/system", name: "Settings", text: "Reminders, time zone, health checks, and how much model time has been used.", lit: /^\/system/ },
-];
+const MAP = /^\/(map$|books\/\d+\/graph)/;
+const SETTINGS = /^\/(system|profile|audit)(\/|$)/;
 
-function MoreMenu({ path }: { path: string }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => setOpen(false), [path]);
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: Event) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    window.addEventListener("pointerdown", onDown, true);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("pointerdown", onDown, true);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-  const here = MORE.some((m) => m.lit.test(path));
+/** One tap between light and dark. "Follow this device" is in Settings. */
+function ThemeToggle() {
+  const [scheme, setScheme] = useState(shownScheme);
+  useEffect(() => onSchemeChange(() => setScheme(shownScheme())), []);
+  const to = scheme === "dark" ? "light" : "dark";
   return (
-    <div className="nav-more" ref={ref}>
-      <button type="button" className={`nav-more-btn${here ? " active" : ""}`} aria-haspopup="true" aria-expanded={open} aria-controls="nav-menu" onClick={() => setOpen((o) => !o)}>
-        More
-      </button>
-      {open && (
-        <div className="nav-menu" id="nav-menu">
-          {MORE.map((m) => (
-            <Link key={m.to} to={m.to} className={m.lit.test(path) ? "active" : undefined} onClick={() => setOpen(false)}>
-              <span className="nav-menu-name">{m.name}</span>
-              <span className="nav-menu-text">{m.text}</span>
-            </Link>
-          ))}
-          <ThemePick />
-        </div>
-      )}
-    </div>
-  );
-}
-
-const THEMES: { value: Theme; name: string }[] = [
-  { value: "system", name: "Auto" },
-  { value: "light", name: "Light" },
-  { value: "dark", name: "Dark" },
-];
-
-/** Light, dark, or the device's own setting. Kept on this device. */
-function ThemePick() {
-  const [theme, pick] = useState<Theme>(getTheme);
-  return (
-    <div className="theme-pick" role="group" aria-label="Theme">
-      <span className="theme-pick-name">Theme</span>
-      <span className="theme-pick-options">
-        {THEMES.map((t) => (
-          <button
-            key={t.value}
-            type="button"
-            aria-pressed={theme === t.value}
-            title={t.value === "system" ? "Follow this device's setting" : undefined}
-            data-testid={`theme-${t.value}`}
-            onClick={() => {
-              setTheme(t.value);
-              pick(t.value);
-            }}
-          >
-            {t.name}
-          </button>
-        ))}
-      </span>
-    </div>
+    <button type="button" className="nav-icon" aria-label={`Switch to the ${to} theme`} title={`Switch to the ${to} theme`} data-testid="theme-toggle" onClick={() => setTheme(to)}>
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {scheme === "dark" ? (
+          <>
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+          </>
+        ) : (
+          <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" />
+        )}
+      </svg>
+    </button>
   );
 }
 
@@ -160,13 +103,20 @@ export function App() {
           <Link to="/progress" className={lit(PROGRESS)}>
             Progress
           </Link>
+          <Link to="/map" className={lit(MAP)}>
+            Map
+          </Link>
         </nav>
-        <MoreMenu path={loc.pathname} />
+        <ThemeToggle />
+        <Link to="/system" className={`nav-icon${SETTINGS.test(loc.pathname) ? " active" : ""}`} aria-label="Settings" title="Settings" data-testid="nav-settings">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.8 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.800-1.200l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3.100 14H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.200-2.800l-.1-.1a2 2 0 1 1 2.800-2.800l.1.1a1.7 1.7 0 0 0 1.800.300H9a1.700 1.700 0 0 0 1-1.500V3a2 2 0 1 1 4 0v.1a1.700 1.700 0 0 0 2.800 1.200l.1-.1a2 2 0 1 1 2.800 2.800l-.1.1a1.700 1.700 0 0 0-.300 1.800V9a1.700 1.700 0 0 0 1.500 1H21a2 2 0 1 1 0 4h-.1a1.700 1.700 0 0 0-1.500 1z" />
+          </svg>
+        </Link>
+        <span className="nav-sep" aria-hidden="true" />
         <NavLink to="/help" className={({ isActive }) => `nav-help${isActive ? " active" : ""}`}>
-          <span className="nav-help-long">How it works</span>
-          <span className="nav-help-short" aria-hidden="true">
-            Help
-          </span>
+          About
         </NavLink>
         {MOCK && (
           <Badge tone="warn">
@@ -179,6 +129,7 @@ export function App() {
           <Route path="/" element={<LibraryPage />} />
           <Route path="/today" element={<BookRedirect to="today" />} />
           <Route path="/progress" element={<BookRedirect to="progress" />} />
+          <Route path="/map" element={<BookRedirect to="graph" />} />
           <Route path="/books/:id/today" element={<TodayPage />} />
           <Route path="/books/:id/plan" element={<PlanPage />} />
           <Route path="/books/:id/progress" element={<ProgressPage />} />

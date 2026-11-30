@@ -70,16 +70,11 @@ export function TodayPage() {
           <h1>Today</h1>
           <p className="muted">{fmtDay(t.day)}</p>
         </div>
-        <div className="linkrow">
-          <Link className="btn btn-small" to={`/books/${bookId}/graph`}>
-            Map
-          </Link>
-        </div>
       </div>
       <ScreenIntro id="today" title="This is your daily page">
         <p>
-          Start today's <Term k="session">session</Term> below. It mixes <Term k="review">reviews</Term> of what you learned earlier, each timed for just before you would forget it, with one or two new <Term k="concept">concepts</Term>. Choose
-          how many minutes you have; a missed day is simply planned around.
+          Start today's <Term k="session">session</Term> below. It mixes <Term k="review">reviews</Term> of what you learned earlier, each timed for just before you would forget it, with one or two new <Term k="concept">concepts</Term>. A
+          light session is a ten-minute one for a busy day; a missed day is simply planned around.
         </p>
         <p>
           <Term k="quick_questions">Quick questions</Term> and the <Term k="bedtime_five">bedtime five</Term> are optional extras for spare moments.
@@ -258,7 +253,7 @@ function ContinueCard({ session }: { session: DailySession }) {
     <div className="card session-card">
       <h2>Session in progress</h2>
       <div className="muted small">
-        {done} of {session.blocks.length} parts done · {session.light ? "light day" : `${session.minutes} minutes`}
+        {done} of {session.blocks.length} parts done · {session.light ? "light session" : `${session.minutes} minutes`}
       </div>
       <div style={{ marginTop: 10 }}>
         <Meter value={done} max={session.blocks.length} />
@@ -329,27 +324,23 @@ const BLOCK_TERM: Partial<Record<BlockType, TermKey>> = {
 
 function StartForm({ today: t, onRefused }: { today: Today; onRefused: (detail: string) => void }) {
   const nav = useNavigate();
-  const [minutes, setMinutes] = useState(String(t.plan.daily_minutes));
-  const [light, setLight] = useState(false);
   const [prefer, setPrefer] = useState<number | null>(t.frontier[0]?.node_id ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const mins = Number(minutes);
-  const minutesOk = light || (Number.isFinite(mins) && mins >= 3 && mins <= 240);
 
-  // The outline is the server's preview of a session started with the options chosen here. The
-  // page arrives with the preview for the defaults; when an option changes it is asked for
-  // again, a moment after the last change.
+  // The outline is the server's preview of a session started with the concept chosen here. The
+  // page arrives with the preview for the suggested one; when another is picked it is asked for
+  // again, a moment after the last change. The length is the plan's minutes a day.
   const [preview, setPreview] = useState(t.preview);
   useEffect(() => setPreview(t.preview), [t.preview]);
-  const optsKey = `${light ? "light" : Math.round(mins)}|${light ? "" : (prefer ?? "")}`;
+  const optsKey = String(prefer ?? "");
   const firstOpts = useRef(optsKey);
   useEffect(() => {
-    if (firstOpts.current === optsKey || !minutesOk) return;
+    if (firstOpts.current === optsKey) return;
     firstOpts.current = "";
     let live = true;
     const id = window.setTimeout(() => {
-      api.today(t.book_id, { ...(light ? { light: true } : { minutes: Math.round(mins) }), ...(!light && prefer !== null ? { prefer_node_id: prefer } : {}) }).then(
+      api.today(t.book_id, prefer !== null ? { prefer_node_id: prefer } : {}).then(
         (r) => live && setPreview(r.preview),
         () => undefined, // the outline simply stays as it was
       );
@@ -362,15 +353,12 @@ function StartForm({ today: t, onRefused }: { today: Today; onRefused: (detail: 
   }, [optsKey]);
   const outline = preview.blocks.filter((b) => b.type !== "forecast" && b.type !== "close");
 
-  const start = async () => {
-    if (busy || !minutesOk) return;
+  const start = async (light: boolean) => {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
-      const d = await api.startDaily(t.book_id, {
-        ...(light ? { light: true } : { minutes: Math.round(mins) }),
-        ...(!light && prefer !== null && t.frontier.length > 1 ? { prefer_node_id: prefer } : {}),
-      });
+      const d = await api.startDaily(t.book_id, light ? { light: true } : prefer !== null && t.frontier.length > 1 ? { prefer_node_id: prefer } : {});
       nav(`/sessions/${d.id}`);
     } catch (e) {
       // 409: nothing is due and nothing new is ready. The material card explains and offers to prepare.
@@ -382,7 +370,7 @@ function StartForm({ today: t, onRefused }: { today: Today; onRefused: (detail: 
 
   return (
     <>
-      {!light && t.frontier.length > 1 && (
+      {t.frontier.length > 1 && (
         <div className="block" style={{ marginTop: 8 }}>
           <div className="block-label">What to learn next</div>
           <div className="frontier" role="radiogroup" aria-label="What to learn next">
@@ -393,33 +381,25 @@ function StartForm({ today: t, onRefused }: { today: Today; onRefused: (detail: 
         </div>
       )}
 
-      <div className="start-row">
-        <label className="field start-minutes">
-          <span>Minutes</span>
-          <input className="input" type="number" inputMode="numeric" min={3} max={240} value={light ? "" : minutes} placeholder={light ? "10" : ""} disabled={light || busy} onChange={(e) => setMinutes(e.target.value)} />
-        </label>
-        <span className="start-light">
-          <label className="check-row">
-            <input type="checkbox" checked={light} disabled={busy} onChange={(e) => setLight(e.target.checked)} />
-            <span>Light day</span>
-          </label>
-          <Hint k="light_day" />
-        </span>
-      </div>
-      {!minutesOk && <div className="field-error">Between 3 and 240 minutes.</div>}
       {error && (
         <div className="field-error" role="alert">
           {error}
         </div>
       )}
-      <div className="actions">
-        <button className="btn btn-primary btn-large" disabled={busy || !minutesOk} onClick={() => void start()}>
+      <div className="start-row">
+        <span className="start-light">
+          <button className="btn btn-large btn-light" disabled={busy} onClick={() => void start(true)} data-testid="start-light">
+            Light session
+          </button>
+          <Hint k="light_day" />
+        </span>
+        <button className="btn btn-primary btn-large" disabled={busy} onClick={() => void start(false)} data-testid="start-session">
           Start session
         </button>
       </div>
 
       {outline.length > 0 && (
-        <MoreDetails label={light ? "What a light day contains" : "What this session contains"}>
+        <MoreDetails label="What this session contains">
           <ol className="outline" data-testid="outline" data-preview-minutes={preview.minutes}>
             {outline.map((b, i) => {
               const term = BLOCK_TERM[b.type];
@@ -538,7 +518,7 @@ function MaterialCard({ today: t, blocking, refused, onChanged }: { today: Today
 // ---------- /today and /progress without a book ----------
 
 /** Sends the bare route to the last-used book, the only book, or a short list to pick from. */
-export function BookRedirect({ to }: { to: "today" | "progress" }) {
+export function BookRedirect({ to }: { to: "today" | "progress" | "graph" }) {
   const books = useAsync(() => api.books(), []);
   if (books.loading && !books.data) return <Spinner />;
   // Offline, the list of books cannot be had: go to the book last worked in (its Today page
@@ -553,7 +533,7 @@ export function BookRedirect({ to }: { to: "today" | "progress" }) {
     <div className="page-narrow" style={{ margin: "0 auto" }}>
       <div className="page-head">
         <div>
-          <h1>{to === "today" ? "Today" : "Progress"}</h1>
+          <h1>{to === "today" ? "Today" : to === "progress" ? "Progress" : "Map"}</h1>
           <p className="muted">{list.length ? "Pick a book." : "There are no books yet."}</p>
         </div>
       </div>

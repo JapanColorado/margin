@@ -92,14 +92,22 @@
 
 .start-row {
   display: flex;
-  align-items: flex-end;
-  gap: 12px 20px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px 12px;
   flex-wrap: wrap;
   margin-top: 16px;
 }
-.start-minutes {
-  width: 110px;
-  margin-bottom: 0;
+/* The short way through a busy day, in the colour of a review: that is what it is made of. */
+.btn.btn-light,
+.card.session-card .btn.btn-light,
+.btn.btn-light:hover:not(:disabled) {
+  background: var(--part-review-fill);
+  color: var(--part-ink);
+}
+.btn.btn-light:hover:not(:disabled),
+.card.session-card .btn.btn-light:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--part-review-fill) 88%, black);
 }
 
 /* the two numbers behind the session, and how far along the book is */
