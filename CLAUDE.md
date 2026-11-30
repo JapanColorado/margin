@@ -13,8 +13,9 @@ Read these before non-trivial work:
 - `docs/api.md`: the HTTP contract between server and UI. `web/src/api/types.ts` mirrors it type
   for type. A change to an endpoint touches all of: the route in `src/crucible/api/`, `docs/api.md`,
   `types.ts`, `web/src/api/client.ts`, and the in-memory mock (`web/src/api/mock*.ts`).
-- `docs/REMAINING.md`: what was verified, what was not, where the build deviates from the design.
-- `docs/design.md`: the design and the evidence behind it (Part 2 is the system design).
+- `docs/design.md`: the evidence, the design as built (section 2), the reference for running and
+  configuring it (section 3), and the status: what was verified, what was not, known weaknesses,
+  what remains (section 4). Keep section 4 current when something is checked or found wanting.
 - `web/README.md`: detailed UI architecture (session blocks, simulation sandbox protocol, offline
   sessions, service worker, the mock's scripted behaviours, what each e2e script walks).
 
