@@ -13,15 +13,44 @@ export class NumberParseError extends Error {}
 
 const unreadable = (text: string) => new NumberParseError(`Could not read “${text.trim()}” as a number. Try 0.3, 3/10 or 30%.`);
 
+// The functions and constants an answer may use: the same list and rules as util.py (angles in
+// radians, `log` base 10 and `ln` natural, as the calculator reads them).
+const FUNCTIONS: Record<string, (x: number) => number> = {
+  sqrt: Math.sqrt, exp: Math.exp, ln: Math.log, log: Math.log10, log10: Math.log10, log2: Math.log2,
+  sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan,
+  abs: Math.abs,
+}; // prettier-ignore
+const factorial = (n: number): number => {
+  let v = 1;
+  for (let k = 2; k <= n; k++) v *= k;
+  return v;
+};
+const perm = (n: number, k: number): number => {
+  let v = 1;
+  for (let j = 0; j < k; j++) v *= n - j;
+  return k > n ? 0 : v;
+};
+const comb = (n: number, k: number): number => {
+  if (k > n) return 0;
+  const m = Math.min(k, n - k);
+  let v = 1;
+  for (let j = 1; j <= m; j++) v = (v * (n - m + j)) / j; // stays whole at every step
+  return Math.round(v);
+};
+const COUNTING: Record<string, ((n: number) => number) | ((n: number, k: number) => number)> = { factorial, comb, perm };
+const CONSTANTS: Record<string, number> = { pi: Math.PI, e: Math.E };
+const has = (table: object, name: string) => Object.prototype.hasOwnProperty.call(table, name);
+
 /**
- * What a learner types as a numeric answer: 0.3, .3, 3/10, 30%, 1 - (5/6)^4, $1,250, 2*sqrt(3).
- * Throws NumberParseError with a readable message otherwise.
+ * What a learner types as a numeric answer: 0.3, .3, 3/10, 30%, 1 - (5/6)^4, $1,250, 2*sqrt(3),
+ * exp(-0.5), ln(2), comb(5, 2)/2^5, pi/4. Throws NumberParseError with a readable message
+ * otherwise.
  */
 export function parseNumber(text: string): number {
   let s = (text ?? "").trim();
   if (!s) throw new NumberParseError("Enter a number, e.g. 0.3, 3/10 or 30%.");
   s = s.replace(/[−–]/g, "-").replace(/×/g, "*").replace(/÷/g, "/").replace(/\^/g, "**").replace(/[$£€]/g, "");
-  s = s.replace(/(\d),(?=\d{3}(?!\d))/g, "$1"); // thousands separators
+  if (!s.includes("comb") && !s.includes("perm")) s = s.replace(/(\d),(?=\d{3}(?!\d))/g, "$1"); // thousands separators (there a comma separates arguments)
   const percent = s.endsWith("%");
   if (percent) s = s.slice(0, -1).trim();
   if (s.length > 80) throw new NumberParseError("That answer is too long to be a number.");
@@ -96,16 +125,37 @@ export function parseNumber(text: string): number {
       i++;
       return v;
     }
-    if (s.startsWith("sqrt", i)) {
-      i += 4;
+    const name = /^[A-Za-z_][A-Za-z_0-9]*/.exec(s.slice(i))?.[0];
+    if (name) {
+      i += name.length;
       skip();
-      if (peek() !== "(") fail();
+      if (peek() !== "(") {
+        if (has(CONSTANTS, name)) return CONSTANTS[name];
+        return fail();
+      }
       i++;
-      const v = expr();
+      const args: number[] = [];
       skip();
+      if (peek() !== ")") {
+        for (;;) {
+          args.push(expr());
+          skip();
+          if (peek() !== ",") break;
+          i++;
+        }
+      }
       if (peek() !== ")") fail();
       i++;
-      return Math.sqrt(v);
+      if (has(FUNCTIONS, name) && args.length === 1) {
+        const v = FUNCTIONS[name](args[0]);
+        if (!Number.isFinite(v)) throw new NumberParseError(`${name}(${args[0]}) is not a real number`);
+        return v;
+      }
+      if (has(COUNTING, name) && args.length === COUNTING[name].length) {
+        if (args.some((a) => !Number.isInteger(a) || a < 0 || a > 170)) throw new NumberParseError(`${name} needs whole numbers from 0 to 170`);
+        return (COUNTING[name] as (...a: number[]) => number)(...args);
+      }
+      return fail();
     }
     const m = /^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/.exec(s.slice(i));
     if (!m) return fail();

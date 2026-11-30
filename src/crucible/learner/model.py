@@ -25,6 +25,7 @@ held-out tests, not even by reacting to their results.
 from __future__ import annotations
 
 import math
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import lru_cache
@@ -33,7 +34,7 @@ from typing import Any
 from fsrs import Card, Rating, Scheduler, State
 
 from ..config import get_settings
-from ..db import DB
+from ..db import DB, current_db
 from ..util import jload, parse_iso
 from ..util import now as _now
 
@@ -86,29 +87,95 @@ IMPLICIT_DEPTH = 2
 IMPLICIT_MIN = 0.12
 CLEARED_STABILITY_DAYS = 21.0  # a node cleared by the diagnostic is checked again about this late
 
-_DEFAULTS = Scheduler(enable_fuzzing=False).parameters
-DECAY = -_DEFAULTS[20]
-FACTOR = 0.9 ** (1 / DECAY) - 1
+DEFAULT_PARAMETERS: tuple[float, ...] = tuple(float(w) for w in Scheduler(enable_fuzzing=False).parameters)
 
 
 # ------------------------------------------------------------------ memory (FSRS)
 
+# The FSRS parameters in use: py-fsrs's defaults, or ones fitted to this learner's own reviews
+# (learner/fit.py), stored in the kv table as {"parameters": [21 floats], "fitted_at", "reviews",
+# "nodes"}. They are read through a short cache, since the forgetting curve is evaluated for
+# every node on most requests; a fit or reset in this process clears it at once, one in another
+# process (`crucible fit` while the server runs) is picked up within PARAMETERS_TTL seconds.
+PARAMETERS_KEY = "fsrs_parameters"
+PARAMETERS_TTL = 5.0
+_parameters_cache: dict[str, tuple[float, tuple[float, ...]]] = {}
+
+
+def valid_parameters(weights: Any) -> tuple[float, ...]:
+    """FSRS-6's 21 weights as floats; ValueError if they are not 21 or out of py-fsrs's bounds."""
+    w = tuple(float(x) for x in weights)
+    if len(w) != len(DEFAULT_PARAMETERS):
+        raise ValueError(f"expected {len(DEFAULT_PARAMETERS)} FSRS parameters, got {len(w)}")
+    Scheduler(parameters=w)  # raises when out of bounds
+    return w
+
+
+def fitted_parameters(db: DB) -> dict | None:
+    """The stored fit, or None while the defaults are in use (or the stored record is unusable)."""
+    rec = db.kv_get(PARAMETERS_KEY)
+    if not isinstance(rec, dict):
+        return None
+    try:
+        return {**rec, "parameters": list(valid_parameters(rec.get("parameters") or ()))}
+    except (TypeError, ValueError):
+        return None
+
+
+def parameters(db: DB | None = None) -> tuple[float, ...]:
+    """The FSRS parameters every memory computation uses. Without a database open (a pure
+    calculation, as in some tests) they are the defaults."""
+    db = db or current_db()
+    if db is None:
+        return DEFAULT_PARAMETERS
+    t = time.monotonic()
+    hit = _parameters_cache.get(db.path)
+    if hit is not None and hit[0] > t:
+        return hit[1]
+    rec = fitted_parameters(db)
+    w = tuple(rec["parameters"]) if rec else DEFAULT_PARAMETERS
+    _parameters_cache[db.path] = (t + PARAMETERS_TTL, w)
+    return w
+
+
+def use_parameters(db: DB, record: dict | None) -> None:
+    """Store a fit (None: back to the defaults). Stored state was computed with the old
+    parameters, so callers replay the history afterwards (learner/fit.py does)."""
+    if record is None:
+        db.run("DELETE FROM kv WHERE key = ?", [PARAMETERS_KEY])
+    else:
+        db.kv_set(PARAMETERS_KEY, {**record, "parameters": list(valid_parameters(record["parameters"]))})
+    _parameters_cache.pop(db.path, None)
+
+
+def first_stability() -> float:
+    """Stability after a first "Good" review."""
+    return float(parameters()[2])
+
 
 @lru_cache(maxsize=8)
-def _scheduler(target: float) -> Scheduler:
-    return Scheduler(desired_retention=target, learning_steps=(), relearning_steps=(), enable_fuzzing=False)
+def _scheduler(target: float, weights: tuple[float, ...]) -> Scheduler:
+    return Scheduler(parameters=weights, desired_retention=target, learning_steps=(), relearning_steps=(), enable_fuzzing=False)
 
 
-def retrievability(stability: float | None, elapsed_days: float) -> float | None:
+def _curve(weights: tuple[float, ...] | None) -> tuple[float, float]:
+    """(decay, factor) of the FSRS-6 forgetting curve; the decay is parameter 20."""
+    decay = -(weights or parameters())[20]
+    return decay, 0.9 ** (1 / decay) - 1
+
+
+def retrievability(stability: float | None, elapsed_days: float, weights: tuple[float, ...] | None = None) -> float | None:
     """Probability of recalling the family after `elapsed_days` (FSRS-6 forgetting curve)."""
     if stability is None or stability <= 0:
         return None
-    return float((1 + FACTOR * max(0.0, elapsed_days) / stability) ** DECAY)
+    decay, factor = _curve(weights)
+    return float((1 + factor * max(0.0, elapsed_days) / stability) ** decay)
 
 
-def interval_days(stability: float, target: float) -> float:
+def interval_days(stability: float, target: float, weights: tuple[float, ...] | None = None) -> float:
     """Days until retrievability falls to `target`."""
-    return float(stability / FACTOR * (target ** (1 / DECAY) - 1))
+    decay, factor = _curve(weights)
+    return float(stability / factor * (target ** (1 / decay) - 1))
 
 
 def rating_for(correct: bool, confidence: int | None, latency_ms: int | None, typical_ms: float | None) -> Rating:
@@ -134,7 +201,7 @@ def _card(stability: float | None, difficulty: float | None, last: datetime | No
 
 def review(stability: float | None, difficulty: float | None, last: datetime | None, rating: Rating, when: datetime, target: float) -> tuple[float, float, datetime]:
     """(stability, difficulty, due) after one review."""
-    card, _ = _scheduler(round(target, 4)).review_card(_card(stability, difficulty, last), rating, when)
+    card, _ = _scheduler(round(target, 4), parameters()).review_card(_card(stability, difficulty, last), rating, when)
     return float(card.stability), float(card.difficulty), card.due
 
 
@@ -518,6 +585,17 @@ def _credit_prerequisites(db: DB, node_id: int, when: datetime, session_id: int 
         )
 
 
+def replay_rating(r) -> int | None:
+    """The FSRS rating a replay applies for one `learner_events` row, or None when the event is
+    not a full review of the node's problem family (not a memory source, a repeated surface, or
+    no rating: sealed tests, predictions, implicit credit, the diagnostic). The rating was fixed
+    when the answer was given; only a flipped outcome changes it."""
+    if r["source"] not in MEMORY_SOURCES or r["repeat"] or not r["rating"]:
+        return None
+    ok = r["correct"] is not None and r["correct"] >= PASS_SCORE
+    return int(Rating.Again) if not ok else (r["rating"] if r["rating"] != int(Rating.Again) else int(Rating.Good))
+
+
 def rebuild_node(db: DB, node_id: int) -> State_:
     """Recompute a node's state by replaying its event log. Used when a grade is corrected
     after the fact; it is also the way to apply changed settings to existing history."""
@@ -528,6 +606,7 @@ def rebuild_node(db: DB, node_id: int) -> State_:
     start = first["p_before"] if first and first["p_before"] is not None else (min(PRIOR_CAP_PROFILE, prior) if prior is not None else PRIOR_DEFAULT)
     st = State_(node_id=node_id, book_id=node["book_id"], p=clip(float(start)))
     surface: list[tuple[datetime, int]] = []
+    updates: list[tuple] = []
     last_source = "study"
     for r in db.all("SELECT * FROM learner_events WHERE node_id = ? ORDER BY id", [node_id]):
         when = parse_iso(r["ts"])
@@ -539,8 +618,7 @@ def rebuild_node(db: DB, node_id: int) -> State_:
             "far_sealed": bool(r["far_sealed"]), "item_id": r["item_id"], "credit": r["credit"], "p_after": r["p_after"],
         }
         if r["source"] in MEMORY_SOURCES and not ev["repeat"] and r["rating"]:
-            # The rating was fixed when the answer was given; only a flipped outcome changes it.
-            ev["rating"] = int(Rating.Again) if not ok else (r["rating"] if r["rating"] != int(Rating.Again) else int(Rating.Good))
+            ev["rating"] = replay_rating(r)
         _apply(st, ev, target, lambda item_id, before: any(t <= before and i != item_id for t, i in surface))
         if ok and not ev["repeat"] and r["source"] in SURFACE_SOURCES and r["item_id"] is not None and r["credit"] >= 1:
             surface.append((when, r["item_id"]))
@@ -548,7 +626,9 @@ def rebuild_node(db: DB, node_id: int) -> State_:
             last_source = "diagnostic"
         elif r["source"] not in MEASUREMENT_ONLY:
             last_source = "study"
-        db.run("UPDATE learner_events SET p_after = ?, s_after = ?, rating = ? WHERE id = ?", [round(st.p, 5), st.stability, ev["rating"], r["id"]])
+        updates.append((round(st.p, 5), st.stability, ev["rating"], r["id"]))
+    with db.tx() as con:  # one transaction: replaying every node after a fit writes every event
+        con.executemany("UPDATE learner_events SET p_after = ?, s_after = ?, rating = ? WHERE id = ?", updates)
     st.exists = True
     _save(db, st, _now(), last_source)
     return st

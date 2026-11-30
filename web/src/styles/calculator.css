@@ -1,0 +1,231 @@
+/* The calculator: its button under an item's question, and the panel (calc/Panel.tsx). */
+.calc-open-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+.calc-open-btn {
+  color: var(--muted);
+}
+.calc-open-btn.is-on {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.calc {
+  --calc-lift: 0px;
+  position: fixed;
+  z-index: 60;
+  right: 16px;
+  bottom: calc(16px + var(--calc-lift));
+  width: min(400px, calc(100vw - 32px));
+  max-height: min(620px, calc(100vh - 96px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 28px rgba(20, 18, 15, 0.22);
+  font-family: var(--font-ui);
+}
+.calc-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.calc-head-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+}
+.calc-limit {
+  font-size: 0.8rem;
+  color: var(--warn);
+  background: var(--warn-soft);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.calc-label {
+  font-size: 0.78rem;
+  color: var(--muted);
+  width: 100%;
+}
+.calc-givens {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.calc-chip {
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 12px;
+  min-height: 32px;
+  cursor: pointer;
+  max-width: 100%;
+  overflow: hidden;
+}
+.calc-chip:hover {
+  border-color: var(--accent);
+}
+.calc-history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  flex: 1 1 auto;
+  min-height: 72px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.calc-empty {
+  padding: 10px 2px;
+  color: var(--muted);
+  font-size: 0.88rem;
+  line-height: 1.6;
+}
+.calc-empty code {
+  white-space: nowrap;
+}
+.calc-row {
+  padding: 8px 2px;
+  border-bottom: 1px dashed var(--border);
+}
+.calc-row:last-child {
+  border-bottom: 0;
+}
+.calc-in {
+  color: var(--muted);
+  font-size: 0.92rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.calc-out {
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  justify-content: flex-end;
+  font-size: 1.05rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.calc-out b {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.calc-out-quiet {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.calc-eq,
+.calc-frac {
+  color: var(--muted);
+}
+.calc-frac {
+  font-family: var(--font-mono);
+  font-size: 0.92rem;
+}
+.calc-preview {
+  min-height: 38px;
+  font-size: 1rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  display: flex;
+  align-items: center;
+}
+.calc-preview.is-bad {
+  color: var(--bad);
+  font-size: 0.88rem;
+}
+.calc-entry {
+  display: flex;
+  gap: 6px;
+}
+.calc-input {
+  font-family: var(--font-mono);
+  font-size: 1rem; /* 16px: a smaller field makes a phone zoom the page on focus */
+  min-height: 40px;
+  min-width: 0;
+}
+.calc-equals {
+  min-width: 44px;
+  min-height: 40px;
+  justify-content: center;
+  font-size: 1.1rem;
+}
+.calc-keys {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(56px, 1fr));
+  gap: 4px;
+}
+.calc-key {
+  font: inherit;
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  min-height: 40px;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.calc-key:hover {
+  border-color: var(--border-strong);
+}
+.calc-use {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.calc-use .btn {
+  white-space: normal;
+  text-align: left;
+  min-height: 40px;
+}
+
+/* Beside the page on a wide screen: the page gives up the width the panel takes. */
+@media (min-width: 901px) {
+  html.calc-open main.page:not(.page-wide) {
+    width: min(1060px, calc(100% - 432px));
+    margin-right: max(432px, calc((100% - 1060px) / 2));
+    margin-left: auto;
+  }
+}
+
+@media (max-width: 900px) {
+  .calc {
+    left: 0;
+    right: 0;
+    bottom: var(--calc-lift);
+    width: auto;
+    max-height: min(62vh, 520px);
+    border-radius: 12px 12px 0 0;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+  }
+  .calc-open-btn,
+  .calc-head .btn-small,
+  .calc-chip {
+    min-height: 40px;
+  }
+  /* Room to scroll the question clear of the sheet. */
+  html.calc-open main {
+    padding-bottom: 64vh;
+  }
+}

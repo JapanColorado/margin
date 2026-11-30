@@ -21,6 +21,10 @@ dependencies = [
     "uvicorn[standard]>=0.54.0",
 ]
 
+[project.optional-dependencies]
+# Fitting the memory model (`crucible fit`): fsrs's optimiser. pixi.toml installs the CPU-only torch.
+fit = ["pandas>=2.2", "torch>=2.6", "tqdm>=4.66"]
+
 [project.scripts]
 crucible = "crucible:main"
 

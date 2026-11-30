@@ -12,6 +12,7 @@ from crucible.grading import is_correct, prediction_verdict
 from crucible.ingest.chunk import chunk_chapter
 from crucible.ingest.pdf import TocEntry, chapters_from_toc, is_front_or_back_matter
 from crucible.pipeline import graphops, verify
+from crucible.pipeline import prompts
 from crucible.sandbox.jsrunner import run_sim
 from crucible.sandbox.pyrunner import run_exact
 from crucible.util import NumberParseError, parse_number, quote_in_text, wilson
@@ -27,10 +28,78 @@ def test_parse_number(text, value):
     assert parse_number(text) == pytest.approx(value)
 
 
+@pytest.mark.parametrize(
+    "text,value",
+    [
+        ("exp(-0.5)", 0.6065306597), ("ln(2)", 0.6931471806), ("log(1000)", 3.0), ("log2(8)", 3.0), ("log10(0.01)", -2.0),
+        ("sin(pi/6)", 0.5), ("cos(0)", 1.0), ("atan(1)*4", 3.1415926536), ("2*pi", 6.2831853072), ("e^2", 7.3890560989),
+        ("abs(-3)/4", 0.75), ("comb(5, 2)/2^5", 0.3125), ("comb(120,119)", 120.0), ("factorial(5)", 120.0), ("perm(5,2)", 20.0),
+        ("1 - exp(-3*0.2)", 0.4511883639), ("1e3", 1000.0), ("sqrt(2)^2", 2.0),
+    ],
+)  # fmt: skip
+def test_parse_number_functions(text, value):
+    assert parse_number(text) == pytest.approx(value)
+
+
+@pytest.mark.parametrize("text", ["ln(0)", "sqrt(-1)", "log(-2)", "comb(2.5, 1)", "factorial(500)", "exp(1, 2)", "pi()", "sin", "os.system(1)", "exp(x=1)", "2pi", "asin(2)"])
+def test_parse_number_rejects_bad_functions(text):
+    with pytest.raises(NumberParseError):
+        parse_number(text)
+
+
+def test_browser_parser_agrees_with_the_server():
+    """web/src/lib/grading.ts is a hand port of parse_number: both must read, and refuse, the same answers."""
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not available")
+    texts = ["0.3", ".3", "3/10", "30%", "1 - (5/6)^4", "$1,250", "2*sqrt(9)", "−0.5", "exp(-0.5)", "ln(2)", "log(1000)", "log2(8)", "sin(pi/6)", "atan(1)*4", "2*pi",
+             "e^2", "abs(-3)/4", "comb(5, 2)/2^5", "comb(120,119)", "comb(3, 5)", "factorial(5)", "perm(5,2)", "perm(2, 5)", "1e3", "-2^2", "2^-1", "2^3^2", "1,250,000/4",
+             "", "abc", "1/0", "x+1", "ln(0)", "sqrt(-1)", "comb(2.5, 1)", "factorial(500)", "exp(1, 2)", "pi()", "sin", "2pi", "asin(2)", "toString(2)", "constructor", "9**9**9"]  # fmt: skip
+    grading = Path(__file__).parent.parent / "web" / "src" / "lib" / "grading.ts"
+    script = (
+        "const { parseNumber } = await import(process.argv[1]);"
+        "console.log(JSON.stringify(JSON.parse(process.argv[2]).map((t) => { try { return parseNumber(t); } catch { return null; } })));"
+    )
+    out = subprocess.run([node, "--input-type=module", "-e", script, grading.as_uri(), json.dumps(texts)], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    for text, theirs in zip(texts, json.loads(out.stdout.strip().splitlines()[-1])):
+        try:
+            ours = parse_number(text)
+        except NumberParseError:
+            ours = None
+        assert (ours is None) == (theirs is None), text
+        if ours is not None:
+            assert theirs == pytest.approx(ours), text
+
+
 @pytest.mark.parametrize("text", ["", "abc", "1/0", "__import__('os')", "9**9**9", "x+1", "1;2"])
 def test_parse_number_rejects(text):
     with pytest.raises(NumberParseError):
         parse_number(text)
+
+
+def test_item_view_says_what_the_calculator_may_do():
+    """The author's `calculator` field reaches the page; material without one allows the full calculator."""
+    import json
+
+    from crucible.api.common import item_view
+
+    def view(payload):
+        row = {"id": 1, "node_id": 2, "role": "sealed_test", "kind": "numeric", "payload": json.dumps({"title": "T", "setup_md": "", "question_md": "Q", "answer": {"kind": "number"}, **payload})}
+        return item_view(row)
+
+    assert view({})["calculator"] == "full"  # stored before the field existed
+    assert view({"calculator": "arithmetic"})["calculator"] == "arithmetic"
+    assert view({"calculator": "none"})["calculator"] == "none"
+    assert view({"calculator": "everything"})["calculator"] == "full"
+    assert prompts.PROBLEM_SCHEMA["properties"]["calculator"]["enum"] == ["none", "arithmetic", "full"]
+    assert "calculator" in prompts.PROBLEM_SCHEMA["required"] and "calculator" in prompts.REVIEW_PROBLEM_SCHEMA["required"]
+    assert "`calculator`" in prompts.PROBLEM_FIELDS
 
 
 def test_grading_accepts_rounding_but_not_sloppiness():

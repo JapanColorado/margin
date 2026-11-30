@@ -48,6 +48,9 @@ const q = (params: Record<string, string | number | boolean | undefined>) => {
 export const httpApi: Api = {
   health: () => get("/api/health"),
   usage: () => get("/api/usage"),
+  memoryModel: () => get("/api/memory-model"),
+  fitMemoryModel: () => post("/api/memory-model/fit"),
+  resetMemoryModel: () => post("/api/memory-model/reset"),
 
   books: () => get("/api/books"),
   uploadBook: (file) => {

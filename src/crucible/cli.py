@@ -9,6 +9,7 @@
     crucible build diagnostic 1          Stage 1: placement items for every node
     crucible prepare 1                   write the material the next sessions need
     crucible today 1                     what is due and what comes next
+    crucible fit                         fit the memory model to your reviews (--reset: back to the defaults)
     crucible resume 3                    continue a paused / failed job
     crucible usage                       model usage by role
     crucible starter list                openly licensed textbooks whose builds ship with the repository
@@ -273,6 +274,35 @@ def today(book_id: int) -> None:
         flag = "" if c.ready else "  [needs material: run `crucible prepare`]"
         recall = f" recall {c.recall:.0%}" if c.recall is not None else ""
         typer.echo(f"  {c.kind:<6} {g.nodes[c.node_id]['name'][:60]:<60} {c.reason}{recall}{flag}")
+
+
+@app.command()
+def fit(
+    reset: bool = typer.Option(False, "--reset", help="Go back to py-fsrs's default parameters."),
+    status: bool = typer.Option(False, "--status", help="Only show which parameters are in use and how much history there is."),
+) -> None:
+    """Fit the memory model (FSRS) to your own reviews, then replay your history through it."""
+    from .db import get_db
+    from .learner import fit as fit_mod
+
+    db = get_db()
+    st = fit_mod.status(db)
+    where = f"fitted {(st['fitted_at'] or '')[:10]} to {st['fitted_reviews']} reviews" if st["fitted"] else "default parameters"
+    typer.echo(f"memory model: {where}; {st['reviews']} reviews to learn from now (a fit needs {st['min_reviews']})")
+    if status:
+        return
+    try:
+        if reset:
+            out = fit_mod.reset(db)
+            typer.echo(f"back to the default parameters; replayed {out['replayed']} concept(s)")
+        else:
+            if st["reviews"] >= st["min_reviews"]:
+                typer.echo("fitting (this can take a few minutes)...")
+            out = fit_mod.fit(db)
+            typer.echo(f"fitted to {out['fitted_reviews']} reviews across {out['nodes']} concept(s); replayed {out['replayed']} concept(s)")
+    except fit_mod.FitError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from e
 
 
 @app.command()

@@ -47,7 +47,7 @@ def compose(
     for nid in assume_learned or ():
         if nid in states and not states[nid].learned:
             states[nid].p = lm.LEARNED + 0.05
-            states[nid].stability, states[nid].difficulty, states[nid].last_review_at = float(lm._DEFAULTS[2]), 5.0, when - timedelta(days=1)
+            states[nid].stability, states[nid].difficulty, states[nid].last_review_at = lm.first_stability(), 5.0, when - timedelta(days=1)
     path = plan_mod.path_set(db, book_id, g)
     cands = sch.candidates(db, book_id, when, path, g, states, assume_studied=assume_learned)
     pool = sch.unseen_items(db, book_id, ("variant", "recall", "oral"))

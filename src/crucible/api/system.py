@@ -58,7 +58,15 @@ def health_checks() -> list[dict]:
         import fsrs  # noqa: F401
         from importlib.metadata import version
 
-        checks.append({"name": "memory model", "ok": True, "detail": f"fsrs {version('fsrs')} (default parameters, target retention {s.target_retention:.0%})"})
+        from ..learner.model import fitted_parameters
+
+        fitted = fitted_parameters(get_db())
+        params = (
+            f"parameters fitted {(fitted.get('fitted_at') or '')[:10]} to {fitted.get('reviews')} of your reviews"
+            if fitted
+            else "default parameters, not yet fitted to your reviews"
+        )
+        checks.append({"name": "memory model", "ok": True, "detail": f"fsrs {version('fsrs')} ({params}, target retention {s.target_retention:.0%})"})
     except Exception as e:  # pragma: no cover
         checks.append({"name": "memory model", "ok": False, "detail": str(e)})
     db = get_db()

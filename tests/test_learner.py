@@ -351,3 +351,147 @@ def test_merging_nodes_carries_the_learner_history_across(book):
     assert d.val("SELECT COUNT(*) FROM learner_state WHERE node_id = ?", [n["b"]]) == 0
     merged = lm.get_state(d, n["a"])
     assert merged.reps == 4 and merged.learned and events_b > 0
+
+
+# ---------------------------------------------------------------- fitting the memory model
+
+
+def test_fitted_parameters_drive_every_memory_computation(book):
+    d = book["db"]
+    w = list(lm.DEFAULT_PARAMETERS)
+    w[2], w[20] = 5.0, 0.5  # first "Good" stability, and a steeper forgetting curve
+    lm.use_parameters(d, {"parameters": w, "fitted_at": now_iso(), "reviews": 600, "nodes": 4})
+    assert lm.parameters() == tuple(w) and lm.fitted_parameters(d)["reviews"] == 600
+    sched = Scheduler(parameters=w, learning_steps=(), relearning_steps=(), enable_fuzzing=False)
+    card = Card(card_id=1, state=State.Review, stability=7.0, difficulty=5.0, due=T0, last_review=T0)
+    assert lm.retrievability(7.0, 20) == pytest.approx(sched.get_card_retrievability(card, day(20)), abs=1e-9)
+    assert lm.retrievability(7.0, 20) < lm.retrievability(7.0, 20, lm.DEFAULT_PARAMETERS)
+    assert lm.retrievability(7.0, 7.0) == pytest.approx(0.9) and lm.interval_days(7.0, 0.9) == pytest.approx(7.0)
+    assert lm.first_stability() == 5.0
+    assert lm.review(None, None, None, Rating.Good, T0, 0.9)[0] == pytest.approx(5.0)
+    lm.use_parameters(d, None)
+    assert lm.parameters() == lm.DEFAULT_PARAMETERS and lm.fitted_parameters(d) is None
+    # An unusable stored record is ignored rather than trusted.
+    d.kv_set(lm.PARAMETERS_KEY, {"parameters": [1.0, 2.0]})
+    lm._parameters_cache.clear()
+    assert lm.parameters() == lm.DEFAULT_PARAMETERS
+
+
+def test_the_fit_learns_from_exactly_the_reviews_that_move_memory(book):
+    from crucible.learner import fit as fit_mod
+
+    d, n = book["db"], book["nodes"]
+    lm.apply_diagnostic(d, book["book_id"], {n["d"]: 0.97}, when=day(0))  # cleared: provisional memory
+    study(book, "a", day(0))  # a prediction (no memory) and three practice answers the same day
+    study(book, "b", day(0.01))
+    answer(book, "b", 3, True, day(2), source="review")  # also credits a implicitly: not a review of a
+    answer(book, "a", 3, False, day(3), source="review")
+    item = d.one("SELECT * FROM items WHERE id = ?", [book["items"]["a"][0]])
+    lm.record(d, n["a"], source="review", correct=True, item=item, repeat=True, when=day(4))  # a seen surface
+    sealed = d.insert(
+        "items", book_id=book["book_id"], chapter_id=book["chapters"][0], node_id=n["a"], role="sealed_test", kind="numeric", source="far_transfer",
+        sealed=1, payload="{}", exact=1.0, created_at=now_iso(),
+    )
+    lm.record(d, n["a"], source="sealed", correct=True, item=d.one("SELECT * FROM items WHERE id = ?", [sealed]), transfer=True, when=day(9))
+    answer(book, "d", 0, True, day(10), source="review")
+    answer(book, "d", 1, True, day(14), source="review")
+
+    hist = fit_mod.histories(d)
+    assert set(hist) == {n["a"], n["b"]}, "the diagnostic-cleared node's memory did not start with a review"
+    assert [r for _, r, _ in hist[n["a"]]] == [3, 3, 3, 1]
+    assert [w for w, _, _ in hist[n["a"]]] == sorted(w for w, _, _ in hist[n["a"]])
+    assert len(hist[n["b"]]) == 4
+    assert fit_mod.count_reviews(hist) == 2, "same-day reviews teach the optimiser nothing"
+    logs = fit_mod.review_logs(hist)
+    assert len(logs) == 8 and {log.card_id for log in logs} == {n["a"], n["b"]}
+
+
+def test_a_fit_needs_enough_history_then_replays_it_and_a_reset_undoes_it(book, monkeypatch):
+    from crucible.learner import fit as fit_mod
+
+    d, a = book["db"], book["nodes"]["a"]
+    study(book, "a", day(0))
+    answer(book, "a", 3, True, day(3), source="review")
+    answer(book, "a", 4, True, day(9), source="review")
+    before = lm.get_state(d, a)
+    st = fit_mod.status(d)
+    assert (st["reviews"], st["min_reviews"], st["fitted"], st["fitted_at"]) == (2, fit_mod.MIN_REVIEWS, False, None)
+    with pytest.raises(fit_mod.FitError, match="2 reviews so far, and a fit needs 512") as e:
+        fit_mod.fit(d, optimise=lambda logs: pytest.fail("the optimiser ran on too little history"))
+    assert e.value.status == 409 and not fit_mod.status(d)["fitted"]
+
+    monkeypatch.setattr(fit_mod, "MIN_REVIEWS", 2)
+    seen: list = []
+
+    def optimise(logs):
+        seen.extend(logs)
+        w = list(lm.DEFAULT_PARAMETERS)
+        w[2], w[20] = w[2] * 3, 0.3
+        return w
+
+    out = fit_mod.fit(d, optimise=optimise)
+    assert out["fitted"] and out["fitted_reviews"] == 2 and out["replayed"] == 1 and out["parameters"][20] == 0.3
+    assert {log.card_id for log in seen} == {a} and len(seen) == 5
+    after = lm.get_state(d, a)
+    assert after.stability != pytest.approx(before.stability) and after.due_at != before.due_at
+    again = lm.rebuild_node(d, a)
+    assert again.stability == pytest.approx(after.stability, rel=1e-9) and again.due_at == after.due_at, "stored state is what a replay gives"
+    # New reviews go through the fitted parameters too, and a replay agrees with them.
+    answer(book, "a", 0, True, day(20), source="review")
+    live = lm.get_state(d, a)
+    assert lm.rebuild_node(d, a).stability == pytest.approx(live.stability, rel=1e-9)
+
+    back = fit_mod.reset(d)
+    assert not back["fitted"] and back["replayed"] == 1 and back["parameters"] == list(lm.DEFAULT_PARAMETERS)
+    d.run("DELETE FROM learner_events WHERE node_id = ? AND ts >= ?", [a, day(20).isoformat(timespec="seconds")])
+    lm.rebuild_node(d, a)
+    restored = lm.get_state(d, a)
+    assert restored.stability == pytest.approx(before.stability, rel=1e-6) and restored.due_at == before.due_at
+
+
+def test_an_unusable_fit_is_refused_and_the_parameters_kept(book, monkeypatch):
+    from crucible.learner import fit as fit_mod
+
+    d = book["db"]
+    study(book, "a", day(0))
+    answer(book, "a", 3, True, day(3), source="review")
+    monkeypatch.setattr(fit_mod, "MIN_REVIEWS", 1)
+    with pytest.raises(fit_mod.FitError, match="unusable"):
+        fit_mod.fit(d, optimise=lambda logs: [99.0] * 21)
+    assert not fit_mod.status(d)["fitted"] and not fit_mod.status(d)["running"]
+
+
+def test_a_real_fit_on_a_small_history(env):
+    """The optimiser itself (PyTorch), on just over the minimum: a few seconds."""
+    pytest.importorskip("torch")
+    import random
+
+    from crucible.learner import fit as fit_mod
+
+    _s, d, _script = env
+    bid = d.insert("books", title="T", format="pdf", source_path="/x", sha256="x", n_pages=1, created_at=now_iso())
+    ch = d.insert("chapters", book_id=bid, number=1, ord=0, title="One", page_start=1, page_end=1)
+    rng = random.Random(7)
+    nodes = []
+    with d.tx() as con:  # one transaction: 600 single inserts would take seconds
+        for i in range(60):
+            nid = con.execute("INSERT INTO nodes (book_id, chapter_id, key, name, description, ord) VALUES (?, ?, ?, ?, 'x', ?)", [bid, ch, f"n{i}", f"N{i}", i]).lastrowid
+            nodes.append(nid)
+            when, stability, gap = T0 + timedelta(hours=i), 2.0, 0.0
+            for k in range(10):
+                # A learner who forgets more slowly than the defaults expect.
+                recalled = k == 0 or rng.random() < lm.retrievability(stability * 2.5, gap)
+                rating = 1 if not recalled else rng.choice([2, 3, 3, 3, 4])
+                con.execute(
+                    "INSERT INTO learner_events (node_id, book_id, ts, source, correct, rating, kind, p_before) VALUES (?, ?, ?, 'review', ?, ?, 'numeric', 0.1)",
+                    [nid, bid, when.isoformat(timespec="seconds"), 1.0 if recalled else 0.0, rating],
+                )
+                stability = stability * 2.2 if recalled else max(1.0, stability / 2)
+                gap = max(1.0, stability * rng.uniform(0.7, 1.4))
+                when += timedelta(days=gap)
+    assert fit_mod.status(d)["reviews"] == 540
+    out = fit_mod.fit(d)
+    assert out["fitted"] and out["fitted_reviews"] == 540 and out["replayed"] == 60
+    assert tuple(out["parameters"]) != lm.DEFAULT_PARAMETERS and lm.valid_parameters(out["parameters"])
+    st = lm.get_state(d, nodes[0])
+    assert lm.rebuild_node(d, nodes[0]).stability == pytest.approx(st.stability, rel=1e-9) and st.reps == 10

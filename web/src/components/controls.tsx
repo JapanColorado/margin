@@ -3,7 +3,10 @@ import { api, AnswerSpec, Citation, Confidence, ItemView } from "../api";
 import { errText } from "../lib/format";
 import { useKey } from "../lib/hooks";
 import { useSettings } from "../lib/settings";
+import { useCalculatorAnswer, useCalculatorSite } from "../calc/store";
+import { CalculatorButton } from "./Calculator";
 import { Markdown } from "./Markdown";
+import "../styles/calculator.css";
 
 // ---------- small building blocks ----------
 
@@ -226,6 +229,7 @@ export function AnswerInput({
   useEffect(() => {
     if (autoFocus) ref.current?.focus();
   }, [autoFocus]);
+  useCalculatorAnswer(ref, onChange, disabled);
   const isProb = spec?.kind === "probability";
   return (
     <div className="answer-input">
@@ -255,7 +259,7 @@ export function AnswerInput({
         <div className="field-error">{error}</div>
       ) : (
         <div className="field-hint">
-          {spec?.hint ?? (isProb ? "A probability between 0 and 1. Fractions and percentages are fine." : "Decimals, fractions and simple arithmetic are fine.")}
+          {spec?.hint ?? (isProb ? "A probability between 0 and 1. Fractions and percentages are fine." : "Decimals, fractions and expressions such as 1 - exp(-0.6) are fine.")}
         </div>
       )}
     </div>
@@ -306,14 +310,35 @@ export function ChoiceList({
 
 // ---------- the question itself ----------
 
-export function ItemPrompt({ item, showTitle = true }: { item: Pick<ItemView, "title" | "setup_md" | "question_md">; showTitle?: boolean }) {
+/**
+ * An item's text, with the calculator's button under it when the item allows one
+ * (`item.calculator`; missing means the full calculator). `calculator={false}` leaves the button
+ * out where nobody is answering (the question check).
+ */
+export function ItemPrompt({
+  item,
+  showTitle = true,
+  calculator = true,
+}: {
+  item: Pick<ItemView, "title" | "setup_md" | "question_md"> & Partial<Pick<ItemView, "calculator">>;
+  showTitle?: boolean;
+  calculator?: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const level = calculator ? (item.calculator ?? "full") : "none";
+  useCalculatorSite(ref, level, `${item.setup_md}\n${item.question_md}`);
   return (
-    <div className="item-prompt">
+    <div className="item-prompt" ref={ref} data-calculator={level}>
       {showTitle && item.title && <h2 className="item-title">{item.title}</h2>}
       <Markdown>{item.setup_md}</Markdown>
       <div className="item-question">
         <Markdown>{item.question_md}</Markdown>
       </div>
+      {level !== "none" && (
+        <div className="calc-open-row">
+          <CalculatorButton site={ref} />
+        </div>
+      )}
     </div>
   );
 }

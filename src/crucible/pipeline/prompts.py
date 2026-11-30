@@ -265,6 +265,7 @@ PROBLEM_SCHEMA = _obj(
         "options_md": {"anyOf": [_arr(STR), {"type": "null"}]},
         "correct_index": {"type": ["integer", "null"]},
         "solution_md": STR,
+        "calculator": {"type": "string", "enum": ["none", "arithmetic", "full"]},
     }
 )
 
@@ -281,6 +282,15 @@ as a literal in the code; never read anything from `params`.
 - `estimand`: "mean" unless the answer is a variance.
 - `solution_md`: a worked solution a learner sees after answering: the reasoning in the \
 textbook's notation, ending in the answer. For a choice item, also say why each wrong option is wrong.
+- `calculator`: what the learner may use while answering. The app has a calculator that \
+evaluates expressions exactly, keeps variables and functions, and can also differentiate, \
+integrate and solve an equation for one unknown. Carrying out arithmetic or routine algebra and \
+calculus is rarely what an item tests, so the usual value is "full", and you need not pick \
+numbers that come out round. Use "arithmetic" (numbers, functions and variables only: no \
+derivatives, integrals or equation solving) when carrying out a differentiation, an integration \
+or the solving of an equation IS the component being tested, so that the symbolic tools would \
+hand over the answer. Use "none" only when even evaluating an expression would give the item \
+away (an estimate, an order-of-magnitude judgement, mental arithmetic as the skill).
 """
 
 # ------------------------------------------------------------------ Smith: concept (prediction + instruction + variants)
@@ -440,8 +450,9 @@ Write placement-test items for the knowledge components listed below: exactly {p
 component.
 
 A placement item answers one question: does this person already have this component? So each:
-- can be answered correctly, in a minute or two without a calculator beyond simple arithmetic, \
-by someone who has the component, and is likely to be missed by someone who lacks it;
+- can be answered correctly, in a minute or two, by someone who has the component (a \
+calculator is at hand, so the arithmetic need not be trivial, but keep the working short), and \
+is likely to be missed by someone who lacks it;
 - depends on this component and its prerequisites only, not on later material;
 - is not a definition-recall question: make the learner USE the component;
 - when several items are requested for one component, they use different surfaces and numbers.

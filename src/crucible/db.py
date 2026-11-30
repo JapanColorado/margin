@@ -113,6 +113,11 @@ def get_db() -> DB:
     return _db
 
 
+def current_db() -> DB | None:
+    """The database in use, if one has been opened, without opening one."""
+    return _db
+
+
 def set_db(db: DB | None) -> None:
     """Tests point the app at a temporary database."""
     global _db

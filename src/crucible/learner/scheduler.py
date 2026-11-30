@@ -165,7 +165,7 @@ def candidates(
     # verified it is still learnable, from the book's own passages plus practice (see director).
     has_scenario = {r["node_id"] for r in db.all("SELECT DISTINCT node_id FROM items WHERE book_id = ? AND role = 'prediction'", [book_id])}
     c_min, r_min = concept_minutes(db, book_id), review_minutes(db)
-    s0 = float(lm._DEFAULTS[2])  # stability after a first "Good"
+    s0 = lm.first_stability()
     out: list[Candidate] = []
     for nid in g.order:
         if nid in g.excluded:

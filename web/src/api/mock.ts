@@ -508,9 +508,9 @@ addItem({
 });
 
 // sealed + diagnostic items (never shown with solutions)
-const sealedItem = (id: number, nodeId: number | null, role: ItemView["role"], setup: string, question: string, exact: number, prob = true): void =>
+const sealedItem = (id: number, nodeId: number | null, role: ItemView["role"], setup: string, question: string, exact: number, prob = true, calculator?: ItemView["calculator"]): void =>
   addItem({
-    view: { item_id: id, node_id: nodeId, role, kind: "numeric", title: null, setup_md: setup, question_md: question, answer: { kind: prob ? "probability" : "number", unit: null, hint: null }, options_md: null },
+    view: { item_id: id, node_id: nodeId, role, kind: "numeric", title: null, setup_md: setup, question_md: question, answer: { kind: prob ? "probability" : "number", unit: null, hint: null }, options_md: null, calculator },
     exact: () => exact,
     solution_md: "",
     citations: [],
@@ -520,9 +520,11 @@ sealedItem(2001, 101, "sealed_test", "A bag holds 3 red and 2 blue marbles. You 
 sealedItem(2002, 102, "sealed_test", "You flip a fair coin three times and are told there was at least one head.", "What is the probability of exactly two heads?", 3 / 7);
 sealedItem(2003, 103, "sealed_test", "A machine fails on any given day with probability 0.05, independently.", "What is the expected number of days up to and including the first failure?", 20, false);
 sealedItem(2004, 101, "sealed_test", "Two fair dice are rolled.", "What is the probability that the product of the numbers is odd?", 0.25);
-sealedItem(2101, null, "sealed_test", "A fair die is rolled twice.", "What is the probability that the second roll is strictly larger than the first?", 15 / 36);
-sealedItem(2102, null, "sealed_test", "Events $A$ and $B$ are independent with $\\Pr(A)=0.4$ and $\\Pr(B)=0.5$.", "What is $\\Pr(A \\lor B)$?", 0.7);
-sealedItem(2201, null, "sealed_check", "A fair coin is flipped 4 times.", "What is the probability of at least one tail?", 15 / 16);
+// Test 2 carries the calculator's levels (e2e/calculator.cjs): 2101 allows arithmetic only,
+// 2102 the full calculator and has two givens in its text; the check's 2201 allows none.
+sealedItem(2101, null, "sealed_test", "A fair die is rolled twice.", "What is the probability that the second roll is strictly larger than the first?", 15 / 36, true, "arithmetic");
+sealedItem(2102, null, "sealed_test", "Events $A$ and $B$ are independent, with probabilities $a = 0.4$ and $b = 0.5$.", "What is $\\Pr(A \\lor B)$?", 0.7);
+sealedItem(2201, null, "sealed_check", "A fair coin is flipped 4 times.", "What is the probability of at least one tail?", 15 / 16, true, "none");
 sealedItem(2202, null, "sealed_check", "$\\Pr(A) = 0.3$ and $\\Pr(B \\mid A) = 0.5$.", "What is $\\Pr(A \\,\\&\\, B)$?", 0.15);
 
 const diagItems: number[] = [3001, 3002, 3003, 3004, 3005, 3006];

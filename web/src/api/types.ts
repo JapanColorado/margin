@@ -58,7 +58,14 @@ export interface ItemView {
   options_md: string[] | null; // choice items
   /** Free items: suggested speaking time (oral: 90) and whether the answer is meant to be spoken. */
   free: { seconds: number | null; spoken: boolean } | null;
+  /**
+   * What the calculator may do while this item is answered: "arithmetic" leaves out derivatives,
+   * integrals and equation solving. Missing (older bundles, fixtures) means "full".
+   */
+  calculator?: CalculatorLevel;
 }
+
+export type CalculatorLevel = "none" | "arithmetic" | "full";
 
 export interface SimSpec {
   js: string;
@@ -109,6 +116,23 @@ export interface Usage {
     cache_read_tokens: number;
   }[];
   by_job: { job_id: number; kind: string; cost_usd: number; calls: number }[];
+}
+
+/** The memory model's FSRS parameters: py-fsrs's defaults, or fitted to the learner's reviews. */
+export interface MemoryModel {
+  reviews: number; // reviews the optimiser would learn from now (a day or more after the previous one on the same concept)
+  min_reviews: number; // a fit is refused below this
+  nodes: number; // concepts those reviews are on
+  fitted: boolean; // fitted parameters are in use (else the defaults)
+  fitted_at: string | null;
+  fitted_reviews: number | null; // reviews the fit in use was made from
+  parameters: number[]; // the 21 FSRS-6 weights in use
+  optimizer_available: boolean; // PyTorch is installed
+  running: boolean; // a fit or reset is in progress
+}
+/** The response to a fit or a reset: the new status, and how many concepts were replayed. */
+export interface MemoryModelChange extends MemoryModel {
+  replayed: number;
 }
 
 // ---- books and builds ----
@@ -1214,6 +1238,9 @@ export interface Experiment {
 export interface Api {
   health(): Promise<Health>;
   usage(): Promise<Usage>;
+  memoryModel(): Promise<MemoryModel>;
+  fitMemoryModel(): Promise<MemoryModelChange>;
+  resetMemoryModel(): Promise<MemoryModelChange>;
 
   books(): Promise<Book[]>;
   uploadBook(file: File): Promise<{ book: Book; job_id: number | null }>;

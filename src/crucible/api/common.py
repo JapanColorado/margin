@@ -47,6 +47,18 @@ def option_order(item_id: int, n: int) -> list[int]:
     return order
 
 
+CALCULATOR_LEVELS = ("none", "arithmetic", "full")
+
+
+def calculator_level(p: dict) -> str:
+    """What the in-app calculator may do on this item: "none", "arithmetic" (no derivatives,
+    integrals or equation solving) or "full". Written by the author with each problem; anything
+    stored before the field existed, and material that has no such field (free-text prompts,
+    one-tap questions), allows the full calculator. Sealed items follow the same rule."""
+    level = p.get("calculator")
+    return level if level in CALCULATOR_LEVELS else "full"
+
+
 def item_view(row) -> dict:
     p = jload(row["payload"], {})
     kind = row["kind"]
@@ -64,6 +76,7 @@ def item_view(row) -> dict:
         "question_md": p.get("question_md") or "",
         "answer": answer_spec(p.get("answer")) if kind == "numeric" else None,
         "options_md": options,
+        "calculator": calculator_level(p),
         # Free-text items (recall prompts, oral explanations): graded by a model against a rubric.
         "free": {"seconds": p.get("seconds"), "spoken": row["role"] == "oral"} if kind == "free" else None,
     }

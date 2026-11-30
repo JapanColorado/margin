@@ -50,6 +50,12 @@ interface ItemView {                          // an item WITHOUT its answer
   options_md: string[] | null;                // choice items
   free: { seconds: number | null;             // free items: suggested speaking time (oral: 90)
           spoken: boolean } | null;           //             true for role "oral"
+  // What the in-app calculator may do while this item is answered. "arithmetic": numbers,
+  // functions and variables, but no derivatives, integrals or equation solving (the item tests
+  // one of those). "none": no calculator. The author writes it with each problem; items stored
+  // before the field existed, and material without it, are "full". Sealed items follow the
+  // same rule. The calculator runs entirely in the page and never sees an answer.
+  calculator: "none" | "arithmetic" | "full";
 }
 
 interface ScenarioView extends ItemView {     // a Predict-then-Run prediction item
@@ -79,6 +85,30 @@ interface ScenarioView extends ItemView {     // a Predict-then-Run prediction i
 |---|---|---|
 | GET | `/api/health` | `{ok, version, auth_mode: "subscription"\|"api_key", data_dir, checks: {name, ok, detail}[]}` |
 | GET | `/api/usage` | `{total_cost_usd, calls, by_role: {role, model, calls, cost_usd, input_tokens, output_tokens, cache_read_tokens}[], by_job: {job_id, kind, cost_usd, calls}[]}` — cost is list-price equivalent |
+| GET | `/api/memory-model` | `MemoryModel` (below): which FSRS parameters are in use and how much history there is to fit them from |
+| POST | `/api/memory-model/fit` | `MemoryModel & {replayed}`: fits FSRS to the learner's reviews (PyTorch, seconds to minutes, off the event loop), stores the parameters, replays every node's history through them. 409 below `min_reviews` (the detail says how many there are and how many are needed) or while a fit runs; 503 without PyTorch; 500 if the optimiser fails (nothing is changed) |
+| POST | `/api/memory-model/reset` | `MemoryModel & {replayed}`: back to py-fsrs's default parameters, history replayed through them. 409 while a fit runs |
+
+```ts
+interface MemoryModel {
+  reviews: number;                // reviews the optimiser would learn from now: a day or more after the previous
+                                  // review of the same node, first 64 per node (as py-fsrs counts them)
+  min_reviews: number;            // 512, the optimiser's mini-batch; below it py-fsrs returns the defaults unfitted
+  nodes: number;                  // nodes those reviews are on
+  fitted: boolean;                // fitted parameters are in use (else the defaults)
+  fitted_at: string | null;
+  fitted_reviews: number | null;  // `reviews` when the fit in use was made
+  parameters: number[];           // the 21 FSRS-6 weights in use
+  optimizer_available: boolean;   // PyTorch (and pandas, tqdm) installed on the server
+  running: boolean;               // a fit or reset is in progress
+}
+```
+
+The fit learns from exactly the events that move the memory model (`learner.model.replay_rating`):
+graded answers from practice, review, recall, presleep, micro, mission and oral on surfaces not
+seen before, each node being one card. Sealed tests, implicit credit to prerequisites and
+predictions are left out, as are nodes whose memory began with the diagnostic clearing them.
+`crucible fit` (`--reset`, `--status`) does the same from the command line.
 
 ## Books and builds
 
@@ -837,6 +867,12 @@ interface OfflineEvent {
   context?: string; spoken?: boolean;          // answer
 }
 ```
+
+A typed numeric answer (`util.parse_number`, ported as `lib/grading.ts::parseNumber`) may be a
+decimal, a fraction, a percentage or an expression: `+ - * / ^`, parentheses, the constants `pi`
+and `e`, and the functions `sqrt exp ln log log10 log2 sin cos tan asin acos atan abs
+factorial comb perm`. Angles are in radians; `log` is base 10 and `ln` natural, as in the
+calculator.
 
 Offline grading rules (the same as `grading.py`): a numeric answer is right if within 2 % of
 `exact`, or equal to `exact` rounded to 2, 3 or 4 significant figures; `integer` answers must be

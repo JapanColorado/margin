@@ -8,6 +8,7 @@ up locally from the text layer.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
@@ -114,19 +115,123 @@ def _strip_digits(s: str) -> str:
     return re.sub(r"\d+", "", s).strip().lower()
 
 
-def clean_local_page(doc: pymupdf.Document, page_no: int, running: set[str], body_size: float | None = None) -> str:
-    """Markdown-ish text from the PDF text layer: running heads and page numbers removed,
-    hard line breaks re-flowed into paragraphs, larger-font lines marked as headings."""
+# `running_lines` counts over the whole book, so it only finds what is on most pages: the book's
+# title. A chapter's or section's running head is on a handful of pages and a footer carries a
+# changing page number, so those are found by position instead (the method is Study Reader's
+# `speech_pages._furniture`): the outermost lines inside the top and bottom bands of a page are
+# furniture when the same line, numbers aside, sits at the same height on a page nearby, or
+# when its page number counts on from the neighbouring page's.
+EDGE_BAND = 0.12  # of the page height, where running heads and footers live
+EDGE_ROWS = 2  # outermost lines looked at, at each end
+PAGE_NUMBER = re.compile(r"^\W*(page\s*)?(\d+|[ivxlcdm]+)(\s*(of|/)\s*\d+)?\W*$", re.I)
+# A numbered label that opens a page ("Example 1.5", "Figure 2.12") looks like the one on the
+# next page, numbers aside, but it is content.
+LABEL = re.compile(r"^(example|figure|fig|table|exercise|problem|solution|theorem|lemma|definition|box|case|try it)\b", re.I)
+
+
+def _edge_key(text: str) -> str:
+    """A line with what changes from page to page (numbers, roman numerals, punctuation) evened out."""
+    text = unicodedata.normalize("NFKC", text).lower()
+    text = re.sub(r"\d+", "#", text)
+    text = re.sub(r"\b[ivxlcdm]+\b", "#", text)
+    return " ".join(re.sub(r"[^\w#]+", " ", text).split())
+
+
+def _end_numbers(text: str) -> set[int]:
+    """The whole numbers a line starts or ends with: where a footer prints the page number."""
+    tokens = text.split()
+    ends = tokens[:1] + tokens[-1:]
+    if len(tokens) > 1 and tokens[1][:1] in ".)":  # "12 . What is ...": a numbered exercise
+        ends = tokens[-1:]
+    return {int(t) for t in ends if re.fullmatch(r"\d{1,4}", t)}
+
+
+class Furniture:
+    """Running heads, footers and page numbers of a PDF, found page by page."""
+
+    def __init__(self, doc: pymupdf.Document):
+        self.doc = doc
+        self._rows: dict[int, list[tuple[float, str, str, set[tuple[int, int]]]]] = {}
+
+    def rows(self, index: int) -> list[tuple[float, str, str, set[tuple[int, int]]]]:
+        """(y centre, text, key, {(block, line)}) of the outermost rows of text at the top and
+        bottom of the page with this 0-based index. A row is everything printed at one height:
+        a footer's page number and its title are often separate pieces of text."""
+        if index not in self._rows:
+            page = self.doc[index]
+            h = page.rect.height
+            rows: list[list] = []  # [y, [(x, text, (block, line))]]
+            for b, block in enumerate(page.get_text("dict").get("blocks", [])):
+                if block.get("type") != 0:
+                    continue
+                for ln, line in enumerate(block.get("lines", [])):
+                    text = "".join(s.get("text", "") for s in line.get("spans", [])).strip()
+                    x0, y0, _x1, y1 = line.get("bbox", (0, 0, 0, 0))
+                    y = (y0 + y1) / 2
+                    if not text or EDGE_BAND * h < y < (1 - EDGE_BAND) * h:
+                        continue
+                    row = next((r for r in rows if abs(r[0] - y) <= 2), None)
+                    if row is None:
+                        rows.append([y, [(x0, text, (b, ln))]])
+                    else:
+                        row[1].append((x0, text, (b, ln)))
+            rows.sort(key=lambda r: r[0])
+            edge = [r for r in rows if r[0] <= EDGE_BAND * h][:EDGE_ROWS] + [r for r in rows if r[0] >= (1 - EDGE_BAND) * h][-EDGE_ROWS:]
+            out = []
+            for y, parts in edge:
+                text = " ".join(t for _x, t, _at in sorted(parts, key=lambda part: part[0]))
+                out.append((y, text, _edge_key(text), {at for _x, _t, at in parts}))
+            self._rows[index] = out
+        return self._rows[index]
+
+    def lines(self, page_no: int) -> set[tuple[int, int]]:
+        """The (block, line) positions, in the page's "dict" text, of its running heads, footers
+        and page numbers. `page_no` is 1-based."""
+        index = page_no - 1
+        h = self.doc[index].rect.height
+        out: set[tuple[int, int]] = set()
+        for y, text, key, at in self.rows(index):
+            if not key or len(key) > 80 or LABEL.match(text):
+                continue
+            bare = bool(PAGE_NUMBER.match(text))
+            numbers = _end_numbers(re.sub(r"\W+", " ", text) if bare else text)
+            for step in (-2, -1, 1, 2):
+                q = index + step
+                if not 0 <= q < self.doc.page_count:
+                    continue
+                for oy, otext, okey, _ in self.rows(q):
+                    if abs(oy - y) >= 0.03 * h:
+                        continue
+                    onumbers = _end_numbers(re.sub(r"\W+", " ", otext) if PAGE_NUMBER.match(otext) else otext)
+                    counts_on = any(n + step in onumbers for n in numbers)
+                    if bare:
+                        # A number alone is a page number when the page nearby carries the next
+                        # one at the same height (an exercise number opening a page does not),
+                        # or, written in roman numerals or as "page 3 of 9", another such line.
+                        if counts_on or (not numbers and PAGE_NUMBER.match(otext)):
+                            out |= at
+                    elif okey == key or (abs(step) == 1 and counts_on):
+                        # The same line again, or (on the facing page, where the title differs)
+                        # one whose page number counts on from this one's.
+                        out |= at
+        return out
+
+
+def clean_local_page(doc: pymupdf.Document, page_no: int, running: set[str], body_size: float | None = None, furniture: Furniture | None = None) -> str:
+    """Markdown-ish text from the PDF text layer: running heads, footers and page numbers
+    removed, hard line breaks re-flowed into paragraphs, larger-font lines marked as headings.
+    Pass one `Furniture` for a whole book so that each page's edges are read once."""
     page = doc[page_no - 1]
     blocks_out: list[str] = []
     data = page.get_text("dict")
-    for block in data.get("blocks", []):
+    edge = (furniture or Furniture(doc)).lines(page_no)
+    for b, block in enumerate(data.get("blocks", [])):
         if block.get("type") != 0:
             continue
         lines: list[tuple[str, float]] = []
-        for line in block.get("lines", []):
+        for ln, line in enumerate(block.get("lines", [])):
             text = "".join(s.get("text", "") for s in line.get("spans", [])).strip()
-            if not text:
+            if not text or (b, ln) in edge:
                 continue
             size = max((s.get("size", 0) for s in line.get("spans", [])), default=0.0)
             lines.append((text, size))

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pymupdf
 
@@ -112,6 +113,47 @@ def test_epub_structure_and_maths(env, epub_path):
     book_id, needs_model = add_book(epub_path)
     assert not needs_model and db.val("SELECT format FROM books WHERE id = ?", [book_id]) == "epub"
     assert db.val("SELECT COUNT(*) FROM pages WHERE book_id = ? AND markdown IS NOT NULL", [book_id]) == 2
+
+
+def test_local_cleanup_drops_headers_and_footers_that_change(tmp_path):
+    """A footer with the page number and the chapter or section title is on too few pages to be
+    found by counting over the book: it is found by its place on the page."""
+    import pymupdf
+
+    from crucible.ingest import transcribe as tr
+
+    WORDS = ["Scarcity", "Budgets", "Tradeoffs", "Margins", "Sunk costs", "Frontiers", "Efficiency", "Growth", "Advantage", "Critics", "Models", "Values"]
+    doc = pymupdf.open()
+    sections = ["2.1 How Individuals Choose", "2.1 How Individuals Choose", "2.2 The Frontier", "2.2 The Frontier", "2.3 Objections", "2.3 Objections"]
+    for i in range(12):
+        page = doc.new_page()
+        no = 30 + i
+        if no % 2 == 0:  # left-hand page: number, then the chapter
+            page.insert_text((72, 800), str(no), fontsize=8)
+            page.insert_text((110, 800), "2 • Choice in a World of Scarcity", fontsize=8)
+        else:  # right-hand page: the section, then the number
+            page.insert_text((300, 800), f"{sections[i // 2]}", fontsize=8)
+            page.insert_text((520, 800), str(no), fontsize=8)
+        page.insert_text((72, 40), "Access for free at example.org", fontsize=8)
+        top = {3: "Example 2.5", 4: "Example 2.6", 6: "7 .", 8: "21 ."}.get(i)
+        if top:
+            page.insert_text((72, 90), top, fontsize=10)
+        page.insert_textbox(pymupdf.Rect(72, 110, 520, 400), f"{WORDS[i]} is what this page is about: scarcity forces a choice.", fontsize=10)
+        if i in (9, 10):  # an exercise list that runs to the foot of two pages
+            page.insert_text((72, 770), f"{4 + i} . Explain why {'the frontier bows outward' if i == 9 else 'a sunk cost is ignored'}.", fontsize=10)
+    f = tr.Furniture(doc)
+    running = tr.running_lines(doc)
+    pages = [tr.clean_local_page(doc, p, running, 10.0, f) for p in range(1, 13)]
+    text = "\n".join(pages)
+    assert "Choice in a World of Scarcity" not in text and "The Frontier" not in text and "Objections" not in text
+    assert "How Individuals Choose" not in text and "Access for free" not in text
+    assert not re.search(r"\b(3\d|4[01])\b", text), text  # no page number survives
+    for p in range(12):
+        assert f"{WORDS[p]} is what this page is about" in pages[p]
+    # What opens or closes a page but is content stays.
+    assert "Example 2.5" in pages[3] and "Example 2.6" in pages[4]
+    assert "7 ." in pages[6] and "21 ." in pages[8]
+    assert "13 . Explain why" in pages[9] and "14 . Explain why" in pages[10]
 
 
 async def test_chapter_build_verifies_repairs_and_seals(env, pdf_path):

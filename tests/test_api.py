@@ -280,3 +280,45 @@ def test_upload_delete_and_job_endpoints(env, pdf_path, epub_path):
         assert client.get("/api/jobs").json()[0]["id"] == job_id
         assert client.delete(f"/api/books/{bid}").json() == {"ok": True}
         assert client.get("/api/books").json() == []
+
+
+def test_memory_model_fit_and_reset(env, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from crucible.api.app import create_app
+    from crucible.learner import fit as fit_mod
+    from crucible.learner import model as lm
+    from crucible.util import now_iso
+
+    _, db, _ = env
+    bid = db.insert("books", title="T", format="pdf", source_path="/x", sha256="x", n_pages=1, created_at=now_iso())
+    ch = db.insert("chapters", book_id=bid, number=1, ord=0, title="One", page_start=1, page_end=1)
+    nid = db.insert("nodes", book_id=bid, chapter_id=ch, key="a", name="A", description="x")
+    t0 = datetime(2026, 3, 2, 9, tzinfo=timezone.utc)
+    for gap in (0, 2, 5, 12):
+        ts = (t0 + timedelta(days=gap)).isoformat(timespec="seconds")
+        db.insert("learner_events", node_id=nid, book_id=bid, ts=ts, source="review", correct=1.0, rating=3, kind="numeric", p_before=0.1)
+    lm.rebuild_node(db, nid)
+    stability = lm.get_state(db, nid).stability
+
+    with TestClient(create_app()) as client:
+        st = client.get("/api/memory-model").json()
+        assert st["reviews"] == 3 and st["min_reviews"] == 512 and st["fitted"] is False and st["fitted_at"] is None and st["running"] is False
+        assert len(st["parameters"]) == 21 and isinstance(st["optimizer_available"], bool)
+        r = client.post("/api/memory-model/fit")
+        assert r.status_code == 409 and "3 reviews so far, and a fit needs 512" in r.json()["detail"]
+
+        monkeypatch.setattr(fit_mod, "MIN_REVIEWS", 3)
+        w = list(lm.DEFAULT_PARAMETERS)
+        w[20] = 0.4
+        monkeypatch.setattr(fit_mod, "_optimise", lambda logs: w)
+        out = client.post("/api/memory-model/fit").json()
+        assert out["fitted"] and out["fitted_reviews"] == 3 and out["replayed"] == 1 and out["parameters"][20] == 0.4 and out["fitted_at"]
+        assert client.get("/api/memory-model").json()["fitted"] is True
+        memory = next(c for c in client.get("/api/health").json()["checks"] if c["name"] == "memory model")
+        assert "fitted" in memory["detail"] and "3 of your reviews" in memory["detail"]
+
+        back = client.post("/api/memory-model/reset").json()
+        assert back["fitted"] is False and back["parameters"] == list(lm.DEFAULT_PARAMETERS)
+        assert "default parameters" in next(c for c in client.get("/api/health").json()["checks"] if c["name"] == "memory model")["detail"]
+    assert lm.get_state(db, nid).stability == stability

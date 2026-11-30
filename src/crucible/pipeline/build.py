@@ -91,9 +91,10 @@ class Builder:
         with pdf_mod.open_pdf(book["source_path"]) as doc:
             running = tr.running_lines(doc)
             body = tr.body_font_size(doc, pages)
+            furniture = tr.Furniture(doc)
             for p in local_pages:
-                self._save_page(book["id"], p, tr.clean_local_page(doc, p, running, body), "local")
-            fallback = {p: tr.clean_local_page(doc, p, running, body) for p in model_pages}
+                self._save_page(book["id"], p, tr.clean_local_page(doc, p, running, body, furniture), "local")
+            fallback = {p: tr.clean_local_page(doc, p, running, body, furniture) for p in model_pages}
 
         # Batches of consecutive pages.
         batches: list[list[int]] = []

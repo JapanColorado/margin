@@ -21,6 +21,9 @@ sympy = ">=1.14.0"
 typer = ">=0.29.2"
 uvicorn-standard = ">=0.54.0"
 hatchling = "*"            # build backend for the editable install below
+# fitting the memory model (`crucible fit`): fsrs's optimiser needs these and torch (below)
+pandas = ">=2.2"
+tqdm = ">=4.66"
 # tests
 httpx = ">=0.28.1"
 pytest = ">=9.2.0"
@@ -30,6 +33,8 @@ pytest-asyncio = ">=1.5.0"
 fsrs = ">=6.3.3"
 pymupdf = ">=2.1"           # PyPI only: with the conda build listed too, both get installed over each other
 pywebpush = ">=2.5.0"
+# fsrs's optimiser (`crucible fit`); the CPU-only build keeps the download small
+torch = { version = ">=2.6", index = "https://download.pytorch.org/whl/cpu" }
 crucible = { path = ".", editable = true }
 
 [tasks]

@@ -116,6 +116,18 @@ _BIN = {
 }
 
 
+# The functions and constants an answer may use. `web/src/lib/grading.ts` (parseNumber) has the
+# same list and the same rules: angles in radians, `log` base 10 and `ln` natural, as on a
+# calculator's keys and as the in-app calculator reads them.
+_FUNCTIONS = {
+    "sqrt": math.sqrt, "exp": math.exp, "ln": math.log, "log": math.log10, "log10": math.log10, "log2": math.log2,
+    "sin": math.sin, "cos": math.cos, "tan": math.tan, "asin": math.asin, "acos": math.acos, "atan": math.atan,
+    "abs": abs,
+}  # fmt: skip
+_COUNTING = {"factorial": (1, math.factorial), "comb": (2, math.comb), "perm": (2, math.perm)}
+_CONSTANTS = {"pi": math.pi, "e": math.e}
+
+
 class NumberParseError(ValueError):
     pass
 
@@ -137,20 +149,33 @@ def _ev(node: ast.AST) -> Fraction | float:
         if isinstance(node.op, ast.Div) and b == 0:
             raise NumberParseError("division by zero")
         return _BIN[type(node.op)](a, b)
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "sqrt" and len(node.args) == 1:
-        return math.sqrt(float(_ev(node.args[0])))
+    if isinstance(node, ast.Name) and node.id in _CONSTANTS:
+        return _CONSTANTS[node.id]
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.keywords:
+        name, args = node.func.id, [_ev(a) for a in node.args]
+        if name in _FUNCTIONS and len(args) == 1:
+            try:
+                return _FUNCTIONS[name](float(args[0]))
+            except (ValueError, OverflowError):
+                raise NumberParseError(f"{name}({float(args[0]):g}) is not a real number") from None
+        if name in _COUNTING and len(args) == _COUNTING[name][0]:
+            if any(a != int(a) or not 0 <= a <= 170 for a in args):
+                raise NumberParseError(f"{name} needs whole numbers from 0 to 170")
+            return Fraction(_COUNTING[name][1](*(int(a) for a in args)))
     raise NumberParseError("unsupported expression")
 
 
 def parse_number(text: str) -> float:
     """Parse what a learner types as a numeric answer: 0.3, .3, 3/10, 30%, 1 - (5/6)^4,
-    $1,250, 2*sqrt(3). Raises NumberParseError with a readable message otherwise."""
+    $1,250, 2*sqrt(3), exp(-0.5), ln(2), comb(5, 2)/2^5, pi/4. Raises NumberParseError with a
+    readable message otherwise."""
     s = (text or "").strip()
     if not s:
         raise NumberParseError("Enter a number, e.g. 0.3, 3/10 or 30%.")
     s = s.replace("−", "-").replace("–", "-").replace("×", "*").replace("÷", "/").replace("^", "**")
     s = s.replace("$", "").replace("£", "").replace("€", "")
-    s = re.sub(r"(?<=\d),(?=\d{3}\b)", "", s)  # thousands separators
+    if "comb" not in s and "perm" not in s:  # there a comma separates arguments
+        s = re.sub(r"(?<=\d),(?=\d{3}\b)", "", s)  # thousands separators
     percent = s.endswith("%")
     if percent:
         s = s[:-1].strip()
