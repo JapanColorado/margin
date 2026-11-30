@@ -1,4 +1,4 @@
-// Starter textbooks: open textbooks whose knowledge map and study material come ready-made, so
+// Starter textbooks: open textbooks whose concept map and checked questions come ready-made, so
 // they can be studied at once. One card per book, always with its licence and the credit line
 // the licence asks for. Used by the guide (/welcome) and the Library.
 import { useState } from "react";
@@ -28,17 +28,15 @@ export function chapterList(chs: StarterBuilt["ready_chapters"]): string {
   return `${nums.length === 1 ? "chapter" : "chapters"} ${words}`;
 }
 
-/** What comes prebuilt, in plain words. */
+/** What comes prebuilt, in plain words: what can be studied now, and how much is mapped. */
 export function builtLine(b: StarterBuilt): string {
-  const parts = [
-    b.n_chapters_mapped === b.n_chapters ? `${plural(b.n_chapters, "chapter")} mapped` : `${b.n_chapters_mapped} of ${b.n_chapters} chapters mapped`,
-    plural(b.n_concepts, "concept"),
-    plural(b.n_items, "verified question"),
-    b.ready_chapters.length ? `${chapterList(b.ready_chapters)} ready to study` : "no chapter ready to study yet",
-  ];
-  if (b.has_diagnostic) parts.push("a placement diagnostic");
-  return parts.join(" · ");
+  const n = b.ready_chapters.length;
+  const ready = n ? `${capitalise(chapterList(b.ready_chapters))} ${n === 1 ? "is" : "are"} ready to study` : "No chapter is ready to study yet";
+  const mapped = b.n_chapters_mapped === b.n_chapters ? `${plural(b.n_concepts, "concept")} mapped` : `${plural(b.n_concepts, "concept")} mapped in ${b.n_chapters_mapped} of ${b.n_chapters} chapters`;
+  return `${ready}; ${mapped}.${b.has_diagnostic ? " Includes a placement quiz." : ""}`;
 }
+
+const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function StarterShelf({
   starters,
@@ -93,14 +91,14 @@ function StarterCard({ starter: s, onImported, chosenBookId, onChoose }: { start
         <div>
           <h3 id={headId}>{s.title}</h3>
           <div className="muted small">
-            {s.author} · {s.subject} · {s.n_pages} pages
+            {s.author} · {s.subject} · {s.n_pages} pages · {plural(s.built.n_items, "checked question")}
           </div>
         </div>
         {chosen ? <Badge tone="accent">Chosen</Badge> : bookId !== null ? <Badge tone="ok">In your library</Badge> : null}
       </div>
       <p className="starter-blurb">{s.blurb}</p>
       <p className="starter-built small">
-        <span className="starter-label">Ready-made</span> {builtLine(s.built)}
+        {builtLine(s.built)}
       </p>
       <div className="starter-licence small" data-testid="starter-licence">
         <span className="starter-label">Licence</span>{" "}
@@ -156,7 +154,7 @@ function StarterCard({ starter: s, onImported, chosenBookId, onChoose }: { start
               </button>
             ) : (
               <Link className="btn btn-primary" to={`/books/${bookId}/today`}>
-                Open Today
+                Study today
               </Link>
             )}
             {missing && (

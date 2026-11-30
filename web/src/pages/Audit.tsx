@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, AuditCategory, AuditItem, AuditStats, AuditVerdict, SimSpec } from "../api";
 import { Badge, ChoiceList, Citations, ErrorNote, ItemPrompt, Meter, Spinner, Stat } from "../components/controls";
+import { Hint, MoreDetails, ScreenIntro, Term } from "../components/help";
 import { Markdown } from "../components/Markdown";
 import { CurveView } from "../components/CurveView";
 import { SceneView } from "../components/SceneView";
@@ -9,6 +10,7 @@ import { errText, fmtNum, fmtPct } from "../lib/format";
 import { useAsync, useKey } from "../lib/hooks";
 import { defaultsOf, fillParams, fmtParam } from "../lib/params";
 import { pickSweepParam, simKindOfCode } from "../lib/sim";
+import "../styles/progress.css";
 
 const CATEGORIES: { value: AuditCategory; label: string }[] = [
   { value: "wrong_answer", label: "Wrong answer" },
@@ -35,10 +37,7 @@ export function AuditPage() {
     <div className="page-narrow" style={{ margin: "0 auto", maxWidth: 860 }}>
       <div className="page-head">
         <div>
-          <h1>Item audit</h1>
-          <p className="muted">
-            Check a fixed random sample of generated items by hand. The target is an error rate under 2%. Sealed items are excluded so the tests stay unseen.
-          </p>
+          <h1>Question check</h1>
         </div>
         {books.data && books.data.length > 1 && (
           <select className="input" value={bookId ?? ""} onChange={(e) => setBookId(e.target.value ? Number(e.target.value) : undefined)} aria-label="Book">
@@ -51,6 +50,16 @@ export function AuditPage() {
           </select>
         )}
       </div>
+      <ScreenIntro id="audit" title="Checking the questions themselves" help="question_check">
+        <p>
+          This is an optional maintenance tool. You solve a random sample of Crucible's practice questions by hand and say whether its stored answer is right. It
+          measures how often the material itself is wrong; the aim is fewer than 2 in 100.
+        </p>
+        <p>
+          Solve the question, compare with the stored answer, then press <kbd>c</kbd> if it is right, <kbd>w</kbd> if it is wrong or <kbd>u</kbd> if you cannot tell.
+          Questions from unseen tests are left out, so those stay unseen.
+        </p>
+      </ScreenIntro>
 
       {stats && <StatsHeader stats={stats} />}
 
@@ -60,7 +69,7 @@ export function AuditPage() {
         <ErrorNote error={next.error} onRetry={next.reload} />
       ) : !item ? (
         <div className="empty">
-          {stats && stats.audited > 0 ? "The audit sample is complete. Nothing left to check." : "No generated items to audit yet. Build a chapter first."}
+          {stats && stats.audited > 0 ? "The sample is complete. Nothing left to check." : "No questions to check yet. Prepare a chapter first."}
         </div>
       ) : (
         <AuditCard
@@ -78,31 +87,52 @@ export function AuditPage() {
   );
 }
 
+/** The error rate in one plain sentence. */
+function errorWords(stats: AuditStats): string {
+  if (stats.audited === 0) return "Nothing checked yet.";
+  const judged = stats.correct + stats.wrong;
+  if (stats.wrong === 0) return `No wrong answers found in the ${stats.audited === 1 ? "question" : `${stats.audited} questions`} checked so far.`;
+  return `${stats.wrong} of the ${judged} questions you could judge ${stats.wrong === 1 ? "was" : "were"} wrong${stats.error_rate !== null ? ` (${fmtPct(stats.error_rate, 1)})` : ""}.`;
+}
+
 function StatsHeader({ stats }: { stats: AuditStats }) {
   const cats = Object.entries(stats.by_category).filter(([, n]) => n > 0);
   return (
-    <div className="section">
-      <div className="stats">
-        <Stat label={`audited of ${stats.target}`} value={stats.audited} sub={<Meter value={stats.audited} max={stats.target} />} />
-        <Stat
-          label="error rate"
-          value={stats.error_rate === null ? "–" : fmtPct(stats.error_rate, 1)}
-          sub={stats.ci_low !== null && stats.ci_high !== null ? `95% CI ${fmtPct(stats.ci_low, 1)} – ${fmtPct(stats.ci_high, 1)}` : "no data yet"}
-        />
-        <Stat label="correct" value={stats.correct} />
-        <Stat label="wrong" value={stats.wrong} />
-        <Stat label="unclear" value={stats.unclear} />
+    <div className="section audit-summary">
+      <div className="audit-progress">
+        <span>
+          <b>{stats.audited}</b> of {stats.target} checked
+        </span>
+        <Meter value={stats.audited} max={stats.target} />
       </div>
-      {cats.length > 0 && (
-        <div className="row small muted">
-          Problems found:
-          {cats.map(([k, n]) => (
-            <Badge key={k} tone="bad">
-              {CATEGORIES.find((c) => c.value === k)?.label ?? k} · {n}
-            </Badge>
-          ))}
+      <p className="audit-sentence">{errorWords(stats)}</p>
+      <MoreDetails label="The numbers">
+        <div className="stats">
+          <Stat label={`checked of ${stats.target}`} value={stats.audited} />
+          <Stat
+            label="error rate"
+            value={stats.error_rate === null ? "–" : fmtPct(stats.error_rate, 1)}
+            sub={stats.ci_low !== null && stats.ci_high !== null ? `95% interval ${fmtPct(stats.ci_low, 1)} – ${fmtPct(stats.ci_high, 1)}` : "no data yet"}
+          />
+          <Stat label="right" value={stats.correct} />
+          <Stat label="wrong" value={stats.wrong} />
+          <Stat label="unclear" value={stats.unclear} />
         </div>
-      )}
+        {cats.length > 0 && (
+          <div className="row small muted">
+            Problems found:
+            {cats.map(([k, n]) => (
+              <Badge key={k} tone="bad">
+                {CATEGORIES.find((c) => c.value === k)?.label ?? k} · {n}
+              </Badge>
+            ))}
+          </div>
+        )}
+        <p className="muted small">
+          The error rate counts wrong answers among the questions judged right or wrong; unclear ones are left out. The 95% interval is the range the true rate most
+          likely lies in, given how few have been checked.
+        </p>
+      </MoreDetails>
     </div>
   );
 }
@@ -152,18 +182,14 @@ function AuditCard({ item, bookId, onSubmitted }: { item: AuditItem; bookId: num
   return (
     <div className="card" data-audit-item={item.item_id}>
       <div className="row row-between" style={{ marginBottom: 10 }}>
-        <div className="row">
-          <Badge tone="accent">{item.role}</Badge>
-          <Badge>{item.kind}</Badge>
-          <span className="muted small">
-            {item.chapter_title}
-            {item.concept ? ` · ${item.concept}` : ""}
-          </span>
-        </div>
-        <span className="muted small mono">item {item.item_id}</span>
+        <span className="muted small">
+          {item.chapter_title}
+          {item.concept ? ` · ${item.concept}` : ""}
+        </span>
+        {failing > 0 && <Badge tone="bad">{failing === 1 ? "1 check failed" : `${failing} checks failed`}</Badge>}
       </div>
 
-      <ItemPrompt item={prompt} />
+      <ItemPrompt item={prompt} calculator={false} />
 
       <div className="block">
         <div className="block-label">Stored answer</div>
@@ -177,35 +203,8 @@ function AuditCard({ item, bookId, onSubmitted }: { item: AuditItem; bookId: num
               {item.answer?.unit ? ` ${item.answer.unit}` : ""}
               {item.answer?.kind === "probability" && item.exact !== null ? <span className="muted"> ({fmtPct(item.exact, 2)})</span> : null}
             </dd>
-            {item.params.length > 0 && (
-              <>
-                <dt>Parameters</dt>
-                <dd>
-                  {item.params.map((p) => (
-                    <span key={p.name} className="nowrap" style={{ marginRight: 14 }}>
-                      {p.label} = <span className="mono">{fmtParam(p.default)}</span> <span className="muted">[{fmtParam(p.min)}–{fmtParam(p.max)}]</span>
-                    </span>
-                  ))}
-                </dd>
-              </>
-            )}
           </dl>
         )}
-      </div>
-
-      <div className="block">
-        <div className="block-label">
-          Verification {failing > 0 ? <Badge tone="bad">{failing} failing</Badge> : <Badge tone="ok">all checks passed</Badge>}
-        </div>
-        <ul className="checks">
-          {item.verification.checks.map((c, i) => (
-            <li key={i}>
-              <span className={c.ok ? "check-ok" : "check-bad"}>{c.ok ? "✓" : "✗"}</span>
-              <span>{c.name}</span>
-              <span className="muted">{c.detail}</span>
-            </li>
-          ))}
-        </ul>
       </div>
 
       {item.sim_js && spec && (
@@ -236,18 +235,6 @@ function AuditCard({ item, bookId, onSubmitted }: { item: AuditItem; bookId: num
             ) : (
               <SimView sim={spec} params={defaults} runKey={`audit-${runSim}`} prediction={null} exact={item.exact} totalTrials={100_000} />
             ))}
-          <details style={{ marginTop: 8 }}>
-            <summary>{isScene ? "Scene code (JavaScript, returns a drawing)" : isModel ? "Model code (JavaScript, deterministic)" : "Simulation code (JavaScript, one trial)"}</summary>
-            <pre>{item.sim_js}</pre>
-          </details>
-        </div>
-      )}
-      {item.exact_py && (
-        <div className="block">
-          <details>
-            <summary>Exact-answer code (Python)</summary>
-            <pre>{item.exact_py}</pre>
-          </details>
         </div>
       )}
 
@@ -272,6 +259,54 @@ function AuditCard({ item, bookId, onSubmitted }: { item: AuditItem; bookId: num
         </div>
       )}
       <Citations citations={item.citations} bookId={citeBook} />
+
+      <MoreDetails label="How this was checked" testid="audit-internals">
+        <p className="muted small">
+          Before use, every question was <Term k="checked" />. {failing > 0 ? `${failing} of the checks below failed.` : "All the checks below passed."}
+        </p>
+        <ul className="checks">
+          {item.verification.checks.map((c, i) => (
+            <li key={i}>
+              <span className={c.ok ? "check-ok" : "check-bad"}>{c.ok ? "✓" : "✗"}</span>
+              <span>{c.name}</span>
+              <span className="muted">{c.detail}</span>
+            </li>
+          ))}
+        </ul>
+        <dl className="kv">
+          <dt>Question</dt>
+          <dd className="mono">
+            {item.item_id} · {item.role} · {item.kind}
+          </dd>
+          {item.params.length > 0 && (
+            <>
+              <dt>
+                Parameters
+                <Hint text="The numbers in the question, with the range they may be varied over. The question above uses the first value." />
+              </dt>
+              <dd>
+                {item.params.map((p) => (
+                  <span key={p.name} className="nowrap" style={{ marginRight: 14 }}>
+                    {p.label} = <span className="mono">{fmtParam(p.default)}</span> <span className="muted">[{fmtParam(p.min)}–{fmtParam(p.max)}]</span>
+                  </span>
+                ))}
+              </dd>
+            </>
+          )}
+        </dl>
+        {item.sim_js && (
+          <details style={{ marginTop: 8 }}>
+            <summary>{isScene ? "Scene code (JavaScript, returns a drawing)" : isModel ? "Model code (JavaScript, deterministic)" : "Simulation code (JavaScript, one trial)"}</summary>
+            <pre>{item.sim_js}</pre>
+          </details>
+        )}
+        {item.exact_py && (
+          <details style={{ marginTop: 8 }}>
+            <summary>Exact-answer code (Python)</summary>
+            <pre>{item.exact_py}</pre>
+          </details>
+        )}
+      </MoreDetails>
 
       <div className="commit">
         <div className="block-label">Your verdict</div>
@@ -306,7 +341,7 @@ function AuditCard({ item, bookId, onSubmitted }: { item: AuditItem; bookId: num
             </label>
             <div className="actions">
               <button className="btn btn-primary" disabled={busy} onClick={() => void submit()}>
-                {verdict === "wrong" ? "Record as wrong and retire the item" : "Record as unclear"}
+                {verdict === "wrong" ? "Record as wrong and retire the question" : "Record as unclear"}
               </button>
             </div>
           </div>

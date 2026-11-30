@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { setApiOverride } from "../api";
 import { ErrorNote, Spinner, Stat } from "../components/controls";
+import { MoreDetails, Term } from "../components/help";
 import { errText, fmtPct, plural } from "../lib/format";
 import { OfflineMode } from "../lib/mode";
 import { forgetSettings } from "../lib/settings";
@@ -74,7 +75,10 @@ export function OfflineSessionPage() {
   return (
     <OfflineMode.Provider value={true}>
       <div className="offline-banner" data-testid="offline-banner">
-        <b>Offline session.</b> Numbers and choices are checked on this device; written answers get their real grade when you sync.{state.provisional ? " This session was composed ahead of time, as if the one before it went well." : ""}
+        <b>
+          <Term k="offline">Offline session.</Term>
+        </b>{" "}
+        Numbers and choices are checked on this device; written answers get their real grade when you sync.{state.provisional ? " This session was composed ahead of time, as if the one before it went well." : ""}
       </div>
       <SessionView dailyId={OFFLINE_DAILY_ID} summary={() => <OfflineSummary state={state} />} />
     </OfflineMode.Provider>
@@ -105,12 +109,14 @@ function OfflineSummary({ state }: { state: OfflineSessionState }) {
       </div>
       <div className="stats">
         <Stat label={concepts === 1 ? "new concept" : "new concepts"} value={concepts} />
-        <Stat label="steps logged" value={state.events.length} />
         <Stat label="written answers" value={free.length} />
       </div>
-      <p className="muted small">
-        The session is kept on this device, with the time of every answer. When the server can be reached again, the Today page offers to sync it: the answers are replayed there with their original times, and the written ones are graded.
-      </p>
+      <p className="muted small">When the server can be reached again, the Today page offers to sync this session. Written answers are marked then.</p>
+      <MoreDetails label="What is stored">
+        <p className="muted small" style={{ margin: 0 }}>
+          {plural(state.events.length, "step")} logged on this device, each with its time. A sync replays them on the server with their original times.
+        </p>
+      </MoreDetails>
       <div className="actions">
         <Link className="btn btn-primary btn-large" to={`/books/${state.book_id}/today`}>
           Back to Today

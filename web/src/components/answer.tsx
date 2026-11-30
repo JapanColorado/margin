@@ -1,6 +1,6 @@
 // Answering one item and reading what came back: used by the daily session's recall, practice
 // and oral blocks and by the pre-sleep queue. Also the pieces shared by everything a model
-// grades (rubric marks, the spot-check) and the quiet note on what an answer did to the
+// grades (rubric marks, the second look) and the quiet note on what an answer did to the
 // learner model.
 import { ReactNode, useRef, useState } from "react";
 import { AnswerContext, AnswerResult, api, Confidence, FreeGrade, ItemView, LearnerDelta, LearnerView, RubricMark } from "../api";
@@ -8,6 +8,7 @@ import { errText, fmtDue, fmtNum, fmtPct } from "../lib/format";
 import { useKey } from "../lib/hooks";
 import { useOfflineMode } from "../lib/mode";
 import { AnswerInput, Badge, ChoiceList, Citations, ConfidenceTap, ItemPrompt, PercentInput } from "./controls";
+import { Hint, MoreDetails, Term } from "./help";
 import { Markdown } from "./Markdown";
 import { TranscriptSource, typedSource } from "./transcript";
 import "../styles/learn.css";
@@ -24,20 +25,49 @@ export function LearnerNote({ delta, name, anonymous }: { delta: LearnerDelta | 
   if (!delta) return null;
   const moved = Math.round(delta.p_mastery * 100) - Math.round(delta.p_before * 100);
   const shownName = anonymous ? null : (name ?? delta.node_name ?? null);
+  // The consequence first (when it comes back); the belief behind it behind the "?".
   return (
     <div className="learner-note" data-testid="learner-note">
       {shownName && <span className="learner-name">{shownName}</span>}
-      <span className="learner-bar" aria-hidden="true">
-        <i style={{ width: `${Math.round(delta.p_mastery * 100)}%` }} />
-        <b style={{ left: `${Math.round(delta.p_before * 100)}%` }} />
-      </span>
-      <span>
-        mastery {fmtPct(delta.p_before)} → {fmtPct(delta.p_mastery)}
-        {moved === 0 ? " (no change)" : ""}
-      </span>
-      {delta.newly_mastered ? <Badge tone="ok">mastered</Badge> : delta.mastered ? <span>· mastered</span> : null}
-      {delta.due_at && <span>· next review {fmtDue(delta.due_at)}</span>}
+      <span>{delta.due_at ? nextReview(delta.due_at) : "Counted"}</span>
+      {delta.newly_mastered ? (
+        <Badge tone="ok">
+          {/* a span: the badge is a flex box, which would drop the space */}
+          <span>
+            newly <Term k="mastered" />
+          </span>
+        </Badge>
+      ) : delta.mastered ? (
+        <span>
+          · <Term k="mastered" />
+        </span>
+      ) : null}
+      <Hint
+        label="What changed?"
+        text={
+          <>
+            <MasteryBar now={delta.p_mastery} before={delta.p_before} />
+            How sure Crucible is that you know this concept: mastery {fmtPct(delta.p_before)} → {fmtPct(delta.p_mastery)}
+            {moved === 0 ? " (no change)" : ""}.
+          </>
+        }
+      />
     </div>
+  );
+}
+
+/** "Next review in 3 days". */
+const nextReview = (dueAt: string) => {
+  const when = fmtDue(dueAt);
+  return when === "now" ? "Due for review now" : `Next review ${when}`;
+};
+
+function MasteryBar({ now, before }: { now: number; before?: number }) {
+  return (
+    <span className="learner-bar" aria-hidden="true">
+      <i style={{ width: `${Math.round(now * 100)}%` }} />
+      {before !== undefined && <b style={{ left: `${Math.round(before * 100)}%` }} />}
+    </span>
   );
 }
 
@@ -45,15 +75,22 @@ export function LearnerNote({ delta, name, anonymous }: { delta: LearnerDelta | 
 function LearnerStateNote({ state }: { state: LearnerView }) {
   return (
     <div className="learner-note" data-testid="learner-after-check">
-      <span className="learner-bar" aria-hidden="true">
-        <i style={{ width: `${Math.round(state.p_mastery * 100)}%` }} />
-      </span>
-      <span>
-        With your score counted: mastery {fmtPct(state.p_mastery)}
-        {state.recall !== null ? ` · recall now ${fmtPct(state.recall)}` : ""}
-      </span>
-      {state.mastered && <span>· mastered</span>}
-      {state.due_at && <span>· next review {fmtDue(state.due_at)}</span>}
+      <span>With your score counted: {state.due_at ? nextReview(state.due_at).replace(/^./, (c) => c.toLowerCase()) : "recorded"}</span>
+      {state.mastered && (
+        <span>
+          · <Term k="mastered" />
+        </span>
+      )}
+      <Hint
+        label="What changed?"
+        text={
+          <>
+            <MasteryBar now={state.p_mastery} />
+            How sure Crucible is that you know this concept: mastery {fmtPct(state.p_mastery)}
+            {state.recall !== null ? `. Recall chance now ${fmtPct(state.recall)}` : ""}.
+          </>
+        }
+      />
     </div>
   );
 }
@@ -61,8 +98,8 @@ function LearnerStateNote({ state }: { state: LearnerView }) {
 // ---------- a model-graded answer ----------
 
 /**
- * The learner's check on a model's grade. Optional when the grade exists; required when the
- * grader could not be reached (`pending`), because then there is no grade but their own.
+ * The learner's second look at a model's grade. Optional when the grade exists; required when
+ * the grader could not be reached (`pending`), because then there is no grade but their own.
  */
 export function SpotCheck({ attemptId, pending, onDone }: { attemptId: number; pending: boolean; onDone?: (score: number) => void }) {
   const offline = useOfflineMode();
@@ -116,7 +153,13 @@ export function SpotCheck({ attemptId, pending, onDone }: { attemptId: number; p
       ) : (
         mode === "ask" && (
           <div className="row">
-            <span className="muted small">A model graded this. Check it:</span>
+            <span className="muted small spot-check-ask">
+              <b>
+                Second look
+                <Hint k="second_look" />
+              </b>{" "}
+              A model marked this. If you disagree, your own score replaces its mark.
+            </span>
             <button type="button" className="btn btn-small" disabled={busy} onClick={() => void send(true)}>
               Grade looks right
             </button>
@@ -152,8 +195,27 @@ export function SpotCheck({ attemptId, pending, onDone }: { attemptId: number; p
 export function RubricMarks({ points, wrongClaims, feedback }: { points: RubricMark[]; wrongClaims: string[]; feedback: string }) {
   return (
     <>
+      <KeyPoints points={points} wrongClaims={wrongClaims} first />
+      {feedback && <Feedback md={feedback} />}
+    </>
+  );
+}
+
+function Feedback({ md }: { md: string }) {
+  return (
+    <div className="block">
+      <div className="block-label">Feedback</div>
+      <Markdown>{md}</Markdown>
+    </div>
+  );
+}
+
+/** The marks against each key point, and anything the answer got wrong. */
+function KeyPoints({ points, wrongClaims, first }: { points: RubricMark[]; wrongClaims: string[]; first?: boolean }) {
+  return (
+    <>
       {points.length > 0 && (
-        <div className="block" style={{ marginTop: 0 }}>
+        <div className="block" style={first ? { marginTop: 0 } : undefined}>
           <div className="block-label">Key points</div>
           <ul className="rubric">
             {points.map((p, i) => (
@@ -180,21 +242,28 @@ export function RubricMarks({ points, wrongClaims, feedback }: { points: RubricM
           </ul>
         </div>
       )}
-      {feedback && (
-        <div className="block">
-          <div className="block-label">Feedback</div>
-          <Markdown>{feedback}</Markdown>
-        </div>
-      )}
     </>
   );
 }
 
-/** Rubric marks, wrong claims, feedback, the model answer and the spot-check. */
+/** Few enough key points and short enough to read at a glance. */
+function shortMarks(points: RubricMark[], wrongClaims: string[]): boolean {
+  const chars = points.reduce((n, p) => n + p.point_md.length + (p.note?.length ?? 0), 0) + wrongClaims.reduce((n, w) => n + w.length, 0);
+  return points.length <= 3 && wrongClaims.length <= 1 && chars <= 320;
+}
+
+/**
+ * The score, the feedback and the model answer; the marks against each key point beside them
+ * when they are short, folded away when not (but always open when the learner has to score the
+ * answer themselves); then the second look.
+ */
 export function FreeGradeView({ grade, modelLabel = "Model answer", onChecked }: { grade: FreeGrade; modelLabel?: string; onChecked?: (score: number) => void }) {
   // In a session run from an offline bundle the real grade comes when it is synced.
   const offline = useOfflineMode();
   const passed = grade.score !== null && grade.score >= PASS_MARK;
+  const met = grade.points.filter((p) => p.met).length;
+  const hasMarks = grade.points.length > 0 || grade.wrong_claims.length > 0;
+  const foldMarks = hasMarks && !grade.pending && !shortMarks(grade.points, grade.wrong_claims);
   return (
     <div className="free-grade" data-testid="free-grade">
       {grade.pending ? (
@@ -207,7 +276,7 @@ export function FreeGradeView({ grade, modelLabel = "Model answer", onChecked }:
           <span className="muted">{passed ? "counts as correct" : `below the ${fmtPct(PASS_MARK)} pass mark`}</span>
         </div>
       )}
-      <RubricMarks points={grade.points} wrongClaims={grade.wrong_claims} feedback={grade.feedback_md} />
+      {grade.feedback_md && <Feedback md={grade.feedback_md} />}
       {grade.model_answer_md && (
         <div className="block">
           <div className="block-label">{modelLabel}</div>
@@ -216,6 +285,14 @@ export function FreeGradeView({ grade, modelLabel = "Model answer", onChecked }:
           </div>
         </div>
       )}
+      {hasMarks &&
+        (foldMarks ? (
+          <MoreDetails label={`Key points${grade.points.length ? `: ${met} of ${grade.points.length} met` : ""}${grade.wrong_claims.length ? ", and what was wrong" : ""}`}>
+            <KeyPoints points={grade.points} wrongClaims={grade.wrong_claims} first />
+          </MoreDetails>
+        ) : (
+          <KeyPoints points={grade.points} wrongClaims={grade.wrong_claims} />
+        ))}
       <SpotCheck attemptId={grade.attempt_id} pending={grade.pending} onDone={onChecked} />
     </div>
   );
@@ -382,7 +459,7 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
             </button>
             {busy && kind === "free" && !offline && (
               <span className="muted small" role="status" data-testid="grading">
-                A separate model is reading your answer against the key points. This takes a few seconds.
+                A model is marking your answer against the key points. This takes a few seconds.
               </span>
             )}
           </div>

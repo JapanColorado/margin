@@ -1,0 +1,124 @@
+/* The Library, a chapter's page and background-job cards. */
+
+/* ---------- background jobs ---------- */
+
+.job-say {
+  font-size: 0.92rem;
+}
+.job-say.is-bad {
+  color: var(--bad);
+}
+.job-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+.job-progress .meter {
+  flex: 1 1 auto;
+}
+.job-progress .small {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.job .more-details {
+  margin-top: 6px;
+}
+.job .more-details .job-meta {
+  margin-top: 0;
+  align-items: center;
+}
+
+/* ---------- a book in the library ---------- */
+
+.book-status {
+  margin: 2px 0 0;
+}
+.book-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.book-suggest {
+  margin: 0 0 12px;
+  font-size: 0.9rem;
+}
+.book-chapters td.chapter-status {
+  white-space: nowrap;
+}
+.book-chapters .chapter-status .badge + .badge {
+  margin-left: 6px;
+}
+.book-folds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+  align-items: flex-start;
+}
+.book-folds > .more-details {
+  flex: 1 1 100%;
+}
+.book-manage {
+  display: grid;
+  gap: 12px;
+}
+.book-manage-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.book-manage-row .stat-label {
+  margin-bottom: 2px;
+}
+
+/* ---------- a chapter ---------- */
+
+.chapter-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.chapter-times {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.chapter-times li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 3px 0;
+  border-bottom: 1px dotted var(--border);
+  font-size: 0.88rem;
+}
+.chapter-times li:last-child {
+  border-bottom: 0;
+}
+.chapter-times li > span:last-child {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* On a phone each chapter is two lines: its title, then its status beside its action. */
+@media (max-width: 640px) {
+  table.stack.book-chapters tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    column-gap: 12px;
+  }
+  table.stack.book-chapters td.stack-head {
+    grid-column: 1 / -1;
+  }
+  table.stack.book-chapters td.chapter-status {
+    justify-content: flex-start;
+    gap: 6px;
+  }
+  table.stack.book-chapters td.chapter-status::before {
+    content: none;
+  }
+}

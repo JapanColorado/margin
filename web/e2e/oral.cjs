@@ -157,7 +157,10 @@ const fakeSpeech = () => {
     await clickText("Save my score");
     await page.waitForSelector('[data-testid="spot-check-done"]');
     check("spot-check: own score replaces the grade", /30%.*replaces the grade/.test(await text('[data-testid="spot-check-done"]')), await text('[data-testid="spot-check-done"]'));
-    check("spot-check: the learner model's state after the corrected grade", /With your score counted: mastery \d+%/.test(await text('[data-testid="learner-after-check"]')), await text('[data-testid="spot-check-done"]'));
+    check("spot-check: the learner model's state after the corrected grade", /With your score counted: (next review|due for review)/.test(await text('[data-testid="learner-after-check"]')), await text('[data-testid="spot-check-done"]'));
+    await page.click('[data-testid="learner-after-check"] .hint');
+    check("spot-check: the ? gives the mastery behind it", /mastery \d+%/.test(await text(".help-pop")), await text(".help-pop"));
+    await page.keyboard.press("Escape");
     await shot("oral-4-graded");
     await clickText("Continue");
     await page.waitForSelector('[data-testid="close-block"]');

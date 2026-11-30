@@ -1,4 +1,50 @@
-/* Progress: memory, calibration, the apprentice A/B. */
+/* Progress: memory, self-judgement, the spot-the-mistake trial. */
+
+/* the plain-sentence answer at the top of each section */
+.progress .answer {
+  font-size: 1.05rem;
+  margin: 0 0 12px;
+  max-width: 68ch;
+}
+.progress .card > h2 + .answer {
+  margin-top: 2px;
+}
+.progress .answer + .muted {
+  margin: -6px 0 12px;
+}
+.progress .more-details h3 {
+  margin: 18px 0 6px;
+  font-size: 0.98rem;
+}
+.progress .more-details .measures {
+  margin-top: 12px;
+}
+
+/* learned and mastered, as shares of the book */
+.learn-bar {
+  display: flex;
+  height: 12px;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  margin-top: -4px;
+}
+.learn-bar span {
+  display: block;
+  height: 100%;
+}
+.learn-mastered {
+  background: var(--ok);
+}
+.learn-learned {
+  background: var(--map-cleared);
+}
+
+.forget-due {
+  margin: 20px 0 6px;
+  font-size: 1rem;
+}
 
 .chart-retention {
   height: 270px;
@@ -218,4 +264,27 @@
   .ab-diff dd {
     margin-bottom: 8px;
   }
+}
+
+/* Question check: progress through the sample, and the error rate in a sentence */
+.audit-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.audit-progress .meter {
+  flex: 1 1 160px;
+  max-width: 320px;
+}
+.audit-sentence {
+  margin: 8px 0 0;
+}
+.audit-summary .stats {
+  margin-bottom: 10px;
+}
+
+/* a card that is only a fold: no gap above the summary */
+.progress .card-flat > details.more-details:first-child {
+  margin-top: 0;
 }

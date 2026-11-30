@@ -6,6 +6,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { api, Book, Health, HealthCheck, Onboarding, OnboardingStep, Plan } from "../api";
 import { BookUpload } from "../components/BookUpload";
 import { Badge, ErrorNote, Spinner } from "../components/controls";
+import { Term } from "../components/help";
 import { PlanForm, planChapters } from "../components/PlanForm";
 import { AboutCard } from "../components/ProfileAbout";
 import { chapterList, StarterShelf } from "../components/StarterShelf";
@@ -16,7 +17,7 @@ import "../styles/today.css";
 import "../styles/welcome.css";
 
 const STEPS: { key: OnboardingStep; label: string; title: string }[] = [
-  { key: "setup", label: "Setup", title: "Check the setup" },
+  { key: "setup", label: "Setup", title: "Welcome to Crucible" },
   { key: "book", label: "Book", title: "Choose a book" },
   { key: "you", label: "You", title: "About you" },
   { key: "plan", label: "Plan", title: "Plan your time" },
@@ -213,13 +214,29 @@ function SetupStep() {
   const plan = h?.auth_mode === "api_key" ? "your API key (billed per token)" : "your Claude plan";
   return (
     <>
-      <p className="welcome-lead">
-        Crucible turns a textbook into practice that has been checked before you see it. You predict what a simulation will show before it runs, answer questions whose answers were verified, and keep a map of what you know. Each
-        day it puts together a short session from what is due for review and what is ready to learn.
-      </p>
+      <section className="card welcome-how" aria-labelledby="welcome-how" data-testid="welcome-how">
+        <h2 id="welcome-how">How Crucible works</h2>
+        <ul className="welcome-how-list">
+          <li>
+            It reads your book and draws a <Term k="map" /> of its <Term k="concept">concepts</Term>.
+          </li>
+          <li>
+            Every question is <Term k="checked" /> before you see it.
+          </li>
+          <li>
+            Each day you get one <Term k="session" /> that mixes <Term k="review">reviews</Term> with new material.
+          </li>
+          <li>
+            <Term k="unseen_test">Unseen tests</Term> measure what stuck.
+          </li>
+        </ul>
+        <p className="small">
+          <Link to="/help">More on how it works</Link>
+        </p>
+      </section>
       <div className="card" data-testid="welcome-checks">
         <div className="card-head">
-          <h2>This machine</h2>
+          <h2>Check this machine</h2>
           {h && <Badge tone={blocking.length ? "bad" : failed.length ? "warn" : "ok"}>{failed.length === 0 ? "all checks pass" : `${plural(failed.length, "check")} to look at`}</Badge>}
         </div>
         {health.loading && !h ? (
@@ -252,14 +269,14 @@ function SetupStep() {
                 );
               })}
             </ul>
-            {failed.length > 0 && blocking.length === 0 && <p className="muted small">Nothing here stops you from studying. The System page has these checks too.</p>}
+            {failed.length > 0 && blocking.length === 0 && <p className="muted small">Nothing here stops you from studying. Settings has these checks too.</p>}
           </>
         )}
       </div>
       <p>
-        A starter textbook can be studied right away: its knowledge map and study material have already been written and verified. Anything new that Crucible writes, for a book you add or for more of a starter, uses {plan}.
+        A starter textbook can be studied right away: its concept map and questions are already written and checked. Anything new that Crucible writes, for a book you add or for more of a starter, uses {plan}.
       </p>
-      <p className="muted small">You can carry on whatever the checks say, and come back to them on the System page.</p>
+      <p className="muted small">You can carry on whatever the checks say, and come back to them in Settings.</p>
     </>
   );
 }
@@ -284,7 +301,7 @@ function BookStep({ books, chosen, onChoose }: { books: Book[] | null; chosen: B
 
       <section className="section" aria-labelledby="welcome-starters">
         <h2 id="welcome-starters">Starter textbooks</h2>
-        <p className="muted small">Open textbooks with their knowledge map and study material already written and verified, so you can start straight away.</p>
+        <p className="muted small">Free textbooks that come with their concept map and checked questions, so you can start straight away.</p>
         {starters.loading && !starters.data ? (
           <Spinner />
         ) : starters.error ? (
@@ -304,7 +321,7 @@ function BookStep({ books, chosen, onChoose }: { books: Book[] | null; chosen: B
 
       <section className="section" aria-labelledby="welcome-own">
         <h2 id="welcome-own">Or upload your own</h2>
-        <p className="muted small">A PDF or EPUB of your own. Crucible then writes its knowledge map and study material, which uses your Claude plan and takes a while.</p>
+        <p className="muted small">A PDF or EPUB of your own. Crucible then maps its concepts and prepares its chapters, which uses your Claude plan and takes a while.</p>
         <BookUpload title="Add a textbook" primary={false} onUploaded={(b) => onChoose(b.id, b)} />
         {own.length > 0 && (
           <div className="welcome-own" role="radiogroup" aria-label="Books already in your library">
@@ -332,7 +349,7 @@ function YouStep({ onSaved }: { onSaved: () => void }) {
   return (
     <>
       <p className="welcome-lead">
-        Optional. Transfer missions, which ask you to use an idea outside the textbook, are set in your own interests and projects, so a little about you makes them yours.
+        Optional. <Term k="apply">Apply-it</Term> exercises, which ask you to use an idea outside the textbook, are set in your own interests and projects, so a little about you makes them yours.
       </p>
       {profile.loading && !profile.data ? (
         <Spinner />
@@ -372,9 +389,9 @@ function PlanStep({ bookId, onSaved }: { bookId: number; onSaved: (p: Plan) => v
 function offeredChapters(book: Book): { ids: number[]; why: string } | null {
   const study = book.chapters.filter((c) => !c.matter);
   const ready = study.filter((c) => c.stage0.status === "ready" && c.condition !== "baseline");
-  if (ready.length) return { ids: ready.map((c) => c.id), why: "that have study material ready" };
+  if (ready.length) return { ids: ready.map((c) => c.id), why: "that are ready to study" };
   const mapped = study.filter((c) => c.graph.status === "ready" && c.graph.n_nodes > 0);
-  if (mapped.length && mapped.length < study.length) return { ids: mapped.map((c) => c.id), why: "that are on the knowledge map" };
+  if (mapped.length && mapped.length < study.length) return { ids: mapped.map((c) => c.id), why: "that are on the concept map" };
   return null;
 }
 
@@ -402,8 +419,8 @@ function StartStep({ book, aboutSaved, plan, busy, onFinish }: { book: Book; abo
             {ready.length
               ? capitalise(chapterList(ready.map((c) => ({ number: c.number, title: c.title }))))
               : mapped
-                ? "Nothing yet. The first session’s material is written when you ask for it on Today."
-                : "Nothing yet. Build the knowledge map from the Library first; that uses your Claude plan."}
+                ? "Nothing yet. The first chapter is prepared when you ask for it on Today."
+                : "Nothing yet. Map the book’s concepts from the Library first; that uses your Claude plan."}
           </dd>
           <dt>Plan</dt>
           <dd>
@@ -424,9 +441,11 @@ function StartStep({ book, aboutSaved, plan, busy, onFinish }: { book: Book; abo
         </dl>
       </div>
 
-      <h2>What happens next</h2>
+      <h2>Your first session</h2>
       <p>
-        Today puts together each day’s session from what is due for review and what is ready to learn, sized to your minutes. A new idea starts with a prediction, before the simulation shows what really happens.
+        Today puts it together for you{p ? `, sized to your ${p.daily_minutes} minutes` : ""}. It opens with a <Term k="score_forecast" />: a guess at the share of questions you will get right. Then comes a new
+        concept, which starts with a question to <Term k="predict" /> before a simulation shows what really happens, followed by the explanation, a few practice questions and a short wrap-up.
+        From the next day on, <Term k="review">reviews</Term> of what you have learned come first.
       </p>
       <div className="actions welcome-go">
         <button className="btn btn-primary btn-large" disabled={busy} onClick={() => onFinish(`/books/${book.id}/today`)}>
@@ -437,20 +456,20 @@ function StartStep({ book, aboutSaved, plan, busy, onFinish }: { book: Book; abo
         <div className="entries welcome-entries">
           {diagnostic && (
             <button className="entry" disabled={busy} onClick={() => onFinish(`/books/${book.id}/diagnostic`)}>
-              <span className="entry-title">Take the placement diagnostic</span>
-              <span className="entry-text">An adaptive check of what you already know, so the map starts from it.</span>
+              <span className="entry-title">Take the placement quiz</span>
+              <span className="entry-text">A short quiz that finds what you already know, so you are not taught it again.</span>
             </button>
           )}
           {mapped && (
             <button className="entry" disabled={busy} onClick={() => onFinish(`/books/${book.id}/graph`)}>
-              <span className="entry-title">Open the knowledge map</span>
-              <span className="entry-text">The book’s concepts and what each one rests on.</span>
+              <span className="entry-title">Open the concept map</span>
+              <span className="entry-text">The book’s concepts and what each one needs first.</span>
             </button>
           )}
         </div>
       )}
       <p className="muted small">
-        Crucible can also be installed on your phone as an app: see “On your phone” in the README, and <Link to="/system">System</Link> for notifications on that device.
+        Crucible can also be installed on your phone as an app: see “On your phone” in the README, and <Link to="/system">Settings</Link> for notifications on that device.
       </p>
     </>
   );

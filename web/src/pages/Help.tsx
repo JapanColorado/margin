@@ -1,0 +1,150 @@
+// How Crucible works: the whole loop on one page, then every term the interface uses.
+// The term popovers and first-visit cards link here (/help#<term key>).
+import { useEffect, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
+import { resetIntros } from "../components/help";
+import { GLOSSARY, GLOSSARY_GROUPS, GlossaryEntry } from "../lib/glossary";
+import "../styles/help.css";
+
+const STEPS: { title: string; text: string; where?: { to: string; label: string } }[] = [
+  {
+    title: "Add a textbook",
+    text: "Upload a PDF or EPUB, or pick a starter book. Crucible reads it and lists its concepts: the individual ideas and methods, chapter by chapter, and which ones depend on which.",
+    where: { to: "/", label: "Library" },
+  },
+  {
+    title: "Crucible prepares the material",
+    text: "For each chapter it writes practice questions and small interactive simulations. Every question is solved three independent ways before you see it, and thrown away unless all three agree. This takes a few minutes per chapter and happens in the background.",
+    where: { to: "/", label: "Library" },
+  },
+  {
+    title: "Say what you already know (optional)",
+    text: "A short placement quiz finds the concepts you already have, so the sessions start where you actually are.",
+  },
+  {
+    title: "Do one session a day",
+    text: "A session is sized to the minutes you choose. It starts with reviews of older concepts, then teaches one or two new ones. For a new concept you predict an answer first, see what really happens, then read the explanation and practise.",
+    where: { to: "/today", label: "Today" },
+  },
+  {
+    title: "Reviews come back just before you forget",
+    text: "Crucible estimates, for every concept, the chance you could still answer a question on it. When that chance drops, the concept is due and returns in your next session as a fresh question. Each successful review pushes the next one further away.",
+    where: { to: "/progress", label: "Progress" },
+  },
+  {
+    title: "Measure what stuck",
+    text: "Some questions are set aside and never used for practice. They make up the unseen tests, which you take once, some days after studying a chapter. Their score is the honest measure of what you learned.",
+    where: { to: "/tests", label: "Unseen tests" },
+  },
+];
+
+const SCREENS: { to: string; name: string; text: string }[] = [
+  { to: "/today", name: "Today", text: "Start or continue today's session. Also the quick questions and the bedtime five." },
+  { to: "/", name: "Library", text: "Your books and their chapters. Add a book, prepare a chapter, open the concept map." },
+  { to: "/progress", name: "Progress", text: "How much you have learned, what you are about to forget, and how well you judge your own answers." },
+  { to: "/tests", name: "Unseen tests", text: "Tests on questions you have never practised. Taken once, score only." },
+  { to: "/profile", name: "Profile", text: "Your interests and background, used to choose examples. Optional." },
+  { to: "/audit", name: "Question check", text: "Check a sample of the questions by hand. Optional; it measures how reliable the material is." },
+  { to: "/experiment", name: "Experiment", text: "Compare studying with Crucible against plain reading, chapter against chapter. Optional." },
+  { to: "/system", name: "Settings", text: "Reminder times, notifications, health checks and usage." },
+];
+
+export function HelpPage() {
+  const loc = useLocation();
+  const [reset, setReset] = useState(false);
+  // Arriving from a popover (/help#due): bring that entry into view.
+  useEffect(() => {
+    const id = decodeURIComponent(loc.hash.slice(1));
+    if (!id) return;
+    document.getElementById(id)?.scrollIntoView({ block: "center" });
+  }, [loc.hash]);
+  const entries = Object.entries(GLOSSARY) as [string, GlossaryEntry][];
+  return (
+    <div className="page-narrow help-page" style={{ margin: "0 auto" }}>
+      <div className="page-head">
+        <div>
+          <h1>How Crucible works</h1>
+          <p className="muted">Crucible turns a textbook into daily study sessions, and keeps track of what you know so that you do not have to.</p>
+        </div>
+      </div>
+
+      <ol className="help-loop" data-testid="help-loop">
+        {STEPS.map((s) => (
+          <li key={s.title}>
+            <h3>{s.title}</h3>
+            <p>{s.text}</p>
+            {s.where && (
+              <p className="help-where">
+                Where: <Link to={s.where.to}>{s.where.label}</Link>
+              </p>
+            )}
+          </li>
+        ))}
+      </ol>
+
+      <h2>The three ideas behind it</h2>
+      <dl className="glossary">
+        <div>
+          <dt>Predict before you are told</dt>
+          <dd>Guessing an answer first, and being wrong, makes the explanation that follows far more memorable than reading it cold.</dd>
+        </div>
+        <div>
+          <dt>Recall beats rereading</dt>
+          <dd>Pulling an idea out of memory strengthens it; looking at it again does not. So a review is always a question, and always a new one.</dd>
+        </div>
+        <div>
+          <dt>Space it out</dt>
+          <dd>A review does the most good just before you would forget. Crucible times each one for you, so a few minutes a day is enough to keep a whole book.</dd>
+        </div>
+      </dl>
+
+      <h2>What each screen is for</h2>
+      <dl className="glossary">
+        {SCREENS.map((s) => (
+          <div key={s.to}>
+            <dt>
+              <Link to={s.to}>{s.name}</Link>
+            </dt>
+            <dd>{s.text}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="muted small" style={{ marginTop: 12 }}>
+        Each screen introduces itself the first time you open it.{" "}
+        {reset ? (
+          "The introductions will show again."
+        ) : (
+          <button
+            type="button"
+            className="btn btn-small"
+            onClick={() => {
+              resetIntros();
+              setReset(true);
+            }}
+          >
+            Show the introductions again
+          </button>
+        )}
+      </p>
+
+      <h2>Every term, in plain words</h2>
+      <p className="muted">Words with a dotted underline anywhere in Crucible can be hovered over or tapped for the same explanations.</p>
+      {GLOSSARY_GROUPS.map((group) => (
+        <section key={group}>
+          <h3 style={{ marginTop: 22 }}>{group}</h3>
+          <dl className="glossary" data-testid="glossary">
+            {entries
+              .filter(([, e]) => e.group === group)
+              .map(([key, e]) => (
+                <div key={key} id={key}>
+                  <dt>{e.name}</dt>
+                  <dd>{e.short}</dd>
+                  {e.more && <dd className="glossary-more">{e.more}</dd>}
+                </div>
+              ))}
+          </dl>
+        </section>
+      ))}
+    </div>
+  );
+}

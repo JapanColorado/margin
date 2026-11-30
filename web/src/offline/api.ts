@@ -270,7 +270,7 @@ export function createOfflineApi(state: OfflineSessionState, persist: () => Prom
     selfExplain: async (nodeId, body) => {
       const sc = scenarioByNode(nodeId);
       if (!explainable(nodeId)) fail(403, "Predict first: this explanation comes after the scenario.");
-      const index = await commit({ type: "self_explain", node_id: nodeId, text: body.text, seconds: body.seconds }, { kind: "self_explain", label: `Self-explanation: ${sc.view.title ?? excerpt(sc.view.question_md)}`, self_score: null });
+      const index = await commit({ type: "self_explain", node_id: nodeId, text: body.text, seconds: body.seconds }, { kind: "self_explain", label: `Explain it yourself: ${sc.view.title ?? excerpt(sc.view.question_md)}`, self_score: null });
       const key = unseal<ScenarioKey>(sc.sealed);
       const node = data.nodes[String(nodeId)];
       // The same two key points the server grades against.
@@ -300,7 +300,7 @@ export function createOfflineApi(state: OfflineSessionState, persist: () => Prom
       const m = missionData(id);
       const mine = (state.missions[String(id)] ??= { cases: {}, boundary: null });
       if (m.view.cases.some((c) => !mine.cases[String(c.item_id)])) fail(403, "Answer both situations first.");
-      const index = await commit({ type: "mission_boundary", mission_id: id, text: body.text }, { kind: "mission_boundary", label: `Mission: ${excerpt(m.view.boundary.question_md)}`, self_score: null });
+      const index = await commit({ type: "mission_boundary", mission_id: id, text: body.text }, { kind: "mission_boundary", label: `Apply it: ${excerpt(m.view.boundary.question_md)}`, self_score: null });
       const key = unseal<MissionKey>(m.sealed);
       const result: BoundaryResult = { attempt_id: attemptOf(index), pending: true, score: null, points: open(key.boundary_points ?? []), wrong_claims: [], feedback_md: "", model_answer_md: key.boundary_model_answer_md };
       mine.boundary = result;

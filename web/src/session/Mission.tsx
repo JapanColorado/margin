@@ -1,9 +1,11 @@
-// A transfer mission: a contrasting pair of situations that do not name the concept. For each,
+// Apply it (the API's "mission"): a contrasting pair of situations that do not name the concept. For each,
 // say which tool applies and apply it; then say when the idea would NOT apply. What kind of
 // pair it was is only told once both situations are answered.
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, BoundaryResult, Confidence, LearnerDelta, Mission, MissionCase } from "../api";
 import { FreeGradeView, LearnerNote } from "../components/answer";
+import { useCalculatorSite } from "../calc/store";
+import { CalculatorButton } from "../components/Calculator";
 import { AnswerInput, Badge, ChoiceList, ConfidenceTap, Spinner } from "../components/controls";
 import { Markdown } from "../components/Markdown";
 import { errText, fmtNum } from "../lib/format";
@@ -35,8 +37,8 @@ export function MissionBlock(props: BlockProps) {
 
   const finish = () => void done(Math.max(0, blockTimer.read() - credited.current)).catch(() => undefined);
 
-  if (loaded.loading && !mission) return <Spinner label="Loading the mission…" />;
-  if (loaded.error || !mission) return <BlockError error={loaded.error} what="this mission" onRetry={loaded.reload} onSkip={finish} busy={saving} />;
+  if (loaded.loading && !mission) return <Spinner label="Loading the situations…" />;
+  if (loaded.error || !mission) return <BlockError error={loaded.error} what="this exercise" onRetry={loaded.reload} onSkip={finish} busy={saving} />;
   const m = mission;
   const nextOpen = m.cases.findIndex((c) => c.result === null);
   const at = showing !== null ? showing : nextOpen;
@@ -165,8 +167,12 @@ function CaseCard({
     }
   };
 
+  // The whole situation is the calculator's site: its givens are in both texts.
+  const site = useRef<HTMLDivElement>(null);
+  useCalculatorSite(site, "full", `${c.text_md}\n${c.question_md}`);
+
   return (
-    <div className="card" data-testid="mission-case" data-case={position}>
+    <div className="card" data-testid="mission-case" data-case={position} ref={site}>
       <div className="item-head">
         <span>
           Situation {position} of {mission.cases.length}
@@ -185,6 +191,11 @@ function CaseCard({
           <div className="item-question" style={{ marginTop: 0, marginBottom: 12 }}>
             <Markdown>{c.question_md}</Markdown>
           </div>
+          {!res && (
+            <div className="calc-open-row" style={{ marginTop: 0, marginBottom: 8 }}>
+              <CalculatorButton site={site} />
+            </div>
+          )}
           {!res && (
             <AnswerInput
               spec={c.answer}
@@ -288,7 +299,7 @@ function BoundaryForm({ mission, sessionId, onResult, onChecked, onStale }: { mi
             <button className="btn btn-primary btn-large" disabled={busy || !text.trim()} onClick={() => void submit()}>
               {busy ? "Grading…" : "Hand it in"}
             </button>
-            {busy && <span className="muted small">A separate model is reading it against the key points.</span>}
+            {busy && <span className="muted small">A model is marking it against the key points.</span>}
           </div>
         </>
       ) : (

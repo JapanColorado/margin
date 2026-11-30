@@ -1,14 +1,15 @@
-// The retrieval, concept, self-explanation and oral blocks of a daily session.
+// The review, practice, concept, self-explanation and oral blocks of a daily session.
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, BlockItem, FreeGrade } from "../api";
 import { FreeGradeView, ItemAnswer } from "../components/answer";
-import { CONCEPT_STEPS, ConceptCore, ConceptPhase, ElapsedClock, StepsBar } from "../components/concept";
+import { CONCEPT_STEPS, ConceptCore, ConceptPhase, StepsBar } from "../components/concept";
 import { Citations, ErrorNote, ItemPrompt, ReportButton, Spinner } from "../components/controls";
+import { Hint } from "../components/help";
 import { Markdown } from "../components/Markdown";
 import { speechSource } from "../components/transcript";
 import { errText, fmtClock, fmtNum } from "../lib/format";
 import { useActiveTimer, useAsync, useNow } from "../lib/hooks";
-import { BLOCK_NAME, BlockError, BlockHead, BlockProps, ReasonTag, useBlockDone } from "./common";
+import { BlockError, BlockHead, BlockProps, ReasonTag, RepeatTag, useBlockDone } from "./common";
 
 // ---------- recall and practice: one retrieval at a time ----------
 
@@ -52,28 +53,24 @@ function RetrievalItem({ session, block, index, onSession, entry, position, tota
       head={
         <>
           <span>
-            {block.type === "recall" ? BLOCK_NAME.recall : BLOCK_NAME.practice} · {position} of {total}
+            Question {position} of {total}
             {isNew ? ` · ${entry.node_name}` : ""}
           </span>
           <span className="row">
             <ReasonTag reason={entry.reason} />
-            {entry.repeat && (
-              <span className="tag" title="No unseen version of this problem was in stock, so this is one you have seen.">
-                seen before
-              </span>
-            )}
+            {entry.repeat && <RepeatTag />}
             <ReportButton itemId={entry.item_id} onReported={() => void finish().catch(() => undefined)} />
           </span>
         </>
       }
       conceptName={entry.node_name}
-      nextLabel={position === total ? (block.type === "recall" ? "Finish recall" : "Finish practice") : "Next question"}
+      nextLabel={position === total ? (block.type === "recall" ? "Finish reviews" : "Finish practice") : "Next question"}
       onNext={finish}
     />
   );
 }
 
-// ---------- a new concept: predict, collide, explain, learn ----------
+// ---------- a new concept: predict, see what happens, explain, learn ----------
 
 export function ConceptBlock(props: BlockProps) {
   const { session, block } = props;
@@ -97,12 +94,8 @@ export function ConceptBlock(props: BlockProps) {
       <BlockHead
         // The concept's name can give the answer away, so it appears only once the prediction is in.
         detail={phase !== "predict" ? (block.node_name ?? null) : null}
-        right={
-          <>
-            <ElapsedClock read={timer.read} />
-            <ReportButton itemId={sc.item_id} onReported={finish} />
-          </>
-        }
+        // The session bar carries the clock; the concept's own time is still measured.
+        right={<ReportButton itemId={sc.item_id} onReported={finish} />}
       />
       <StepsBar steps={CONCEPT_STEPS} current={phase} />
       <ConceptCore key={sc.item_id} scenario={sc} sessionId={session.session_id} bookId={session.book_id} continueLabel="Continue" busy={busy} error={error} onPhase={setPhase} onContinue={finish} />
@@ -110,7 +103,7 @@ export function ConceptBlock(props: BlockProps) {
   );
 }
 
-/** A concept with no verified scenario: learned from the node's description and the book's pages. */
+/** A concept with no checked scenario: learned from the node's description and the book's pages. */
 function ReadingConcept(props: BlockProps) {
   const { session, block } = props;
   const node = useAsync(() => api.node(block.node_id as number), [block.node_id]);
@@ -124,12 +117,12 @@ function ReadingConcept(props: BlockProps) {
   const hasPractice = session.blocks.some((b) => b.type === "practice" && b.items?.some((i) => i.node_id === n.id));
   return (
     <>
-      <BlockHead detail="from the book" right={<ElapsedClock read={timer.read} />} />
+      <BlockHead detail="from the book" />
       <div className="card" data-testid="reading-concept">
         <h2 className="item-title">{n.name}</h2>
         <p className="reading-desc">{n.description}</p>
         <div className="note note-info">
-          <span>No simulation passed verification for this concept, so there is nothing to predict against. Read the passages it comes from in the book{hasPractice ? "; its practice problems follow later in this session." : "."}</span>
+          <span>This concept has no checked simulation, so there is nothing to predict. Read the pages it comes from{hasPractice ? "; its practice questions follow later in this session." : "."}</span>
         </div>
         {citations.length > 0 ? <Citations citations={citations} bookId={session.book_id} /> : <p className="muted small">No passages are linked to this concept.</p>}
         {error && <div className="field-error">{error}</div>}
@@ -191,7 +184,16 @@ export function SelfExplainBlock(props: BlockProps) {
         <ItemPrompt item={{ title: cx.title, setup_md: cx.setup_md, question_md: cx.question_md }} />
         <dl className="kv explain-facts" data-testid="explain-facts">
           <dt>You predicted</dt>
-          <dd>{cx.your_prediction !== null ? `${fmtNum(cx.your_prediction, 5)}${unit}` : <span className="muted">not on record here (it was made at other slider values, or before this session was stored)</span>}</dd>
+          <dd>
+            {cx.your_prediction !== null ? (
+              `${fmtNum(cx.your_prediction, 5)}${unit}`
+            ) : (
+              <span className="muted">
+                not on record
+                <Hint text="It was made at other slider values, or before this session was stored." label="Why is it not on record?" />
+              </span>
+            )}
+          </dd>
           <dt>The true value</dt>
           <dd>
             <b>{fmtNum(cx.exact, 5)}</b>
@@ -236,7 +238,7 @@ export function SelfExplainBlock(props: BlockProps) {
               <button className="btn btn-primary btn-large" disabled={busy || !text.trim()} onClick={() => void submit()}>
                 {busy ? "Grading…" : "Hand it in"}
               </button>
-              <span className="muted small">{busy ? "A separate model is reading it against the key points." : "Take the time: this is the whole activity."}</span>
+              <span className="muted small">{busy ? "A model is marking it against the key points." : "Take your time: this is the whole exercise."}</span>
             </div>
           ) : (
             <>
@@ -289,7 +291,8 @@ export function OralBlock(props: BlockProps) {
       bookId={session.book_id}
       head={
         <>
-          <span>{BLOCK_NAME.oral}</span>
+          {/* The session bar names the block; the concept is named only with the result. */}
+          <span />
           <span className="row">
             <ReportButton itemId={item.data.item_id} onReported={() => void finish().catch(() => undefined)} />
           </span>

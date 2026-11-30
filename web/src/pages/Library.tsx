@@ -3,10 +3,12 @@ import { Link } from "react-router-dom";
 import { api, Book, BuildRequest, ChapterSummary, Job } from "../api";
 import { BookUpload } from "../components/BookUpload";
 import { Badge, ErrorNote, Modal, Spinner } from "../components/controls";
-import { BuildBadge, isActive, JobCard } from "../components/JobCard";
+import { MoreDetails, ScreenIntro, Term } from "../components/help";
+import { isActive, JobCard } from "../components/JobCard";
 import { StarterShelf } from "../components/StarterShelf";
-import { errText, fmtDuration } from "../lib/format";
+import { errText, fmtDuration, plural } from "../lib/format";
 import { useAsync, useInterval } from "../lib/hooks";
+import "../styles/library.css";
 
 export function LibraryPage() {
   const books = useAsync(() => api.books(), []);
@@ -58,14 +60,21 @@ export function LibraryPage() {
       <div className="page-head">
         <div>
           <h1>Library</h1>
-          <p className="muted">A textbook is the specification. Crucible compiles it into predictions to make, a map of what you know, and sealed tests.</p>
+          <p className="muted">Add a textbook, and Crucible turns it into daily study sessions.</p>
         </div>
       </div>
+      <ScreenIntro id="library" title="Your textbooks" help="prepared">
+        <p>
+          Crucible reads each book here and draws a <Term k="map" /> of its <Term k="concept">concepts</Term>. A chapter has to be <Term k="prepared" /> (its questions
+          written and <Term k="checked" />) before you can study it. That normally happens by itself, a little ahead of where you are.
+        </p>
+        <p>To study, press Study today on a book. Prepare starts a chapter early.</p>
+      </ScreenIntro>
 
       {prominent && (
         <section className="section starter-section" aria-labelledby="starters-head">
           <h2 id="starters-head">Start with a starter textbook</h2>
-          <p className="muted">Open textbooks whose knowledge map and study material are already written and verified, so you can begin studying straight away. Or add a textbook of your own below.</p>
+          <p className="muted">Free textbooks that come with their concept map and checked questions, so you can begin straight away. Or add a textbook of your own below.</p>
           {starters.loading && !starters.data ? <Spinner /> : starters.error ? <ErrorNote error={starters.error} onRetry={starters.reload} /> : <StarterShelf starters={starters.data ?? []} {...shelfProps} />}
         </section>
       )}
@@ -74,7 +83,9 @@ export function LibraryPage() {
 
       {(anyActive || recentFailed.length > 0) && (
         <section className="section" style={{ marginTop: 20 }}>
-          <h4>Builds</h4>
+          <h4>
+            <Term k="job">Working in the background</Term>
+          </h4>
           {active.map((j) => (
             <JobCard key={j.id} job={j} bookTitle={titleOf(j.book_id)} onChanged={refresh} />
           ))}
@@ -99,7 +110,7 @@ export function LibraryPage() {
           <summary>
             Starter textbooks{notYet > 0 && <span className="muted"> · {notYet} not in your library yet</span>}
           </summary>
-          <p className="muted small">Open textbooks whose knowledge map and study material are already written and verified, so they can be studied straight away.</p>
+          <p className="muted small">Free textbooks that come with their concept map and checked questions, so they can be studied straight away.</p>
           <StarterShelf starters={shelf} {...shelfProps} />
         </details>
       )}
@@ -107,11 +118,21 @@ export function LibraryPage() {
   );
 }
 
+/** A chapter's state for the learner, in plain words. */
+type ChapterState = "none" | "building" | "error" | "ready" | "studied";
+const chapterState = (c: ChapterSummary): ChapterState => (c.stage0.status === "ready" ? (c.study.completed_at ? "studied" : "ready") : c.stage0.status);
+const STATE_NAME: Record<ChapterState, string> = { none: "Not prepared", building: "Preparing", error: "Preparing failed", ready: "Ready", studied: "Studied" };
+const STATE_TONE: Record<ChapterState, "neutral" | "info" | "bad" | "ok" | "accent"> = { none: "neutral", building: "info", error: "bad", ready: "accent", studied: "ok" };
+
 function BookCard({ book, jobs, onChanged }: { book: Book; jobs: Job[]; onChanged: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const quizReady = book.diagnostic_bank.status === "ready";
+  // The placement quiz is suggested only until it has been taken once.
+  const placement = useAsync(() => (quizReady ? api.latestDiagnostic(book.id).catch(() => null) : Promise.resolve(null)), [book.id, quizReady]);
+  const placementTaken = placement.data?.status === "finished";
 
   const building = (chapterId?: number) =>
     jobs.some((j) => isActive(j) && j.book_id === book.id && (chapterId === undefined ? j.kind !== "chapter" : j.chapter_ids.includes(chapterId)));
@@ -145,108 +166,68 @@ function BookCard({ book, jobs, onChanged }: { book: Book; jobs: Job[]; onChange
   const many = book.chapters.length > 12;
   const chapters = many && !showAll ? book.chapters.slice(0, 12) : book.chapters;
   const graphReady = book.graph.status === "ready";
+  const study = book.chapters.filter((c) => !c.matter);
+  const prepared = study.filter((c) => c.stage0.status === "ready").length;
 
   return (
     <div className="card" data-book-id={book.id}>
       <div className="card-head">
         <div>
           <h2>{book.title}</h2>
-          <div className="muted small">
-            {book.author ? `${book.author} · ` : ""}
-            {book.format.toUpperCase()} · {book.n_pages} {book.format === "pdf" ? "pages" : "sections"} · {book.chapters.length} chapters
-          </div>
+          <p className="muted small book-status" data-testid="book-status">
+            {graphReady ? (
+              <>
+                {prepared} of {plural(study.length, "chapter")} <Term k="prepared" /> · {plural(book.graph.n_nodes, "concept")}
+              </>
+            ) : book.graph.status === "building" ? (
+              "Its concepts are being mapped. This takes a few minutes."
+            ) : book.graph.status === "error" ? (
+              "Mapping its concepts failed. Try again below."
+            ) : (
+              "Not mapped yet: Crucible has to read it and map its concepts first."
+            )}
+          </p>
         </div>
-        <div className="row">
+        <div className="book-actions">
+          {!graphReady && book.graph.status !== "building" && (
+            <button className="btn btn-small btn-primary" disabled={busy || building()} onClick={() => build({ kind: "graph" })}>
+              {book.graph.status === "error" ? "Try mapping again" : "Map its concepts"}
+            </button>
+          )}
           <Link className={`btn btn-small${graphReady ? " btn-primary" : ""}`} to={`/books/${book.id}/today`}>
-            Today
+            Study today
           </Link>
+          {graphReady && (
+            <Link className="btn btn-small" to={`/books/${book.id}/graph`}>
+              Map
+            </Link>
+          )}
           <Link className="btn btn-small" to={`/books/${book.id}/progress`}>
             Progress
           </Link>
-          <button className="btn btn-ghost btn-small btn-danger" onClick={() => setConfirmDelete(true)}>
-            Delete
-          </button>
         </div>
       </div>
 
-      <div className="stats" style={{ marginBottom: 12 }}>
-        <div className="stat">
-          <div className="row row-between">
-            <div>
-              <div className="stat-label">Knowledge graph</div>
-              <div style={{ marginTop: 2 }}>
-                {graphReady ? (
-                  <>
-                    <b>{book.graph.n_nodes}</b> concepts · <b>{book.graph.n_edges}</b> links
-                  </>
-                ) : (
-                  <BuildBadge status={book.graph.status} />
-                )}
-              </div>
-            </div>
-            <div className="row">
-              {graphReady && (
-                <Link className="btn btn-small" to={`/books/${book.id}/graph`}>
-                  Open map
-                </Link>
-              )}
-              <button className="btn btn-small" disabled={busy || building()} onClick={() => build({ kind: "graph" })} title="Extract concepts and prerequisite links for the whole book">
-                {graphReady ? "Rebuild" : "Build graph"}
-              </button>
-            </div>
-          </div>
-        </div>
-        <div className="stat">
-          <div className="row row-between">
-            <div>
-              <div className="stat-label">Diagnostic</div>
-              <div style={{ marginTop: 2 }}>
-                {book.diagnostic_bank.status === "ready" ? (
-                  <>
-                    <b>{book.diagnostic_bank.n_items}</b> items · <b>{book.diagnostic_bank.n_nodes_covered}</b> concepts covered
-                  </>
-                ) : (
-                  <BuildBadge status={book.diagnostic_bank.status} />
-                )}
-              </div>
-            </div>
-            <div className="row">
-              {book.diagnostic_bank.status === "ready" && (
-                <Link className="btn btn-small" to={`/books/${book.id}/diagnostic`}>
-                  Take diagnostic
-                </Link>
-              )}
-              <button
-                className="btn btn-small"
-                disabled={busy || building() || !graphReady}
-                onClick={() => build({ kind: "diagnostic_bank" })}
-                title={graphReady ? "Generate and verify a diagnostic item per concept" : "Build the knowledge graph first"}
-              >
-                {book.diagnostic_bank.status === "ready" ? "Rebuild" : "Build bank"}
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
+      {quizReady && placement.data !== undefined && !placementTaken && (
+        <p className="book-suggest" data-testid="placement-suggest">
+          New to this book? <Link to={`/books/${book.id}/diagnostic`}>Take the placement quiz</Link> so you are not taught what you already know. <Term k="placement">What is it?</Term>
+        </p>
+      )}
 
       {error && <ErrorNote error={error} />}
 
       <div className="table-scroll">
-        <table className="stack">
+        <table className="stack book-chapters">
           <thead>
             <tr>
-              <th>#</th>
               <th>Chapter</th>
-              <th>Pages</th>
-              <th>Study build</th>
-              <th>Arm</th>
-              <th className="num">Studied</th>
+              <th>Status</th>
               <th />
             </tr>
           </thead>
           <tbody>
             {chapters.map((c) => (
-              <ChapterRow key={c.id} chapter={c} busy={busy || building(c.id)} onBuild={(baseline) => build({ kind: "chapter", chapter_ids: [c.id], baseline })} />
+              <ChapterRow key={c.id} chapter={c} busy={busy || building(c.id)} onBuild={() => build({ kind: "chapter", chapter_ids: [c.id] })} />
             ))}
           </tbody>
         </table>
@@ -257,9 +238,71 @@ function BookCard({ book, jobs, onChanged }: { book: Book; jobs: Job[]; onChange
         </button>
       )}
 
+      <div className="book-folds">
+        <MoreDetails label="Chapter details" testid="chapter-details">
+          <ChapterDetails chapters={chapters} busy={busy} building={building} onBaseline={(id) => build({ kind: "chapter", chapter_ids: [id], baseline: true })} />
+        </MoreDetails>
+        <MoreDetails label="Manage this book" testid="manage-book">
+          <div className="book-manage">
+            <div className="muted small">
+              {book.author ? `${book.author} · ` : ""}
+              {book.format.toUpperCase()} · {book.n_pages} {book.format === "pdf" ? "pages" : "sections"} · {plural(book.chapters.length, "chapter")}
+            </div>
+            <div className="book-manage-row">
+              <div>
+                <div className="stat-label">Concept map</div>
+                <div className="small">
+                  {graphReady ? (
+                    <>
+                      {plural(book.graph.n_nodes, "concept")} · {plural(book.graph.n_edges, "link")}
+                    </>
+                  ) : (
+                    <span className="muted">{book.graph.status === "building" ? "being drawn" : book.graph.status === "error" ? "failed" : "not drawn yet"}</span>
+                  )}
+                </div>
+              </div>
+              <button className="btn btn-small" disabled={busy || building()} onClick={() => build({ kind: "graph" })}>
+                {graphReady ? "Map the book again" : "Map its concepts"}
+              </button>
+            </div>
+            <div className="book-manage-row">
+              <div>
+                <div className="stat-label">Placement quiz</div>
+                <div className="small">
+                  {quizReady ? (
+                    <>
+                      {plural(book.diagnostic_bank.n_items, "question")} · {plural(book.diagnostic_bank.n_nodes_covered, "concept")} covered{placementTaken ? " · taken" : ""}
+                    </>
+                  ) : (
+                    <span className="muted">
+                      {book.diagnostic_bank.status === "building" ? "being prepared" : book.diagnostic_bank.status === "error" ? "failed" : graphReady ? "not prepared yet" : "needs the concept map first"}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="row">
+                {quizReady && placementTaken && (
+                  <Link className="btn btn-small" to={`/books/${book.id}/diagnostic`}>
+                    Take it again
+                  </Link>
+                )}
+                <button className="btn btn-small" disabled={busy || building() || !graphReady} onClick={() => build({ kind: "diagnostic_bank" })}>
+                  {quizReady ? "Prepare it again" : "Prepare the quiz"}
+                </button>
+              </div>
+            </div>
+            <div>
+              <button className="btn btn-ghost btn-small btn-danger" onClick={() => setConfirmDelete(true)}>
+                Delete this book
+              </button>
+            </div>
+          </div>
+        </MoreDetails>
+      </div>
+
       {confirmDelete && (
         <Modal title={`Delete “${book.title}”?`} onClose={() => setConfirmDelete(false)}>
-          <p>This removes the book, its generated items, the knowledge graph and all study records for it. It cannot be undone.</p>
+          <p>This removes the book, its questions, the concept map and all your study records for it. It cannot be undone.</p>
           <div className="actions actions-end">
             <button className="btn" onClick={() => setConfirmDelete(false)}>
               Keep it
@@ -274,58 +317,104 @@ function BookCard({ book, jobs, onChanged }: { book: Book; jobs: Job[]; onChange
   );
 }
 
-function ChapterRow({ chapter: c, busy, onBuild }: { chapter: ChapterSummary; busy: boolean; onBuild: (baseline: boolean) => void }) {
-  const s = c.stage0;
+function ChapterRow({ chapter: c, busy, onBuild }: { chapter: ChapterSummary; busy: boolean; onBuild: () => void }) {
+  const state = chapterState(c);
+  const ready = c.stage0.status === "ready";
   return (
-    <tr>
-      <td className="muted mono stack-hide">{c.number ?? "–"}</td>
+    <tr data-chapter-id={c.id} data-chapter-state={state}>
       <td className="stack-head">
-        {c.number !== null && <span className="stack-only muted">{c.number}.&nbsp;</span>}
-        {s.status === "ready" ? <Link to={`/chapters/${c.id}`}>{c.title}</Link> : c.title}
+        {c.number !== null && <span className="muted">{c.number}.&nbsp;</span>}
+        {ready ? <Link to={`/chapters/${c.id}`}>{c.title}</Link> : c.title}
       </td>
-      <td className="muted nowrap" data-label="Pages">
-        {c.page_start}–{c.page_end}
-      </td>
-      <td data-label="Study build" className={s.status === "none" ? "stack-hide" : ""}>
-        <div className="row">
-          <BuildBadge status={s.status} />
-          {s.status === "ready" && (
-            <span className="muted small">
-              {c.condition === "baseline" ? `${s.n_items} sealed items` : `${s.n_concepts} concepts · ${s.n_items} items`}
-              {s.n_rejected > 0 ? ` · ${s.n_rejected} rejected` : ""}
-            </span>
-          )}
-        </div>
-      </td>
-      <td data-label="Arm" className={c.condition ? "" : "stack-hide"}>
-        {c.condition ? <Badge tone={c.condition === "crucible" ? "accent" : "neutral"}>{c.condition}</Badge> : <span className="muted">–</span>}
-      </td>
-      <td className={`num muted nowrap${c.study.total_seconds > 0 ? "" : " stack-hide"}`} data-label="Studied">
-        {c.study.total_seconds > 0 ? fmtDuration(c.study.total_seconds) : "–"}
+      <td data-label="Status" className="chapter-status">
+        <Badge tone={STATE_TONE[state]}>{STATE_NAME[state]}</Badge>
+        {ready && c.condition === "baseline" && (
+          <Badge>
+            <Term k="textbook_only" />
+          </Badge>
+        )}
       </td>
       <td>
         <div className="table-actions">
-          {s.status === "ready" ? (
+          {ready ? (
             <Link className="btn btn-small" to={`/chapters/${c.id}`}>
               Open
             </Link>
-          ) : (
-            <>
-              <button className="btn btn-small" disabled={busy || s.status === "building"} onClick={() => onBuild(false)} title="Concepts, verified prediction scenarios, practice variants and a sealed test">
-                {s.status === "error" ? "Retry build" : "Build"}
-              </button>
-              <button
-                className="btn btn-small btn-ghost"
-                disabled={busy || s.status === "building"}
-                onClick={() => onBuild(true)}
-                title="Textbook-only arm of the self-experiment: builds only the sealed test"
-              >
-                As baseline
-              </button>
-            </>
-          )}
+          ) : state !== "building" ? (
+            <button className="btn btn-small" disabled={busy} onClick={onBuild}>
+              {state === "error" ? "Try again" : "Prepare"}
+            </button>
+          ) : null}
         </div>
       </td>
     </tr>
+  );
+}
+
+/** The numbers behind each chapter, and the experiment's textbook-only option. */
+function ChapterDetails({ chapters, busy, building, onBaseline }: { chapters: ChapterSummary[]; busy: boolean; building: (id: number) => boolean; onBaseline: (id: number) => void }) {
+  return (
+    <>
+      <p className="muted small">
+        Questions the checker turned down are counted as rejected; none of them reach you. For the <Term k="experiment" />, a chapter can be prepared as <Term k="textbook_only" /> instead.
+      </p>
+      <div className="table-scroll">
+        <table className="stack">
+          <thead>
+            <tr>
+              <th>Chapter</th>
+              <th>Pages</th>
+              <th className="num">Concepts</th>
+              <th className="num">Questions</th>
+              <th className="num">Rejected</th>
+              <th>Studied as</th>
+              <th className="num">Time</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {chapters.map((c) => {
+              const s = c.stage0;
+              const ready = s.status === "ready";
+              return (
+                <tr key={c.id}>
+                  <td className="stack-head">
+                    {c.number !== null && <span className="muted">{c.number}.&nbsp;</span>}
+                    {c.title}
+                  </td>
+                  <td className="muted nowrap" data-label="Pages">
+                    {c.page_start}–{c.page_end}
+                  </td>
+                  <td className={`num${ready ? "" : " stack-hide"}`} data-label="Concepts">
+                    {ready ? s.n_concepts : "–"}
+                  </td>
+                  <td className={`num${ready ? "" : " stack-hide"}`} data-label={c.condition === "baseline" ? "Unseen-test questions" : "Questions"}>
+                    {ready ? s.n_items : "–"}
+                  </td>
+                  <td className={`num${s.n_rejected > 0 ? "" : " stack-hide"}`} data-label="Rejected">
+                    {ready ? s.n_rejected : "–"}
+                  </td>
+                  <td data-label="Studied as" className={c.condition ? "" : "stack-hide"}>
+                    {c.condition === "baseline" ? "from the textbook only" : c.condition === "crucible" ? "with Crucible" : <span className="muted">–</span>}
+                  </td>
+                  <td className={`num muted nowrap${c.study.total_seconds > 0 ? "" : " stack-hide"}`} data-label="Time">
+                    {c.study.total_seconds > 0 ? fmtDuration(c.study.total_seconds) : "–"}
+                  </td>
+                  <td>
+                    {s.status !== "ready" && s.status !== "building" && (
+                      <div className="table-actions">
+                        <button className="btn btn-small btn-ghost" disabled={busy || building(c.id)} onClick={() => onBaseline(c.id)}>
+                          Prepare as textbook only
+                        </button>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }

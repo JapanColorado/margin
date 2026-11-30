@@ -5,6 +5,7 @@ import { Link, useParams } from "react-router-dom";
 import { api, ApiError, Block, DailySession, SessionSummary } from "../api";
 import { ElapsedClock } from "../components/concept";
 import { ErrorNote, PercentInput, Spinner, Stat } from "../components/controls";
+import { ScreenIntro, Term } from "../components/help";
 import { PlanForecastLine, scoreVsForecast } from "../components/summary";
 import { rememberBook } from "../lib/book";
 import { errText, fmtDay, fmtPct, plural } from "../lib/format";
@@ -12,7 +13,7 @@ import { useActiveTimer, useAsync, useKey } from "../lib/hooks";
 import { useOfflineMode } from "../lib/mode";
 import { ApprenticeBlock } from "../session/Apprentice";
 import { ConceptBlock, OralBlock, RetrievalBlock, SelfExplainBlock } from "../session/blocks";
-import { BLOCK_LABEL, BLOCK_NAME, BlockProps, useBlockDone } from "../session/common";
+import { BLOCK_LABEL, BLOCK_NAME, BlockProps, BlockWhy, useBlockDone } from "../session/common";
 import { MissionBlock } from "../session/Mission";
 import "../styles/learn.css";
 import "../styles/session.css";
@@ -139,6 +140,7 @@ export function SessionView({ dailyId, summary }: { dailyId: number; summary?: (
   return (
     <div className="study session" style={{ margin: "0 auto" }}>
       <SessionBar session={session} current={current} read={clock.read} ending={ending} onEnd={() => setEnding(true)} />
+      <SessionIntro />
       {block === undefined || block.type === "close" ? (
         <CloseBlock
           session={session}
@@ -179,6 +181,20 @@ function currentIndex(s: DailySession, ending: boolean): number {
   return next === -1 ? close : next;
 }
 
+// ---------- the first time: how a session works ----------
+
+function SessionIntro() {
+  return (
+    <ScreenIntro id="session" title="How a session works" help="session">
+      <p>A session is a few short parts, taken in order. The bar above shows where you are; the "?" beside a part's name says why it is there.</p>
+      <p>
+        Each answer is marked as soon as you give it, and you say how <Term k="confidence">sure</Term> you are. You can leave at any time and come back to where you
+        stopped.
+      </p>
+    </ScreenIntro>
+  );
+}
+
 // ---------- the slim progress strip ----------
 
 function SessionBar({ session, current, read, ending, onEnd }: { session: DailySession; current: number; read: () => number; ending: boolean; onEnd: () => void }) {
@@ -188,19 +204,21 @@ function SessionBar({ session, current, read, ending, onEnd }: { session: DailyS
     <div className="session-bar">
       <div className="session-bar-top">
         <div className="session-where">
-          <b>{block ? BLOCK_NAME[block.type] : "Close"}</b>
+          <span className="session-name">
+            <b>{block ? BLOCK_NAME[block.type] : BLOCK_NAME.close}</b>
+            {block && <BlockWhy type={block.type} />}
+          </span>
           <span className="muted session-count">
-            {" "}
-            · {Math.min(current + 1, session.blocks.length)} of {session.blocks.length}
+            part {Math.min(current + 1, session.blocks.length)} of {session.blocks.length}
           </span>
         </div>
         <div className="row session-tools">
-          <ElapsedClock read={read} title="Active time in this session (pauses when the tab is hidden)" />
-          <Link className="btn btn-ghost btn-small" to={`/books/${session.book_id}/today`} title="Leave now and pick the session up later where you stopped">
+          <ElapsedClock read={read} explain="Your active time in this session. It pauses while the tab is hidden, and carries on if you leave and come back." />
+          <Link className="btn btn-ghost btn-small" to={`/books/${session.book_id}/today`}>
             Leave
           </Link>
           {!ending && block && block.type !== "close" && (
-            <button className="btn btn-ghost btn-small" onClick={onEnd} title="Skip what is left and close the session">
+            <button className="btn btn-ghost btn-small" onClick={onEnd}>
               <span>
                 End<span className="wide-only"> session</span>
               </span>
@@ -210,7 +228,7 @@ function SessionBar({ session, current, read, ending, onEnd }: { session: DailyS
       </div>
       <ol className="strip" aria-label="Progress through the session">
         {session.blocks.map((b, i) => (
-          <li key={i} className={b.done ? "is-done" : i === current ? "is-current" : ""} aria-current={i === current ? "step" : undefined} title={BLOCK_NAME[b.type]}>
+          <li key={i} className={b.done ? "is-done" : i === current ? "is-current" : ""} aria-current={i === current ? "step" : undefined} aria-label={BLOCK_NAME[b.type]}>
             <span className="strip-track">
               <span className="strip-fill" style={{ width: `${share(b) * 100}%` }} />
             </span>
@@ -248,10 +266,10 @@ function ForecastBlock(props: BlockProps) {
     <div className="card" data-testid="forecast-block">
       <h2 className="item-title">Before you start</h2>
       <div className="item-question" style={{ marginTop: 0 }}>
-        <p style={{ margin: 0, fontWeight: 500 }}>What share of today's graded questions will you get right?</p>
+        <p style={{ margin: 0, fontWeight: 500 }}>What share of today's questions do you expect to get right?</p>
       </div>
       <p className="muted small" style={{ marginTop: 10 }}>
-        About {graded} graded questions are planned across {session.minutes} minutes. Your forecast is set beside your score at the end: it trains the same judgement as the confidence taps.
+        About {graded} marked questions in {session.minutes} minutes. Your guess is shown beside your score at the end.
       </p>
       <div className="commit">
         <PercentInput value={value} onChange={setValue} onEnter={() => void submit()} disabled={busy} label="Forecast of today's score" autoFocus />
@@ -316,7 +334,7 @@ function CloseBlock({ session, unfinished, readSeconds, onBack, onEnded }: { ses
 
   return (
     <div className="card" data-testid="close-block">
-      <h2 className="item-title">Close the session</h2>
+      <h2 className="item-title">Wrap up</h2>
       {unfinished > 0 && (
         <div className="note">
           <span>
@@ -346,9 +364,9 @@ function CloseBlock({ session, unfinished, readSeconds, onBack, onEnded }: { ses
       {!offline && (
         <>
           <div className="block">
-            <div className="block-label">Tomorrow's recall (optional)</div>
+            <div className="block-label">Tomorrow's reviews (optional)</div>
             <p className="muted small" style={{ marginBottom: 8 }}>
-              What share of tomorrow's review questions will you get right?
+              What share of tomorrow's reviews do you expect to get right?
             </p>
             <PercentInput value={tomorrow} onChange={setTomorrow} label="Forecast of tomorrow's recall" disabled={busy} />
           </div>
@@ -363,7 +381,7 @@ function CloseBlock({ session, unfinished, readSeconds, onBack, onEnded }: { ses
         <button className="btn btn-primary btn-large" disabled={busy} onClick={() => void end()}>
           End session
         </button>
-        <span className="muted small">{offline ? "The session is kept on this device until you sync." : "An honest answer is one of the things this app measures."}</span>
+        <span className="muted small">{offline ? "The session is kept on this device until you sync." : "An honest answer helps: it is one of the things Crucible measures."}</span>
       </div>
     </div>
   );
@@ -401,9 +419,15 @@ export function SummaryView({ session }: { session: DailySession }) {
       </div>
 
       <div className="stats">
+        <Stat label={s.n_retrievals === 1 ? "review" : "reviews"} value={s.n_retrievals} />
         <Stat label={s.n_concepts === 1 ? "new concept" : "new concepts"} value={s.n_concepts} />
-        <Stat label="retrievals" value={s.n_retrievals} />
-        <Stat label="newly mastered" value={s.newly_mastered.length} />
+        {/* Stat takes a plain label; this one carries the word's explanation. */}
+        <div className="stat">
+          <div className="stat-value">{s.newly_mastered.length}</div>
+          <div className="stat-label">
+            newly <Term k="mastered" />
+          </div>
+        </div>
         <Stat label="due tomorrow" value={s.due_tomorrow} />
       </div>
 
@@ -411,9 +435,6 @@ export function SummaryView({ session }: { session: DailySession }) {
         <div className="block">
           <div className="block-label">Newly mastered</div>
           <p style={{ margin: 0 }}>{s.newly_mastered.join(" · ")}</p>
-          <p className="muted small" style={{ margin: "4px 0 0" }}>
-            Mastered means the model is at least 95% sure, and you have solved two different problems on it at least a day apart.
-          </p>
         </div>
       )}
       {s.missed.length > 0 && (
@@ -426,13 +447,13 @@ export function SummaryView({ session }: { session: DailySession }) {
         </div>
       )}
       <div className="block">
-        <div className="block-label">The plan</div>
+        <div className="block-label">Your plan</div>
         <PlanForecastLine forecast={s.plan} examDate={null} />
       </div>
       {s.presleep > 0 && (
         <div className="note note-info" style={{ marginTop: 16 }}>
           <span>
-            Tonight: the pre-sleep five. {plural(s.presleep, "question")} from today's hardest material, for a last look before sleep.
+            Tonight: the <Term k="bedtime_five" />. {plural(s.presleep, "question")} from today's hardest material, for a last look before sleep.
           </span>
           <Link className="btn btn-small" to={`/books/${session.book_id}/presleep`}>
             Open

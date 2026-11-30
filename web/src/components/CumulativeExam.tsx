@@ -1,8 +1,10 @@
 // "Write a cumulative exam": new sealed far-transfer items across everything studied so far,
-// collected into a sealed test of kind "cumulative". Writing it is a background job.
+// collected into a sealed test of kind "cumulative" (an "unseen test" in the interface).
+// Writing it is a background job.
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { Term } from "./help";
 import { errText } from "../lib/format";
 import { useAsync, useInterval } from "../lib/hooks";
 import { isActive, JobCard } from "./JobCard";
@@ -39,14 +41,14 @@ export function CumulativeExam({ bookId, onReady }: { bookId: number; onReady?: 
   return (
     <div className="cumulative" data-testid="cumulative-exam">
       <p className="muted small" style={{ marginTop: 0 }}>
-        A cumulative exam is a sealed test across everything you have studied in this book so far: new questions in unfamiliar settings, written now and never used for practice. Writing it uses your Claude access and takes a few minutes.
+        An <Term k="unseen_test">unseen test</Term> across everything you have studied in this book so far: new questions in unfamiliar settings, never used for practice. Writing it uses your Claude access and takes a few minutes.
       </p>
       {job.data && <JobCard job={job.data} onChanged={() => job.reload()} />}
       {status === "done" && (
         <div className="note note-ok" data-testid="cumulative-ready">
-          <span>The cumulative exam is written and sealed. It is listed with the sealed tests.</span>
+          <span>The cumulative exam is written. It is listed with the unseen tests.</span>
           <Link className="btn btn-small" to="/tests">
-            Sealed tests
+            Unseen tests
           </Link>
         </div>
       )}

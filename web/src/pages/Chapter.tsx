@@ -3,9 +3,10 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, ChapterDetail, SealedTestSummary } from "../api";
 import { Badge, ErrorNote, Spinner } from "../components/controls";
 import { CapstoneCard } from "../components/Capstone";
-import { BuildBadge } from "../components/JobCard";
-import { errText, fmtDate, fmtDuration, fmtPct, fmtUntil } from "../lib/format";
+import { Hint, MoreDetails, ScreenIntro, Term } from "../components/help";
+import { errText, fmtDate, fmtDuration, fmtPct, fmtUntil, plural } from "../lib/format";
 import { useAsync, useInterval, useNow } from "../lib/hooks";
+import "../styles/library.css";
 
 export function ChapterPage() {
   const id = Number(useParams().id);
@@ -36,6 +37,7 @@ export function ChapterPage() {
   const ready = c.concepts.filter((x) => x.ready);
   const remaining = ready.filter((x) => !x.studied_at);
   const studied = c.concepts.filter((x) => x.studied_at);
+  const baseline = c.condition === "baseline";
 
   return (
     <div className="page-narrow" style={{ margin: "0 auto" }}>
@@ -48,58 +50,76 @@ export function ChapterPage() {
             {c.number !== null ? `${c.number}. ` : ""}
             {c.title}
           </h1>
-          <p className="muted">
-            Pages {c.page_start}–{c.page_end}
-            {c.condition && (
-              <>
-                {" · "}
-                <Badge tone={c.condition === "crucible" ? "accent" : "neutral"}>{c.condition} arm</Badge>
-              </>
-            )}
-            {c.study.completed_at && <> · study completed {fmtDate(c.study.completed_at)}</>}
-          </p>
+          {(baseline || c.study.completed_at) && (
+            <p className="muted chapter-sub">
+              {baseline && (
+                <Badge>
+                  <Term k="textbook_only" />
+                </Badge>
+              )}
+              {c.study.completed_at && <span>study completed {fmtDate(c.study.completed_at)}</span>}
+            </p>
+          )}
         </div>
       </div>
+      <ScreenIntro id="chapter" title="One chapter of your book">
+        <p>
+          Here you can work through this chapter’s <Term k="concept">concepts</Term> in order, outside the daily session. Each one starts with a question to <Term k="predict" />, then
+          the explanation, then practice.
+        </p>
+        <p>
+          When you feel ready to be tested, mark its study complete. Its <Term k="unseen_test">unseen tests</Term> open some days later and show how much stayed with you.
+        </p>
+      </ScreenIntro>
 
       {error && <ErrorNote error={error} />}
 
       {c.stage0.status !== "ready" ? (
-        <div className="card">
-          <div className="row">
-            <b>Study build</b> <BuildBadge status={c.stage0.status} />
-          </div>
+        <div className="card" data-testid="chapter-unprepared">
+          <h2>{c.stage0.status === "building" ? "Being prepared" : c.stage0.status === "error" ? "Preparing this chapter failed" : "Not prepared yet"}</h2>
           <p className="muted" style={{ marginTop: 8 }}>
-            {c.stage0.status === "building"
-              ? "This chapter is being built. Scenarios appear here once they pass verification."
-              : "This chapter has not been built yet. Choose which arm of the self-experiment it belongs to."}
+            {c.stage0.status === "building" ? (
+              "Its questions are being written and checked. The concepts appear here once they pass."
+            ) : (
+              <>
+                This chapter has to be <Term k="prepared" /> before you can study it. That takes a few minutes and uses your Claude access.
+              </>
+            )}
           </p>
           {c.stage0.status !== "building" && (
-            <div className="actions">
-              <button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.build(c.book_id, { kind: "chapter", chapter_ids: [c.id] }))}>
-                Build for Crucible study
-              </button>
-              <button className="btn" disabled={busy} onClick={() => run(() => api.build(c.book_id, { kind: "chapter", chapter_ids: [c.id], baseline: true }))}>
-                Build as textbook-only baseline
-              </button>
-            </div>
+            <>
+              <div className="actions">
+                <button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.build(c.book_id, { kind: "chapter", chapter_ids: [c.id] }))}>
+                  {c.stage0.status === "error" ? "Try again" : "Prepare this chapter"}
+                </button>
+              </div>
+              <MoreDetails label="Experiment options" testid="experiment-options">
+                <p className="muted small">
+                  For the <Term k="experiment" />, you can study this chapter from the book alone instead. Crucible then prepares only its unseen tests, and you time your own reading.
+                </p>
+                <button className="btn" disabled={busy} onClick={() => run(() => api.build(c.book_id, { kind: "chapter", chapter_ids: [c.id], baseline: true }))}>
+                  Prepare as textbook only
+                </button>
+              </MoreDetails>
+            </>
           )}
         </div>
-      ) : c.condition === "baseline" ? (
+      ) : baseline ? (
         <BaselinePanel chapter={c} busy={busy} run={run} />
       ) : (
         <>
           <div className="card">
             <div className="card-head">
               <div>
-                <h2>Study</h2>
+                <h2>Concepts</h2>
                 <div className="muted small">
-                  {studied.length} of {ready.length} concepts studied · {fmtDuration(c.study.total_seconds)} active time
+                  {studied.length} of {ready.length} studied
                 </div>
               </div>
               <div className="row">
                 {remaining.length > 0 ? (
                   <button className="btn btn-primary btn-large" onClick={() => nav(`/chapters/${c.id}/study`)}>
-                    {studied.length > 0 ? "Continue session" : "Start session"}
+                    {studied.length > 0 ? "Continue studying" : "Start studying"}
                   </button>
                 ) : (
                   <Badge tone="ok">all concepts studied</Badge>
@@ -115,8 +135,7 @@ export function ChapterPage() {
                     <div className="concept-desc">{k.description}</div>
                   </div>
                   <div className="concept-side">
-                    {k.studied_at ? <Badge tone="ok">studied</Badge> : k.ready ? <Badge tone="info">ready</Badge> : <Badge>no verified scenario</Badge>}
-                    {k.study_seconds > 0 && <span>{fmtDuration(k.study_seconds)}</span>}
+                    {k.studied_at ? <Badge tone="ok">studied</Badge> : k.ready ? <Badge tone="info">ready</Badge> : <Badge>not prepared</Badge>}
                     {k.ready && (
                       <Link className="small" to={`/chapters/${c.id}/study?node=${k.node_id}`}>
                         {k.studied_at ? "Study again" : "Study this"}
@@ -126,6 +145,7 @@ export function ChapterPage() {
                 </li>
               ))}
             </ol>
+            <ChapterNumbers chapter={c} />
           </div>
           <CompletePanel chapter={c} busy={busy} run={run} />
           <CapstoneCard chapterId={c.id} bookId={c.book_id} />
@@ -139,14 +159,54 @@ export function ChapterPage() {
 
 type Run = (fn: () => Promise<unknown>) => Promise<void>;
 
+/** Pages, counts and time spent: not needed to decide what to do next. */
+function ChapterNumbers({ chapter: c }: { chapter: ChapterDetail }) {
+  const timed = c.concepts.filter((k) => k.study_seconds > 0);
+  return (
+    <MoreDetails label="Chapter details" testid="chapter-numbers">
+      <dl className="kv">
+        <dt>Pages</dt>
+        <dd>
+          {c.page_start}–{c.page_end}
+        </dd>
+        <dt>Questions</dt>
+        <dd>
+          {plural(c.stage0.n_items, "checked question")}
+          {c.stage0.n_rejected > 0 && <span className="muted"> · {c.stage0.n_rejected} turned down by the checker</span>}
+        </dd>
+        <dt>Time studied</dt>
+        <dd>{fmtDuration(c.study.total_seconds)} of active time</dd>
+        {c.condition && (
+          <>
+            <dt>
+              <Term k="experiment">Experiment</Term>
+            </dt>
+            <dd>{c.condition === "baseline" ? "read from the textbook only" : "studied with Crucible"}</dd>
+          </>
+        )}
+      </dl>
+      {timed.length > 0 && (
+        <ul className="chapter-times" aria-label="Time per concept">
+          {timed.map((k) => (
+            <li key={k.node_id}>
+              <span>{k.name}</span>
+              <span>{fmtDuration(k.study_seconds)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </MoreDetails>
+  );
+}
+
 function CompletePanel({ chapter: c, busy, run }: { chapter: ChapterDetail; busy: boolean; run: Run }) {
   if (c.study.completed_at) return null;
   return (
     <div className="card card-flat">
       <h3>Finished studying this chapter?</h3>
       <p className="muted">
-        Marking study complete stops the clock for this chapter and starts the delay before its sealed test. Do it when you feel ready for a test — the same rule you use
-        for the baseline chapter.
+        Mark it complete when you feel ready to be tested. That stops the chapter’s study clock, and its <Term k="unseen_test">unseen tests</Term> open after a delay.
+        <Hint text="Use the same rule for every chapter, whether you study it with Crucible or from the textbook, so the experiment compares like with like." label="Why it matters for the experiment" />
       </p>
       <button className="btn" disabled={busy} onClick={() => run(() => api.studyComplete(c.id))}>
         Mark study complete
@@ -163,10 +223,10 @@ function BaselinePanel({ chapter: c, busy, run }: { chapter: ChapterDetail; busy
   return (
     <>
       <div className="card">
-        <h2>Textbook-only baseline</h2>
+        <h2>Study this chapter from the textbook</h2>
         <p className="muted">
-          Study this chapter the way you normally would — read it, do the end-of-chapter problems, test yourself — with no AI. Run the timer whenever you are studying
-          it, so the comparison with Crucible chapters is in real hours.
+          This chapter is <Term k="textbook_only" /> in your <Term k="experiment" />. Study it the way you normally would (read it, work the end-of-chapter problems, test yourself)
+          without Crucible or any AI. Run the timer while you study, so its time can be compared with chapters studied in Crucible.
         </p>
         <div className="row row-between" style={{ marginTop: 12 }}>
           <div>
@@ -186,39 +246,54 @@ function BaselinePanel({ chapter: c, busy, run }: { chapter: ChapterDetail; busy
               </button>
             ))}
         </div>
+        <MoreDetails label="Chapter details">
+          <dl className="kv">
+            <dt>Pages</dt>
+            <dd>
+              {c.page_start}–{c.page_end}
+            </dd>
+            <dt>Unseen-test questions</dt>
+            <dd>{c.stage0.n_items}</dd>
+          </dl>
+        </MoreDetails>
       </div>
       <CompletePanel chapter={c} busy={busy} run={run} />
     </>
   );
 }
 
+const TEST_STATUS: Record<SealedTestSummary["status"], string> = { taken: "taken", available: "ready to take", locked: "not open yet" };
+
 function SealedTests({ tests, completed }: { tests: SealedTestSummary[]; completed: boolean }) {
   const now = useNow(tests.some((t) => t.status === "locked" && !!t.available_at), 30_000);
   if (!tests.length) return null;
   return (
-    <div className="card">
-      <h2>Sealed tests</h2>
-      <p className="muted small">Held-out items that never appear in practice. Only scores are shown, never solutions.</p>
+    <div className="card" data-testid="chapter-tests">
+      <h2>
+        <Term k="unseen_test">Unseen tests</Term>
+      </h2>
+      <p className="muted small">Questions kept out of practice, to measure what stayed with you. You see only your score.</p>
       <table className="stack">
         <tbody>
           {tests.map((t) => (
             <tr key={t.id}>
               <td className="stack-head">
-                <b>{t.label}</b>&nbsp;<span className="muted">· {t.n_items} items</span>
+                <b>{t.label}</b>&nbsp;<span className="muted">· {plural(t.n_items, "question")}</span>
               </td>
               <td className="stack-wide">
                 {t.status === "taken" ? (
                   <>
-                    <Badge tone="ok">taken</Badge> <b>{fmtPct(t.score)}</b>{" "}
+                    <Badge tone="ok">{TEST_STATUS.taken}</Badge> <b>{fmtPct(t.score)}</b>{" "}
                     <span className="muted">
                       ({t.n_correct}/{t.n_items}) · {fmtDate(t.taken_at)}
                     </span>
                   </>
                 ) : t.status === "available" ? (
-                  <Badge tone="info">available</Badge>
+                  <Badge tone="info">{TEST_STATUS.available}</Badge>
                 ) : (
                   <span className="muted">
-                    <Badge>locked</Badge> {t.available_at ? `opens ${fmtDate(t.available_at)} (${fmtUntil(t.available_at, now) || "now"})` : completed ? "" : "opens after study is marked complete"}
+                    <Badge>{TEST_STATUS.locked}</Badge>{" "}
+                    {t.available_at ? `opens ${fmtDate(t.available_at)} (${fmtUntil(t.available_at, now) || "now"})` : completed ? "" : "opens after study is marked complete"}
                   </span>
                 )}
               </td>

@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, Confidence, DiagnosticNext, DiagnosticProgress, MasteryState } from "../api";
 import { AnswerInput, ChoiceList, ConfidenceTap, ErrorNote, ItemPrompt, Spinner, Stat } from "../components/controls";
+import { ScreenIntro, Term } from "../components/help";
+import { STATUS_NAME, STATUS_TERM } from "../lib/glossary";
 import { errText, fmtClock } from "../lib/format";
 import { useAsync, useKey, useNow } from "../lib/hooks";
 
 const STATES: MasteryState[] = ["cleared", "borderline", "not_mastered", "unknown"];
-const LABEL: Record<MasteryState, string> = { cleared: "cleared", borderline: "borderline", not_mastered: "not mastered", unknown: "unknown" };
 
 export function DiagnosticPage() {
   const bookId = Number(useParams().id);
@@ -38,13 +39,20 @@ export function DiagnosticPage() {
       </div>
       <div className="page-head">
         <div>
-          <h1>Diagnostic</h1>
-          <p className="muted">
-            Each question is chosen to tell the most about the whole map: getting an advanced idea right also clears what it depends on. There is no right-or-wrong
-            feedback here, on purpose.
-          </p>
+          <h1>Placement quiz</h1>
         </div>
       </div>
+      <ScreenIntro id="placement" title="Find out where to start" help="placement">
+        <p>
+          A short quiz that works out what you already know in this book, so you are not taught it again. It takes as long as you choose below, 10 to 40 minutes, and you
+          can finish early.
+        </p>
+        <ul>
+          <li>Each question is picked to tell the most: getting an advanced idea right also counts for the ideas it builds on.</li>
+          <li>You are not told whether each answer was right. A wrong answer costs nothing; the quiz only decides where you start.</li>
+          <li>If you do not know, say so. A lucky guess only puts you in the wrong place.</li>
+        </ul>
+      </ScreenIntro>
     </>
   );
 
@@ -86,13 +94,13 @@ export function DiagnosticPage() {
       {!bankReady && (
         <div className="note note-warn">
           <span>
-            The diagnostic item bank for this book is not built yet. Build the knowledge graph and then the bank from the <Link to="/">library</Link>.
+            The placement questions for this book are not ready yet. They are prepared from the <Link to="/">library</Link>, once the concept map is built.
           </span>
         </div>
       )}
       {prior && prior.status === "running" && (
         <div className="card">
-          <h2>A diagnostic is in progress</h2>
+          <h2>A placement quiz is in progress</h2>
           <p className="muted">
             {prior.n_answered} answered, {fmtClock(prior.elapsed_seconds)} used of {fmtClock(prior.time_budget_seconds)}.
           </p>
@@ -105,7 +113,7 @@ export function DiagnosticPage() {
       )}
       {prior && prior.status === "finished" && (
         <div className="card">
-          <h2>Last diagnostic</h2>
+          <h2>Last placement quiz</h2>
           <StateSummary progress={prior} />
           <div className="actions">
             <Link className="btn" to={`/books/${bookId}/graph`}>
@@ -115,13 +123,10 @@ export function DiagnosticPage() {
         </div>
       )}
       <div className="card">
-        <h2>{prior ? "Run a new diagnostic" : "Start the diagnostic"}</h2>
-        <p className="muted">
-          Answer without notes or tools. If you do not know, say so — “I don't know” is more informative than a guess, and guessing right only makes the map wrong about
-          you.
-        </p>
+        <h2>{prior ? "Take the placement quiz again" : "Start the placement quiz"}</h2>
+        <p className="muted">Answer without notes or tools. “I don't know” tells Crucible more than a guess.</p>
         <label className="field" style={{ maxWidth: 260 }}>
-          <span>Time budget</span>
+          <span>How long</span>
           <select className="input" value={budget} onChange={(e) => setBudget(Number(e.target.value))}>
             {[10, 20, 30, 40].map((m) => (
               <option key={m} value={m}>
@@ -144,7 +149,7 @@ function StateSummary({ progress }: { progress: DiagnosticProgress }) {
   const total = STATES.reduce((s, k) => s + (progress.counts[k] ?? 0), 0) || 1;
   return (
     <>
-      <div className="state-bar" aria-hidden="true">
+      <div className="state-bar" role="img" aria-label={STATES.map((s) => `${STATUS_NAME[s]} ${progress.counts[s] ?? 0}`).join(", ")}>
         {STATES.map((s) => (
           <span key={s} className={`state-${s}`} style={{ width: `${((progress.counts[s] ?? 0) / total) * 100}%` }} />
         ))}
@@ -153,7 +158,7 @@ function StateSummary({ progress }: { progress: DiagnosticProgress }) {
         {STATES.map((s) => (
           <span key={s}>
             <i className={`legend-dot state-${s}`} />
-            {LABEL[s]} <b>{progress.counts[s] ?? 0}</b>
+            <Term k={STATUS_TERM[s]} /> <b>{progress.counts[s] ?? 0}</b>
           </span>
         ))}
       </div>
@@ -271,11 +276,11 @@ function Runner({ initial, onFinished }: { initial: DiagnosticProgress; onFinish
   return (
     <>
       <div className="stats">
-        <Stat label={`answered (max ${progress.max_items})`} value={progress.n_answered} sub={progress.expected_remaining > 0 ? `about ${progress.expected_remaining} to go` : undefined} />
-        <Stat label={`of ${fmtClock(progress.time_budget_seconds)} budget`} value={fmtClock(elapsed)} sub={overBudget ? "budget reached — finish when ready" : undefined} />
+        <Stat label="answered" value={progress.n_answered} sub={progress.expected_remaining > 0 ? `about ${progress.expected_remaining} to go` : undefined} />
+        <Stat label={`of ${fmtClock(progress.time_budget_seconds)}`} value={fmtClock(elapsed)} sub={overBudget ? "time is up: finish when ready" : undefined} />
         <div className="stat" style={{ gridColumn: "span 2" }}>
           <div className="stat-label" style={{ marginBottom: 8 }}>
-            Current picture of the map
+            What Crucible thinks you know so far
           </div>
           <StateSummary progress={progress} />
         </div>
@@ -284,7 +289,7 @@ function Runner({ initial, onFinished }: { initial: DiagnosticProgress; onFinish
       {error && <ErrorNote error={error} onRetry={() => void load()} />}
 
       {loading && !item ? (
-        <Spinner label="Choosing the most informative question…" />
+        <Spinner label="Choosing the next question…" />
       ) : item ? (
         <div className="card" data-diagnostic-item={item.item_id}>
           <ItemPrompt item={item} showTitle={false} />
@@ -347,16 +352,17 @@ function Summary({
 }) {
   return (
     <div className="card" data-testid="diagnostic-summary">
-      <h2>Diagnostic finished</h2>
+      <h2>Placement quiz finished</h2>
       <p className="muted">
-        {progress.n_answered} questions in {fmtClock(progress.elapsed_seconds)}. The estimates are now on the map.
+        {progress.n_answered} questions in {fmtClock(progress.elapsed_seconds)}. The concept map now shows what you know.
       </p>
       <StateSummary progress={progress} />
       <p style={{ marginTop: 14 }}>
-        <b>{progress.counts.cleared ?? 0}</b> concepts were cleared without studying them. That claim is checkable:{" "}
+        {(progress.counts.cleared ?? 0) === 1 ? "1 concept counts" : `${progress.counts.cleared ?? 0} concepts count`} as <Term k="known" /> without studying, so you will not be
+        taught {(progress.counts.cleared ?? 0) === 1 ? "it" : "them"} again.{" "}
         {checkTestId !== null
-          ? "a sealed check quiz samples the cleared concepts with items you have not seen. If you pass it, the diagnostic can be trusted to skip them."
-          : "no check quiz could be built (no cleared concepts with a spare sealed item)."}
+          ? "A short placement check, on questions you have not seen, confirms that. If you pass it, they can safely be skipped."
+          : "There was no spare unseen question to confirm this with."}
       </p>
       <div className="actions">
         <Link className="btn btn-primary" to={`/books/${bookId}/graph`}>
@@ -364,7 +370,7 @@ function Summary({
         </Link>
         {checkTestId !== null && (
           <Link className="btn" to={`/tests/${checkTestId}`}>
-            Take the diagnostic check
+            Take the placement check
           </Link>
         )}
         <button className="btn btn-ghost" onClick={onRestart}>

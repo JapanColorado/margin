@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { OfflineSyncResult, RubricMark, serverApi, SessionSummary } from "../api";
 import { ErrorNote, Spinner } from "../components/controls";
+import { MoreDetails, Term } from "../components/help";
 import { scoreVsForecast } from "../components/summary";
 import { errText, fmtDate, fmtPct, plural } from "../lib/format";
 import { deleteSession, getBundle, OfflineSessionState, removeBundle, saveBundle, sessionsOf, StoredBundle, toLog } from "./store";
@@ -139,12 +140,14 @@ export function OfflineCard({ bookId, onSynced }: { bookId: number; onSynced: ()
 
   return (
     <div className="card card-flat offline-card" data-testid="offline-card">
-      <h3>Offline sessions</h3>
+      <h3>
+        <Term k="offline">Offline sessions</Term>
+      </h3>
 
       {done.length > 0 && (
         <div className="note note-info" data-testid="offline-to-sync">
           <span>
-            <b>{plural(done.length, "offline session")} to sync.</b> {done.length === 1 ? "It was" : "They were"} done on this device without the server. Syncing replays the answers there, with their original times, and grades the written ones.
+            <b>{plural(done.length, "offline session")} to sync.</b> Syncing sends {done.length === 1 ? "its" : "their"} answers to the server and grades the written ones.
           </span>
           <button className="btn btn-primary" disabled={busy !== null} onClick={() => void syncNow()} data-testid="offline-sync">
             {busy === "sync" ? "Syncing…" : "Sync now"}
@@ -157,7 +160,7 @@ export function OfflineCard({ bookId, onSynced }: { bookId: number; onSynced: ()
       {active && (
         <div className="note" data-testid="offline-active">
           <span>
-            An offline session is in progress on this device ({active.blocks.filter((b) => b.done).length} of {active.blocks.length} parts done). It can be finished here, connection or not, and synced afterwards.
+            An offline session is in progress on this device ({active.blocks.filter((b) => b.done).length} of {active.blocks.length} parts done).
           </span>
           <Link className="btn" to={`/books/${bookId}/offline`}>
             Continue the offline session
@@ -167,9 +170,7 @@ export function OfflineCard({ bookId, onSynced }: { bookId: number; onSynced: ()
 
       {!bundle ? (
         <>
-          <p className="muted offline-facts">
-            The next two sessions can be kept on this device and done without a connection. Their answers are stored on the device in encoded form, so that it can check numbers and choices without the server. Written answers and the Flawed Apprentice need the server: written answers are graded when you sync, and apprentice exchanges are left out.
-          </p>
+          <p className="muted offline-facts">Keep the next two sessions on this device, for when you have no connection.</p>
           <div className="actions" style={{ marginTop: 0 }}>
             <button className="btn btn-wrap" disabled={busy !== null} onClick={() => void download()} data-testid="offline-download">
               {busy === "download" ? "Downloading…" : "Make the next two sessions available offline"}
@@ -189,11 +190,12 @@ export function OfflineCard({ bookId, onSynced }: { bookId: number; onSynced: ()
           </div>
         </div>
       )}
-      {bundle && (
+      <MoreDetails label="How offline sessions work">
         <p className="muted small" style={{ margin: 0 }}>
-          When this device has no connection, Today offers to start {unused(bundle) === 1 ? "the stored session" : "a stored session"}. The answers are on the device in encoded form so that it can grade without the server.
+          When this device has no connection, Today offers to start a stored session. Its answers are stored on the device in encoded form, so that it can check numbers and choices without the server. Written answers and Spot the mistake need the
+          server: written answers are graded when you sync, and Spot the mistake is left out.
         </p>
-      )}
+      </MoreDetails>
       {(error || storeError) && (
         <div className="field-error" role="alert" data-testid="offline-error">
           {error ?? storeError}
@@ -311,9 +313,11 @@ export function OfflineToday({ bookId, error, onRetry }: { bookId: number; error
           <>
             <h2>A stored session can be done offline</h2>
             <StoredLine bundle={stored.bundle} />
-            <p className="muted small">
-              Numbers and choices are checked on this device (their answers are stored here in encoded form). Written answers get their grade when you sync. Nothing is lost if the app is closed.
-            </p>
+            <MoreDetails label="How it works offline">
+              <p className="muted small" style={{ margin: 0 }}>
+                Numbers and choices are checked on this device (their answers are stored here in encoded form). Written answers get their grade when you sync. Nothing is lost if the app is closed.
+              </p>
+            </MoreDetails>
             <div className="actions">
               <Link className="btn btn-primary btn-large" to={`/books/${bookId}/offline`} data-testid="offline-start">
                 Start the offline session

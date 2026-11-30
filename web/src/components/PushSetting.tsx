@@ -1,4 +1,4 @@
-// Push notifications for the micro-retrieval times and the pre-sleep five, on this device.
+// Push notifications for the quick-question times and the bedtime five, on this device.
 //
 // Turning it on: (1) the browser must be able to (a secure context, a service worker, Web
 // Push); (2) the learner allows notifications; (3) the device subscribes with the server's
@@ -12,11 +12,11 @@ import { serviceWorkerWanted } from "../pwa/register";
 
 /** Why push cannot work in this browser as it is now; null when it can. */
 function unavailable(): string | null {
-  if (!window.isSecureContext) return "Push needs a secure connection. Open Crucible over HTTPS (or on localhost) on this device.";
+  if (!window.isSecureContext) return "Notifications need a secure connection. Open Crucible over HTTPS (or on localhost) on this device.";
   if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
-    return "This browser has no Web Push. On an iPhone or iPad, add Crucible to the Home Screen first: push works only from the installed app there.";
+    return "This browser cannot receive notifications from a website. On an iPhone or iPad, add Crucible to the Home Screen first: notifications work only from the installed app there.";
   }
-  if (!serviceWorkerWanted()) return "Push is delivered to the app's service worker, which only a production build registers (not the development server, and not this preview).";
+  if (!serviceWorkerWanted()) return "Notifications are delivered to the app's service worker, which only the normal build starts (not the development server, and not this preview).";
   return null;
 }
 
@@ -104,12 +104,12 @@ export function PushSetting({ settings }: { settings: Settings }) {
   const on = !!subscribed && settings.push;
   return (
     <div className="field push-setting" data-testid="push-setting" data-push={why ? "unavailable" : on ? "on" : "off"}>
-      <span>Push notifications</span>
+      <span>Notifications on this device</span>
       <label className={`check-row${why ? " is-disabled" : ""}`}>
         <input type="checkbox" checked={on} disabled={!!why || busy || subscribed === null} onChange={(e) => void run(e.target.checked ? turnOn : turnOff)} aria-label="Push notifications on this device" data-testid="push-toggle" />
         <span>
           Notify this device
-          <span className="muted small"> · at the micro-retrieval times, and half an hour before bedtime</span>
+          <span className="muted small"> · at the quick-question times and half an hour before bedtime</span>
         </span>
       </label>
       {why ? (
@@ -118,7 +118,7 @@ export function PushSetting({ settings }: { settings: Settings }) {
         </div>
       ) : (
         <>
-          {settings.push && subscribed === false && <div className="field-hint">Pings are switched on, but this device is not subscribed. Tick the box to add it.</div>}
+          {settings.push && subscribed === false && <div className="field-hint">Notifications are on for another device, but not for this one. Tick the box to add it.</div>}
           <div className="push-row">
             <span className="muted small" data-testid="push-devices">
               {devices === null ? "…" : devices === 0 ? "No device is subscribed." : `${plural(devices, "device")} subscribed.`}
@@ -140,7 +140,7 @@ export function PushSetting({ settings }: { settings: Settings }) {
         </div>
       )}
       <div className="field-hint" data-testid="push-honest">
-        A ping carries only its kind and a count, never a question or an answer, and it passes through the browser vendor's push service on its way to this device.
+        A notification carries only its kind and a count, never a question or an answer. It passes through the browser vendor's push service on its way here.
       </div>
     </div>
   );

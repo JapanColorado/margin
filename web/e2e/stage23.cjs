@@ -30,22 +30,32 @@ const { open } = require("./lib.cjs");
     await page.goto(BASE + "/");
     await page.waitForSelector("[data-book-id='1']");
     const links = await page.locator(".nav a").allTextContents();
-    check("nav: the eight destinations, in order", links.join("|") === "Today|Library|Progress|Sealed tests|Audit|Experiment|Profile|System", links.join("|"));
+    check("nav: three destinations in the bar", links.join("|") === "Today|Library|Progress", links.join("|"));
+    await page.click(".nav-more-btn");
+    const more = await page.locator(".nav-menu .nav-menu-name").allTextContents();
+    check("nav: the rest in the More menu, each with a line saying what it is for", more.join("|") === "Unseen tests|Profile|Question check|Experiment|Settings" && (await count(".nav-menu .nav-menu-text")) === 5, more.join("|"));
+    await page.keyboard.press("Escape");
+    check("nav: How it works is always there", (await count('.topbar a.nav-help[href="/help"]')) === 1);
     check("library: each book links to Today and Progress", (await count("[data-book-id='1'] a:has-text('Today')")) === 1 && (await count("[data-book-id='1'] a:has-text('Progress')")) === 1);
-    // A 360px screen: one row that scrolls sideways, never a wrap.
+    // A 360px screen: everything fits in one row, nothing scrolls sideways.
     const size = page.viewportSize();
     await page.setViewportSize({ width: 360, height: 740 });
     const bar = await page.evaluate(() => {
-      const top = document.querySelector(".topbar").getBoundingClientRect();
-      const n = document.querySelector(".nav");
-      const tops = new Set(Array.from(n.querySelectorAll("a")).map((a) => Math.round(a.getBoundingClientRect().top)));
-      return { height: Math.round(top.height), rows: tops.size, scrolls: n.scrollWidth > n.clientWidth, overflow: document.documentElement.scrollWidth - window.innerWidth };
+      const top = document.querySelector(".topbar");
+      const tops = new Set(Array.from(top.querySelectorAll(".nav a, .nav-more-btn, .nav-help")).map((a) => Math.round(a.getBoundingClientRect().top)));
+      const right = Math.max(...Array.from(top.children).map((c) => c.getBoundingClientRect().right));
+      return { height: Math.round(top.getBoundingClientRect().height), rows: tops.size, right: Math.round(right), overflow: document.documentElement.scrollWidth - window.innerWidth };
     });
-    check("nav at 360px: one row, scrolls, page does not", bar.height <= 52 && bar.rows === 1 && bar.scrolls && bar.overflow <= 1, JSON.stringify(bar));
+    check("nav at 360px: one row, all of it on screen", bar.height <= 52 && bar.rows === 1 && bar.right <= 360 && bar.overflow <= 1, JSON.stringify(bar));
     await page.screenshot({ path: require("path").join(__dirname, "shots", `nav-360${t.SCHEME === "dark" ? "-dark" : ""}.png`) });
-    await nav("System");
-    await page.waitForSelector(".checks");
-    check("nav at 360px: the last link can be reached", /\/system$/.test(page.url()));
+    await page.click(".nav-more-btn");
+    await page.click('.nav-menu a:has-text("Settings")');
+    await page.waitForSelector('[data-testid="settings-card"]');
+    check("nav at 360px: the More menu reaches the last screen", /\/system$/.test(page.url()));
+    await page.goto(BASE + "/help");
+    await page.waitForSelector('[data-testid="help-loop"]');
+    check("help: the loop in six steps, and every term", (await count('[data-testid="help-loop"] > li')) === 6 && (await count('[data-testid="glossary"] dt')) > 30);
+    await shot("help");
     await page.setViewportSize(size);
   });
 
@@ -63,31 +73,53 @@ const { open } = require("./lib.cjs");
   });
 
   // ---------------------------------------------------------------- progress, with data
-  await step("progress: memory", async () => {
+  // The figures behind each answer are folded away; open every fold to check the charts in them.
+  const openDetails = async () => {
+    await page.evaluate(() => document.querySelectorAll("main details").forEach((d) => (d.open = true)));
     await page.waitForTimeout(400);
-    const drawn = await chartsDrawn();
-    check("memory: three charts drawn", drawn.length === 3 && drawn.every((n) => n > 20), JSON.stringify(drawn));
-    check("memory: weather counts", /clear/.test(await text(".weather-legend")) && /fog/.test(await text(".weather-legend")));
-    check("memory: Brier and skill explained", /Brier score/.test(await text(".measures")) && /Skill/.test(await text(".measures")));
+  };
+
+  await step("progress: memory", async () => {
+    await page.waitForSelector('[data-testid="judgement-card"]');
+    await page.waitForTimeout(400);
+    check("memory: the three questions, answered in sentences", /How much have I learned\?/.test(await text('[data-testid="memory-tab"]')) && /What am I about to forget\?/.test(await text('[data-testid="memory-tab"]')) && /Do I know what I know\?/.test(await text('[data-testid="memory-tab"]')));
+    check("memory: learned and mastered in a sentence", /You have learned \d+ of the \d+ concepts/.test(await text('[data-testid="learned-card"]')), await text('[data-testid="learned-card"] .answer'));
+    check("memory: self-judgement in a sentence", /When you say certain, you are right \d+% of the time/.test(await text('[data-testid="judgement-card"] .answer')), await text('[data-testid="judgement-card"] .answer'));
+    check("memory: statistics folded away by default", (await count("main details[open]")) === 0);
+    const shown = await chartsDrawn();
+    check("memory: two charts in the default view", shown.filter((n) => n > 20).length === 2, JSON.stringify(shown));
     await shot("progress-memory");
+    await openDetails();
+    const drawn = await chartsDrawn();
+    check("memory: four charts drawn, details open", drawn.length === 4 && drawn.every((n) => n > 20), JSON.stringify(drawn));
+    check("memory: recall chance counts", /fresh/.test(await text(".weather-legend")) && /not reviewed yet/.test(await text(".weather-legend")));
+    check("memory: Brier and skill explained", /Brier score/.test(await text(".measures")) && /Skill/.test(await text(".measures")));
+    await shot("progress-memory-details");
   });
 
   await step("progress: calibration", async () => {
-    await clickText("Calibration");
+    await clickText("Self-judgement");
     await page.waitForSelector('[data-testid="calibration-tab"]');
+    check("calibration: ?tab=calibration in the address", /\?tab=calibration$/.test(page.url()), page.url());
     await page.waitForTimeout(400);
+    await shot("progress-calibration");
+    await openDetails();
     const drawn = await chartsDrawn();
     check("calibration: four charts drawn", drawn.length === 4 && drawn.every((n) => n > 20), JSON.stringify(drawn));
-    check("calibration: bias in words", /Overconfident by \d+ points/.test(await text(".calib-headline")), await text(".calib-headline"));
+    check("calibration: bias in words", /Overconfident by \d+ points/.test(await text('[data-testid="calib-bias"]')), await text('[data-testid="calib-bias"]'));
     check("calibration: levels named with what they stand for", /Certain ~95%/.test(await text('[data-testid="calibration-tab"] table')));
     check("calibration: predictions kept apart", /meant to be missed/.test(await text('[data-testid="predictions-card"]')));
-    await shot("progress-calibration");
+    await shot("progress-calibration-details");
   });
 
-  await step("progress: apprentice A/B", async () => {
-    await clickText("Apprentice A/B");
+  await step("progress: spot-the-mistake trial", async () => {
+    await clickText("Trial");
     await page.waitForSelector('[data-testid="ab-tab"]');
+    check("ab: ?tab=ab in the address", /\?tab=ab$/.test(page.url()), page.url());
+    check("ab: the result in one sentence", /points on unseen questions|Too few unseen test results/.test(await text('[data-testid="ab-result"]')), await text('[data-testid="ab-result"]'));
     await page.waitForTimeout(400);
+    await shot("progress-ab-plain");
+    await openDetails();
     check("ab: two arms", (await count(".arm")) === 2);
     check("ab: difference with its interval", /pts/.test(await text('[data-testid="ab-difference"]')) && /interval/.test(await text('[data-testid="ab-difference"]')), await text('[data-testid="ab-difference"]'));
     check("ab: the server's note", /assigned once, at random/.test(await text('[data-testid="ab-note"]')));
@@ -99,7 +131,7 @@ const { open } = require("./lib.cjs");
   await step("plan editor", async () => {
     await page.click('.crumbs a:has-text("Odds & Ends")');
     await page.waitForSelector('[data-testid="entries"]');
-    await page.click('a.entry:has-text("Plan")');
+    await page.click('[data-testid="plan-card"] a:has-text("plan")');
     await page.waitForSelector('[data-testid="plan-result"]');
     check("plan: chapters listed", (await count('[data-testid="chapter-pick"] li')) === 12);
     check("plan: four chapters chosen", (await page.locator('[data-testid="chapter-pick"] input:checked').count()) === 4);
@@ -127,7 +159,7 @@ const { open } = require("./lib.cjs");
   // ---------------------------------------------------------------- micro-retrieval
   await step("micro-retrieval", async () => {
     check("today: micro count", /3 one-tap questions/.test(await text('[data-testid="entries"]')));
-    await page.click('a.entry:has-text("Micro-retrieval")');
+    await page.click('a.entry:has-text("Quick questions")');
     await page.waitForSelector(".micro");
     for (let i = 0; i < 3; i++) {
       await page.waitForSelector(".micro .choice:not([disabled])");
@@ -145,7 +177,7 @@ const { open } = require("./lib.cjs");
     check("micro: tally", /2 of 3 questions right/.test(await text('[data-testid="queue-done"]')), await text('[data-testid="queue-done"]'));
     await page.click('a:has-text("Back to Today")');
     await page.waitForSelector('[data-testid="entries"]');
-    await page.click('a.entry:has-text("Micro-retrieval")');
+    await page.click('a.entry:has-text("Quick questions")');
     await page.waitForSelector('[data-testid="queue-empty"]');
     check("micro: empty queue says so", /Nothing is waiting/.test(await text('[data-testid="queue-empty"]')));
     await shot("micro-empty");
@@ -155,7 +187,7 @@ const { open } = require("./lib.cjs");
 
   // ---------------------------------------------------------------- pre-sleep five
   await step("pre-sleep five", async () => {
-    await page.click('a.entry:has-text("Pre-sleep five")');
+    await page.click('a.entry:has-text("Bedtime five")');
     const answer = async (id, fn) => {
       await page.waitForSelector(`.item-answer[data-item-id="${id}"]`);
       await fn();
@@ -202,7 +234,8 @@ const { open } = require("./lib.cjs");
 
   // ---------------------------------------------------------------- profile and import
   await step("profile: about you", async () => {
-    await nav("Profile");
+    await page.click(".nav-more-btn");
+    await page.click('.nav-menu a:has-text("Profile")');
     await page.waitForSelector('[data-testid="about-card"]');
     await page.fill('[data-list="Interests"] input', "chess");
     await page.keyboard.press("Enter");
@@ -260,7 +293,7 @@ const { open } = require("./lib.cjs");
     check("import: job labelled", /Profile from chat export/.test(await text('[data-testid="import-extracting"] .job')));
     await shot("profile-import-extracting");
     await page.waitForSelector('[data-testid="import-notice"]', { timeout: 20000 });
-    check("import: says what was added", /Claude has read the selection: 3 claims and 2 starting beliefs/.test(await text('[data-testid="import-notice"]')), await text('[data-testid="import-notice"]'));
+    check("import: says what was added", /Claude has read the selection: 3 claims and 2 head starts/.test(await text('[data-testid="import-notice"]')), await text('[data-testid="import-notice"]'));
     check("import: claims added with evidence", (await count("[data-claim]")) === claimsBefore + 3 && (await count(".evidence")) >= 5);
     await shot("profile-import-done");
   });
@@ -284,17 +317,18 @@ const { open } = require("./lib.cjs");
 
   // ---------------------------------------------------------------- settings
   await step("settings", async () => {
-    await nav("System");
+    await page.click(".nav-more-btn");
+    await page.click('.nav-menu a:has-text("Settings")');
     await page.waitForSelector('[data-testid="settings-card"]');
     check("settings: read-only values shown", /Unsure ~40% · Fairly sure ~70% · Certain ~95%/.test(await text('[data-testid="settings-readonly"]')) && /90%/.test(await text('[data-testid="settings-readonly"]')));
     await page.locator('button:has-text("Use this browser\'s zone")').click();
     const zone = await page.inputValue('input[aria-label="Time zone"]');
     await clickText("Add a time");
-    await page.fill('input[aria-label="Micro-retrieval time 3"]', "08:15");
+    await page.fill('input[aria-label="Quick-question time 3"]', "08:15");
     await page.fill('input[aria-label="Bedtime"]', "23:00");
     await clickText("Save settings");
     await page.waitForSelector('[data-testid="settings-card"] >> text=Saved.');
-    check("settings: times come back sorted", (await page.inputValue('input[aria-label="Micro-retrieval time 1"]')) === "08:15" && zone.length > 2, zone);
+    check("settings: times come back sorted", (await page.inputValue('input[aria-label="Quick-question time 1"]')) === "08:15" && zone.length > 2, zone);
     // The mock build registers no service worker (unless asked: see pwa.cjs), so push says why it is off.
     check("settings: push says why it is unavailable here, and what a ping carries", /Not available here\./.test(await text('[data-testid="push-unavailable"]')) && /service worker/.test(await text('[data-testid="push-unavailable"]')) && /only its kind and a count/.test(await text('[data-testid="push-honest"]')) && (await page.locator('[data-testid="push-toggle"]').isDisabled()));
     await shot("settings");
@@ -305,39 +339,53 @@ const { open } = require("./lib.cjs");
   });
 
   // ---------------------------------------------------------------- knowledge map
-  await step("map: memory colouring and plan path", async () => {
+  await step("map: chapters first, recall colouring, plan goal, a concept", async () => {
     await page.goto(BASE + "/books/1/graph");
     await page.waitForSelector('[data-testid="graph-canvas"] canvas');
-    await page.waitForFunction(() => {
-      const el = document.querySelector('[data-testid="graph-canvas"]');
-      return el && el.__cy && el.__cy.nodes().length > 0 && el.__cy.nodes()[0].position().y !== 0;
-    });
-    await page.waitForTimeout(400);
+    const ready = (view) =>
+      page.waitForFunction((v) => {
+        const el = document.querySelector('[data-testid="graph-canvas"]');
+        return el && el.__cy && Number(el.dataset.laidOut) > 0 && (v ? el.dataset.view === v : true) && el.__cy.nodes().length > 0;
+      }, view);
     const cy = (fn) => page.evaluate(fn);
-    const fillsBefore = await cy(() => document.querySelector('[data-testid="graph-canvas"]').__cy.nodes().map((n) => n.data("fill")).join());
-    await page.locator('.tabs button:has-text("Memory")').click();
-    await page.waitForSelector('[data-testid="graph-legend"][data-mode="memory"]');
-    const info = await cy(() => {
-      const c = document.querySelector('[data-testid="graph-canvas"]').__cy;
-      const nodes = c.nodes();
-      return { fills: nodes.map((n) => n.data("fill")).join(), distinct: new Set(nodes.map((n) => n.data("fill"))).size, fogged: nodes.filter((n) => n.data("fog") === 1).length, rings: nodes.filter((n) => n.data("ring") === "mastered").length, ticks: nodes.filter((n) => String(n.data("label")).endsWith("✓")).length };
-    });
-    check("map: memory mode recolours the nodes", info.fills !== fillsBefore && info.distinct >= 4, JSON.stringify({ distinct: info.distinct }));
-    check("map: fogged, mastered and transfer-verified marked", info.fogged > 10 && info.rings >= 1 && info.ticks >= 1, JSON.stringify({ fogged: info.fogged, rings: info.rings, ticks: info.ticks }));
-    const legend = await text('[data-testid="graph-legend"]');
-    check("map: legend for the memory colouring", /clear \d+/.test(legend) && /storm \d+/.test(legend) && /fogged \d+/.test(legend) && /mastered \d+/.test(legend) && /transfer verified/.test(legend), legend);
-    await shot("map-memory", false);
-    await page.locator("label.check", { hasText: "Plan path" }).click();
+    await ready("book");
     await page.waitForTimeout(300);
+    const tiles = await cy(() => document.querySelector('[data-testid="graph-canvas"]').__cy.nodes().length);
+    check("map: opens on one tile per chapter, not on every concept", tiles === 12 && (await count('[data-testid="chapter-list"] .chapter-row')) === 12, `${tiles} boxes`);
+    check("map: introduces itself on a first visit", (await count('[data-testid="screen-intro"][data-intro="map"]')) === 1);
+    const plain = await text('[data-testid="graph-legend"]');
+    check("map: legend in plain words", /known \d+/.test(plain) && /shaky \d+/.test(plain) && /not seen yet \d+/.test(plain) && !/fog|cleared|borderline/.test(plain), plain);
+    await shot("map-chapters", false);
+    const barsBefore = await cy(() => document.querySelector('[data-testid="graph-canvas"]').__cy.nodes().map((n) => n.data("bar")).join());
+    await page.click('[data-testid="graph-options"] > summary');
+    await page.locator('.graph-options .tabs button:has-text("Recall chance")').click();
+    await page.waitForSelector('[data-testid="graph-legend"][data-mode="recall"]');
+    await ready("book");
+    const barsAfter = await cy(() => document.querySelector('[data-testid="graph-canvas"]').__cy.nodes().map((n) => n.data("bar")).join());
+    check("map: the bars change to recall chance", barsAfter !== barsBefore);
+    const legend = await text('[data-testid="graph-legend"]');
+    check("map: legend for recall chance", /fresh \d+/.test(legend) && /likely forgotten \d+/.test(legend) && /not reviewed yet \d+/.test(legend) && !/storm|cloudy/.test(legend), legend);
+    await page.locator("label.check", { hasText: "outside my plan's goal" }).click();
+    await ready("book");
     const off = await cy(() => document.querySelector('[data-testid="graph-canvas"]').__cy.nodes(".offpath").length);
-    check("map: plan path dims what is off it", off > 0 && off < 48, `${off} off the path`);
-    await shot("map-plan-path", false);
+    check("map: chapters outside the plan's goal are faint", off > 0 && off < 12, `${off} of 12 faint`);
+    await shot("map-recall-options", false);
+    await page.click('[data-testid="graph-options"] > summary');
     await page.fill("input[type=search]", "Independence");
     await page.keyboard.press("Enter");
-    await page.waitForSelector('[data-testid="learner-panel"]');
+    await page.waitForSelector('[data-testid="node-panel"]');
+    await ready();
+    const view = await cy(() => {
+      const c = document.querySelector('[data-testid="graph-canvas"]').__cy;
+      return { concepts: c.nodes(".concept").length, fills: new Set(c.nodes(".concept").map((n) => n.data("fill"))).size, selected: c.nodes(":selected").length };
+    });
+    check("map: a found concept opens inside its own chapter", view.concepts >= 4 && view.concepts <= 6 && view.selected === 1, JSON.stringify(view));
+    check("map: the numbers stay folded until asked for", !(await page.locator('[data-testid="learner-panel"]').isVisible()));
+    await shot("map-node", false);
+    await page.click('[data-testid="learner-details"] > summary');
     const panel = await text('[data-testid="learner-panel"]');
-    check("map: node panel shows the learner view", /Mastery/.test(panel) && /Recall now/.test(panel) && /Next review/.test(panel) && /Transfer/.test(panel), panel.slice(0, 120));
-    await page.waitForTimeout(400);
+    check("map: the folded numbers, in plain words", /Recall chance now/.test(panel) && /Next review/.test(panel) && /Applied in a new setting/.test(panel) && !/Transfer|stability|lapse/i.test(panel), panel.slice(0, 160));
+    await page.waitForTimeout(300);
     await shot("map-node-learner", false);
   });
 
@@ -347,11 +395,11 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector('[data-testid="memory-tab"]');
     check("empty: memory tab explains itself", (await count('[data-testid="retention-empty"]')) === 1 && (await count("main canvas")) === 0);
     await shot("progress-memory-empty");
-    await clickText("Calibration");
-    await page.waitForSelector('[data-testid="calibration-empty"]');
+    await clickText("Self-judgement");
+    await page.waitForSelector('[data-testid="calibration-tab"] [data-testid="calibration-empty"]');
     check("empty: calibration tab", /No finished session/.test(await text('[data-testid="calibration-tab"]')) && /No predictions yet/.test(await text('[data-testid="predictions-card"]')));
     await shot("progress-calibration-empty");
-    await clickText("Apprentice A/B");
+    await clickText("Trial");
     await page.waitForSelector('[data-testid="ab-empty"]');
     check("empty: A/B tab", /No sealed far-transfer result exists yet/.test(await text('[data-testid="ab-note"]')));
     await shot("progress-ab-empty");
@@ -360,7 +408,7 @@ const { open } = require("./lib.cjs");
   await step("new book: material has to be prepared", async () => {
     await page.click('.crumbs a:has-text("Synthetic")');
     await page.waitForSelector('[data-testid="material-card"]');
-    check("today: explains that material must be written", /Material has to be written first/.test(await text('[data-testid="material-card"]')) && (await count('button:has-text("Start session")')) === 0);
+    check("today: explains that material must be prepared", /have to be prepared first/.test(await text('[data-testid="material-card"]')) && (await count('button:has-text("Start session")')) === 0);
     await shot("today-waiting");
     await clickText("Prepare now");
     await page.waitForSelector('[data-testid="material-card"] .job');
@@ -436,7 +484,7 @@ const { open } = require("./lib.cjs");
     await page.locator(".conf-btn").nth(1).click();
     await clickText("Check");
     await page.waitForSelector('[data-testid="free-grade"]');
-    await clickText("Finish recall");
+    await clickText("Finish reviews");
     await page.waitForSelector(".item-title");
     await page.fill(".input-answer", "1/11");
     await page.keyboard.press("Enter");
@@ -476,16 +524,20 @@ const { open } = require("./lib.cjs");
   // ---------------------------------------------------------------- Today's outline follows the options
   await step("today: the outline is the preview for the options chosen", async () => {
     await page.goto(BASE + "/books/1/today");
+    await page.waitForSelector('[data-testid="outline"]', { state: "attached" });
+    // The outline is folded away under "What this session contains".
+    await page.locator('.session-card summary:has-text("What this session contains")').click();
     await page.waitForSelector('[data-testid="outline"]');
-    check("outline: composed for the plan's minutes at first", (await page.getAttribute('[data-testid="outline"]', "data-preview-minutes")) === "45" && /Outline of a 45-minute session/.test(await text(".session-card")));
+    check("outline: composed for the plan's minutes at first", (await page.getAttribute('[data-testid="outline"]', "data-preview-minutes")) === "45" && /about 45 min/.test(await text('[data-testid="outline"] .outline-total')), await text('[data-testid="outline"] .outline-total'));
+    await shot("today-outline");
     const full = await count('[data-testid="outline"] li');
     await page.fill(".start-minutes input", "20");
     await page.waitForFunction(() => document.querySelector('[data-testid="outline"]')?.getAttribute("data-preview-minutes") === "20", null, { timeout: 8000 });
-    check("outline: refetched for 20 minutes, and shorter", (await count('[data-testid="outline"] li')) < full && /Outline of a 20-minute session/.test(await text(".session-card")), `${full} -> ${await count('[data-testid="outline"] li')} rows`);
+    check("outline: refetched for 20 minutes, and shorter", (await count('[data-testid="outline"] li')) < full, `${full} -> ${await count('[data-testid="outline"] li')} rows`);
     await page.click('.frontier-card[data-node="43"]');
     await page.locator("label.check-row", { hasText: "Light day" }).click();
-    await page.waitForFunction(() => /Outline of a light day/.test(document.querySelector(".session-card")?.textContent || "") && document.querySelectorAll('[data-testid="outline"] li').length === 3, null, { timeout: 8000 });
-    check("outline: a light day is recall and a mission", /Warm recall/.test(await text('[data-testid="outline"]')) && /Transfer mission/.test(await text('[data-testid="outline"]')) && !/New concept/.test(await text('[data-testid="outline"]')));
+    await page.waitForFunction(() => /What a light day contains/.test(document.querySelector(".session-card")?.textContent || "") && document.querySelectorAll('[data-testid="outline"] li').length === 3, null, { timeout: 8000 });
+    check("outline: a light day is reviews and Apply it", /Review/.test(await text('[data-testid="outline"]')) && /Apply it/.test(await text('[data-testid="outline"]')) && !/New concept/.test(await text('[data-testid="outline"]')), await text('[data-testid="outline"]'));
   });
 
   // ---------------------------------------------------------------- cumulative exam
@@ -493,7 +545,7 @@ const { open } = require("./lib.cjs");
     await page.goto(BASE + "/books/1/today");
     await page.waitForSelector('[data-testid="cumulative-card"]');
     await page.locator('[data-testid="cumulative-card"] summary').click();
-    check("cumulative: says what it is and what it costs", /sealed test across everything you have studied/.test(await text('[data-testid="cumulative-exam"]')) && /uses your Claude access/.test(await text('[data-testid="cumulative-exam"]')));
+    check("cumulative: says what it is and what it costs", /unseen test across everything you have studied/.test(await text('[data-testid="cumulative-exam"]')) && /uses your Claude access/.test(await text('[data-testid="cumulative-exam"]')));
     await shot("cumulative-today");
     await page.click('[data-testid="cumulative-write"]');
     await page.waitForSelector('[data-testid="cumulative-exam"] .job');

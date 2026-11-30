@@ -104,11 +104,11 @@ const MEMO =
   await step("no capstone: write one, watch the job", async () => {
     await page.goto(BASE + "/chapters/6");
     await page.waitForSelector(`${card}[data-capstone-kind="none"]`);
-    check("says there is none and what writing one costs", /No capstone has been written/.test(await text(card)) && /uses your Claude access/.test(await text(card)));
+    check("says there is none and what writing one costs", /has no project yet/.test(await text(card)) && /uses your Claude access/.test(await text(card)));
     await shot("capstone-4-none");
     await page.click('[data-testid="capstone-write"]');
     await page.waitForSelector(`${card} .job`);
-    check("job labelled, with progress", /Capstone/.test(await text(`${card} .job`)));
+    check("job labelled, with progress", /Chapter project/.test(await text(`${card} .job`)));
     await page.waitForSelector(`${card} .job[data-job-status="running"]`, { timeout: 8000 });
     await shot("capstone-5-writing");
     await page.waitForSelector(`${card}[data-capstone-kind="memo"]`, { timeout: 20000 });

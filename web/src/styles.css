@@ -233,7 +233,7 @@ pre {
 .brand {
   flex-shrink: 0;
 }
-/* Eight destinations do not fit a phone: the row scrolls sideways instead of wrapping. */
+/* Three destinations; the rest are in the More menu (styles/help.css). */
 .nav {
   display: flex;
   gap: 2px;
@@ -2066,12 +2066,6 @@ details[open] > summary {
   .brand {
     min-height: 40px;
   }
-  /* The last link fades out at the edge, which says "this scrolls". */
-  .nav {
-    mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
-    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent);
-    padding-right: 16px;
-  }
   .nav a {
     display: inline-flex;
     align-items: center;
@@ -2231,5 +2225,145 @@ details[open] > summary {
     background: var(--surface);
     gap: 4px 12px;
     padding: 8px 12px;
+  }
+}
+
+/* ---------- concept map: two levels (chapters, then one chapter's concepts) ---------- */
+
+.graph-where {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.graph-step {
+  display: inline-flex;
+  gap: 4px;
+}
+.graph-options {
+  position: relative;
+}
+.graph-options > summary {
+  list-style: none;
+  padding: 4px 10px;
+}
+.graph-options > summary::-webkit-details-marker {
+  display: none;
+}
+.graph-options-body {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  width: min(300px, calc(100vw - 28px));
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  display: grid;
+  gap: 6px;
+}
+.graph-options-body .block-label {
+  margin-top: 4px;
+}
+.chapter-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.chapter-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 10px;
+  width: 100%;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.chapter-row:hover {
+  border-color: var(--accent);
+}
+.chapter-row-name {
+  font-weight: 600;
+  min-width: 0;
+}
+.chapter-row-count {
+  color: var(--muted);
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+.chapter-row .state-bar,
+.chapter-row .weather-bar {
+  grid-column: 1 / -1;
+  height: 6px;
+  margin: 0;
+}
+.chapter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chapter-chips .btn {
+  white-space: normal;
+  text-align: left;
+}
+.graph-side .legend-dot {
+  margin-right: 6px;
+}
+/* On the map page every key uses the map's own fills, so a dot means the same as a box. */
+.graph-layout .state-cleared {
+  background: var(--map-cleared);
+}
+.graph-layout .state-borderline {
+  background: var(--map-borderline);
+}
+.graph-layout .state-not_mastered {
+  background: var(--map-not-mastered);
+}
+.graph-layout .state-unknown {
+  background: var(--map-unknown);
+}
+.graph-layout .legend-dot {
+  border: 1px solid var(--border-strong);
+}
+.graph-side .edge-list li > span:first-child {
+  min-width: 0;
+}
+.graph-side .edge-list li > span:first-child:has(> .legend-dot) {
+  display: flex;
+  align-items: baseline;
+}
+.graph-side .edge-list .legend-dot {
+  flex-shrink: 0;
+}
+.graph-side .edge-list li > .muted.small,
+.graph-side .edge-list li > .badge {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+@media (max-width: 640px) {
+  /* The options panel spans the toolbar instead of hanging off its button. */
+  .graph-toolbar {
+    position: relative;
+  }
+  .graph-options {
+    position: static;
+  }
+  .graph-options-body {
+    left: 12px;
+    right: 12px;
+    top: 100%;
+    width: auto;
+  }
+  .chapter-row {
+    min-height: 44px;
   }
 }

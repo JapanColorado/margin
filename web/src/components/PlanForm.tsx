@@ -1,11 +1,13 @@
 // The plan form: what to learn (the whole book or chosen chapters), minutes a day, days a week
-// and an optional exam date, and the forecast the server returns for it. The Plan page and the
-// guide's "Plan" step.
+// and an optional exam date, and the forecast the server returns for it (the finish date and
+// whether it is in time in plain view, the workings folded). The Plan page and the guide's
+// "Plan" step.
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api, Book, Plan } from "../api";
 import { PlanForecastLine } from "./summary";
-import { errText, fmtDay, fmtMinutes } from "../lib/format";
+import { MoreDetails, Term } from "./help";
+import { errText, fmtMinutes } from "../lib/format";
 import "../styles/today.css";
 
 export type PlanChapter = { id: number; number: number | null; title: string; n: number };
@@ -89,7 +91,10 @@ export function PlanForm({
             <input type="radio" name="goal" checked={!whole} onChange={() => setWhole(false)} />
             <span>
               Selected chapters
-              <span className="muted small"> · everything they rest on is added to the path</span>
+              <span className="muted small">
+                {" "}
+                · with everything they <Term k="prerequisite">need</Term>
+              </span>
             </span>
           </label>
         </div>
@@ -171,7 +176,7 @@ export function PlanForm({
       {(saved || !forecastAfterSave) && (
         <div className="card" data-testid="plan-result">
           <div className="card-head">
-            <h2>{saved ? "Forecast for the saved plan" : plan.is_default ? "Forecast for the default plan" : "Forecast for the current plan"}</h2>
+            <h2>{saved ? "When you will finish, with this plan" : plan.is_default ? "When you will finish, with the default plan" : "When you will finish"}</h2>
           </div>
           {saved && (
             <div className="note note-ok">
@@ -179,36 +184,28 @@ export function PlanForm({
             </div>
           )}
           <PlanForecastLine forecast={f} examDate={plan.exam_date} />
-          <dl className="kv">
-            <dt>Path</dt>
-            <dd>
-              {f.n_path} concepts{plan.path_node_ids ? " (the goal and what it rests on)" : " (the whole book)"}
-            </dd>
-            <dt>Learned</dt>
-            <dd>
-              {f.n_learned} · {f.n_mastered} mastered
-            </dd>
-            <dt>Still to learn</dt>
-            <dd>{f.n_remaining}</dd>
-            <dt>Your pace</dt>
-            <dd>{f.minutes_per_concept.toFixed(1)} min per new concept (your median)</dd>
-            <dt>Time left</dt>
-            <dd>
-              {fmtMinutes(f.minutes_left)} of new material, plus about {fmtMinutes(f.review_minutes_per_session)} of review in each session
-            </dd>
-            <dt>Sessions left</dt>
-            <dd>{f.sessions_left}</dd>
-            <dt>Finished by</dt>
-            <dd>{f.date ? fmtDay(f.date) : "nothing left"}</dd>
-            {plan.exam_date && (
-              <>
-                <dt>Exam</dt>
-                <dd>
-                  {fmtDay(plan.exam_date)} · {f.on_track === null ? "–" : f.on_track ? "on track" : "not on track"}
-                </dd>
-              </>
-            )}
-          </dl>
+          <MoreDetails label="How this is worked out">
+            <dl className="kv">
+              <dt>Your goal</dt>
+              <dd>
+                {f.n_path} concepts{plan.path_node_ids ? " (the chapters chosen and what they need)" : " (the whole book)"}
+              </dd>
+              <dt>Learned</dt>
+              <dd>
+                {f.n_learned} · {f.n_mastered} mastered
+              </dd>
+              <dt>Still to learn</dt>
+              <dd>{f.n_remaining}</dd>
+              <dt>Your pace</dt>
+              <dd>{f.minutes_per_concept.toFixed(1)} min per new concept (your median so far)</dd>
+              <dt>Time left</dt>
+              <dd>
+                {fmtMinutes(f.minutes_left)} of new material, plus about {fmtMinutes(f.review_minutes_per_session)} of review in each session
+              </dd>
+              <dt>Sessions left</dt>
+              <dd>{f.sessions_left}</dd>
+            </dl>
+          </MoreDetails>
         </div>
       )}
     </>

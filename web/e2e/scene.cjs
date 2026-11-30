@@ -178,7 +178,7 @@ const tap = () => {
     await page.locator(".conf-btn").nth(1).click();
     await page.locator('button:has-text("Check")').click();
     await page.waitForSelector('[data-testid="free-grade"]');
-    await page.locator('button:has-text("Finish recall")').click();
+    await page.locator('button:has-text("Finish reviews")').click();
     await page.waitForSelector(`${scene}[data-sim-status="done"]`);
     check("session: block titled generically, concept not named before the prediction", /New concept/.test(await text(".session-where")) && !/tax wedge/i.test(await text(".session-bar")) && (await count(".block-head .block-detail:has-text('tax wedge')")) === 0);
     check("session: answer withheld in the block", (await page.getAttribute(scene, "data-scene-withheld")) === "1" && !/Buyers pay/.test(await summary()));

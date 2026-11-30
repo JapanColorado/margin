@@ -1,13 +1,16 @@
-// Today, for one book: what is due, what can be learned, the plan's forecast, and the way into
-// the daily session and the small queues. No streaks and no nagging: a missed day is re-planned.
+// Today, for one book: the daily session first (start, continue or done), the two numbers behind
+// it, the small things done routinely, and below them the plan, offline sessions, the cumulative
+// exam and the reviews coming due. No streaks and no nagging: a missed day is re-planned.
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
-import { api, ApiError, DailySession, FrontierOption, Today } from "../api";
-import { ErrorNote, Meter, Spinner, Stat } from "../components/controls";
+import { api, ApiError, BlockType, DailySession, FrontierOption, Today } from "../api";
+import { ErrorNote, Meter, Spinner } from "../components/controls";
 import { CumulativeExam } from "../components/CumulativeExam";
+import { Hint, MoreDetails, ScreenIntro, Term } from "../components/help";
 import { isActive, JobCard } from "../components/JobCard";
 import { lastBook, rememberBook } from "../lib/book";
 import { errText, fmtDay, fmtMinutes, fmtPct, fmtUsd, plural } from "../lib/format";
+import type { TermKey } from "../lib/glossary";
 import { useAsync, useInterval } from "../lib/hooks";
 import { unreachable, useOnline } from "../lib/online";
 import { OfflineCard, OfflineToday } from "../offline/OfflinePanel";
@@ -43,6 +46,19 @@ export function TodayPage() {
   const c = t.counts;
   const canStart = t.preview.blocks.some((b) => b.type !== "forecast" && b.type !== "close");
   const waiting = c.learnable === 0 && c.waiting_for_material > 0;
+  // The material card takes the session card's place when nothing can start without it.
+  const blocking = (waiting && !t.session && !canStart) || refused !== null;
+  const material = (waiting || refused !== null || t.stock.job_id !== null) && (
+    <MaterialCard
+      today={t}
+      blocking={blocking}
+      refused={refused}
+      onChanged={() => {
+        setRefused(null);
+        today.reload();
+      }}
+    />
+  );
 
   return (
     <div className="page-narrow today" style={{ margin: "0 auto" }}>
@@ -55,28 +71,27 @@ export function TodayPage() {
           <p className="muted">{fmtDay(t.day)}</p>
         </div>
         <div className="linkrow">
-          <Link className="btn btn-small" to={`/books/${bookId}/progress`}>
-            Progress
-          </Link>
           <Link className="btn btn-small" to={`/books/${bookId}/graph`}>
             Map
           </Link>
         </div>
       </div>
+      <ScreenIntro id="today" title="This is your daily page">
+        <p>
+          Start today's <Term k="session">session</Term> below. It mixes <Term k="review">reviews</Term> of what you learned earlier, each timed for just before you would forget it, with one or two new <Term k="concept">concepts</Term>. Choose
+          how many minutes you have; a missed day is simply planned around.
+        </p>
+        <p>
+          <Term k="quick_questions">Quick questions</Term> and the <Term k="bedtime_five">bedtime five</Term> are optional extras for spare moments.
+        </p>
+      </ScreenIntro>
 
       {c.total === 0 ? (
         <div className="empty">
-          This book has no knowledge map yet, so there is nothing to plan. Build the graph from the <Link to="/">Library</Link>.
+          This book has no concept map yet, so there is nothing to plan. Prepare it from the <Link to="/">Library</Link>.
         </div>
       ) : (
         <>
-          <div className="stats" data-testid="today-counts">
-            <Stat label="due for review" value={c.due} sub={c.prove > 0 ? `${c.prove} more to prove` : undefined} />
-            <Stat label="ready to learn" value={c.learnable} sub={c.waiting_for_material > 0 ? `${c.waiting_for_material} waiting for material` : undefined} />
-            <Stat label={`learned of ${c.total}`} value={c.learned} sub={<Meter value={c.learned} max={c.total} tone="info" />} />
-            <Stat label={`mastered of ${c.total}`} value={c.mastered} sub={<Meter value={c.mastered} max={c.total} tone="ok" />} />
-          </div>
-
           {t.session ? (
             <ContinueCard session={t.session} />
           ) : t.done_today ? (
@@ -84,57 +99,152 @@ export function TodayPage() {
           ) : canStart ? (
             <StartCard today={t} onRefused={setRefused} />
           ) : !waiting ? (
-            <div className="card">
+            <div className="card session-card">
               <h2>Nothing for today</h2>
               <p className="muted" style={{ margin: 0 }}>
-                No review is due and nothing new is on your path. The next reviews are shown below.
+                No review is due and nothing new is ready. The next reviews are shown below.
               </p>
             </div>
           ) : null}
+          {blocking && material}
 
-          {(waiting || refused !== null || t.stock.job_id !== null) && (
-            <MaterialCard
-              today={t}
-              blocking={(waiting && !t.session && !canStart) || refused !== null}
-              refused={refused}
-              onChanged={() => {
-                setRefused(null);
-                today.reload();
-              }}
-            />
-          )}
+          <Glance today={t} />
+          <AlsoToday today={t} />
 
-          <OfflineCard bookId={bookId} onSynced={today.reload} />
-          <PlanCard today={t} />
-          <EntryPoints today={t} />
-          <details className="card card-flat more-card" data-testid="cumulative-card">
-            <summary>Cumulative exam</summary>
-            <CumulativeExam bookId={bookId} onReady={today.reload} />
-          </details>
-          <DueStrip days={t.due_forecast} />
+          <div className="today-more">
+            <PlanCard today={t} />
+            {!blocking && material}
+            <OfflineCard bookId={bookId} onSynced={today.reload} />
+            <details className="card card-flat more-card" data-testid="cumulative-card">
+              <summary>Cumulative exam</summary>
+              <CumulativeExam bookId={bookId} onReady={today.reload} />
+            </details>
+            <DueStrip days={t.due_forecast} />
+          </div>
         </>
       )}
     </div>
   );
 }
 
+// ---------- the two numbers behind the session, and how far along the book is ----------
+
+function Glance({ today: t }: { today: Today }) {
+  const c = t.counts;
+  const learnedPct = c.total > 0 ? (c.learned / c.total) * 100 : 0;
+  const masteredPct = c.total > 0 ? (c.mastered / c.total) * 100 : 0;
+  return (
+    <div className="glance" data-testid="today-counts">
+      <div className="glance-nums">
+        <div className="glance-num">
+          <b>{c.due}</b>
+          <span>
+            {c.due === 1 ? "review" : "reviews"} <Term k="due">due</Term>
+          </span>
+          {c.prove > 0 && (
+            <span className="muted small">
+              plus {c.prove} <Term k="shaky">shaky</Term> to confirm
+            </span>
+          )}
+        </div>
+        <div className="glance-num">
+          <b>{c.learnable}</b>
+          <span>
+            new {c.learnable === 1 ? "concept" : "concepts"} <Term k="ready">ready to learn</Term>
+          </span>
+          {c.waiting_for_material > 0 && <span className="muted small">{c.waiting_for_material} more being prepared</span>}
+        </div>
+      </div>
+      <div className="glance-progress">
+        <div className="glance-bar" role="img" aria-label={`${c.learned} of ${c.total} concepts learned, ${c.mastered} mastered`}>
+          <i className="glance-learned" style={{ width: `${learnedPct}%` }} />
+          <i className="glance-mastered" style={{ width: `${masteredPct}%` }} />
+        </div>
+        <span className="small">
+          {c.learned} of {c.total} concepts <Term k="learned">learned</Term>, {c.mastered} <Term k="mastered">mastered</Term>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+// ---------- the small things done routinely ----------
+
+function AlsoToday({ today: t }: { today: Today }) {
+  const id = t.book_id;
+  const rows: { to: string; title: string; term: TermKey; text: string; count: number }[] = [
+    { to: `/books/${id}/micro`, title: "Quick questions", term: "quick_questions", text: t.micro.n > 0 ? `${plural(t.micro.n, "one-tap question")} on what you are closest to forgetting` : "Nothing close to forgotten right now", count: t.micro.n },
+    { to: `/books/${id}/presleep`, title: "Bedtime five", term: "bedtime_five", text: t.presleep.n > 0 ? `${plural(t.presleep.n, "question")} from today's hardest material` : "Fills up as you work today", count: t.presleep.n },
+  ];
+  if (t.sealed_available > 0) rows.push({ to: "/tests", title: "Unseen tests", term: "unseen_test", text: `${t.sealed_available} available to take`, count: t.sealed_available });
+  return (
+    <section className="also" aria-label="Also today">
+      <h3 className="also-title">Also today</h3>
+      <ul className="also-list" data-testid="entries">
+        {rows.map((e) => (
+          <li key={e.to}>
+            <Link to={e.to} className="entry">
+              <span className="entry-title">
+                {e.title}
+                {e.count ? <span className="entry-count">{e.count}</span> : null}
+              </span>
+              <span className="entry-text">{e.text}</span>
+            </Link>
+            <Hint k={e.term} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+// ---------- below the fold: one line each ----------
+
 function PlanCard({ today: t }: { today: Today }) {
   const p = t.plan;
   const whole = p.goal_chapter_ids.length === 0 && p.goal_node_ids.length === 0;
   const goal = whole ? "the whole book" : p.goal_chapter_ids.length ? plural(p.goal_chapter_ids.length, "chapter") : plural(p.goal_node_ids.length, "concept");
   return (
-    <div className="card card-flat">
-      <div className="card-head">
-        <h3>Plan</h3>
+    <div className="card card-flat today-line" data-testid="plan-card">
+      <div className="today-line-head">
+        <h3>
+          <Term k="plan">Plan</Term>
+        </h3>
         <Link className="btn btn-small" to={`/books/${t.book_id}/plan`}>
           {p.is_default ? "Set a plan" : "Edit plan"}
         </Link>
       </div>
       <PlanForecastLine forecast={p.forecast} examDate={p.exam_date} />
-      <p className="muted small" style={{ margin: 0 }}>
-        {p.is_default ? "Default plan" : "Goal"}: {goal} · {p.daily_minutes} min a day, {p.days_per_week} {p.days_per_week === 1 ? "day" : "days"} a week
-        {p.exam_date ? ` · exam ${fmtDay(p.exam_date, false)}` : ""}. This week: {plural(t.week.sessions, "session")}, {fmtMinutes(t.week.minutes)}.
-      </p>
+      <MoreDetails label="Plan details">
+        <p className="muted small" style={{ margin: 0 }}>
+          {p.is_default ? "Default plan" : "Goal"}: {goal} · {p.daily_minutes} min a day, {p.days_per_week} {p.days_per_week === 1 ? "day" : "days"} a week
+          {p.exam_date ? ` · exam ${fmtDay(p.exam_date, false)}` : ""}. This week: {plural(t.week.sessions, "session")}, {fmtMinutes(t.week.minutes)}.
+        </p>
+      </MoreDetails>
+    </div>
+  );
+}
+
+function DueStrip({ days }: { days: { date: string; n_due: number }[] }) {
+  if (!days.length) return null;
+  const max = Math.max(1, ...days.map((d) => d.n_due));
+  return (
+    <div className="card card-flat">
+      <h3 className="due-title">
+        Reviews coming due
+        <Hint text="Today's bar includes anything overdue. A day you skip is not lost: its reviews move to the next session." />
+      </h3>
+      <div className="due-strip" role="img" aria-label={`Reviews due over the next ${days.length} days: ${days.map((d) => d.n_due).join(", ")}`}>
+        {days.map((d, i) => (
+          <div className="due-day" key={d.date}>
+            <span className="due-n">{d.n_due}</span>
+            <span className="due-bar">
+              <i style={{ height: `${(d.n_due / max) * 100}%` }} />
+            </span>
+            <span className="due-label">{i === 0 ? "today" : new Date(`${d.date}T12:00:00`).toLocaleDateString(undefined, { weekday: "short" })}</span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -146,15 +256,13 @@ function ContinueCard({ session }: { session: DailySession }) {
   const done = session.blocks.filter((b) => b.done).length;
   return (
     <div className="card session-card">
-      <div className="card-head">
-        <div>
-          <h2>Session in progress</h2>
-          <div className="muted small">
-            {done} of {session.blocks.length} parts done · {session.light ? "light day" : `${session.minutes} minutes`}
-          </div>
-        </div>
+      <h2>Session in progress</h2>
+      <div className="muted small">
+        {done} of {session.blocks.length} parts done · {session.light ? "light day" : `${session.minutes} minutes`}
       </div>
-      <Meter value={done} max={session.blocks.length} />
+      <div style={{ marginTop: 10 }}>
+        <Meter value={done} max={session.blocks.length} />
+      </div>
       <div className="actions">
         <button className="btn btn-primary btn-large" onClick={() => nav(`/sessions/${session.id}`)}>
           Continue session
@@ -176,7 +284,7 @@ function DoneCard({ session, today, canStart, onRefused }: { session: DailySessi
             <div>{s.n_graded > 0 ? `${s.n_correct} of ${s.n_graded} graded questions right.` : "No graded questions."}</div>
             <div className="muted">{scoreVsForecast(s.score, s.forecast)}</div>
             <div className="muted small">
-              {plural(s.n_concepts, "new concept")} · {plural(s.n_retrievals, "retrieval")}
+              {plural(s.n_concepts, "new concept")} · {plural(s.n_retrievals, "review")}
               {s.newly_mastered.length > 0 ? ` · ${s.newly_mastered.length} newly mastered` : ""}
             </div>
           </div>
@@ -207,6 +315,17 @@ function StartCard({ today, onRefused }: { today: Today; onRefused: (detail: str
     </div>
   );
 }
+
+/** The glossary word behind each kind of block, where there is one. */
+const BLOCK_TERM: Partial<Record<BlockType, TermKey>> = {
+  forecast: "score_forecast",
+  recall: "review",
+  concept: "concept",
+  apprentice: "spot_mistake",
+  self_explain: "explain",
+  mission: "apply",
+  oral: "explain_aloud",
+};
 
 function StartForm({ today: t, onRefused }: { today: Today; onRefused: (detail: string) => void }) {
   const nav = useNavigate();
@@ -274,39 +393,18 @@ function StartForm({ today: t, onRefused }: { today: Today; onRefused: (detail: 
         </div>
       )}
 
-      {outline.length > 0 && (
-        <div className="block">
-          <div className="block-label">{light ? "Outline of a light day" : `Outline of a ${preview.minutes}-minute session`}</div>
-          <ol className="outline" data-testid="outline" data-preview-minutes={preview.minutes}>
-            {outline.map((b, i) => (
-              <li key={i}>
-                <span>
-                  {BLOCK_NAME[b.type]}
-                  {b.n_items ? <span className="muted"> · {plural(b.n_items, "question")}</span> : null}
-                </span>
-                <span className="muted">{fmtMinutes(b.est_minutes)}</span>
-              </li>
-            ))}
-            <li className="outline-total">
-              <span>In all, with the forecast and the close</span>
-              <span>about {fmtMinutes(preview.est_minutes)}</span>
-            </li>
-          </ol>
-        </div>
-      )}
-
       <div className="start-row">
         <label className="field start-minutes">
           <span>Minutes</span>
           <input className="input" type="number" inputMode="numeric" min={3} max={240} value={light ? "" : minutes} placeholder={light ? "10" : ""} disabled={light || busy} onChange={(e) => setMinutes(e.target.value)} />
         </label>
-        <label className="check-row">
-          <input type="checkbox" checked={light} disabled={busy} onChange={(e) => setLight(e.target.checked)} />
-          <span>
-            Light day
-            <span className="muted small"> · quick recall and a transfer mission, nothing new</span>
-          </span>
-        </label>
+        <span className="start-light">
+          <label className="check-row">
+            <input type="checkbox" checked={light} disabled={busy} onChange={(e) => setLight(e.target.checked)} />
+            <span>Light day</span>
+          </label>
+          <Hint k="light_day" />
+        </span>
       </div>
       {!minutesOk && <div className="field-error">Between 3 and 240 minutes.</div>}
       {error && (
@@ -319,6 +417,29 @@ function StartForm({ today: t, onRefused }: { today: Today; onRefused: (detail: 
           Start session
         </button>
       </div>
+
+      {outline.length > 0 && (
+        <MoreDetails label={light ? "What a light day contains" : "What this session contains"}>
+          <ol className="outline" data-testid="outline" data-preview-minutes={preview.minutes}>
+            {outline.map((b, i) => {
+              const term = BLOCK_TERM[b.type];
+              return (
+                <li key={i}>
+                  <span>
+                    {term ? <Term k={term}>{BLOCK_NAME[b.type]}</Term> : BLOCK_NAME[b.type]}
+                    {b.n_items ? <span className="muted"> · {plural(b.n_items, "question")}</span> : null}
+                  </span>
+                  <span className="muted">{fmtMinutes(b.est_minutes)}</span>
+                </li>
+              );
+            })}
+            <li className="outline-total">
+              <span>In all, with the score forecast and the wrap-up</span>
+              <span>about {fmtMinutes(preview.est_minutes)}</span>
+            </li>
+          </ol>
+        </MoreDetails>
+      )}
     </>
   );
 }
@@ -337,7 +458,7 @@ function FrontierCard({ option: f, suggested, on, onPick }: { option: FrontierOp
   );
 }
 
-// ---------- material that has to be written first ----------
+// ---------- material that has to be prepared first ----------
 
 function MaterialCard({ today: t, blocking, refused, onChanged }: { today: Today; blocking: boolean; refused?: string | null; onChanged: () => void }) {
   const [jobId, setJobId] = useState<number | null>(t.stock.job_id);
@@ -363,7 +484,7 @@ function MaterialCard({ today: t, blocking, refused, onChanged }: { today: Today
     setNote(null);
     try {
       const r = await api.prepare(t.book_id);
-      if (r.job_id === null) setNote("Nothing needs writing right now.");
+      if (r.job_id === null) setNote("Nothing needs preparing right now.");
       else setJobId(r.job_id);
     } catch (e) {
       setError(errText(e));
@@ -373,9 +494,13 @@ function MaterialCard({ today: t, blocking, refused, onChanged }: { today: Today
   };
 
   const waiting = t.counts.learnable === 0 && t.counts.waiting_for_material > 0;
+  const n = t.counts.waiting_for_material;
+  const needed = t.stock.review_needed + t.stock.study_needed;
+  // In the session card's place it is the page's main card; below the fold, one of the small ones.
+  const Heading = blocking ? "h2" : "h3";
   return (
-    <div className="card" data-testid="material-card">
-      <h2>{waiting || refused ? "Material has to be written first" : "Upcoming material"}</h2>
+    <div className={`card${blocking ? "" : " card-flat"}`} data-testid="material-card">
+      <Heading>{running ? "The next concepts are being prepared" : waiting || refused ? "The next concepts have to be prepared first" : "Preparing ahead"}</Heading>
       {refused && (
         <div className="note note-warn" role="alert" data-testid="start-refused">
           <span>A session could not be started. {refused}</span>
@@ -383,83 +508,29 @@ function MaterialCard({ today: t, blocking, refused, onChanged }: { today: Today
       )}
       {waiting ? (
         <p>
-          {plural(t.counts.waiting_for_material, "concept")} {t.counts.waiting_for_material === 1 ? "is" : "are"} next on your path, but {t.counts.waiting_for_material === 1 ? "its" : "their"} study material (scenarios, practice problems) has not been written
-          and verified yet. {blocking ? "Until it is, there is nothing new to start." : "Reviews can go ahead meanwhile."}
+          {plural(n, "concept")} {n === 1 ? "is" : "are"} next, but {n === 1 ? "its" : "their"} questions are not <Term k="prepared">prepared</Term> yet.{" "}
+          {blocking ? "Until they are, there is nothing new to start." : "Reviews can go ahead meanwhile."}
         </p>
       ) : (
-        <p className="muted">Fresh review problems and the next concepts' material are written ahead of time, in the background.</p>
+        <p className="muted">Questions for the next concepts and fresh review questions are prepared ahead of time, in the background.</p>
       )}
-      <p className="muted small">
-        {t.stock.auto ? "This normally happens by itself after each session, within a daily budget" : "Automatic preparation is switched off in the configuration"}
-        {t.stock.spent_today_usd > 0 ? ` (${fmtUsd(t.stock.spent_today_usd)} used today)` : ""}. “Prepare now” writes it straight away, ignoring the budget. It takes a few minutes and uses your Claude access.
-      </p>
       {job.data && <JobCard job={job.data} onChanged={() => job.reload()} />}
       {note && <div className="field-hint">{note}</div>}
       {error && <div className="field-error">{error}</div>}
-      {!running && (waiting || !!refused || t.stock.review_needed + t.stock.study_needed > 0) && (
+      {!running && (waiting || !!refused || needed > 0) && (
         <div className="actions">
-          <button className="btn btn-primary" disabled={busy} onClick={() => void prepare()}>
+          <button className={`btn${blocking ? " btn-primary" : ""}`} disabled={busy} onClick={() => void prepare()}>
             Prepare now
           </button>
-          {t.stock.review_needed + t.stock.study_needed > 0 && (
-            <span className="muted small">
-              Needed: {plural(t.stock.study_needed, "concept")} to study, {plural(t.stock.review_needed, "review problem")}.
-            </span>
-          )}
         </div>
       )}
-    </div>
-  );
-}
-
-// ---------- ways in ----------
-
-function EntryPoints({ today: t }: { today: Today }) {
-  const id = t.book_id;
-  const entries: { to: string; title: string; text: string; count?: number }[] = [
-    { to: `/books/${id}/micro`, title: "Micro-retrieval", text: t.micro.n > 0 ? `${plural(t.micro.n, "one-tap question")} on what is most at risk` : "Nothing at risk right now", count: t.micro.n },
-    { to: `/books/${id}/presleep`, title: "Pre-sleep five", text: t.presleep.n > 0 ? `${plural(t.presleep.n, "question")} from today's hardest material` : "Fills up as you work today", count: t.presleep.n },
-    { to: "/tests", title: "Sealed tests", text: t.sealed_available > 0 ? `${t.sealed_available} available to take` : "None available yet", count: t.sealed_available },
-    { to: `/books/${id}/graph`, title: "Knowledge map", text: "Mastery and memory, concept by concept" },
-    { to: `/books/${id}/progress`, title: "Progress", text: "Memory, calibration, the apprentice A/B" },
-    { to: `/books/${id}/plan`, title: "Plan", text: "Goal, minutes a day, exam date" },
-    { to: `/books/${id}/experiment`, title: "Self-experiment", text: "Matched pairs of chapters, Crucible against the textbook" },
-  ];
-  return (
-    <div className="entries" data-testid="entries">
-      {entries.map((e) => (
-        <Link key={e.to} to={e.to} className="entry">
-          <span className="entry-title">
-            {e.title}
-            {e.count ? <span className="entry-count">{e.count}</span> : null}
-          </span>
-          <span className="entry-text">{e.text}</span>
-        </Link>
-      ))}
-    </div>
-  );
-}
-
-function DueStrip({ days }: { days: { date: string; n_due: number }[] }) {
-  if (!days.length) return null;
-  const max = Math.max(1, ...days.map((d) => d.n_due));
-  return (
-    <div className="card card-flat">
-      <h3>Reviews coming due</h3>
-      <div className="due-strip" role="img" aria-label={`Reviews due over the next ${days.length} days: ${days.map((d) => d.n_due).join(", ")}`}>
-        {days.map((d, i) => (
-          <div className="due-day" key={d.date}>
-            <span className="due-n">{d.n_due}</span>
-            <span className="due-bar">
-              <i style={{ height: `${(d.n_due / max) * 100}%` }} />
-            </span>
-            <span className="due-label">{i === 0 ? "today" : new Date(`${d.date}T12:00:00`).toLocaleDateString(undefined, { weekday: "short" })}</span>
-          </div>
-        ))}
-      </div>
-      <p className="muted small" style={{ margin: "8px 0 0" }}>
-        Today's bar includes anything overdue. A day you skip is not lost: its reviews move to the next session.
-      </p>
+      <MoreDetails label="What it takes">
+        <p className="muted small" style={{ margin: 0 }}>
+          {t.stock.auto ? "Preparing normally happens by itself after each session, within a daily budget" : "Automatic preparing is switched off in the configuration"}
+          {t.stock.spent_today_usd > 0 ? ` (${fmtUsd(t.stock.spent_today_usd)} used today)` : ""}. “Prepare now” starts straight away, ignoring the budget. It takes a few minutes and uses your Claude access.
+          {needed > 0 ? ` Still needed: ${plural(t.stock.study_needed, "concept")} to study, ${plural(t.stock.review_needed, "review question")}.` : ""}
+        </p>
+      </MoreDetails>
     </div>
   );
 }

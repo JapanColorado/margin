@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { api, Confidence, ItemView, SealedTestSummary, TestAnswer, TestResult } from "../api";
 import { AnswerInput, Badge, ChoiceList, ConfidenceTap, ErrorNote, ItemPrompt, Modal, Spinner } from "../components/controls";
 import { CumulativeExam } from "../components/CumulativeExam";
+import { MoreDetails, ScreenIntro, Term } from "../components/help";
 import { lastBook } from "../lib/book";
 import { errText, fmtClock, fmtDate, fmtPct, fmtUntil } from "../lib/format";
 import { useActiveTimer, useAsync, useNow } from "../lib/hooks";
@@ -14,8 +15,23 @@ function statusBadge(t: SealedTestSummary) {
   return <Badge>locked</Badge>;
 }
 
-/** What a sealed test covers, in a word: its chapter, or the whole book. */
-const KIND_NOTE: Record<SealedTestSummary["kind"], string> = { chapter: "", diagnostic_check: "check of the diagnostic", cumulative: "cumulative exam" };
+/** What an unseen test covers, in a word: its chapter, or the whole book. */
+const KIND_NOTE: Record<SealedTestSummary["kind"], string> = { chapter: "", diagnostic_check: "check of the placement quiz", cumulative: "" };
+
+/** A test's name in words: the server's "+7d" becomes "7 days after study". */
+export function testName(t: Pick<SealedTestSummary, "label" | "kind">): string {
+  const m = /^\+(\d+)d$/.exec(t.label.trim());
+  if (m) {
+    const n = Number(m[1]);
+    return `${n} ${n === 1 ? "day" : "days"} after study`;
+  }
+  if (t.kind === "diagnostic_check") return "placement check";
+  if (t.kind === "cumulative") return "cumulative exam";
+  return t.label;
+}
+
+/** The experiment's two conditions, in plain words. */
+const CONDITION_NAME: Record<string, string> = { crucible: "studied with Crucible", baseline: "read from the textbook only" };
 
 export function TestsPage() {
   const tests = useAsync(() => api.sealedTests(), []);
@@ -36,13 +52,20 @@ export function TestsPage() {
     <>
       <div className="page-head">
         <div>
-          <h1>Sealed tests</h1>
-          <p className="muted">
-            Held-out items, built before you studied and never used in practice. They open after a delay, because what counts is what you can still do later. Only scores
-            are shown.
-          </p>
+          <h1>Unseen tests</h1>
         </div>
       </div>
+      <ScreenIntro id="tests" title="Tests on questions you have never seen" help="unseen_test">
+        <p>
+          When a chapter is prepared, some of its questions are set aside and never used for practice. An <Term k="unseen_test" /> is made of those, so its score is an
+          honest measure of what you learned.
+        </p>
+        <ul>
+          <li>You take each test once, in one sitting, without notes.</li>
+          <li>You see only your score, not the answers, so the questions stay unseen and can keep measuring.</li>
+          <li>Most open a set number of days after you finish studying a chapter. The wait is deliberate: it shows what you still know later, not what is fresh in your mind.</li>
+        </ul>
+      </ScreenIntro>
       {bookId !== null && (
         <details className="card card-flat more-card" data-testid="cumulative-card">
           <summary>Write a cumulative exam</summary>
@@ -62,7 +85,7 @@ export function TestsPage() {
         </details>
       )}
       {sorted.length === 0 ? (
-        <div className="empty">No sealed tests yet. They are created when a chapter is built.</div>
+        <div className="empty">No unseen tests yet. They are set aside when a chapter is prepared.</div>
       ) : (
         <div className="card">
           <div className="table-scroll">
@@ -71,8 +94,6 @@ export function TestsPage() {
                 <tr>
                   <th>Test</th>
                   <th>Chapter</th>
-                  <th>Arm</th>
-                  <th className="num">Items</th>
                   <th>Status</th>
                   <th className="num">Score</th>
                   <th />
@@ -84,13 +105,7 @@ export function TestsPage() {
                   return (
                     <tr key={t.id} data-test-kind={t.kind}>
                       <td className="stack-head">
-                        <b>{t.label}</b>
-                        {t.kind === "cumulative" && (
-                          <>
-                            {" "}
-                            <Badge tone="accent">cumulative</Badge>
-                          </>
-                        )}
+                        <b>{testName(t)}</b>
                       </td>
                       <td data-label="Chapter">
                         {t.chapter_id !== null ? <Link to={`/chapters/${t.chapter_id}`}>{t.chapter_title}</Link> : <span className="muted">whole book</span>}
@@ -98,12 +113,6 @@ export function TestsPage() {
                           {t.book_title}
                           {KIND_NOTE[t.kind] ? ` · ${KIND_NOTE[t.kind]}` : ""}
                         </div>
-                      </td>
-                      <td data-label="Arm" className={t.condition ? "" : "stack-hide"}>
-                        {t.condition ? <Badge tone={t.condition === "crucible" ? "accent" : "neutral"}>{t.condition}</Badge> : <span className="muted">–</span>}
-                      </td>
-                      <td className="num" data-label="Items">
-                        {t.n_items}
                       </td>
                       <td data-label="Status">
                         {statusBadge(t)}{" "}
@@ -113,7 +122,7 @@ export function TestsPage() {
                             : t.status === "locked"
                               ? t.available_at
                                 ? `opens ${fmtDate(t.available_at)}${until ? ` (${until})` : ""}`
-                                : "after study is marked complete"
+                                : "a set time after you finish studying the chapter"
                               : ""}
                         </span>
                       </td>
@@ -144,6 +153,33 @@ export function TestsPage() {
               </tbody>
             </table>
           </div>
+          <MoreDetails label="Questions per test, and the experiment">
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Test</th>
+                    <th className="num">Questions</th>
+                    <th>Experiment</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sorted.map((t) => (
+                    <tr key={t.id}>
+                      <td>
+                        {t.chapter_title ?? t.book_title} <span className="muted">· {testName(t)}</span>
+                      </td>
+                      <td className="num">{t.n_items}</td>
+                      <td>{t.condition ? <Badge tone={t.condition === "crucible" ? "accent" : "neutral"}>{CONDITION_NAME[t.condition] ?? t.condition}</Badge> : <span className="muted">not part of it</span>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="muted small">
+              A chapter in the <Term k="experiment" /> is either studied with Crucible or read from the textbook only, and its unseen tests compare the two.
+            </p>
+          </MoreDetails>
         </div>
       )}
     </>
@@ -186,20 +222,20 @@ export function TestTakePage() {
 
   if (tests.loading && !tests.data) return <Spinner />;
   if (tests.error) return <ErrorNote error={tests.error} onRetry={tests.reload} />;
-  if (!test) return <div className="empty">This sealed test does not exist.</div>;
+  if (!test) return <div className="empty">This unseen test does not exist.</div>;
 
   const heading = (
     <>
       <div className="crumbs">
-        <Link to="/tests">Sealed tests</Link>
+        <Link to="/tests">Unseen tests</Link>
       </div>
       <div className="page-head">
         <div>
           <h1>
-            {test.chapter_title ?? test.book_title} — {test.kind === "cumulative" ? "cumulative exam" : test.label}
+            {test.chapter_title ?? test.book_title} — {test.kind === "cumulative" ? "cumulative exam" : testName(test)}
           </h1>
           <p className="muted">
-            {test.book_title} · {test.n_items} items{test.condition ? ` · ${test.condition} arm` : ""}
+            {test.book_title} · {test.n_items} questions
             {test.kind === "cumulative" ? " · new questions across everything studied so far" : ""}
           </p>
         </div>
@@ -217,7 +253,7 @@ export function TestTakePage() {
             {fmtPct(result.score)}
           </div>
           <p className="muted">
-            {result.n_correct} of {result.n_items} correct. Solutions are not shown: these items stay sealed so they can keep measuring retention.
+            {result.n_correct} of {result.n_items} right. The answers are not shown: these questions stay unseen so they can keep measuring what you remember.
           </p>
           <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
             {result.per_item.map((p, i) => (
@@ -227,12 +263,14 @@ export function TestTakePage() {
             ))}
           </div>
           <div className="actions">
-            <Link className="btn btn-primary" to="/experiment">
-              See the experiment report
+            <Link className="btn btn-primary" to="/tests">
+              All unseen tests
             </Link>
-            <Link className="btn" to="/tests">
-              All sealed tests
-            </Link>
+            {test.condition && (
+              <Link className="btn" to="/experiment">
+                See the experiment report
+              </Link>
+            )}
           </div>
         </div>
       </div>
@@ -257,7 +295,7 @@ export function TestTakePage() {
             <>
               <h2>Ready when you are</h2>
               <p className="muted">
-                One sitting, no notes, no textbook, no AI. Answer every item and give a confidence for each. You submit once and see only your score.
+                One sitting, no notes, no textbook, no AI. Answer every question and say how sure you are of each. You hand it in once and see only your score.
               </p>
               <div className="actions">
                 <button className="btn btn-primary btn-large" disabled={busy} onClick={() => void start(false)}>
@@ -270,8 +308,8 @@ export function TestTakePage() {
               <h2>Locked</h2>
               <p className="muted">
                 {test.available_at
-                  ? `This test opens ${fmtDate(test.available_at)}${until ? ` (${until})` : ""}. The delay is the point: it measures what survives, not what is fresh.`
-                  : "This test opens a fixed delay after you mark the chapter's study complete."}
+                  ? `This test opens ${fmtDate(test.available_at)}${until ? ` (${until})` : ""}. The wait is deliberate: it measures what you still know later, not what is fresh.`
+                  : "This test opens a set number of days after you mark the chapter's study complete."}
               </p>
               <div className="actions">
                 <button className="btn" disabled={busy} onClick={() => setConfirmEarly(true)}>
@@ -280,16 +318,23 @@ export function TestTakePage() {
               </div>
             </>
           )}
+          {test.condition && (
+            <MoreDetails label="Details">
+              <p className="muted small">
+                Part of the <Term k="experiment" />: this chapter was {CONDITION_NAME[test.condition] ?? test.condition}.
+              </p>
+            </MoreDetails>
+          )}
         </div>
         {confirmEarly && (
-          <Modal title="Start this sealed test early?" onClose={() => setConfirmEarly(false)}>
+          <Modal title="Start this unseen test early?" onClose={() => setConfirmEarly(false)}>
             <p>
-              A sealed test can be taken only once. Taking it before its delay has passed measures fresh memory rather than retention, so the result will not be comparable
-              with tests taken on schedule.
+              An unseen test can be taken only once. Taken before the wait is over, it measures fresh memory rather than what lasts, so its score will not be comparable with
+              tests taken on time.
             </p>
             <div className="actions actions-end">
               <button className="btn btn-primary" onClick={() => setConfirmEarly(false)}>
-                Wait for the delay
+                Wait
               </button>
               <button className="btn btn-danger" disabled={busy} onClick={() => void start(true)}>
                 Start early anyway
@@ -375,7 +420,7 @@ function TestForm({ testId, sessionId, items, onResult }: { testId: number; sess
   return (
     <>
       <div className="note">
-        <span>No notes, no textbook, no AI. Submit once at the end.</span>
+        <span>No notes, no textbook, no AI. Hand it in once at the end.</span>
         <span className="countdown">{fmtClock(timer.read())}</span>
       </div>
       <div className="card">
@@ -404,17 +449,17 @@ function TestForm({ testId, sessionId, items, onResult }: { testId: number; sess
             Submit test
           </button>
           <span className="muted small">
-            {unanswered > 0 ? `${unanswered} unanswered` : "All items answered"}
-            {noConfidence > 0 ? ` · ${noConfidence} without a confidence` : ""}
+            {unanswered > 0 ? `${unanswered} unanswered` : "All questions answered"}
+            {noConfidence > 0 ? ` · ${noConfidence} without how sure you are` : ""}
           </span>
         </div>
       </div>
       {confirm && (
         <Modal title="Submit with gaps?" onClose={() => setConfirm(false)}>
           <p>
-            {unanswered > 0 && `${unanswered} ${unanswered === 1 ? "item is" : "items are"} unanswered and will count as wrong. `}
-            {noConfidence > 0 && `${noConfidence} ${noConfidence === 1 ? "answer has" : "answers have"} no confidence; they will be recorded as “guessing”. `}
-            A sealed test can be submitted only once.
+            {unanswered > 0 && `${unanswered} ${unanswered === 1 ? "question is" : "questions are"} unanswered and will count as wrong. `}
+            {noConfidence > 0 && `${noConfidence} ${noConfidence === 1 ? "answer does" : "answers do"} not say how sure you are; they will be recorded as “unsure”. `}
+            An unseen test can be handed in only once.
           </p>
           <div className="actions actions-end">
             <button className="btn btn-primary" onClick={() => setConfirm(false)}>

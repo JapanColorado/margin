@@ -1,7 +1,9 @@
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { api, MOCK } from "./api";
+import { CalculatorHost } from "./components/Calculator";
 import { Badge, Spinner } from "./components/controls";
+import "./styles/help.css";
 import { TokenGate } from "./components/TokenGate";
 import { loadSettings } from "./lib/settings";
 import { AuditPage } from "./pages/Audit";
@@ -9,6 +11,7 @@ import { ChapterPage } from "./pages/Chapter";
 import { DiagnosticPage } from "./pages/Diagnostic";
 import { ExperimentPage } from "./pages/Experiment";
 import { ExperimentProperPage } from "./pages/ExperimentProper";
+import { HelpPage } from "./pages/Help";
 import { LibraryPage } from "./pages/Library";
 import { OfflineSessionPage } from "./pages/OfflineSession";
 import { PlanPage } from "./pages/Plan";
@@ -30,6 +33,53 @@ const GraphPage = lazy(() => import("./pages/GraphPage").then((m) => ({ default:
 const TODAY = /^\/(today$|sessions\/|books\/\d+\/(today|plan|micro|presleep|offline)$)/;
 const PROGRESS = /^\/(progress$|books\/\d+\/progress$)/;
 const EXPERIMENT = /^\/(experiment$|books\/\d+\/experiment$)/;
+
+// Everything that is not part of the daily routine sits in the More menu, each with a line
+// saying what it is for.
+const MORE: { to: string; name: string; text: string; lit: RegExp }[] = [
+  { to: "/tests", name: "Unseen tests", text: "Take a test on questions you have never practised, to measure what you really learned.", lit: /^\/tests/ },
+  { to: "/profile", name: "Profile", text: "Your interests and background, used to pick examples you will care about.", lit: /^\/profile/ },
+  { to: "/audit", name: "Question check", text: "Check a sample of Crucible's questions by hand, to see how often the material is wrong.", lit: /^\/audit/ },
+  { to: "/experiment", name: "Experiment", text: "Test whether Crucible beats plain reading for you, chapter against chapter.", lit: EXPERIMENT },
+  { to: "/system", name: "Settings", text: "Reminders, time zone, health checks, and how much model time has been used.", lit: /^\/system/ },
+];
+
+function MoreMenu({ path }: { path: string }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => setOpen(false), [path]);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: Event) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  const here = MORE.some((m) => m.lit.test(path));
+  return (
+    <div className="nav-more" ref={ref}>
+      <button type="button" className={`nav-more-btn${here ? " active" : ""}`} aria-haspopup="true" aria-expanded={open} aria-controls="nav-menu" onClick={() => setOpen((o) => !o)}>
+        More
+      </button>
+      {open && (
+        <div className="nav-menu" id="nav-menu">
+          {MORE.map((m) => (
+            <Link key={m.to} to={m.to} className={m.lit.test(path) ? "active" : undefined} onClick={() => setOpen(false)}>
+              <span className="nav-menu-name">{m.name}</span>
+              <span className="nav-menu-text">{m.text}</span>
+            </Link>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function App() {
   const loc = useLocation();
@@ -75,14 +125,14 @@ export function App() {
           <Link to="/progress" className={lit(PROGRESS)}>
             Progress
           </Link>
-          <NavLink to="/tests">Sealed tests</NavLink>
-          <NavLink to="/audit">Audit</NavLink>
-          <Link to="/experiment" className={lit(EXPERIMENT)}>
-            Experiment
-          </Link>
-          <NavLink to="/profile">Profile</NavLink>
-          <NavLink to="/system">System</NavLink>
         </nav>
+        <MoreMenu path={loc.pathname} />
+        <NavLink to="/help" className={({ isActive }) => `nav-help${isActive ? " active" : ""}`}>
+          <span className="nav-help-long">How it works</span>
+          <span className="nav-help-short" aria-hidden="true">
+            Help
+          </span>
+        </NavLink>
         {MOCK && (
           <Badge tone="warn">
             mock<span className="badge-long"> data</span>
@@ -111,7 +161,7 @@ export function App() {
           <Route
             path="/books/:id/graph"
             element={
-              <Suspense fallback={<div style={{ padding: 22 }}><Spinner label="Loading the knowledge map…" /></div>}>
+              <Suspense fallback={<div style={{ padding: 22 }}><Spinner label="Loading the concept map…" /></div>}>
                 <GraphPage />
               </Suspense>
             }
@@ -120,6 +170,7 @@ export function App() {
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="/system" element={<SystemPage />} />
           <Route path="/welcome" element={<WelcomePage />} />
+          <Route path="/help" element={<HelpPage />} />
           <Route
             path="*"
             element={
@@ -130,6 +181,7 @@ export function App() {
           />
         </Routes>
       </main>
+      <CalculatorHost />
     </div>
   );
 }

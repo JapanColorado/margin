@@ -23,7 +23,7 @@ export function BookUpload({ onUploaded, title = "Add a textbook", primary = tru
       const res = await api.uploadBook(file);
       setNote(
         res.job_id !== null
-          ? `Added “${res.book.title}”. It has no usable table of contents, so chapters are being detected with a model call.`
+          ? `Added “${res.book.title}”. It has no usable table of contents, so Crucible is working out where its chapters are.`
           : `Added “${res.book.title}” with ${res.book.chapters.length} chapters.`,
       );
       onUploaded(res.book, res.job_id);

@@ -5,8 +5,10 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, Book, ChapterSummary, Experiment, ExperimentUnitView, Job, SealedTestSummary } from "../api";
 import { Badge, ErrorNote, Modal, Spinner, Stat } from "../components/controls";
+import { Hint, MoreDetails, Term } from "../components/help";
 import { BuildBadge, isActive, JobCard } from "../components/JobCard";
 import { Markdown } from "../components/Markdown";
+import { ARM_NAME, ExperimentIntro } from "./Experiment";
 import { rememberBook } from "../lib/book";
 import { errText, fmtDate, fmtDay, fmtDuration, fmtNum, fmtPct, fmtUntil, plural } from "../lib/format";
 import { useAsync, useInterval, useNow } from "../lib/hooks";
@@ -35,14 +37,15 @@ export function ExperimentProperPage() {
       <div className="page-head">
         <div>
           <h1>Self-experiment</h1>
-          <p className="muted">Does studying with Crucible give more verified learning per hour than the textbook alone? Matched pairs of chapters, assigned by chance, tested 1, 7 and 28 days after study.</p>
         </div>
         <div className="linkrow">
           <Link className="btn btn-small" to="/experiment">
             Pilot report
           </Link>
+          <Hint k="pilot" />
         </div>
       </div>
+      <ExperimentIntro id="experiment-proper" />
 
       {(exp.loading && exp.data === undefined) || (book.loading && !book.data) ? (
         <Spinner />
@@ -84,22 +87,28 @@ function Protocol() {
   return (
     <ol className="protocol" data-testid="protocol">
       <li>
-        <b>Pick pairs.</b> Choose chapters you have not touched, two at a time, that you judge about equally hard and equally long.
+        <b>
+          Pick <Term k="pair">pairs</Term>.
+        </b>{" "}
+        Choose chapters you have not touched, two at a time, that you judge about equally hard and equally long.
       </li>
       <li>
-        <b>Write down what you expect.</b> A pre-registration says in advance what is measured and how the result will be read. A draft is written for you to edit.
+        <b>Write down what you expect.</b> A <Term k="prereg" /> says in advance what is measured and how the result will be read. A draft is written for you to edit.
       </li>
       <li>
-        <b>Register.</b> The text is frozen. Only then is one chapter of each pair assigned by chance to Crucible and the other to the textbook alone, so the assignment cannot be chosen.
+        <b>Register.</b> The text is frozen. Only then is one chapter of each pair assigned by chance to Crucible and the other to the textbook alone (its <Term k="arm" />), so the assignment cannot be chosen.
       </li>
       <li>
-        <b>Study as assigned.</b> Crucible chapters through the daily sessions; baseline chapters from the book, with the timer on the chapter page running. Mark each complete when you feel ready.
+        <b>Study as assigned.</b> Crucible chapters through the daily sessions; textbook-only chapters from the book, with the timer on the chapter page running. Mark each complete when you feel ready.
       </li>
       <li>
-        <b>Take the sealed tests</b> 1, 7 and 28 days after each chapter is complete. They were written before you studied and are graded by code.
+        <b>
+          Take the <Term k="unseen_test">unseen tests</Term>
+        </b>{" "}
+        1, 7 and 28 days after each chapter is complete. They were written before you studied and are marked by code.
       </li>
       <li>
-        <b>Read the result.</b> Sealed score per study hour, Crucible against baseline within each pair, combined over the pairs. The 28-day figure is the one that counts.
+        <b>Read the result.</b> Unseen-test score per study hour, Crucible against textbook only within each pair, combined over the pairs: the <Term k="speedup" />. The 28-day figure is the one that counts.
       </li>
     </ol>
   );
@@ -172,14 +181,14 @@ function NoExperiment({ book, onCreated }: { book: Book; onCreated: (e: Experime
         <h2>How it works</h2>
         <Protocol />
         <p className="muted small" style={{ marginBottom: 0 }}>
-          Nothing is assigned or built until you register, and until then everything here can be changed or thrown away.
+          Nothing is assigned or prepared until you register, and until then everything here can be changed or thrown away.
         </p>
       </div>
       <div className="card">
         <h2>Set one up</h2>
         {free.length < 2 ? (
           <p className="muted" data-testid="experiment-no-units">
-            A unit has to be a chapter that has never been built or studied, and this book has {free.length === 0 ? "none" : "only one"} left. An experiment needs at least one pair.
+            A chapter in the experiment must never have been prepared or studied, and this book has {free.length === 0 ? "none" : "only one"} left. An experiment needs at least one pair.
           </p>
         ) : (
           <>
@@ -189,7 +198,7 @@ function NoExperiment({ book, onCreated }: { book: Book; onCreated: (e: Experime
             </label>
             <div className="block-label">Pairs of untouched chapters</div>
             <p className="muted small" style={{ marginTop: 0 }}>
-              {plural(free.length, "chapter")} of this book {free.length === 1 ? "has" : "have"} not been built or studied. Put the ones you want to compare into pairs of similar difficulty and length; which of a pair goes to Crucible is decided by chance at registration.
+              {plural(free.length, "chapter")} of this book {free.length === 1 ? "has" : "have"} not been prepared or studied. Pair the ones you want to compare by difficulty and length; chance decides at registration which of a pair goes to Crucible.
             </p>
             <PairBuilder chapters={free} pairs={pairs} onChange={setPairs} disabled={busy} />
             {error && (
@@ -275,13 +284,13 @@ function Draft({ book, exp, onChanged, onDeleted, onRegistered }: { book: Book; 
     <div data-testid="experiment-draft">
       <div className="note note-info">
         <span>
-          <b>Draft.</b> Nothing has been assigned or built. Edit the pairs and the text until they say what you mean; registering freezes them.
+          <b>Draft.</b> Nothing has been assigned or prepared. Edit the pairs and the text until they say what you mean; registering freezes them.
         </span>
       </div>
 
       <div className="card">
         <div className="card-head">
-          <h2>Units, by pair</h2>
+          <h2>Chapters, by pair</h2>
           {editPairs === null && (
             <button className="btn btn-small" disabled={busy} onClick={() => setEditPairs(byPair.map((p) => [p.units[0]?.chapter_id ?? null, p.units[1]?.chapter_id ?? null] as Pair))}>
               Edit pairs
@@ -328,6 +337,7 @@ function Draft({ book, exp, onChanged, onDeleted, onRegistered }: { book: Book; 
         <div className="row row-between prereg-head">
           <div className="block-label" style={{ margin: 0 }}>
             Pre-registration
+            <Hint k="prereg" />
           </div>
           <div className="tabs" role="tablist" aria-label="Pre-registration text">
             <button type="button" role="tab" aria-selected={view === "write"} className={view === "write" ? "is-on" : ""} onClick={() => setView("write")}>
@@ -338,7 +348,7 @@ function Draft({ book, exp, onChanged, onDeleted, onRegistered }: { book: Book; 
             </button>
           </div>
         </div>
-        <p className="muted small">Markdown. Say what you expect, what is measured and how the result will be read. After registration this text cannot be changed, and the units are assigned only after it is frozen.</p>
+        <p className="muted small">Markdown. Say what you expect, what is measured and how the result will be read. It cannot be changed after registration, and the chapters are assigned only once it is frozen.</p>
         {view === "write" ? (
           <textarea className="input prereg-edit" rows={18} value={text} disabled={busy} spellCheck onChange={(ev) => setText(ev.target.value)} aria-label="Pre-registration text (Markdown)" data-testid="prereg-edit" />
         ) : (
@@ -385,10 +395,10 @@ function Draft({ book, exp, onChanged, onDeleted, onRegistered }: { book: Book; 
                 <b>The text is frozen</b> exactly as it stands now. Its hash and the time are recorded with it.
               </li>
               <li>
-                <b>Then each pair is randomised:</b> one chapter goes to Crucible, the other to the textbook-only baseline. You do not choose and cannot redo it.
+                <b>Then each pair is randomised:</b> one chapter goes to Crucible, the other to the textbook only. You do not choose and cannot redo it.
               </li>
               <li>
-                <b>Then every unit is built</b>, each with sealed tests for 1, 7 and 28 days after study. This uses model calls (your Claude access) for all {plural(exp.units.length, "chapter")} and takes a while.
+                <b>Then every chapter is prepared</b>, each with unseen tests for 1, 7 and 28 days after study. This uses model calls (your Claude access) for all {plural(exp.units.length, "chapter")} and takes a while.
               </li>
             </ol>
             <p className="muted small">Afterwards the text, the pairs and the assignment are fixed, and the experiment cannot be deleted.</p>
@@ -397,7 +407,7 @@ function Draft({ book, exp, onChanged, onDeleted, onRegistered }: { book: Book; 
                 Keep editing
               </button>
               <button className="btn btn-primary" disabled={busy} onClick={() => void register()} data-testid="register-go">
-                {busy ? "Registering…" : "Freeze, randomise and build"}
+                {busy ? "Registering…" : "Freeze, randomise and prepare"}
               </button>
             </div>
           </div>
@@ -405,7 +415,7 @@ function Draft({ book, exp, onChanged, onDeleted, onRegistered }: { book: Book; 
       )}
       {confirm === "delete" && (
         <Modal title="Delete this draft?" onClose={() => !busy && setConfirm(null)}>
-          <p>The pairs and the text of this draft are thrown away. Nothing has been built for it, so nothing else changes.</p>
+          <p>The pairs and the text of this draft are thrown away. Nothing has been prepared for it, so nothing else changes.</p>
           <div className="actions actions-end">
             <button className="btn btn-primary" disabled={busy} onClick={() => setConfirm(null)}>
               Keep the draft
@@ -469,15 +479,16 @@ function Registered({ exp, jobIds, onReload }: { exp: Experiment; jobIds: number
             <h2>{exp.name}</h2>
             <div className="muted small">
               Registered {fmtDate(exp.registered_at)}
-              {kill.weeks_elapsed !== null ? ` · ${fmtNum(kill.weeks_elapsed, 3)} weeks ago` : ""} · {plural(byPair.length, "pair")} · {taken} of {plural(tests.length, "sealed test")} taken
+              {kill.weeks_elapsed !== null ? ` · ${fmtNum(kill.weeks_elapsed, 3)} weeks ago` : ""} · {plural(byPair.length, "pair")} · {taken} of {plural(tests.length, "unseen test")} taken
             </div>
           </div>
-          <Badge tone={exp.status === "finished" ? "ok" : "info"}>{exp.status}</Badge>
+          <Badge tone={exp.status === "finished" ? "ok" : "info"}>{exp.status === "registered" ? "running" : exp.status}</Badge>
         </div>
         <div className={`note${tone ? ` note-${tone}` : ""} kill-rule`} data-testid="kill-rule" data-kill={kill.status}>
           <div>
             <div className="kill-head">
-              Decision rule: <b>{KILL_WORD[kill.status]}</b>
+              Decision rule
+              <Hint k="kill_rule" />: <b>{KILL_WORD[kill.status]}</b>
             </div>
             <div>{kill.text}</div>
             <div className="muted small">
@@ -489,15 +500,18 @@ function Registered({ exp, jobIds, onReload }: { exp: Experiment; jobIds: number
 
       {mine.length > 0 && (
         <div className="card" data-testid="experiment-builds">
-          <h2>Building the units</h2>
-          <p className="muted small">Each unit gets its sealed tests now, before any of it is studied. Crucible units also get their study material.</p>
+          <h2>Preparing the chapters</h2>
+          <p className="muted small">Each chapter gets its unseen tests now, before any of it is studied. Chapters studied with Crucible also get their study material.</p>
           {mine.map((j) => (
             <JobCard key={j.id} job={j} onChanged={jobs.reload} />
           ))}
         </div>
       )}
 
-      <h2 className="section-title">Speed-up by delay</h2>
+      <h2 className="section-title">
+        Speed-up by delay
+        <Hint k="speedup" />
+      </h2>
       <div className="stats" data-testid="by-delay">
         {exp.delays.map((d) => {
           const s = exp.summary.by_delay[String(d)] ?? { n_pairs: 0, speedup: null, ci_low: null, ci_high: null };
@@ -517,11 +531,14 @@ function Registered({ exp, jobIds, onReload }: { exp: Experiment; jobIds: number
           );
         })}
       </div>
-      <p className="muted small">
-        Speed-up = sealed score per study hour with Crucible, divided by the same for the baseline chapter of the pair. Pairs are combined by their geometric mean; the interval comes from resampling the pairs. Above 1× favours Crucible.
-      </p>
+      <p className="muted small">Above 1× favours Crucible. The +{exp.primary_delay}-day figure is the one the decision rule reads.</p>
+      <MoreDetails label="How the speed-up is worked out">
+        <p className="muted small" style={{ margin: 0 }}>
+          Speed-up = unseen-test score per study hour with Crucible, divided by the same for the textbook-only chapter of the pair. Pairs are combined by their geometric mean; the 95% interval comes from resampling the pairs (a bootstrap).
+        </p>
+      </MoreDetails>
 
-      <h2 className="section-title">Units, by pair</h2>
+      <h2 className="section-title">Chapters, by pair</h2>
       {byPair.map((p) => {
         const sp = exp.pairs.find((x) => x.pair_no === p.pair_no)?.speedup ?? {};
         return (
@@ -545,10 +562,13 @@ function Registered({ exp, jobIds, onReload }: { exp: Experiment; jobIds: number
       })}
 
       <div className="card card-flat" data-testid="exclusions">
-        <h3>Exclusions</h3>
+        <h3>
+          Exclusions
+          <Hint k="exclusion" />
+        </h3>
         {exp.summary.excluded.length === 0 ? (
           <p className="muted" style={{ margin: 0 }}>
-            None. A test is left out only for a reason fixed in advance (a sealed form with fewer than five verified items), and it is listed here when that happens.
+            None. A test is left out only for a reason fixed in advance (an unseen test with fewer than five checked questions), and it is listed here when that happens.
           </p>
         ) : (
           <ul className="exclusion-list">
@@ -564,17 +584,26 @@ function Registered({ exp, jobIds, onReload }: { exp: Experiment; jobIds: number
         <dl className="kv kv-stack frozen-facts">
           <dt>Frozen</dt>
           <dd>{fmtDate(exp.registered_at)}</dd>
-          <dt>SHA-256 of the text</dt>
-          <dd className="mono hash">{exp.prereg_sha ?? "–"}</dd>
-          <dt>Seed of the assignment</dt>
-          <dd className="mono">{exp.seed ?? "–"}</dd>
         </dl>
-        <details>
-          <summary>Read the text</summary>
+        <MoreDetails label="Read the text" testid="prereg-text">
           <div className="prereg-view">
             <Markdown>{exp.prereg_md}</Markdown>
           </div>
-        </details>
+        </MoreDetails>
+        <MoreDetails label="Hash and seed" testid="prereg-proof">
+          <dl className="kv kv-stack frozen-facts">
+            <dt>
+              SHA-256 of the text
+              <Hint text="A fingerprint of the text. Changing a single character changes it completely, so it shows the text was not edited after registration." />
+            </dt>
+            <dd className="mono hash">{exp.prereg_sha ?? "–"}</dd>
+            <dt>
+              Seed of the assignment
+              <Hint text="The number the random assignment was drawn from. With it, anyone can redo the draw and get the same chapters for each arm." />
+            </dt>
+            <dd className="mono">{exp.seed ?? "–"}</dd>
+          </dl>
+        </MoreDetails>
       </div>
     </div>
   );
@@ -589,7 +618,7 @@ function UnitRow({ unit: u }: { unit: ExperimentUnitView }) {
         <Link className="unit-title" to={`/chapters/${u.chapter_id}`}>
           {unitTitle(u)}
         </Link>
-        {u.condition ? <Badge tone={u.condition === "crucible" ? "accent" : "neutral"}>{u.condition}</Badge> : <span className="muted small">not assigned</span>}
+        {u.condition ? <Badge tone={u.condition === "crucible" ? "accent" : "neutral"}>{ARM_NAME[u.condition]}</Badge> : <span className="muted small">not assigned</span>}
         {u.stage0_status !== "ready" && <BuildBadge status={u.stage0_status} />}
       </div>
       <div className="unit-facts muted small">
@@ -599,7 +628,7 @@ function UnitRow({ unit: u }: { unit: ExperimentUnitView }) {
         {eff.length > 0 ? ` · score per hour ${eff.map(([d, v]) => `+${d}d ${fmtNum(v, 3)}`).join(", ")}` : ""}
       </div>
       {u.tests.length === 0 ? (
-        <p className="muted small unit-none">{u.stage0_status === "ready" ? "No sealed test was built for this unit." : "Its sealed tests appear here once the build has finished."}</p>
+        <p className="muted small unit-none">{u.stage0_status === "ready" ? "No unseen test was prepared for this chapter." : "Its unseen tests appear here once it is prepared."}</p>
       ) : (
         <ul className="unit-tests">
           {u.tests.map((t) => (

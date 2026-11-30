@@ -26,7 +26,9 @@ holds only package metadata and pytest/ruff settings. `web/` uses **npm**, run w
 (through the pixi tasks below, or after `pixi shell`), which the Python verifier also needs to run
 simulations. Add a dependency with `pixi add <pkg>` (or `pixi add --pypi <pkg>` when it is not on
 conda-forge) and keep the list in `pyproject.toml` in step. `pymupdf` must stay PyPI-only: listing
-it as a conda dependency as well installs both builds over each other.
+it as a conda dependency as well installs both builds over each other. `torch` (only for `crucible
+fit`, fsrs's optimiser) comes from PyPI's CPU-only index (`index = ".../whl/cpu"` in `pixi.toml`);
+in `pyproject.toml` it is the optional extra `fit`, and the code imports it lazily.
 
 ```bash
 pixi install                               # Python, Node and all dependencies (pixi.toml, pixi.lock)
@@ -129,7 +131,16 @@ Every screen calls the single `api` object in `web/src/api/index.ts`, which forw
 client, the in-memory mock (`VITE_MOCK=1`), or an offline session's stand-in
 (`offline/api.ts`, installed with `setApiOverride`). An offline session reuses the same session
 page and blocks as an online one; `lib/grading.ts` is a port of the server's number parser and
-grading rules and must be kept in step with `util.parse_number` / `api/common.py::grade`.
+grading rules and must be kept in step with `util.parse_number` / `api/common.py::grade`
+(`tests/test_units.py` runs both parsers over the same answers).
+
+The calculator (`web/src/calc/`, opened from `ItemPrompt`) runs entirely in the page, on mathjs,
+in a lazily loaded chunk, and never sees an answer. What it may do on an item is the item's
+`calculator` field (`none` / `arithmetic` / `full`), written by the author model with each
+problem (`PROBLEM_FIELDS`) and read by `api/common.py::calculator_level`; items without the
+field, sealed ones included, allow the full calculator. It reads `log` as base 10, `ln` as
+natural and angles in radians unless switched, exactly as the answer parser does: keep the two
+in step.
 
 Model-written simulation code never runs in the app's origin: page → sandboxed `srcdoc` iframe →
 Blob Web Worker built from `sim_core.js` + `web/src/sim/runner_src.js`. A scene's answer is
@@ -139,6 +150,13 @@ The e2e scripts run against the mock build, so new screens and endpoints need mo
 covered. They also enforce layout and copy rules at every screenshot: nothing wider than the
 viewport, nothing tappable under 40px on a phone, no exclamation marks in interface copy, and no
 browser console errors.
+
+Interface copy uses the plain names in `web/src/lib/glossary.ts` (unseen test, concept map, recall
+chance, known / shaky / not seen yet, quick questions, …), never the server's own vocabulary
+(sealed, weather, fog, cleared, transfer). A specialised word is wrapped in `<Term>` or followed
+by a `<Hint>` (`components/help.tsx`), each screen opens with a `<ScreenIntro>`, and numbers that
+are not needed to act go inside `<MoreDetails>`. The concept map never draws a whole book: chapter
+tiles first, then one chapter's concepts (see `web/README.md`).
 
 `public/sw.js` is plain JS with no build step; bump `VERSION` in it when cached assets of earlier
 deployments must be dropped.

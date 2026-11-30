@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
 import { ErrorNote, Spinner } from "../components/controls";
+import { ScreenIntro } from "../components/help";
 import { PlanForm, planChapters } from "../components/PlanForm";
 import { rememberBook } from "../lib/book";
 import { useAsync } from "../lib/hooks";
@@ -26,9 +27,12 @@ export function PlanPage() {
       <div className="page-head">
         <div>
           <h1>Plan</h1>
-          <p className="muted">What to learn, and how much time you give it. The forecast follows from your own pace so far.</p>
         </div>
       </div>
+      <ScreenIntro id="plan" title="Your plan" help="plan">
+        <p>Choose what you want to learn and how much time you can give it. Each day's session is sized to fit, and the finish date below follows from your own pace so far.</p>
+        <p>Changing the plan never loses anything: a missed day or a smaller goal is simply planned around.</p>
+      </ScreenIntro>
       <PlanForm key={bookId} bookId={bookId} chapters={planChapters(book.data)} initial={loaded.data} />
     </div>
   );

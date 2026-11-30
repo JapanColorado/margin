@@ -3,7 +3,7 @@
 // check, a layout problem (see lib.cjs) or any browser console error.
 //
 //   VIEW=phone|desktop  SCHEME=light|dark
-//   EPISODE=buggy|clean  which Flawed Apprentice episode the session contains. "buggy" is the
+//   EPISODE=buggy|clean  which spot-the-mistake episode the session contains. "buggy" is the
 //                        suggested concept; "clean" picks the second concept on the Today
 //                        page, whose episode has nothing wrong with it. Default: buggy on a
 //                        phone, clean on a desktop, so the two registered runs cover both.
@@ -25,7 +25,7 @@ const { open } = require("./lib.cjs");
   await step("today", async () => {
     await page.goto(BASE + "/books/1/today");
     await page.waitForSelector('[data-testid="today-counts"]');
-    check("today: counts shown", /due for review/.test(await text('[data-testid="today-counts"]')));
+    check("today: counts shown", /reviews? due/.test(await text('[data-testid="today-counts"]')) && /ready to learn/.test(await text('[data-testid="today-counts"]')));
     check("today: forecast in words", /sessions? left/.test(await text('[data-testid="plan-forecast"]')), await text('[data-testid="plan-forecast"]'));
     check("today: three concepts to choose from", (await count(".frontier-card")) === 3);
     check("today: outline shown", (await count('[data-testid="outline"] li')) >= 6, `${await count('[data-testid="outline"] li')} rows`);
@@ -40,6 +40,11 @@ const { open } = require("./lib.cjs");
   await step("forecast", async () => {
     await page.waitForSelector('[data-testid="forecast-block"]');
     check("strip has one segment per block", (await count(".strip li")) === 10, `${await count(".strip li")} segments`);
+    check("first visit: how a session works", (await count('[data-testid="screen-intro"][data-intro="session"]')) === 1 && /leave at any time/.test(await text('[data-testid="screen-intro"]')));
+    check("bar: part N of M", /part 1 of 10/.test(await where()), await where());
+    await page.click(".session-where .hint");
+    check("bar: the ? says why this part is here", /guess the share of questions/.test(await text(".help-pop")), await text(".help-pop"));
+    await page.keyboard.press("Escape");
     check("forecast: cannot lock in without a value", await page.locator('button:has-text("Lock in forecast")').isDisabled());
     await page.fill(".percent-num", "70");
     await shot("session-01-forecast");
@@ -49,8 +54,11 @@ const { open } = require("./lib.cjs");
   // ---------------------------------------------------------------- warm recall
   await step("recall: numeric", async () => {
     await waitItem(5201);
-    check("recall: block named in the bar", /Warm recall/.test(await where()), await where());
+    check("recall: block named in the bar", /Review/.test(await where()), await where());
     check("recall: reason tag", (await text('[data-testid="reason-tag"]')) === "due");
+    await page.click(".reason .hint");
+    check("recall: the reason is explained on tap", /recall chance/.test(await text(".help-pop")), await text(".help-pop"));
+    await page.keyboard.press("Escape");
     check("recall: concept not named before the answer", !/Multiplication rule/.test(await text("main")));
     check("confidence taps say what they stand for", /Unsure\s*~40%/.test(await text(".confidence")) && /Certain\s*~95%/.test(await text(".confidence")), await text(".confidence"));
     await page.fill(".input-answer", "abc");
@@ -66,8 +74,11 @@ const { open } = require("./lib.cjs");
     check("recall: graded correct", /Correct/.test(await text('[data-testid="answer-result"]')));
     const note = await text('[data-testid="learner-note"]');
     check("recall: learner note names the concept after the answer", /Multiplication rule/.test(note), note);
-    check("recall: mastery moved and is now mastered", /mastery \d+% → \d+%/.test(note) && /mastered/.test(note), note);
-    check("recall: next review shown", /next review/.test(note), note);
+    check("recall: leads with when it comes back, and is now mastered", /Next review (in \d+ (days|weeks|months)|tomorrow)/.test(note) && /mastered/.test(note), note);
+    check("recall: no percentages in the note itself", !/%/.test(note), note);
+    await page.click('[data-testid="learner-note"] .hint');
+    check("recall: the ? shows how mastery moved", /mastery \d+% → \d+%/.test(await text(".help-pop")), await text(".help-pop"));
+    await page.keyboard.press("Escape");
     await shot("session-02-recall-numeric");
     await clickText("Next question");
   });
@@ -96,6 +107,7 @@ const { open } = require("./lib.cjs");
     check("free: score shown", /Score 100%/.test(await text('[data-testid="answer-result"]')), await text('[data-testid="answer-result"]'));
     check("free: both key points marked met", (await count(".rubric .is-met")) === 2 && (await count(".rubric .is-missed")) === 0);
     check("free: model answer shown", /Model answer/.test(await text('[data-testid="free-grade"]')));
+    check("free: a second look is offered", /Second look/.test(await text('[data-testid="spot-check"]')) && /your own score replaces/.test(await text('[data-testid="spot-check"]')));
     await shot("session-04-recall-free");
     await clickText("I disagree");
     await page.fill(".spot-check .percent-num", "40");
@@ -103,7 +115,7 @@ const { open } = require("./lib.cjs");
     await clickText("Save my score");
     await page.waitForSelector('[data-testid="spot-check-done"]');
     check("spot-check: own score recorded", /40%.*replaces the grade/.test(await text('[data-testid="spot-check-done"]')), await text('[data-testid="spot-check-done"]'));
-    await clickText("Finish recall");
+    await clickText("Finish reviews");
   });
 
   // ---------------------------------------------------------------- a new concept
@@ -150,10 +162,10 @@ const { open } = require("./lib.cjs");
     await shot("session-08-today-in-progress");
     await clickText("Continue session");
     await page.waitForSelector('[data-testid="apprentice"]');
-    check("resumed at the first block not done", /Flawed Apprentice/.test(await where()), await where());
+    check("resumed at the first block not done", /Spot the mistake/.test(await where()), await where());
   });
 
-  // ---------------------------------------------------------------- Flawed Apprentice
+  // ---------------------------------------------------------------- spot the mistake
   if (!clean) {
     await step("apprentice: wrong, then right", async () => {
       check("apprentice: nothing revealed at the start", (await count('[data-testid="apprentice-reveal"]')) === 0);
@@ -338,7 +350,8 @@ const { open } = require("./lib.cjs");
     check("summary: newly mastered named", /Newly mastered.*Independence/.test(sum));
     check("summary: missed named", /Missed today.*Gambler's fallacy/.test(sum));
     check("summary: plan forecast", /sessions? left/.test(sum));
-    check("summary: pre-sleep five offered", /pre-sleep five/.test(sum));
+    check("summary: bedtime five offered", /bedtime five/.test(sum));
+    check("summary: stats in plain words", /reviews/.test(await text('[data-testid="session-summary"] .stats')) && /newly mastered/.test(await text('[data-testid="session-summary"] .stats')));
     await shot("session-22-summary");
     await page.locator('a:has-text("Back to Today")').first().click();
     await page.waitForSelector('[data-testid="done-today"]');

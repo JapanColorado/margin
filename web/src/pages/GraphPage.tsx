@@ -1,29 +1,29 @@
+// The concept map. A book has hundreds of concepts, so the page never draws them all: it opens
+// on one tile per chapter, and a chapter opens to its own concepts. The side panel says what is
+// selected in plain words; the numbers and the tools for correcting the map are folded away.
+//
+// The address holds the place: ?chapter=<id> (a chapter is open), &node=<id> (a concept is
+// selected), ?check=1 (the link check).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, EdgeType, Graph, GraphEdge, GraphNode, LearnerView, MasteryState, NodeDetail, NodeKind, ReviewNext, ReviewStats, ReviewVerdict, Weather } from "../api";
 import { Badge, Citations, ErrorNote, Meter, Modal, Spinner, Stat } from "../components/controls";
-import { chapterColor, GraphCanvas, GraphColorMode, GraphFilters, GraphLayoutMode, WEATHER_WORD } from "../components/GraphCanvas";
+import { ChapterInfo, chaptersOf, GraphCanvas, GraphColorMode, GraphView, RECALL_ORDER, recallOf, STATUS_ORDER } from "../components/GraphCanvas";
+import { Hint, MoreDetails, ScreenIntro, Term } from "../components/help";
 import { rememberBook } from "../lib/book";
 import { errText, fmtDate, fmtDue, fmtPct, fmtPoints } from "../lib/format";
+import { RECALL_NAME, RECALL_RANGE, STATUS_NAME, STATUS_TERM } from "../lib/glossary";
 import { useAsync, useKey } from "../lib/hooks";
 import "../styles/progress.css";
 
-const WEATHERS: Weather[] = ["clear", "cloudy", "rain", "storm"];
-
 const EDGE_TYPES: EdgeType[] = ["prerequisite", "part_of", "contrasts_with", "confused_with"];
 const EDGE_LABEL: Record<EdgeType, string> = {
-  prerequisite: "prerequisite",
+  prerequisite: "needs",
   part_of: "part of",
   contrasts_with: "contrasts with",
   confused_with: "confused with",
 };
 const KINDS: NodeKind[] = ["concept", "procedure", "representation", "condition"];
-const STATE_LABEL: Record<MasteryState, string> = {
-  unknown: "unknown",
-  cleared: "cleared",
-  borderline: "borderline",
-  not_mastered: "not mastered",
-};
 const STATE_TONE: Record<MasteryState, "neutral" | "ok" | "warn" | "bad"> = {
   unknown: "neutral",
   cleared: "ok",
@@ -46,77 +46,100 @@ function relation(e: GraphEdge, self: number): string {
   }
 }
 
+function StatusBadge({ state }: { state: MasteryState }) {
+  return (
+    <Badge tone={STATE_TONE[state]}>
+      <Term k={STATUS_TERM[state]} more={false} />
+    </Badge>
+  );
+}
+
+/** A bar of how many concepts are in each status (or recall band). */
+function ShareBar({ counts, mode }: { counts: ChapterInfo["status"] | ChapterInfo["recall"]; mode: GraphColorMode }) {
+  const order = (mode === "recall" ? RECALL_ORDER : STATUS_ORDER) as string[];
+  const c = counts as Record<string, number>;
+  const total = order.reduce((s, k) => s + (c[k] ?? 0), 0) || 1;
+  return (
+    <div className={mode === "recall" ? "weather-bar" : "state-bar"}>
+      {order.map((k) => (c[k] ? <span key={k} className={mode === "recall" ? `weather-${k}` : `state-${k}`} style={{ width: `${(c[k] / total) * 100}%` }} /> : null))}
+    </div>
+  );
+}
+
+function sum<K extends string>(list: Record<K, number>[], keys: readonly K[]): Record<K, number> {
+  const out = Object.fromEntries(keys.map((k) => [k, 0])) as Record<K, number>;
+  for (const c of list) for (const k of keys) out[k] += c[k];
+  return out;
+}
+
 export function GraphPage() {
   const bookId = Number(useParams().id);
   const book = useAsync(() => api.book(bookId), [bookId]);
   const graph = useAsync(() => api.graph(bookId), [bookId]);
-  const [tab, setTab] = useState<"map" | "review">("map");
-  const [selected, setSelected] = useState<number | null>(null);
+  const [params, setParams] = useSearchParams();
   const [fit, setFit] = useState(0);
-  const [modeChoice, setModeChoice] = useState<GraphLayoutMode | null>(null);
-  const [colorMode, setColorMode] = useState<GraphColorMode>("mastery");
+  const [colorMode, setColorMode] = useState<GraphColorMode>("status");
   const [pathOnly, setPathOnly] = useState(false);
-  // The plan's path, if the goal is narrower than the whole book. A server without plans is fine.
+  const [search, setSearch] = useState("");
+  const [edgeTypes, setEdgeTypes] = useState<Record<EdgeType, boolean>>({ prerequisite: true, part_of: false, contrasts_with: false, confused_with: false });
+  // The plan's goal, if it is narrower than the whole book. A server without plans is fine.
   const plan = useAsync(() => api.plan(bookId).catch(() => null), [bookId]);
   const path = plan.data?.path_node_ids ?? null;
   const pathIds = useMemo(() => (path && pathOnly ? new Set(path) : null), [path, pathOnly]);
   useEffect(() => rememberBook(bookId), [bookId]);
-  const [filters, setFilters] = useState<GraphFilters>({
-    chapterId: null,
-    search: "",
-    edgeTypes: { prerequisite: true, part_of: false, contrasts_with: false, confused_with: false },
-  });
 
   const g = graph.data;
-  const chapters = useMemo(() => {
-    if (!g) return [];
-    const seen = new Map<number, { id: number; number: number | null; count: number }>();
-    for (const n of g.nodes) {
-      const c = seen.get(n.chapter_id);
-      if (c) c.count++;
-      else seen.set(n.chapter_id, { id: n.chapter_id, number: n.chapter_number, count: 1 });
-    }
-    return Array.from(seen.values());
-  }, [g]);
+  const chapters = useMemo(() => (g ? chaptersOf(g) : []), [g]);
+  const byId = useMemo(() => new Map((g?.nodes ?? []).map((n) => [n.id, n])), [g]);
   const chapterTitle = useCallback(
     (id: number) => {
       const c = book.data?.chapters.find((x) => x.id === id);
-      const num = chapters.find((x) => x.id === id)?.number;
-      return c ? `${c.number ?? num ?? ""}${c.number !== null || num ? ". " : ""}${c.title}` : `Chapter ${num ?? id}`;
+      const num = c?.number ?? chapters.find((x) => x.id === id)?.number ?? null;
+      return c ? `${num !== null ? `${num}. ` : ""}${c.title}` : `Chapter ${num ?? id}`;
     },
     [book.data, chapters],
   );
-  const counts = useMemo(() => {
-    const c: Record<MasteryState, number> = { unknown: 0, cleared: 0, borderline: 0, not_mastered: 0 };
-    for (const n of g?.nodes ?? []) c[n.state]++;
-    return c;
-  }, [g]);
-  const memory = useMemo(() => {
-    const c = { clear: 0, cloudy: 0, rain: 0, storm: 0, fog: 0, unknown: 0, mastered: 0, verified: 0 };
-    for (const n of g?.nodes ?? []) {
-      if (!n.learner) c.unknown++;
-      else {
-        c[n.learner.weather]++;
-        if (n.learner.mastered) c.mastered++;
-        if (n.learner.transfer.verified) c.verified++;
-      }
-    }
-    return c;
-  }, [g]);
 
-  const searchMatches = useMemo(() => {
-    const q = filters.search.trim().toLowerCase();
+  const checking = params.get("check") === "1";
+  const selectedNode = params.get("node") ? byId.get(Number(params.get("node"))) ?? null : null;
+  const chapterParam = params.get("chapter") ? Number(params.get("chapter")) : null;
+  const openId = selectedNode?.chapter_id ?? (chapterParam !== null && chapters.some((c) => c.id === chapterParam) ? chapterParam : null);
+  const open = openId !== null ? chapters.find((c) => c.id === openId) ?? null : null;
+  const view: GraphView = open ? { kind: "chapter", chapterId: open.id } : { kind: "book" };
+
+  const go = useCallback(
+    (next: { chapter?: number | null; node?: number | null; check?: boolean }) => {
+      const p: Record<string, string> = {};
+      if (next.check) p.check = "1";
+      if (next.chapter != null) p.chapter = String(next.chapter);
+      if (next.node != null) p.node = String(next.node);
+      setParams(p);
+    },
+    [setParams],
+  );
+  const selectNode = useCallback(
+    (id: number | null) => {
+      const n = id !== null ? byId.get(id) : null;
+      if (n) go({ chapter: n.chapter_id, node: n.id });
+      else go({ chapter: openId });
+    },
+    [byId, go, openId],
+  );
+  const openChapter = useCallback((id: number | null) => go({ chapter: id }), [go]);
+
+  const matches = useMemo(() => {
+    const q = search.trim().toLowerCase();
     if (!q || !g) return [];
     return g.nodes.filter((n) => n.name.toLowerCase().includes(q));
-  }, [filters.search, g]);
+  }, [search, g]);
 
-  const dark = typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches;
-  // Layered (dagre) reads best for a chapter or a small book; a whole large book is clearer
-  // as one band per chapter.
-  const mode: GraphLayoutMode = modeChoice ?? ((g?.nodes.length ?? 0) > 200 ? "chapters" : "layers");
-
-  if (graph.loading && !g) return <div style={{ padding: 22 }}><Spinner label="Loading the knowledge map…" /></div>;
+  if (graph.loading && !g) return <div style={{ padding: 22 }}><Spinner label="Loading the concept map…" /></div>;
   if (graph.error || !g) return <div style={{ padding: 22 }}><ErrorNote error={graph.error} onRetry={graph.reload} /></div>;
+
+  const shown = open ? [open] : chapters;
+  const statusCounts = sum(shown.map((c) => c.status), STATUS_ORDER);
+  const recallCounts = sum(shown.map((c) => c.recall), RECALL_ORDER);
+  const at = open ? chapters.indexOf(open) : -1;
 
   const toolbar = (
     <div className="graph-toolbar">
@@ -125,97 +148,106 @@ export function GraphPage() {
           <Link to="/" className="muted" style={{ fontWeight: 400 }}>
             Library /
           </Link>{" "}
-          {book.data?.title ?? "Knowledge map"}
+          {book.data?.title ?? "Concept map"}
         </h1>
-        <div className="tabs" role="tablist">
-          <button role="tab" aria-selected={tab === "map"} className={tab === "map" ? "is-on" : ""} onClick={() => setTab("map")}>
-            Map
-          </button>
-          <button role="tab" aria-selected={tab === "review"} className={tab === "review" ? "is-on" : ""} onClick={() => setTab("review")}>
-            Review links
-          </button>
-        </div>
         <span style={{ flex: 1 }} />
         <Link className="btn btn-small" to={`/books/${bookId}/today`}>
           Today
         </Link>
-        <Link className="btn btn-small" to={`/books/${bookId}/diagnostic`}>
-          Diagnostic
-        </Link>
       </div>
-      {tab === "map" && (
+      {checking ? (
         <div className="graph-toolbar-row">
+          <button className="btn btn-small" onClick={() => go({})}>
+            ← Back to the map
+          </button>
+          <strong>Link check</strong>
+        </div>
+      ) : (
+        <div className="graph-toolbar-row">
+          {open ? (
+            <>
+              <button className="btn btn-small" onClick={() => openChapter(null)} data-testid="all-chapters">
+                ← All chapters
+              </button>
+              <strong className="graph-where" data-testid="graph-where">
+                {chapterTitle(open.id)}
+              </strong>
+              <span className="graph-step">
+                <button className="btn btn-small" disabled={at <= 0} onClick={() => openChapter(chapters[at - 1].id)} aria-label="Previous chapter">
+                  ‹
+                </button>
+                <button className="btn btn-small" disabled={at >= chapters.length - 1} onClick={() => openChapter(chapters[at + 1].id)} aria-label="Next chapter">
+                  ›
+                </button>
+              </span>
+            </>
+          ) : (
+            <strong className="graph-where" data-testid="graph-where">
+              All chapters
+            </strong>
+          )}
+          <span style={{ flex: 1 }} />
           <input
             className="input"
             type="search"
-            placeholder="Search concepts…"
-            value={filters.search}
-            onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
+            placeholder="Find a concept…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => {
-              // Enter jumps to the first match and clears the query, so the rest of the map
-              // comes back into view around it.
-              if (e.key === "Enter" && searchMatches.length) {
-                setSelected(searchMatches[0].id);
-                setFilters((f) => ({ ...f, search: "" }));
+              // Enter opens the first match, in its chapter.
+              if (e.key === "Enter" && matches.length) {
+                selectNode(matches[0].id);
+                setSearch("");
               }
             }}
-            aria-label="Search concepts"
+            aria-label="Find a concept"
           />
-          <select
-            className="input"
-            value={filters.chapterId ?? ""}
-            onChange={(e) => {
-              setFilters((f) => ({ ...f, chapterId: e.target.value ? Number(e.target.value) : null }));
-              setFit((n) => n + 1);
-            }}
-            aria-label="Chapter"
-          >
-            <option value="">All chapters</option>
-            {chapters.map((c) => (
-              <option key={c.id} value={c.id}>
-                {chapterTitle(c.id)} ({c.count})
-              </option>
-            ))}
-          </select>
-          <div className="tabs" role="group" aria-label="Layout">
-            <button className={mode === "layers" ? "is-on" : ""} onClick={() => setModeChoice("layers")} title="Layered by prerequisite: foundations at the top">
-              Layers
-            </button>
-            <button className={mode === "chapters" ? "is-on" : ""} onClick={() => setModeChoice("chapters")} title="One band per chapter, in book order">
-              By chapter
-            </button>
-          </div>
-          <div className="tabs" role="group" aria-label="Colour by">
-            <button className={colorMode === "mastery" ? "is-on" : ""} aria-pressed={colorMode === "mastery"} onClick={() => setColorMode("mastery")} title="Colour by the belief that you have the concept">
-              Mastery
-            </button>
-            <button className={colorMode === "memory" ? "is-on" : ""} aria-pressed={colorMode === "memory"} onClick={() => setColorMode("memory")} title="Colour by memory weather: the chance you could retrieve it right now">
-              Memory
-            </button>
-          </div>
-          {path && (
-            <label className="check" title="Dim everything that is not on the path to your plan's goal">
-              <input type="checkbox" checked={pathOnly} onChange={(e) => setPathOnly(e.target.checked)} />
-              Plan path <span className="muted">{path.length}</span>
-            </label>
-          )}
           <button className="btn btn-small" onClick={() => setFit((n) => n + 1)}>
-            Fit
+            Show all
           </button>
-          <span className="graph-edge-toggles">
-            {EDGE_TYPES.map((t) => (
-              <label className="check" key={t}>
-                <input type="checkbox" checked={filters.edgeTypes[t]} onChange={(e) => setFilters((f) => ({ ...f, edgeTypes: { ...f.edgeTypes, [t]: e.target.checked } }))} />
-                {EDGE_LABEL[t]} <span className="muted">{g.stats.by_type[t] ?? 0}</span>
-              </label>
-            ))}
-          </span>
+          <details className="graph-options" data-testid="graph-options">
+            <summary className="btn btn-small">Options</summary>
+            <div className="graph-options-body">
+              <div className="block-label">Colours show</div>
+              <div className="tabs" role="group" aria-label="Colours show">
+                <button className={colorMode === "status" ? "is-on" : ""} aria-pressed={colorMode === "status"} onClick={() => setColorMode("status")}>
+                  What you know
+                </button>
+                <button className={colorMode === "recall" ? "is-on" : ""} aria-pressed={colorMode === "recall"} onClick={() => setColorMode("recall")}>
+                  Recall chance
+                </button>
+              </div>
+              <div className="block-label">Also draw links for</div>
+              {EDGE_TYPES.filter((t) => t !== "prerequisite").map((t) => (
+                <label className="check" key={t}>
+                  <input type="checkbox" checked={edgeTypes[t]} onChange={(e) => setEdgeTypes((f) => ({ ...f, [t]: e.target.checked }))} />
+                  {EDGE_LABEL[t]} <span className="muted">{g.stats.by_type[t] ?? 0}</span>
+                </label>
+              ))}
+              <p className="muted small" style={{ margin: "2px 0 6px" }}>
+                Shown inside a chapter. Arrows for what a concept needs are always drawn.
+              </p>
+              {path && (
+                <label className="check">
+                  <input type="checkbox" checked={pathOnly} onChange={(e) => setPathOnly(e.target.checked)} />
+                  Fade what is outside my plan's goal <span className="muted">{path.length}</span>
+                </label>
+              )}
+              <div className="block-label">Tools</div>
+              <Link className="btn btn-small" to={`/books/${bookId}/diagnostic`}>
+                Placement quiz
+              </Link>{" "}
+              <button className="btn btn-small" onClick={() => go({ check: true })}>
+                Check the links
+              </button>
+            </div>
+          </details>
         </div>
       )}
     </div>
   );
 
-  if (tab === "review") {
+  if (checking) {
     return (
       <div className="graph-main" style={{ borderRight: 0, height: "calc(100vh - 50px)" }}>
         {toolbar}
@@ -231,181 +263,236 @@ export function GraphPage() {
         <div className="graph-canvas">
           {g.nodes.length === 0 ? (
             <div className="empty" style={{ margin: 30 }}>
-              No knowledge graph yet. Build it from the <Link to="/">library</Link>.
+              This book has no concept map yet. Prepare it from the <Link to="/">Library</Link>.
             </div>
           ) : (
-            <GraphCanvas graph={g} selectedId={selected} filters={filters} mode={mode} colorMode={colorMode} pathIds={pathIds} chapterLabel={chapterTitle} onSelect={setSelected} fitSignal={fit} />
+            <GraphCanvas
+              graph={g}
+              chapters={chapters}
+              view={view}
+              selectedId={selectedNode?.id ?? null}
+              colorMode={colorMode}
+              edgeTypes={edgeTypes}
+              pathIds={pathIds}
+              chapterLabel={chapterTitle}
+              onSelect={selectNode}
+              onOpenChapter={openChapter}
+              fitSignal={fit}
+            />
           )}
-          {colorMode === "mastery" ? (
-            <div className="graph-legend" data-testid="graph-legend" data-mode="mastery">
-              {(Object.keys(STATE_LABEL) as MasteryState[]).map((s) => (
+          {colorMode === "status" ? (
+            <div className="graph-legend" data-testid="graph-legend" data-mode="status">
+              {STATUS_ORDER.map((s) => (
                 <span key={s}>
                   <i className={`legend-dot state-${s}`} />
-                  {STATE_LABEL[s]} {counts[s]}
+                  {STATUS_NAME[s]} {statusCounts[s]}
                 </span>
               ))}
-              <span>border colour = chapter</span>
-              <span>scroll to zoom · hover for names</span>
+              {pathIds && <span>faint = outside your plan's goal</span>}
             </div>
           ) : (
-            <div className="graph-legend" data-testid="graph-legend" data-mode="memory">
-              {WEATHERS.map((w) => (
-                <span key={w} title={`Predicted recall ${w === "clear" ? "90% or better" : w === "cloudy" ? "75 to 90%" : w === "rain" ? "50 to 75%" : "below 50%"}`}>
-                  <i className={`legend-dot weather-${w}`} />
-                  {w} {memory[w]}
+            <div className="graph-legend" data-testid="graph-legend" data-mode="recall">
+              {RECALL_ORDER.map((w) => (
+                <span key={w}>
+                  <i className={`legend-dot ${w === "fog" ? "legend-fog" : `weather-${w}`}`} />
+                  {RECALL_NAME[w]} {recallCounts[w]}
                 </span>
               ))}
-              <span title="Placed by the diagnostic, never retrieved since">
-                <i className="legend-dot legend-pale" />
-                no memory yet {memory.fog}
-              </span>
-              <span title="No evidence of any kind">
-                <i className="legend-dot legend-fog" />
-                fogged {memory.unknown}
-              </span>
-              <span>
-                <i className="legend-dot legend-ring" />
-                mastered {memory.mastered}
-              </span>
-              <span>✓ transfer verified {memory.verified}</span>
-              {pathIds && <span>faint = off the plan's path</span>}
+              {pathIds && <span>faint = outside your plan's goal</span>}
             </div>
           )}
         </div>
       </div>
       <aside className="graph-side">
-        {selected !== null ? (
+        {matches.length > 0 ? (
+          <SearchResults matches={matches} chapterTitle={chapterTitle} onSelect={(id) => (selectNode(id), setSearch(""))} />
+        ) : selectedNode ? (
           <NodePanel
-            key={selected}
-            nodeId={selected}
+            key={selectedNode.id}
+            nodeId={selectedNode.id}
             bookId={bookId}
             graph={g}
             chapterTitle={chapterTitle}
-            onSelect={setSelected}
+            onSelect={selectNode}
             onChanged={() => graph.reload()}
             onGone={() => {
-              setSelected(null);
+              openChapter(openId);
               graph.reload();
             }}
           />
+        ) : open ? (
+          <ChapterPanel chapter={open} mode={colorMode} chapterTitle={chapterTitle} onSelect={selectNode} onOpenChapter={openChapter} />
         ) : (
-          <Overview graph={g} counts={counts} memory={colorMode === "memory" ? memory : null} chapters={chapters} chapterTitle={chapterTitle} dark={dark} matches={searchMatches} onSelect={setSelected} />
+          <BookPanel graph={g} chapters={chapters} mode={colorMode} status={statusCounts} recall={recallCounts} chapterTitle={chapterTitle} onOpenChapter={openChapter} />
         )}
       </aside>
     </div>
   );
 }
 
-// ---------- side panel: overview ----------
+// ---------- side panel: search ----------
 
-function Overview({
-  graph,
-  counts,
-  memory,
-  chapters,
-  chapterTitle,
-  dark,
-  matches,
-  onSelect,
-}: {
-  graph: Graph;
-  counts: Record<MasteryState, number>;
-  /** Set while the map is coloured by memory: the weather counts take the place of the mastery ones. */
-  memory: (Record<Weather, number> & { unknown: number; mastered: number; verified: number }) | null;
-  chapters: { id: number; number: number | null; count: number }[];
-  chapterTitle: (id: number) => string;
-  dark: boolean;
-  matches: GraphNode[];
-  onSelect: (id: number) => void;
-}) {
-  const total = graph.stats.n_nodes || 1;
+function SearchResults({ matches, chapterTitle, onSelect }: { matches: GraphNode[]; chapterTitle: (id: number) => string; onSelect: (id: number) => void }) {
   return (
-    <div className="stack">
-      <div>
-        <h2>Knowledge map</h2>
-        <p className="muted small">
-          {graph.stats.n_nodes} concepts, {graph.stats.n_edges} links. An arrow A → B means A must be understood before B. Foundations sit at the top.
-        </p>
-      </div>
-      {memory ? (
-        <div data-testid="overview-memory">
-          <h4>Memory weather</h4>
-          <div className="weather-bar">
-            {WEATHERS.map((w) => (memory[w] ? <span key={w} className={`weather-${w}`} style={{ width: `${(memory[w] / total) * 100}%` }} /> : null))}
-            {memory.fog + memory.unknown > 0 && <span className="weather-fog" style={{ width: `${((memory.fog + memory.unknown) / total) * 100}%` }} />}
-          </div>
-          <div className="state-legend">
-            {WEATHERS.map((w) => (
-              <span key={w}>
-                <i className={`legend-dot weather-${w}`} />
-                {w} <b>{memory[w]}</b>
-              </span>
-            ))}
+    <div className="stack" data-testid="search-results">
+      <h2>
+        {matches.length} {matches.length === 1 ? "concept" : "concepts"} found
+      </h2>
+      <ul className="edge-list">
+        {matches.slice(0, 40).map((n) => (
+          <li key={n.id}>
             <span>
-              <i className="legend-dot weather-fog" />
-              never retrieved <b>{memory.fog + memory.unknown}</b>
+              <button className="linkish" onClick={() => onSelect(n.id)}>
+                {n.name}
+              </button>
+              <span className="muted small"> · {chapterTitle(n.chapter_id)}</span>
             </span>
-          </div>
-          <p className="muted small" style={{ marginTop: 8 }}>
-            The weather is the chance you could retrieve a concept right now: clear is 90% or better, storm is below 50%. {memory.mastered} mastered (double ring), {memory.verified} transfer verified (✓).
-          </p>
-        </div>
-      ) : (
-        <div>
-          <h4>What you have shown</h4>
-          <div className="state-bar">
-            {(["cleared", "borderline", "not_mastered", "unknown"] as MasteryState[]).map((s) => (
-              <span key={s} className={`state-${s}`} style={{ width: `${(counts[s] / total) * 100}%` }} />
-            ))}
-          </div>
-          <div className="state-legend">
-            {(["cleared", "borderline", "not_mastered", "unknown"] as MasteryState[]).map((s) => (
-              <span key={s}>
-                <i className={`legend-dot state-${s}`} />
-                {STATE_LABEL[s]} <b>{counts[s]}</b>
-              </span>
-            ))}
-          </div>
-          <p className="muted small" style={{ marginTop: 8 }}>
-            Fogged concepts are ones you have given no evidence about yet. The diagnostic lifts the fog, and so does studying a concept.
-          </p>
-        </div>
-      )}
-      {matches.length > 0 && (
-        <div>
-          <h4>Search results</h4>
-          <ul className="edge-list">
-            {matches.slice(0, 30).map((n) => (
-              <li key={n.id}>
-                <button className="linkish" onClick={() => onSelect(n.id)}>
-                  {n.name}
-                </button>
-                <Badge tone={STATE_TONE[n.state]}>{STATE_LABEL[n.state]}</Badge>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <div>
-        <h4>Chapters</h4>
-        <ul className="edge-list">
-          {chapters.map((c, i) => (
-            <li key={c.id}>
-              <span>
-                <i className="legend-dot" style={{ background: chapterColor(i, dark) }} />
-                {chapterTitle(c.id)}
-              </span>
-              <span className="muted">{c.count}</span>
-            </li>
-          ))}
-        </ul>
-      </div>
-      <p className="muted small">Click a concept to read its sources, correct it, or fix its links. Every correction is logged and fed back into later extraction.</p>
+            <StatusBadge state={n.state} />
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
 
-// ---------- side panel: one node ----------
+// ---------- side panel: the whole book ----------
+
+function Legend({ mode, status, recall }: { mode: GraphColorMode; status: Record<MasteryState, number>; recall: Record<Weather, number> }) {
+  return mode === "status" ? (
+    <div className="state-legend">
+      {STATUS_ORDER.map((s) => (
+        <span key={s}>
+          <i className={`legend-dot state-${s}`} />
+          <Term k={STATUS_TERM[s]} more={false} /> <b>{status[s]}</b>
+        </span>
+      ))}
+    </div>
+  ) : (
+    <div className="state-legend">
+      {RECALL_ORDER.map((w) => (
+        <span key={w}>
+          <i className={`legend-dot weather-${w}`} />
+          {RECALL_NAME[w]} <b>{recall[w]}</b>
+          <Hint text={w === "fog" ? "You have not answered a review question on these yet, so there is no estimate." : `Recall chance ${RECALL_RANGE[w]}.`} label={`What does ${RECALL_NAME[w]} mean?`} />
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function BookPanel({
+  graph,
+  chapters,
+  mode,
+  status,
+  recall,
+  chapterTitle,
+  onOpenChapter,
+}: {
+  graph: Graph;
+  chapters: ChapterInfo[];
+  mode: GraphColorMode;
+  status: Record<MasteryState, number>;
+  recall: Record<Weather, number>;
+  chapterTitle: (id: number) => string;
+  onOpenChapter: (id: number) => void;
+}) {
+  return (
+    <div className="stack" data-testid="book-panel">
+      <ScreenIntro id="map" title="This is the book as a map" help="map">
+        <p>
+          Each box is a chapter, and the bar inside it shows how much of the chapter you know. An arrow means the chapter below builds on the one above.
+        </p>
+        <p>Open a chapter to see its concepts and what each one needs. You do not have to use the map to study: Today always picks what comes next.</p>
+      </ScreenIntro>
+      <div>
+        <h2>
+          {mode === "status" ? "What you know" : <Term k="recall">Recall chance</Term>}
+        </h2>
+        <ShareBar counts={mode === "status" ? status : recall} mode={mode} />
+        <Legend mode={mode} status={status} recall={recall} />
+        <p className="muted small" style={{ marginTop: 8 }}>
+          {graph.stats.n_nodes} <Term k="concept">concepts</Term> in {chapters.length} chapters.
+        </p>
+      </div>
+      <div>
+        <h4>Chapters</h4>
+        <ul className="chapter-list" data-testid="chapter-list">
+          {chapters.map((c) => (
+            <li key={c.id}>
+              <button type="button" className="chapter-row" onClick={() => onOpenChapter(c.id)} data-chapter={c.id}>
+                <span className="chapter-row-name">{chapterTitle(c.id)}</span>
+                <span className="chapter-row-count">
+                  {mode === "status" ? `${c.status.cleared} of ${c.nodes.length} known` : `${c.recall.clear} of ${c.nodes.length} fresh`}
+                </span>
+                <ShareBar counts={mode === "status" ? c.status : c.recall} mode={mode} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+// ---------- side panel: one chapter ----------
+
+function ChapterPanel({ chapter, mode, chapterTitle, onSelect, onOpenChapter }: { chapter: ChapterInfo; mode: GraphColorMode; chapterTitle: (id: number) => string; onSelect: (id: number) => void; onOpenChapter: (id: number) => void }) {
+  const chips = (list: { id: number; n: number }[]) => (
+    <span className="chapter-chips">
+      {list.map((x) => (
+        <button key={x.id} type="button" className="btn btn-small" onClick={() => onOpenChapter(x.id)}>
+          {chapterTitle(x.id)}
+        </button>
+      ))}
+    </span>
+  );
+  return (
+    <div className="stack" data-testid="chapter-panel">
+      <div>
+        <h2>{chapterTitle(chapter.id)}</h2>
+        <ShareBar counts={mode === "status" ? chapter.status : chapter.recall} mode={mode} />
+        <Legend mode={mode} status={chapter.status} recall={chapter.recall} />
+        <p className="muted small" style={{ marginTop: 8 }}>
+          An arrow from one concept to another means the first has to be understood before the second. Foundations are at the top. Click a concept to read about it.
+        </p>
+        <Link className="btn btn-small" to={`/chapters/${chapter.id}`}>
+          Open this chapter
+        </Link>
+      </div>
+      {chapter.from.length > 0 && (
+        <div>
+          <h4>Builds on</h4>
+          {chips(chapter.from)}
+        </div>
+      )}
+      {chapter.to.length > 0 && (
+        <div>
+          <h4>Needed for</h4>
+          {chips(chapter.to)}
+        </div>
+      )}
+      <div>
+        <h4>Concepts</h4>
+        <ul className="edge-list">
+          {chapter.nodes.map((n) => (
+            <li key={n.id}>
+              <span>
+                <i className={`legend-dot ${mode === "status" ? `state-${n.state}` : `weather-${recallOf(n)}`}`} />
+                <button className="linkish" onClick={() => onSelect(n.id)}>
+                  {n.name}
+                </button>
+              </span>
+              <span className="muted small">{mode === "status" ? STATUS_NAME[n.state] : RECALL_NAME[recallOf(n)]}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+// ---------- side panel: one concept ----------
 
 function NodePanel({
   nodeId,
@@ -450,51 +537,102 @@ function NodePanel({
   if (detail.error || !detail.data) return <ErrorNote error={detail.error} onRetry={detail.reload} />;
   const { node, citations, edges_in, edges_out } = detail.data;
   const edges = [...edges_in, ...edges_out];
+  const names = (list: GraphEdge[], end: "src" | "dst") =>
+    list.map((e) => {
+      const other = byId.get(e[end]);
+      return (
+        <li key={e.id}>
+          <span>
+            <button className="linkish" onClick={() => onSelect(e[end])}>
+              {other?.name ?? `#${e[end]}`}
+            </button>
+            {other && other.chapter_id !== node.chapter_id && <span className="muted small"> · {chapterTitle(other.chapter_id)}</span>}
+          </span>
+          {other && <StatusBadge state={other.state} />}
+        </li>
+      );
+    });
+  const needs = edges_in.filter((e) => e.type === "prerequisite");
+  const leads = edges_out.filter((e) => e.type === "prerequisite");
+  const confused = edges.filter((e) => e.type === "confused_with");
 
   return (
     <div className="stack" data-testid="node-panel">
       <div className="row row-between">
         <button className="btn btn-ghost btn-small" onClick={() => onSelect(null)}>
-          ← Overview
+          ← {chapterTitle(node.chapter_id)}
         </button>
-        <div className="row">
-          <button className="btn btn-small" onClick={() => setEditing((e) => !e)}>
-            {editing ? "Cancel edit" : "Edit"}
-          </button>
-        </div>
       </div>
 
-      {editing ? (
-        <NodeEditForm
-          node={node}
-          busy={busy}
-          onSave={(body) => run(() => api.patchNode(node.id, body), () => setEditing(false))}
-        />
-      ) : (
-        <div>
-          <h2>{node.name}</h2>
-          <div className="row small" style={{ marginBottom: 8 }}>
-            <Badge>{node.kind}</Badge>
-            <Badge tone={STATE_TONE[node.state]}>
-              {STATE_LABEL[node.state]}
-              {node.p_mastery !== null ? ` · ${fmtPct(node.p_mastery)}` : ""}
+      <div>
+        <h2>{node.name}</h2>
+        <div className="row small" style={{ marginBottom: 8 }}>
+          <StatusBadge state={node.state} />
+          {node.learner?.mastered && (
+            <Badge tone="ok">
+              <Term k="mastered" more={false} />
             </Badge>
-            <span className="muted">{chapterTitle(node.chapter_id)}</span>
-          </div>
-          <p style={{ marginBottom: 4 }}>{node.description}</p>
-          <div className="muted small">
-            {node.n_items} verified {node.n_items === 1 ? "item" : "items"}
-            {node.studied_at ? ` · studied ${fmtDate(node.studied_at)}` : ""}
-          </div>
-          <Citations citations={citations} bookId={bookId} />
+          )}
+        </div>
+        <p style={{ marginBottom: 4 }}>{node.description}</p>
+        <Citations citations={citations} bookId={bookId} />
+      </div>
+
+      {needs.length > 0 && (
+        <div>
+          <h4>
+            You need first <Hint k="prerequisite" />
+          </h4>
+          <ul className="edge-list">{names(needs, "src")}</ul>
+        </div>
+      )}
+      {leads.length > 0 && (
+        <div>
+          <h4>This opens the way to</h4>
+          <ul className="edge-list">{names(leads, "dst")}</ul>
+        </div>
+      )}
+      {confused.length > 0 && (
+        <div>
+          <h4>Often confused with</h4>
+          <ul className="edge-list">
+            {confused.map((e) => {
+              const id = e.src === node.id ? e.dst : e.src;
+              return (
+                <li key={e.id}>
+                  <button className="linkish" onClick={() => onSelect(id)}>
+                    {byId.get(id)?.name ?? `#${id}`}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         </div>
       )}
 
-      {!editing && <LearnerPanel learner={node.learner} />}
+      <MoreDetails label="Your numbers on this concept" testid="learner-details">
+        <LearnerPanel learner={node.learner} />
+        <p className="muted small" style={{ marginTop: 6 }}>
+          {node.n_items} checked {node.n_items === 1 ? "question" : "questions"} in stock
+          {node.studied_at ? ` · studied ${fmtDate(node.studied_at)}` : ""}
+        </p>
+      </MoreDetails>
 
-      {error && <ErrorNote error={error} />}
-
-      <div>
+      <MoreDetails label="Correct this concept or its links" testid="fix-details">
+        <p className="muted small">The map is drawn by a model from the book and can be wrong. Corrections take effect at once and are remembered.</p>
+        {error && <ErrorNote error={error} />}
+        <div className="row" style={{ marginBottom: 8 }}>
+          <button className="btn btn-small" onClick={() => setEditing((e) => !e)}>
+            {editing ? "Cancel edit" : "Edit"}
+          </button>
+          <button className="btn btn-small" disabled={busy} onClick={() => setModal("merge")}>
+            Merge into another…
+          </button>
+          <button className="btn btn-small btn-danger" disabled={busy} onClick={() => setModal("delete")}>
+            Delete
+          </button>
+        </div>
+        {editing && <NodeEditForm node={node} busy={busy} onSave={(body) => run(() => api.patchNode(node.id, body), () => setEditing(false))} />}
         <h4>Links</h4>
         {edges.length === 0 ? (
           <p className="muted small">No links.</p>
@@ -507,14 +645,12 @@ function NodePanel({
                 <li key={e.id}>
                   <span>
                     <span className="muted">{relation(e, node.id)} </span>
-                    <button className="linkish" onClick={() => onSelect(otherId)}>
-                      {other?.name ?? `#${otherId}`}
-                    </button>
+                    {other?.name ?? `#${otherId}`}
                     {e.origin === "user" && <span className="muted small"> · yours</span>}
                   </span>
                   <span className="row" style={{ gap: 4, flexWrap: "nowrap" }}>
                     {(e.type === "prerequisite" || e.type === "part_of") && (
-                      <button className="btn btn-ghost btn-small" disabled={busy} title="Reverse direction" onClick={() => run(() => api.patchEdge(e.id, { reverse: true }))}>
+                      <button className="btn btn-ghost btn-small" disabled={busy} aria-label="Reverse direction" onClick={() => run(() => api.patchEdge(e.id, { reverse: true }))}>
                         ⇄
                       </button>
                     )}
@@ -532,7 +668,7 @@ function NodePanel({
                         </option>
                       ))}
                     </select>
-                    <button className="btn btn-ghost btn-small btn-danger" disabled={busy} title="Delete link" onClick={() => run(() => api.deleteEdge(e.id))}>
+                    <button className="btn btn-ghost btn-small btn-danger" disabled={busy} aria-label="Delete link" onClick={() => run(() => api.deleteEdge(e.id))}>
                       ✕
                     </button>
                   </span>
@@ -541,21 +677,8 @@ function NodePanel({
             })}
           </ul>
         )}
-      </div>
-
-      <AddEdgeForm node={node} graph={graph} busy={busy} onAdd={(body) => run(() => api.addEdge(bookId, body))} />
-
-      <div>
-        <h4>Fix the concept itself</h4>
-        <div className="row">
-          <button className="btn btn-small" disabled={busy} onClick={() => setModal("merge")}>
-            Merge into another…
-          </button>
-          <button className="btn btn-small btn-danger" disabled={busy} onClick={() => setModal("delete")}>
-            Delete
-          </button>
-        </div>
-      </div>
+        <AddEdgeForm node={node} graph={graph} busy={busy} onAdd={(body) => run(() => api.addEdge(bookId, body))} />
+      </MoreDetails>
 
       {modal === "delete" && (
         <Modal title={`Delete “${node.name}”?`} onClose={() => setModal(null)}>
@@ -600,45 +723,57 @@ function NodePanel({
   );
 }
 
-/** What the learner model holds about one concept: mastery, memory and transfer, kept apart. */
+/** What Crucible holds about you and one concept. */
 function LearnerPanel({ learner: l }: { learner: LearnerView | null }) {
   return (
     <div data-testid="learner-panel">
-      <h4>What the model holds about you here</h4>
       {!l ? (
-        <p className="muted small">Nothing yet. No answer, prediction or diagnostic result touches this concept: it is fogged.</p>
+        <p className="muted small">Nothing yet: you have not answered anything that touches this concept.</p>
       ) : (
         <dl className="kv learner-kv">
-          <dt>Mastery</dt>
+          <dt>How sure Crucible is that you have it</dt>
           <dd>
             {fmtPct(l.p_mastery)} {l.mastered ? <Badge tone="ok">mastered</Badge> : l.learned ? <Badge tone="info">learned</Badge> : <Badge>not yet learned</Badge>}
-            {l.learned && !l.mastered && <div className="muted small">{l.spaced_ok ? "Spacing done; the belief has to reach 95%." : "Mastered needs 95% and two right answers at least a day apart."}</div>}
+            {l.learned && !l.mastered && <div className="muted small">{l.spaced_ok ? "Right on two different days already; this has to reach 95%." : "Mastered needs 95% and right answers on two different days."}</div>}
           </dd>
-          <dt>Recall now</dt>
+          <dt>
+            <Term k="recall">Recall chance</Term> now
+          </dt>
           <dd>
             {l.recall === null ? (
-              <span className="muted">never retrieved</span>
+              <span className="muted">{RECALL_NAME.fog}</span>
             ) : (
               <>
                 {fmtPct(l.recall)} <i className={`legend-dot weather-${l.weather}`} style={{ marginLeft: 6 }} />
-                {WEATHER_WORD[l.weather]}
+                {RECALL_NAME[l.weather]}
               </>
             )}
           </dd>
           <dt>Next review</dt>
           <dd>{l.due_at ? `${fmtDue(l.due_at)} (${fmtDate(l.due_at)})` : "–"}</dd>
-          <dt>Reviews</dt>
+          <dt>Reviews so far</dt>
           <dd>
-            {l.reps} · {l.lapses} {l.lapses === 1 ? "lapse" : "lapses"}
-            {l.stability_days !== null ? ` · stability ${l.stability_days < 10 ? l.stability_days.toFixed(1) : Math.round(l.stability_days)} days` : ""}
+            {l.reps} · forgotten {l.lapses} {l.lapses === 1 ? "time" : "times"}
           </dd>
-          <dt>Transfer</dt>
+          {l.stability_days !== null && (
+            <>
+              <dt>
+                <Term k="memory_strength">Memory strength</Term>
+              </dt>
+              <dd>{l.stability_days < 10 ? l.stability_days.toFixed(1) : Math.round(l.stability_days)} days</dd>
+            </>
+          )}
+          <dt>
+            <Term k="applied">Applied</Term> in a new setting
+          </dt>
           <dd>
             {l.transfer.n === 0 ? <span className="muted">not tried</span> : `${l.transfer.n} ${l.transfer.n === 1 ? "try" : "tries"}${l.transfer.score !== null ? `, score ${fmtPct(l.transfer.score)}` : ""}`}{" "}
-            {l.transfer.verified && <Badge tone="ok">verified</Badge>}
+            {l.transfer.verified && <Badge tone="ok">yes</Badge>}
           </dd>
-          <dt>Confidence</dt>
-          <dd>{l.overconfidence === null ? <span className="muted">too few answers to say</span> : Math.abs(l.overconfidence) < 0.03 ? "calibrated" : `${l.overconfidence > 0 ? "overconfident" : "underconfident"} by ${fmtPoints(Math.abs(l.overconfidence)).replace("+", "")}`}</dd>
+          <dt>
+            <Term k="judgement">Self-judgement</Term>
+          </dt>
+          <dd>{l.overconfidence === null ? <span className="muted">too few answers to say</span> : Math.abs(l.overconfidence) < 0.03 ? "well judged" : `${l.overconfidence > 0 ? "overconfident" : "underconfident"} by ${fmtPoints(Math.abs(l.overconfidence)).replace("+", "")}`}</dd>
         </dl>
       )}
     </div>
@@ -853,14 +988,14 @@ function ReviewPanel({ bookId, chapterTitle, onChanged }: { bookId: number; chap
   return (
     <div className="review">
       <p className="muted">
-        Check a fixed random sample of links by hand to measure the graph's precision. Wrong links are deleted, wrong-direction links are reversed, and every verdict is
-        logged.
+        This is optional. You look at a random sample of the map's links and say whether each one is right, which measures how far the map can be trusted. Wrong links are
+        deleted and backwards links are turned round.
       </p>
       {stats && (
         <div className="stats">
           <Stat label={`reviewed of ${stats.target}`} value={stats.reviewed} sub={<Meter value={stats.reviewed} max={stats.target} />} />
           <Stat
-            label="precision"
+            label="of links correct"
             value={stats.precision === null ? "–" : fmtPct(stats.precision, 1)}
             sub={stats.ci_low !== null && stats.ci_high !== null ? `95% CI ${fmtPct(stats.ci_low, 1)} – ${fmtPct(stats.ci_high, 1)}` : "no data yet"}
           />
@@ -878,7 +1013,7 @@ function ReviewPanel({ bookId, chapterTitle, onChanged }: { bookId: number; chap
       ) : next.error ? (
         <ErrorNote error={next.error} onRetry={next.reload} />
       ) : !edge || !data?.src || !data?.dst ? (
-        <div className="empty">{stats && stats.reviewed > 0 ? "The review sample is complete." : "No links to review yet. Build the knowledge graph first."}</div>
+        <div className="empty">{stats && stats.reviewed > 0 ? "The sample is complete." : "No links to check yet. The concept map has to be prepared first."}</div>
       ) : (
         <div className="card" data-review-edge={edge.id}>
           <div className="review-pair">
@@ -895,7 +1030,7 @@ function ReviewPanel({ bookId, chapterTitle, onChanged }: { bookId: number; chap
                       ? "worth studying side by side"
                       : "learners mix these up"}
               </span>
-              <span>confidence {fmtPct(edge.confidence)}</span>
+              <span>the model was {fmtPct(edge.confidence)} sure</span>
             </div>
             <ReviewNode d={data.dst} bookId={bookId} chapterTitle={chapterTitle} />
           </div>

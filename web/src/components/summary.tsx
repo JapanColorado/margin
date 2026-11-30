@@ -7,20 +7,20 @@ export function PlanForecastLine({ forecast: f, examDate }: { forecast: PlanFore
   if (f.n_remaining === 0 || f.date === null) {
     return (
       <p className="plan-line" data-testid="plan-forecast">
-        Everything on the path is learned ({f.n_learned} of {f.n_path} concepts, {f.n_mastered} mastered).
+        Everything in your goal is learned.
       </p>
     );
   }
   return (
     <p className="plan-line" data-testid="plan-forecast">
-      At this pace the path is finished on <b>{fmtDay(f.date)}</b>: {plural(f.sessions_left, "session")} left, {plural(f.n_remaining, "concept")} to go.
+      At this pace you reach your goal on <b>{fmtDay(f.date)}</b>, with {plural(f.sessions_left, "session")} left.
       {examDate && f.on_track !== null && (
         <>
           {" "}
           {f.on_track ? (
-            <span className="plan-ok">That is in time for {fmtDay(examDate, false)}.</span>
+            <span className="plan-ok">That is in time for your exam on {fmtDay(examDate, false)}.</span>
           ) : (
-            <span className="plan-late">That is after {fmtDay(examDate, false)}: more minutes a day, more days a week, or a smaller goal would close the gap.</span>
+            <span className="plan-late">That is after your exam on {fmtDay(examDate, false)}: more minutes a day, more days a week, or a smaller goal would close the gap.</span>
           )}
         </>
       )}

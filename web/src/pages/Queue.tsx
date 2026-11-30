@@ -1,31 +1,35 @@
 // The two small queues, one question at a time, built for a phone:
-//   micro-retrieval  up to three one-tap questions on what is most at risk of being forgotten
-//   pre-sleep five   the day's hardest material, for a last look before sleep
+//   quick questions  (micro) up to three one-tap questions on what is closest to being forgotten
+//   bedtime five     (presleep) the day's hardest material, for a last look before sleep
 // Answers go in without a session id (the server logs them under the day's ambient session).
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AnswerResult, api, ItemView } from "../api";
 import { ItemAnswer, LearnerNote } from "../components/answer";
 import { ErrorNote, Spinner } from "../components/controls";
+import { Hint, ScreenIntro, Term } from "../components/help";
 import { Markdown } from "../components/Markdown";
 import { rememberBook } from "../lib/book";
 import { errText, plural } from "../lib/format";
+import type { TermKey } from "../lib/glossary";
 import { useAsync, useKey } from "../lib/hooks";
 import "../styles/learn.css";
 import "../styles/session.css";
 
 type Kind = "micro" | "presleep";
 
-const COPY: Record<Kind, { title: string; lead: string; empty: string }> = {
+const COPY: Record<Kind, { title: string; term: TermKey; intro: string; empty: string }> = {
   micro: {
-    title: "Micro-retrieval",
-    lead: "One tap each. These are the concepts most at risk of slipping right now.",
-    empty: "Nothing is waiting. The queue refills as memories come up for review.",
+    title: "Quick questions",
+    term: "quick_questions",
+    intro: "A few one-tap questions on the concepts you are closest to forgetting. Tap the answer you think is right; there is nothing else to do. It takes a minute, and each answer moves that concept's next review.",
+    empty: "Nothing is waiting. Questions appear here as concepts come close to being forgotten.",
   },
   presleep: {
-    title: "Pre-sleep five",
-    lead: "Today's hardest material, once more before sleep.",
-    empty: "Nothing is waiting. The pre-sleep five is drawn from what you found hardest today.",
+    title: "Bedtime five",
+    term: "bedtime_five",
+    intro: "Five questions from the material you found hardest today, for shortly before you sleep. Answering them then helps you keep them.",
+    empty: "Nothing is waiting. The bedtime five is drawn from what you found hardest today.",
   },
 };
 
@@ -49,7 +53,9 @@ export function QueuePage({ kind }: { kind: Kind }) {
     <div className="study queue" style={{ margin: "0 auto" }}>
       <div className="block-head">
         <div>
-          <b>{copy.title}</b>
+          <b>
+            <Term k={copy.term}>{copy.title}</Term>
+          </b>
           {total > 0 && !finished && (
             <span className="muted">
               {" "}
@@ -61,6 +67,9 @@ export function QueuePage({ kind }: { kind: Kind }) {
           Today
         </Link>
       </div>
+      <ScreenIntro id={kind} title={`About the ${copy.title.toLowerCase()}`} help={copy.term}>
+        <p>{copy.intro}</p>
+      </ScreenIntro>
 
       {queue.loading && !queue.data ? (
         <Spinner />
@@ -89,7 +98,6 @@ export function QueuePage({ kind }: { kind: Kind }) {
         </div>
       ) : kind === "micro" ? (
         <>
-          {at === 0 && <p className="muted small queue-lead">{copy.lead}</p>}
           <MicroCard
             key={items[at].item_id}
             item={items[at]}
@@ -102,7 +110,6 @@ export function QueuePage({ kind }: { kind: Kind }) {
         </>
       ) : (
         <>
-          {at === 0 && <p className="muted small queue-lead">{copy.lead}</p>}
           <ItemAnswer
             key={items[at].item_id}
             item={items[at]}
@@ -114,8 +121,9 @@ export function QueuePage({ kind }: { kind: Kind }) {
                   Question {at + 1} of {total}
                 </span>
                 {items[at].repeat && (
-                  <span className="tag" title="No unseen version of this problem was in stock, so this is one you have seen.">
-                    seen before
+                  <span className="row" style={{ gap: 0 }}>
+                    <span className="tag">seen before</span>
+                    <Hint text="No new version of this problem was ready, so this is one you have answered before." />
                   </span>
                 )}
               </>

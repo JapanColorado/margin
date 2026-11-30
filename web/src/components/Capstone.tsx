@@ -1,4 +1,4 @@
-// The chapter's capstone: one larger piece of work at the end of a chapter. Either a model to
+// The chapter project (the server calls it a capstone): one larger piece of work at the end of a chapter. Either a model to
 // write (`sim`: the learner's code is run on the server against the exact answer at several
 // slider settings) or a text to write (`memo`, `derivation`: graded against a rubric).
 import { KeyboardEvent, useEffect, useRef, useState } from "react";
@@ -8,6 +8,7 @@ import { useAsync, useInterval } from "../lib/hooks";
 import { fmtParam } from "../lib/params";
 import { RubricMarks } from "./answer";
 import { Badge, Citations, ErrorNote, Spinner } from "./controls";
+import { Term } from "./help";
 import { isActive, JobCard } from "./JobCard";
 import { Markdown } from "./Markdown";
 import "../styles/learn.css";
@@ -52,8 +53,10 @@ export function CapstoneCard({ chapterId, bookId }: { chapterId: number; bookId:
     <div className="card capstone" data-testid="capstone-card" data-capstone-kind={!cap.data ? "loading" : (c?.kind ?? "none")}>
       <div className="card-head">
         <div>
-          <h2>Capstone</h2>
-          <div className="muted small">{c ? `One larger piece of work for this chapter: ${KIND_NAME[c.kind]}.` : "One larger piece of work that uses the whole chapter."}</div>
+          <h2>
+            <Term k="project">Chapter project</Term>
+          </h2>
+          <div className="muted small">{c ? `A larger task that uses this chapter’s concepts together: ${KIND_NAME[c.kind]}.` : "A larger task that uses this chapter’s concepts together."}</div>
         </div>
         {c && c.best_score !== null && <Badge tone={c.submissions.some((s) => s.passed) ? "ok" : "neutral"}>best {fmtPct(c.best_score)}</Badge>}
       </div>
@@ -67,13 +70,11 @@ export function CapstoneCard({ chapterId, bookId }: { chapterId: number; bookId:
           {showJob && job.data && <JobCard job={job.data} onChanged={() => job.reload()} />}
           {!c && !running && (
             <>
-              <p className="muted">
-                No capstone has been written for this chapter yet. Writing one takes a few minutes and uses your Claude access: a task is chosen, and for a model-writing task its checks are verified before you see it.
-              </p>
+              <p className="muted">This chapter has no project yet. Writing one takes a few minutes and uses your Claude access.</p>
               {error && <div className="field-error">{error}</div>}
               <div className="actions">
                 <button className="btn btn-primary" disabled={busy} onClick={() => void write()} data-testid="capstone-write">
-                  Write the capstone
+                  Write a project
                 </button>
               </div>
             </>
@@ -83,7 +84,7 @@ export function CapstoneCard({ chapterId, bookId }: { chapterId: number; bookId:
             <div className="capstone-rewrite">
               {error && <div className="field-error">{error}</div>}
               <button className="btn btn-ghost btn-small" disabled={busy} onClick={() => void write()} data-testid="capstone-rewrite">
-                Write a different capstone
+                Write a different project
               </button>
               <span className="muted small">Replaces this one. Uses your Claude access.</span>
             </div>

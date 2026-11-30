@@ -5,6 +5,7 @@ import { ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, Profile, ProfileClaim, ProfileImport } from "../api";
 import { Badge, ErrorNote, Spinner } from "../components/controls";
+import { Hint, MoreDetails, ScreenIntro, Term } from "../components/help";
 import { AboutCard, ListEditor } from "../components/ProfileAbout";
 import { isActive, JobCard } from "../components/JobCard";
 import { errText, fmtDate, fmtPct, plural } from "../lib/format";
@@ -21,9 +22,14 @@ export function ProfilePage() {
       <div className="page-head">
         <div>
           <h1>Profile</h1>
-          <p className="muted">What Crucible knows about you. It is used to set transfer missions in your own world, and as a weak starting guess about what you already know.</p>
         </div>
       </div>
+      <ScreenIntro id="profile" title="Your profile">
+        <p>
+          Crucible uses what you say about yourself to choose examples from your own world, for instance in <Term k="apply" /> exercises, and as a weak first guess at what you already know.
+        </p>
+        <p>Everything here is optional. A chat export is redacted on this machine, and you read exactly what would be sent before anything leaves it.</p>
+      </ScreenIntro>
       {profile.loading && !p ? (
         <Spinner />
       ) : profile.error || !p ? (
@@ -56,6 +62,9 @@ const REDACTION_LABEL: Record<string, string> = {
   handle: "@handles",
   long_token: "long tokens",
 };
+
+const REDACTION_HINT =
+  "Redacting means replacing personal details with placeholders before anything is sent: names become [name], email addresses [email], and phone numbers, addresses, secrets and keys are replaced the same way. Only the passages relevant to your books are kept.";
 
 function ImportCard({ profile, onChanged }: { profile: Profile; onChanged: () => void }) {
   const input = useRef<HTMLInputElement>(null);
@@ -93,7 +102,7 @@ function ImportCard({ profile, onChanged }: { profile: Profile; onChanged: () =>
     const done = finished.find((i) => i.id === wasExtracting.current);
     if (done) {
       const x = done.stats.extracted;
-      setNotice(x ? `Claude has read the selection: ${plural(x.interest + x.competence + x.confusion, "claim")} and ${plural(x.priors, "starting belief")} were added below. The selection has been deleted.` : "Claude has read the selection. It has been deleted.");
+      setNotice(x ? `Claude has read the selection: ${plural(x.interest + x.competence + x.confusion, "claim")} and ${plural(x.priors, "head start")} were added below. The selection has been deleted.` : "Claude has read the selection. It has been deleted.");
       wasExtracting.current = null;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -167,8 +176,8 @@ function ImportCard({ profile, onChanged }: { profile: Profile; onChanged: () =>
             is read.
           </p>
           <p className="muted small">
-            Step 1 happens entirely on the machine Crucible runs on: the file is parsed, the passages relevant to your books are selected, and names, addresses and secrets are stripped. Nothing is sent to Claude until you have seen the result
-            and pressed the button in step 3.
+            The file is read and redacted on this machine
+            <Hint text={REDACTION_HINT} label="What does redacted mean?" />. Nothing is sent to Claude until you have read the result and pressed Send in step 3.
           </p>
           <div className="actions">{filePicker}</div>
         </>
@@ -216,7 +225,7 @@ function ImportCard({ profile, onChanged }: { profile: Profile; onChanged: () =>
                 <div className="muted small">
                   {plural(i.stats.selected_conversations, "conversation")} sent of {i.stats.conversations}
                   {i.stats.extracted
-                    ? ` · gave ${plural(i.stats.extracted.interest, "interest")}, ${plural(i.stats.extracted.competence, "competence")}, ${plural(i.stats.extracted.confusion, "confusion")} and ${plural(i.stats.extracted.priors, "starting belief")}` +
+                    ? ` · gave ${plural(i.stats.extracted.interest, "interest")}, ${plural(i.stats.extracted.competence, "competence")}, ${plural(i.stats.extracted.confusion, "confusion")} and ${plural(i.stats.extracted.priors, "head start")}` +
                       (i.stats.extracted.dropped ? `; ${i.stats.extracted.dropped} dropped for lack of evidence` : "")
                     : ""}
                   . The redacted selection has been deleted.
@@ -259,17 +268,11 @@ function ImportReview({
     <div data-testid="import-review">
       <div className="note note-ok" data-testid="import-local-note">
         <span>
-          <b>Processed on your own machine. Nothing has been sent to Claude yet.</b> The upload itself is already deleted; only the redacted selection below is kept, until you send or discard it.
+          <b>Processed on your own machine. Nothing has been sent to Claude yet.</b> The upload itself is already deleted; only the redacted selection below is kept until you decide.
         </span>
       </div>
 
       <dl className="kv import-stats">
-        <dt>File</dt>
-        <dd>{imp.filename}</dd>
-        <dt>Found</dt>
-        <dd>
-          {plural(s.conversations, "conversation")}, {s.messages.toLocaleString()} of your messages
-        </dd>
         <dt>Would be sent</dt>
         <dd data-testid="import-would-send">
           the text of {plural(s.selected_conversations, "conversation")} most relevant to your books ({s.chars_selected.toLocaleString()} characters, redacted)
@@ -279,8 +282,15 @@ function ImportReview({
         <dd>everything else in the file, and anything the other side of a conversation wrote</dd>
       </dl>
 
-      <div className="block">
-        <div className="block-label">Stripped out · {totalRedactions.toLocaleString()} replacements</div>
+      <MoreDetails label={`What was found and stripped out · ${totalRedactions.toLocaleString()} replacements`}>
+        <dl className="kv import-stats">
+          <dt>File</dt>
+          <dd>{imp.filename}</dd>
+          <dt>Found</dt>
+          <dd>
+            {plural(s.conversations, "conversation")}, {s.messages.toLocaleString()} of your messages
+          </dd>
+        </dl>
         {tallies.length === 0 ? (
           <p className="muted small">Nothing matched any redaction rule.</p>
         ) : (
@@ -292,23 +302,23 @@ function ImportReview({
             ))}
           </ul>
         )}
-        {s.names_redacted.length > 0 && (
-          <p className="small" data-testid="names-redacted">
-            <span className="muted">Names removed wherever they appear:</span> {s.names_redacted.join(", ")}
-          </p>
-        )}
-      </div>
+      </MoreDetails>
 
       <div className="note note-warn names-warning" data-testid="names-warning">
         <div>
           <p>
-            <b>Names are only caught when something marks them as names.</b> The account holder's name from the export, names you list here, and names given away by context (“my name is…”, “Dr …”, a signature, “my friend …”) are replaced by
-            <span className="mono"> [name]</span>. A name that appears with no such cue is <b>not</b> caught. Read what would be sent (the sample below shows only its opening; the full text is under it), and add any name you see.
+            <b>Names are caught only when something marks them as names</b>: the account holder's name, names you list here, and cues such as “my name is…”, “Dr …” or a signature. A name with no such cue is <b>not</b> caught. Read what would be
+            sent and add any name you see.
           </p>
+          {s.names_redacted.length > 0 && (
+            <p className="small" data-testid="names-redacted">
+              <span className="muted">Replaced by [name] wherever they appear:</span> {s.names_redacted.join(", ")}
+            </p>
+          )}
           <RedactNames onSaved={onNamesSaved} />
           {stale && (
             <p className="names-stale" data-testid="names-stale">
-              The list changed after this preview was made. It still shows the old redaction: <b>upload the file again</b> to apply the new names before sending.
+              The list changed after this preview was made, so it still shows the old redaction: <b>upload the file again</b> before sending.
             </p>
           )}
           <div className="actions" style={{ marginTop: 8 }}>
@@ -322,8 +332,8 @@ function ImportReview({
         <p className="muted small" data-testid="import-sample-note">
           {partial
             ? `This is a sample, not the whole: the opening of ${preview.length} of the ${s.selected_conversations} selected conversations (${shownChars.toLocaleString()} of ${s.chars_selected.toLocaleString()} characters).`
-            : "This is a sample. For this file it happens to cover the whole selection."}
-          {s.other_titles > 0 ? ` The ${s.other_titles.toLocaleString()} other titles are not in the sample.` : ""} Everything has been through the same redaction, and you can read all of it below before deciding.
+            : "This is a sample. For this file it happens to cover the whole selection."}{" "}
+          Read all of it below before deciding.
         </p>
         {preview.length === 0 ? (
           <p className="muted">The server sent no excerpts for this import.</p>
@@ -350,7 +360,7 @@ function ImportReview({
         </button>
       </div>
       <p className="muted small" style={{ marginTop: 8 }}>
-        Sending lets a Claude model read the redacted selection once, to extract interests, things you can already do, and recurring confusions, each with a quote as evidence. Discarding deletes the selection; nothing is sent.
+        Sending lets Claude read the redacted selection once and note your interests, what you can already do and what confuses you, each with a quote. Discard deletes it and sends nothing.
       </p>
     </div>
   );
@@ -479,6 +489,22 @@ function RedactNames({ onSaved }: { onSaved: () => void }) {
 
 // ---------- what was derived ----------
 
+/** A list that shows its first `limit` entries and folds the rest away. */
+function Folded<T>({ items, limit, className, render }: { items: T[]; limit: number; className: string; render: (item: T) => ReactNode }) {
+  const shown = items.length > limit + 1 ? items.slice(0, limit) : items;
+  const rest = items.slice(shown.length);
+  return (
+    <>
+      <ul className={className}>{shown.map(render)}</ul>
+      {rest.length > 0 && (
+        <MoreDetails label={`${rest.length} more`}>
+          <ul className={className}>{rest.map(render)}</ul>
+        </MoreDetails>
+      )}
+    </>
+  );
+}
+
 const CLAIM_GROUPS: { kind: ProfileClaim["kind"]; title: string; empty: string }[] = [
   { kind: "interest", title: "Interests", empty: "None yet." },
   { kind: "competence", title: "Things you can already do", empty: "None yet." },
@@ -501,8 +527,8 @@ function ClaimsCard({ profile, onChanged }: { profile: Profile; onChanged: (p: P
   };
   return (
     <div className="card" data-testid="claims-card">
-      <h2>What has been derived about you</h2>
-      <p className="muted small">Each claim rests on the quote under it. Delete any that is wrong or that you would rather Crucible did not use; a starting belief that rested on it goes with it.</p>
+      <h2>What Crucible concluded about you</h2>
+      <p className="muted small">Each rests on the quote under it. Delete any that is wrong or that you would rather not have used; a head start that rested on it goes too.</p>
       {error && <div className="field-error">{error}</div>}
       {profile.claims.length === 0 ? (
         <p className="muted">Nothing yet. Claims appear after you send an import.</p>
@@ -515,8 +541,11 @@ function ClaimsCard({ profile, onChanged }: { profile: Profile; onChanged: (p: P
               {list.length === 0 ? (
                 <p className="muted small">{g.empty}</p>
               ) : (
-                <ul className="claims">
-                  {list.map((c) => (
+                <Folded
+                  items={list}
+                  limit={4}
+                  className="claims"
+                  render={(c) => (
                     <li key={c.id} data-claim={c.id}>
                       <div>
                         <div>
@@ -528,8 +557,8 @@ function ClaimsCard({ profile, onChanged }: { profile: Profile; onChanged: (p: P
                         Delete
                       </button>
                     </li>
-                  ))}
-                </ul>
+                  )}
+                />
               )}
             </div>
           );
@@ -542,24 +571,30 @@ function ClaimsCard({ profile, onChanged }: { profile: Profile; onChanged: (p: P
 function PriorsCard({ profile }: { profile: Profile }) {
   return (
     <div className="card" data-testid="priors-card">
-      <h2>Starting beliefs on the knowledge map</h2>
+      <h2>Head starts on the concept map</h2>
       <p className="muted small">
-        Where a claim matches a concept in one of your books, it sets the model's starting belief that you already have it. These are capped at 60%: chat history is weak evidence, and the first real answer on the concept outweighs it.
+        Where something above matches a <Term k="concept" /> in one of your books, Crucible starts from a guess that you already know it, capped at 60%
+        <Hint text="Chat history is weak evidence, so a head start is never more than a 60% guess. Your first real answer on the concept outweighs it." label="Why capped at 60%?" />.
       </p>
       {profile.priors.length === 0 ? (
         <p className="muted">None.</p>
       ) : (
-        <ul className="subtle-list priors" data-testid="priors">
-          {profile.priors.map((pr) => (
-            <li key={`${pr.book_id}-${pr.node_id}`}>
-              <div className="row row-between">
-                <Link to={`/books/${pr.book_id}/graph`}>{pr.node_name}</Link>
-                <b className="prior-value">{fmtPct(pr.prior)}</b>
-              </div>
-              {pr.evidence && <div className="muted small">{pr.evidence}</div>}
-            </li>
-          ))}
-        </ul>
+        <div data-testid="priors">
+          <Folded
+            items={profile.priors}
+            limit={5}
+            className="subtle-list priors"
+            render={(pr) => (
+              <li key={`${pr.book_id}-${pr.node_id}`}>
+                <div className="row row-between">
+                  <Link to={`/books/${pr.book_id}/graph`}>{pr.node_name}</Link>
+                  <b className="prior-value">{fmtPct(pr.prior)}</b>
+                </div>
+                {pr.evidence && <div className="muted small">{pr.evidence}</div>}
+              </li>
+            )}
+          />
+        </div>
       )}
     </div>
   );

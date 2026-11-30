@@ -33,11 +33,11 @@ require("fs").mkdirSync(OUT, { recursive: true });
     await page.waitForSelector("[data-book-id='1']");
     await shot("library");
     // start a chapter build and watch the job progress
-    await page.locator("[data-book-id='1'] tr", { hasText: "Truth Tables" }).locator("button", { hasText: /^Build$/ }).click();
+    await page.locator("[data-book-id='1'] tr[data-chapter-id]", { hasText: "Truth Tables" }).locator("button", { hasText: /^Prepare$/ }).click();
     await page.waitForSelector('.job[data-job-status="running"]', { timeout: 8000 });
     await page.waitForTimeout(2500);
     await shot("library-job-running");
-    await page.waitForSelector("[data-book-id='1'] tr:has-text('Truth Tables') >> text=ready", { timeout: 20000 });
+    await page.waitForSelector("[data-book-id='1'] tr[data-chapter-state='ready']:has-text('Truth Tables')", { timeout: 20000 });
     console.log("    job finished and chapter row flipped to ready");
   });
 
@@ -60,7 +60,7 @@ require("fs").mkdirSync(OUT, { recursive: true });
 
   await step("chapter (unbuilt)", async () => {
     await page.goto(BASE + "/chapters/5");
-    await page.waitForSelector("text=Build for Crucible study");
+    await page.waitForSelector("text=Prepare this chapter");
   });
 
   await step("audit", async () => {
@@ -73,7 +73,7 @@ require("fs").mkdirSync(OUT, { recursive: true });
     await page.waitForSelector("[data-audit-item='1101']");
     await page.click("button:has-text('Wrong')");
     await page.selectOption("[data-audit-item] select", "ambiguous");
-    await page.click("text=Record as wrong and retire the item");
+    await page.click("text=Record as wrong and retire the question");
     await page.waitForSelector("[data-audit-item='1002']");
     console.log("    stats:", (await page.textContent(".stats")).replace(/\s+/g, " ").slice(0, 160));
     await shot("audit-2", false);
@@ -105,40 +105,62 @@ require("fs").mkdirSync(OUT, { recursive: true });
     await shot("experiment");
   });
 
-  await step("graph (48 nodes) + node panel + edits", async () => {
+  // The map never draws a whole book: one tile per chapter, then one chapter's concepts.
+  const mapReady = (view) =>
+    page.waitForFunction((v) => {
+      const el = document.querySelector('[data-testid="graph-canvas"]');
+      return el && el.__cy && Number(el.dataset.laidOut) > 0 && (v ? el.dataset.view === v : true) && el.__cy.nodes().length > 0;
+    }, view);
+  const mapCount = (sel) => page.evaluate((s) => document.querySelector('[data-testid="graph-canvas"]').__cy.nodes(s).length, sel);
+  const must = (ok, what) => {
+    if (!ok) throw new Error(what);
+  };
+
+  await step("map: chapters, one chapter, a concept, edits", async () => {
     await page.goto(BASE + "/books/1/graph");
     await page.waitForSelector('[data-testid="graph-canvas"] canvas');
-    await page.waitForFunction(() => {
-      const el = document.querySelector('[data-testid="graph-canvas"]');
-      return el && el.__cy && el.__cy.nodes().length > 0 && el.__cy.nodes()[0].position().y !== 0;
-    });
-    await page.waitForTimeout(500);
-    const info = await page.evaluate(() => {
-      const cy = document.querySelector('[data-testid="graph-canvas"]').__cy;
-      return { nodes: cy.nodes().length, edges: cy.edges().length, visibleEdges: cy.edges(":visible").length, zoom: cy.zoom() };
-    });
-    console.log("    cy:", JSON.stringify(info));
+    await mapReady("book");
+    must((await mapCount(".chapter")) === 12 && (await mapCount(".concept")) === 0, "book view: one tile per chapter and no concepts");
+    must((await page.locator('[data-testid="chapter-list"] .chapter-row').count()) === 12, "chapter list in the side panel");
     await shot("graph", false);
-    // select a node through the search box
+    // open a chapter from the list
+    await page.click('[data-testid="chapter-list"] .chapter-row >> nth=0');
+    await mapReady();
+    await page.waitForSelector('[data-testid="chapter-panel"]');
+    const inChapter = await mapCount(".concept");
+    must(inChapter >= 4 && inChapter <= 6 && (await mapCount(".chapter")) === 0, `chapter view: only its concepts (${inChapter})`);
+    must((await mapCount(".stub")) > 0, "neighbouring chapters shown as stubs");
+    await shot("graph-chapter", false);
+    // find a concept through the search box: its chapter opens with it
     await page.fill('input[type=search]', "Bayes");
+    await page.waitForSelector('[data-testid="search-results"]');
     await page.keyboard.press("Enter");
     await page.waitForSelector('[data-testid="node-panel"]');
-    await page.waitForTimeout(500);
+    await mapReady();
+    must(/chapter=\d+&node=\d+/.test(page.url()), "the address holds the chapter and the concept");
+    await page.waitForTimeout(300);
     await shot("graph-node", false);
-    // edit the name
+    // the numbers and the editing tools are folded away
+    must(!(await page.locator('[data-testid="learner-panel"]').isVisible()), "numbers folded until asked for");
+    await page.click('[data-testid="fix-details"] > summary');
     await page.click("button:has-text('Edit')");
-    await page.fill('[data-testid="node-panel"] input.input', "Bayes' theorem (edited)");
+    await page.fill('[data-testid="node-panel"] form input.input', "Bayes' theorem (edited)");
     await page.click("button:has-text('Save')");
     await page.waitForSelector("h2:has-text(\"Bayes' theorem (edited)\")");
-    // show the other edge types
+    // the other kinds of link are an option
+    await page.click('[data-testid="graph-options"] > summary');
     await page.locator("label.check", { hasText: "contrasts with" }).click();
     await page.locator("label.check", { hasText: "confused with" }).click();
     await page.waitForTimeout(300);
     await shot("graph-all-edges", false);
+    await page.click('[data-testid="graph-options"] > summary');
+    await page.click('[data-testid="all-chapters"]');
+    await mapReady("book");
   });
 
-  await step("graph review mode", async () => {
-    await page.click("button:has-text('Review links')");
+  await step("map: link check", async () => {
+    await page.click('[data-testid="graph-options"] > summary');
+    await page.click("button:has-text('Check the links')");
     await page.waitForSelector("[data-review-edge]");
     await shot("graph-review", false);
     const first = await page.getAttribute("[data-review-edge]", "data-review-edge");
@@ -149,50 +171,40 @@ require("fs").mkdirSync(OUT, { recursive: true });
     console.log("    review stats:", (await page.textContent(".review .stats")).replace(/\s+/g, " ").slice(0, 140));
   });
 
-  await step("graph (400 nodes)", async () => {
-    let t0 = Date.now();
+  await step("map: a 400-concept book stays readable", async () => {
+    const t0 = Date.now();
     await page.goto(BASE + "/books/2/graph");
     await page.waitForSelector('[data-testid="graph-canvas"] canvas');
-    await page.waitForFunction(() => {
-      const el = document.querySelector('[data-testid="graph-canvas"]');
-      return el && el.__cy && el.__cy.nodes().length >= 400 && el.__cy.nodes().some((n) => n.position().y !== 0);
-    }, null, { timeout: 30000 });
-    console.log("    400 nodes, by-chapter layout ready in", Date.now() - t0, "ms; zoom", await page.evaluate(() => document.querySelector('[data-testid="graph-canvas"]').__cy.zoom().toFixed(3)));
-    await page.waitForTimeout(500);
+    await mapReady("book");
+    must((await mapCount("*")) === 20, "400 concepts are drawn as 20 chapter tiles");
+    console.log("    400 concepts, 20 tiles ready in", Date.now() - t0, "ms; zoom", await page.evaluate(() => document.querySelector('[data-testid="graph-canvas"]').__cy.zoom().toFixed(3)));
     await shot("graph-400-chapters", false);
-    // hover tooltip
+    // hover says what a tile is; a click opens the chapter
     const pos = await page.evaluate(() => {
       const el = document.querySelector('[data-testid="graph-canvas"]');
-      const n = el.__cy.nodes().not(".chapter-label")[37];
+      const n = el.__cy.nodes(".chapter")[1];
       const r = el.getBoundingClientRect();
       const p = n.renderedPosition();
       return { x: r.left + p.x, y: r.top + p.y };
     });
     await page.mouse.move(pos.x, pos.y);
     await page.waitForTimeout(200);
-    console.log("    tooltip:", await page.textContent(".graph-tip"));
-    // click selects + zooms in
+    const tip = await page.textContent(".graph-tip");
+    must(/20 concepts/.test(tip), `tooltip: ${tip}`);
     await page.mouse.click(pos.x, pos.y);
+    await mapReady();
+    await page.waitForSelector('[data-testid="chapter-panel"]');
+    must((await mapCount(".concept")) === 20, "the chapter's 20 concepts, and no others");
+    must((await page.evaluate(() => document.querySelector('[data-testid="graph-canvas"]').__cy.zoom())) > 0.4, "names are large enough to read");
+    await shot("graph-400-chapter", false);
+    // a concept, then the next chapter
+    await page.click('[data-testid="chapter-panel"] .edge-list button.linkish >> nth=3');
     await page.waitForSelector('[data-testid="node-panel"]');
-    await page.waitForTimeout(600);
-    console.log("    zoom after select:", await page.evaluate(() => document.querySelector('[data-testid="graph-canvas"]').__cy.zoom().toFixed(3)));
     await shot("graph-400-selected", false);
-    // wheel-zoom responsiveness
-    t0 = Date.now();
-    for (let i = 0; i < 8; i++) { await page.mouse.wheel(0, 240); await page.waitForTimeout(16); }
-    console.log("    8 wheel steps handled in", Date.now() - t0, "ms");
-    // chapter filter + fit
-    await page.selectOption('select[aria-label="Chapter"]', { index: 3 });
-    await page.waitForTimeout(600);
-    await shot("graph-400-chapter-filter", false);
-    await page.selectOption('select[aria-label="Chapter"]', { index: 0 });
-    // dagre on 400 nodes
-    t0 = Date.now();
-    await page.click("button:has-text('Layers')");
-    await page.waitForFunction(() => !document.querySelector(".graph-note"), null, { timeout: 60000 });
-    await page.waitForTimeout(300);
-    console.log("    400 nodes, layered (dagre) layout in", Date.now() - t0, "ms");
-    await shot("graph-400-layers", false);
+    await page.click('button[aria-label="Next chapter"]');
+    await page.waitForSelector('[data-testid="chapter-panel"]');
+    await mapReady();
+    must(/3\./.test(await page.textContent('[data-testid="graph-where"]')), "next chapter");
   });
 
   await step("diagnostic", async () => {
@@ -219,24 +231,21 @@ require("fs").mkdirSync(OUT, { recursive: true });
     }
     await page.waitForSelector('[data-testid="diagnostic-summary"]');
     await shot("diagnostic-summary", false);
-    await page.click("text=Take the diagnostic check");
-    await page.waitForSelector("text=diagnostic check");
+    await page.click("text=Take the placement check");
+    await page.waitForSelector("h1:has-text('placement check')");
   });
 
   // Note: the mock is in-memory, so this reload shows the map reset to unknown.
-  await step("graph reload", async () => {
+  await step("map reload", async () => {
     await page.goto(BASE + "/books/1/graph");
-    await page.waitForFunction(() => {
-      const el = document.querySelector('[data-testid="graph-canvas"]');
-      return el && el.__cy && el.__cy.nodes().length > 0 && el.__cy.nodes()[0].position().y !== 0;
-    });
-    await page.waitForTimeout(500);
+    await mapReady("book");
+    await page.waitForTimeout(300);
     await shot("graph-after-diagnostic", false);
   });
 
   await step("system", async () => {
     await page.goto(BASE + "/system");
-    await page.waitForSelector(".checks");
+    await page.waitForSelector('[data-testid="settings-card"]');
     await shot("system");
   });
 

@@ -13,7 +13,7 @@ npm install
 npm run dev        # http://localhost:5173, proxies /api to http://127.0.0.1:8000 (crucible serve)
 npm run dev:mock   # same UI on in-memory fixtures; no backend needed
 npm run build      # typecheck + production build into dist/ (served by `crucible serve`)
-npm run e2e        # mock build + browser smoke tests of every screen (needs Playwright)
+npm run e2e        # mock build + browser smoke tests of every screen (Playwright is a dev dependency; once: `npx playwright install chromium`)
 npm run e2e -- session   # only the scripts whose name contains "session"
 E2E_PORT=4199 npm run e2e   # serve the mock build on another port (default 4173)
 node scripts/make-icons.cjs   # redraw public/icons/*.png (only when the mark or colours change)
@@ -28,7 +28,7 @@ bundled, so the UI works offline.
 |---|---|
 | `src/api/` | `types.ts` (the contract), `client.ts` (HTTP), `index.ts` (the `api` object every screen calls: it forwards to the HTTP client, the mock, or an offline session's stand-in, and retries after the access-token prompt), `auth.ts` (that prompt's state), and the in-memory mock (`VITE_MOCK=1` only): `mock.ts` (Stages 0-1, plus the items, learner model, stand-in grader and jobs every stage shares), `mock_learn.ts` (Stage 2), `mock_stage3.ts` (Stage 3), `mock_stage4.ts` (capstones, cumulative exam, grading record, token, push, the experiment), `mock_offline.ts` (bundle and sync), `mock_starters.ts` (starter textbooks and the setup guide), `mock_api.ts` (assembles them) |
 | `src/sim/` | Simulation sandbox: `sandbox.ts` (iframe + worker plumbing), `runner_src.js` (trial batching and pacing; model sweeps; scenes, and withholding a scene's answer) |
-| `src/components/` | `SimView` (random trials: convergence chart, tally/histogram), `CurveView` (deterministic models: response curve), `SceneView` (drawn scenes), `chart.ts` (shared canvas helpers), `plots.tsx` (the Progress charts), `GraphCanvas` (cytoscape), `Markdown`, form controls (`controls.tsx`), `concept.tsx` (the Predict → Collide → Explain → Learn flow, shared by the chapter study page and the daily session), `answer.tsx` (answering one item; rubric marks, spot-check, the note on what an answer did to the learner model), `transcript.tsx` (where a free-text answer comes from: typed, or spoken and transcribed by the browser), `Capstone`, `CumulativeExam`, `PushSetting`, `TokenGate`, `summary.tsx`, `SettingsCard`, `JobCard`, `StarterShelf` (a card per starter textbook: licence and credit line, what is prebuilt, import and retry; the Library and the setup guide), `BookUpload` (the Library's drop zone, also in the guide), `ProfileAbout` (interests, projects, background: Profile and the guide), `PlanForm` (goal, minutes, days, exam date and the forecast: the Plan page and the guide) |
+| `src/components/` | `SimView` (random trials: convergence chart, tally/histogram), `CurveView` (deterministic models: response curve), `SceneView` (drawn scenes), `chart.ts` (shared canvas helpers), `plots.tsx` (the Progress charts), `GraphCanvas` (cytoscape: chapter tiles, or one chapter's concepts), `help.tsx` (`Term`, `Hint`, `ScreenIntro`, `MoreDetails`: see "Built-in explanations"), `Markdown`, form controls (`controls.tsx`), `concept.tsx` (the Predict → Collide → Explain → Learn flow, shared by the chapter study page and the daily session), `answer.tsx` (answering one item; rubric marks, spot-check, the note on what an answer did to the learner model), `transcript.tsx` (where a free-text answer comes from: typed, or spoken and transcribed by the browser), `Capstone`, `CumulativeExam`, `PushSetting`, `TokenGate`, `summary.tsx`, `SettingsCard`, `JobCard`, `StarterShelf` (a card per starter textbook: licence and credit line, what is prebuilt, import and retry; the Library and the setup guide), `BookUpload` (the Library's drop zone, also in the guide), `ProfileAbout` (interests, projects, background: Profile and the guide), `PlanForm` (goal, minutes, days, exam date and the forecast: the Plan page and the guide) |
 | `src/session/` | The blocks of a daily session: `blocks.tsx` (recall/practice, concept, self-explanation, oral), `Apprentice.tsx`, `Mission.tsx`, `common.tsx` |
 | `src/offline/` | Offline sessions: `idb.ts` (a promise wrapper over IndexedDB), `store.ts` (what the device keeps), `api.ts` (an `Api` built from the bundle, with local grading and the event log), `OfflinePanel.tsx` (the Today page's side: download, stored, start, sync) |
 | `src/pwa/` | `register.ts` (registers `public/sw.js`, production builds only) |
@@ -59,9 +59,48 @@ bundled, so the UI works offline.
 | `/tests`, `/tests/:id` | Sealed tests (chapter, diagnostic check, cumulative): list, "Write a cumulative exam", take once, score only |
 | `/experiment` | The pilot report (every chapter built for either arm); links to each book's experiment proper |
 | `/books/:id/experiment` | The self-experiment proper: protocol and pair builder, the draft (pairs, pre-registration with preview), registration behind a confirmation, then the frozen text, the builds, the units by pair with their tests, speed-ups by delay, the kill rule, exclusions |
-| `/books/:id/graph` | Knowledge map (Layers / By chapter; coloured by Mastery or by Memory weather; optional plan path) and link review |
+| `/books/:id/graph` | Concept map, at two levels so it never draws a whole book: one tile per chapter, then one chapter's concepts (`?chapter=ID`, `&node=ID`); Options: colours by status or by recall chance, other kinds of link, the plan's goal; the link check (`?check=1`) |
 | `/books/:id/diagnostic` | Adaptive diagnostic |
+| `/help` | How it works: the loop in six steps, what each screen is for, and every term in plain words (the glossary the popovers read from) |
 | `/system` | Health checks, auth mode, "Run the setup guide again", settings (time zone, micro-retrieval times, bedtime, push notifications for this device), usage, builds |
+
+## Navigation and built-in explanations
+
+The top bar has three destinations (Today, Library, Progress). Everything else is in the **More**
+menu, each entry with a line saying what it is for, and **How it works** (`/help`) is always there.
+
+The interface explains itself in four ways, all in `components/help.tsx`:
+
+- `lib/glossary.ts` is the single list of specialised words: the name the interface uses and what
+  it means in plain English. It also maps the API's enums to those names (`STATUS_NAME`: a
+  concept is known / shaky / not known yet / not seen yet; `RECALL_NAME`: fresh / fading /
+  slipping / likely forgotten). Use these, never the API's own words, in copy.
+- `<Term k="due" />` prints a glossary word with a dotted underline; hover, focus or tap shows
+  its meaning and a link to its entry on `/help`. `<Hint />` is a small "?" for one-off notes.
+  Native `title=` is not used for explanations: it does nothing on a phone.
+- `<ScreenIntro id=… />` is a card at the top of a screen on the first visit (remembered per
+  device in `localStorage`, `crucible.intro.<id>`); afterwards an "About this screen" button
+  brings it back. `/help` can reset them all.
+- `<MoreDetails>` folds away numbers that are not needed to act. A screen shows its primary action
+  and the one or two numbers behind it; statistics, intervals, ids and costs sit in a fold.
+
+## The concept map
+
+A book has 150 to 400 concepts, which no drawing makes readable at once, so `GraphPage` shows two
+levels and `GraphCanvas` never holds more than a few dozen boxes:
+
+- **Book view**: one tile per chapter with a bar of its concepts by status (or recall chance).
+  `chaptersOf()` adds up the prerequisite links between chapters; an arrow is drawn only for the
+  two earlier chapters a chapter leans on most, and dropped when a longer drawn route already
+  says it. Layout: dagre, top to bottom.
+- **Chapter view**: that chapter's concepts, layered by what needs what. The other chapters it
+  touches are stubs in a row above (it builds on them) and a row below (they build on it), with no
+  lines; which concept needs which is in the side panel. Clicking a stub opens that chapter.
+
+The side panel is the same content as a list (it is the way in on a phone): chapters with their
+bars, a chapter's concepts, or one concept (description, sources, what it needs and opens the way
+to). The learner's numbers and the tools for correcting the map are folded. Search opens the
+match inside its chapter. The place is in the address, so the browser's Back works.
 
 ## The setup guide
 
@@ -112,6 +151,35 @@ is shown through `FreeGradeView` in `components/answer.tsx`: score, rubric marks
 feedback, the model answer, and a spot-check. When the grader was unreachable (`pending`) the
 spot-check is required before moving on. A spot-check that changes a grade comes back with the
 node's state in the learner model, which is shown with it.
+
+## The calculator
+
+Arithmetic, routine algebra and routine calculus are rarely what an item tests, so every item
+that allows it has a **Calculator** button under its question (`ItemPrompt`; missions place
+their own). `ItemView.calculator` says what is allowed: `full`, `arithmetic` (no derivatives,
+integrals or equation solving, for an item that tests one of those) or `none` (no button).
+Sealed tests follow the same field.
+
+- `calc/store.ts` knows where the calculator is offered ("sites": item prompts on screen) and
+  which numeric answer boxes exist. It is small and imported by the pages; the panel and
+  mathjs (`calc/Panel.tsx`, `calc/engine.ts`) are a lazy chunk loaded on first use, which the
+  service worker caches like any other, so the calculator works in an offline session once it
+  has been opened online.
+- `calc/engine.ts` (its header is the design) reads a line with mathjs's parser but evaluates
+  only a fixed list of nodes and functions. Lines: `12 * 3.2 / 7`, `v = 3.2`, `12v / ans`,
+  `f(x) = x^3 + 2x`, `f(2)`, `f'(2)`, `f''(x)` (a formula while `x` has no value),
+  `diff(expr, x[, n])`, `integral(expr, x, a, b)` (limits may be `inf`), `sum` / `prod(expr, n,
+  a, b)`, `solve(x^2 = 2, x)` with an optional guess or range. `log` is base 10 and `ln`
+  natural, as in `lib/grading.ts`; RAD/DEG switches the angle unit. Values are shown to 12
+  figures, with a small-denominator fraction beside them when one equals the value.
+- `calc/givens.ts` offers the formulas of the question that can be taken over as they stand
+  (`$k = 4.5$`, `$f(x) = 3x^2 - 2x$`), read from the TeX that KaTeX keeps in its annotation.
+  Anything it cannot read exactly is not offered.
+- "Put … in the answer box" writes the last value into the answer box of the item the panel
+  was opened from, through that box's own `onChange`; it never submits.
+- The panel is a sheet across the bottom on a phone (lifted above the on-screen keyboard with
+  `visualViewport`) and sits beside the page on a wide screen. Keystrokes in it do not reach
+  the page's shortcuts. History, variables and functions last for the visit, not longer.
 
 ## How simulations are isolated
 
@@ -260,6 +328,7 @@ console error fails a script. Screenshots go to `e2e/shots/`, named after the vi
 | `experiment.cjs` | create (and a refused unit) → edit text and pairs → register behind the confirmation → the report while building, empty, partial and complete |
 | `pwa.cjs` | manifest and icons; the service worker registering and caching; starting offline; the token prompt; the push toggle, a test ping, and the worker's notifications |
 | `welcome.cjs` | the setup guide on a first visit (a deep link left alone, the checks with the sign-in fix, importing a starter, "About you" skipped, a plan for the ready chapters, the summary, Today); the Library's folded shelf with a failed download and its retry; resuming, Back and focus, "Skip setup"; an empty library's shelf; "Run the setup guide again" |
+| `calculator.cjs` | the calculator opened from a sealed test: the level each item allows (arithmetic only refuses derivatives and solving; the full one differentiates, solves, integrates), the question's givens as chips, degrees, a result put into the item's own answer box, the sheet on a phone, and the answer box reading `comb(6, 2)/6^2` |
 | `offline.cjs` | download the bundle, go offline, a whole session (with a reload in the middle), sync with the real grades beside the provisional ones, a duplicate sync, the provisional second session with a scene |
 
 What the tests fake, because a headless browser cannot do the real thing: speech recognition

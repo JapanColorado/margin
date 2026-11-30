@@ -22,7 +22,7 @@ export function TokenGate() {
       <form className="token-card" onSubmit={submit}>
         <h2 id="token-gate-title">Access token</h2>
         <p className="muted">
-          This Crucible server answers only a browser that holds its access token (<span className="mono">server.token</span> in its configuration). Enter it once: the server then remembers this browser.
+          The access token is the password set as <span className="mono">server.token</span> in this server's config.toml; enter it once and this browser is remembered.
         </p>
         <input
           ref={input}

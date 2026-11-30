@@ -89,6 +89,24 @@
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
   color: var(--accent);
 }
+/* a reason tag with its "?" */
+.reason {
+  display: inline-flex;
+  align-items: center;
+}
+/* a running clock with its "?" */
+.elapsed {
+  display: inline-flex;
+  align-items: center;
+}
+/* the concept steps: a longer name where there is room */
+.steps .step-short {
+  display: none;
+}
+.spot-check-ask b {
+  color: var(--text);
+  font-weight: 600;
+}
 .result-line.is-pending {
   color: var(--warn);
 }
@@ -373,6 +391,12 @@ details.more-card[open] > summary {
 }
 
 @media (max-width: 640px) {
+  .steps .step-long {
+    display: none;
+  }
+  .steps .step-short {
+    display: inline;
+  }
   .percent {
     gap: 10px;
   }

@@ -120,13 +120,13 @@ const fakePush = () => {
     await page.reload();
     await page.waitForSelector(".topbar .brand");
     check("the browser really is offline", (await page.evaluate(() => navigator.onLine)) === false);
-    check("the shell renders from the cache", (await text(".brand-name")) === "Crucible" && (await count(".nav a")) === 8 && (await page.evaluate(() => !!navigator.serviceWorker.controller)));
+    check("the shell renders from the cache", (await text(".brand-name")) === "Crucible" && (await count(".nav a")) === 3 && (await page.evaluate(() => !!navigator.serviceWorker.controller)));
     await page.waitForFunction(() => (document.querySelector("main")?.textContent || "").trim().length > 20);
     check("the page says something, it is not blank", /offline/i.test(await text("main")), (await text("main")).slice(0, 120));
     await shot("pwa-1-offline");
     await page.goto(BASE + "/system");
     await page.waitForSelector("h1");
-    check("a deep link opened offline gets the shell too", /System/.test(await text("h1")));
+    check("a deep link opened offline gets the shell too", /Settings/.test(await text("h1")));
     await ctx.setOffline(false);
   });
 
@@ -144,15 +144,16 @@ const fakePush = () => {
     await page.fill('[data-testid="token-gate"] input', "let-me-in");
     await page.keyboard.press("Enter");
     await page.waitForSelector('[data-testid="today-counts"]');
-    check("the right token closes the prompt and the page loads without a reload", (await count('[data-testid="token-gate"]')) === 0 && /due for review/.test(await text('[data-testid="today-counts"]')));
-    await page.locator('.nav a:has-text("System")').click();
-    await page.waitForSelector(".checks");
+    check("the right token closes the prompt and the page loads without a reload", (await count('[data-testid="token-gate"]')) === 0 && /reviews? due/.test(await text('[data-testid="today-counts"]')));
+    await page.click(".nav-more-btn");
+    await page.click('.nav-menu a:has-text("Settings")');
+    await page.waitForSelector('[data-testid="settings-card"]');
     check("not asked again on the next screen", (await count('[data-testid="token-gate"]')) === 0);
     await page.reload();
-    await page.waitForSelector(".checks");
+    await page.waitForSelector('[data-testid="settings-card"]');
     check("not asked again after a reload", (await count('[data-testid="token-gate"]')) === 0);
     await page.goto(BASE + "/system?mocktoken=0");
-    await page.waitForSelector(".checks");
+    await page.waitForSelector('[data-testid="settings-card"]');
   });
 
   // ---------------------------------------------------------------- push notifications

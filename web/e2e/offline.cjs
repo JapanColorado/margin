@@ -59,7 +59,7 @@ const idb = (page, store) =>
     await page.waitForSelector('[data-testid="offline-card"]');
     await page.waitForSelector('html[data-sw="ready"]', { timeout: 30000 });
     const card = await text('[data-testid="offline-card"]');
-    check("says honestly where the answers go", /stored on the device in encoded form/.test(card) && /Written answers and the Flawed Apprentice need the server/.test(card), card.slice(0, 140));
+    check("says honestly where the answers go", /stored on the device in encoded form/.test(card) && /Written answers and Spot the mistake need the server/.test(card), card.slice(0, 140));
     await page.click('[data-testid="offline-download"]');
     await page.waitForSelector('[data-testid="offline-stored"]');
     const stored = await text('[data-testid="offline-stored"]');
@@ -127,11 +127,11 @@ const idb = (page, store) =>
     await page.waitForSelector('[data-testid="free-grade"]');
     check("not graded: says the grade comes with the sync", /Graded when you sync/.test(await text('[data-testid="answer-result"]')));
     check("model answer and the key points are shown, unmarked", /Model answer/.test(await text('[data-testid="free-grade"]')) && (await count(".rubric .is-open")) === 2);
-    check("must give a provisional score before moving on", (await page.locator('.item-answer button:has-text("Finish recall")').isDisabled()) && /cannot be graded without the server/.test(await text(".spot-check")));
+    check("must give a provisional score before moving on", (await page.locator('.item-answer button:has-text("Finish reviews")').isDisabled()) && /cannot be graded without the server/.test(await text(".spot-check")));
     await selfScore(80);
     check("own score kept as provisional", /provisional/.test(await text('[data-testid="spot-check-done"]')), await text('[data-testid="spot-check-done"]'));
     await shot("offline-4-written");
-    await clickText("Finish recall");
+    await clickText("Finish reviews");
     await page.waitForSelector(".item-title");
   });
 
@@ -248,7 +248,7 @@ const idb = (page, store) =>
     check("the server's summary of the replayed session", /7 of 9 graded questions right/.test(summary) && /You forecast 70%/.test(summary), summary);
     const rows = await page.locator('[data-testid="sync-grades"] tbody tr').allTextContents();
     const flat = rows.map((r) => r.replace(/\s+/g, " "));
-    check("four written answers, each with the learner's score and the grader's", rows.length === 4 && /80%.*100%.*2 of 2 met/.test(flat[0]) && /Self-explanation.*60%.*100%/.test(flat[1]) && /Mission.*90%.*100%/.test(flat[2]) && /50%.*67%.*2 of 3 met/.test(flat[3]), flat.join(" | "));
+    check("four written answers, each with the learner's score and the grader's", rows.length === 4 && /80%.*100%.*2 of 2 met/.test(flat[0]) && /Explain it yourself.*60%.*100%/.test(flat[1]) && /Apply it.*90%.*100%/.test(flat[2]) && /50%.*67%.*2 of 3 met/.test(flat[3]), flat.join(" | "));
     check("nothing failed to replay", (await count('[data-testid="sync-failed"]')) === 0);
     check("the stored log is gone from the device", (await idb(page, "sessions")).length === 0 && (await count('[data-testid="offline-to-sync"]')) === 0);
     check("suggests refreshing the stored sessions (the second was provisional)", /composed before this sync/.test(await text('[data-testid="sync-done"]')));
@@ -307,7 +307,7 @@ const idb = (page, store) =>
     await page.fill(".percent-num", "60");
     await clickText("Lock in forecast");
     await numeric(5501, "0.15");
-    await numeric(5504, "8/52", "Finish recall");
+    await numeric(5504, "8/52", "Finish reviews");
     await page.waitForSelector('.sim-scene[data-sim-status="done"]');
     check("scene offline: drawn in the sandbox, answer withheld", (await page.getAttribute(".sim-scene", "data-scene-withheld")) === "1");
     await page.fill(".input-answer", "48");

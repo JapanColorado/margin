@@ -20,6 +20,24 @@
 }
 .session-where {
   min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
+.session-name {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+.session-name > b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.session-count {
+  font-size: 0.86rem;
+  white-space: nowrap;
 }
 .session-tools {
   gap: 6px;
@@ -315,17 +333,24 @@
 }
 
 @media (max-width: 640px) {
-  .session-count,
   .wide-only {
     display: none;
   }
   .session-bar-top {
     flex-wrap: nowrap;
   }
+  /* The part's name over "part 3 of 10", so both fit beside the tools. */
   .session-where {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    flex-direction: column;
+    align-items: flex-start;
+    flex-wrap: nowrap;
+  }
+  .session-name {
+    max-width: 100%;
+  }
+  .session-count {
+    font-size: 0.76rem;
+    line-height: 1.2;
   }
   .session-tools {
     flex-shrink: 0;

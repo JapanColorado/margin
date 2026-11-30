@@ -2,8 +2,8 @@
 //
 //   npm run e2e
 //
-// Needs Playwright with a Chromium it can launch (`npm i -D playwright && npx playwright install
-// chromium`, or a global install). It is deliberately not a dependency of the app.
+// Playwright is a dev dependency (`npm install` brings it); its Chromium is downloaded once with
+// `npx playwright install chromium`.
 const { spawn, spawnSync } = require("node:child_process");
 const http = require("node:http");
 const path = require("node:path");
@@ -60,6 +60,9 @@ function waitFor(url, tries = 60) {
       ["pwa.cjs", "dark", "desktop"],
       ["offline.cjs", "light", "phone"],
       ["offline.cjs", "dark", "desktop"],
+      // The calculator, opened from a sealed test.
+      ["calculator.cjs", "light", "phone"],
+      ["calculator.cjs", "dark", "desktop"],
       // The setup guide and the starter textbooks.
       ["welcome.cjs", "light", "phone"],
       ["welcome.cjs", "dark", "desktop"],

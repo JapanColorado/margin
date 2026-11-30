@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AnswerResult, api, ApiError, ChapterDetail, Confidence, ItemView } from "../api";
-import { CONCEPT_STEPS, ConceptCore, ConceptPhase, ElapsedClock, StepsBar } from "../components/concept";
+import { CONCEPT_STEPS, ConceptCore, ConceptPhase, ElapsedClock, Step, StepsBar } from "../components/concept";
 import { AnswerInput, ChoiceList, Citations, ConfidenceTap, ErrorNote, ItemPrompt, ReportButton, Spinner } from "../components/controls";
+import { ScreenIntro, Term } from "../components/help";
 import { Markdown } from "../components/Markdown";
 import { errText, fmtDuration, fmtNum } from "../lib/format";
 import { useActiveTimer, useAsync, useKey } from "../lib/hooks";
 
-// The concept flow itself (predict, collide, explain, learn) lives in components/concept.tsx;
-// this page adds the practice problems that follow each concept.
+// The concept flow itself (predict, see what happens, explain, learn) lives in
+// components/concept.tsx; this page adds the practice questions that follow each concept.
 type Phase = ConceptPhase | "practise";
-const STEPS: { key: Phase; label: string }[] = [...CONCEPT_STEPS, { key: "practise", label: "Practise" }];
+const STEPS: Step<Phase>[] = [...CONCEPT_STEPS, { key: "practise", label: "Practise" }];
 
 interface DoneConcept {
   nodeId: number;
@@ -77,7 +78,7 @@ export function StudyPage() {
     return (
       <div className="study" style={{ margin: "0 auto" }}>
         <div className="empty">
-          Nothing left to study here: every concept with a verified scenario has been studied.
+          Nothing left to study here: every concept with a checked scenario has been studied.
           <div className="actions" style={{ justifyContent: "center" }}>
             <Link className="btn" to={`/chapters/${chapterId}`}>
               Back to the chapter
@@ -150,8 +151,8 @@ function ConceptFlow({ nodeId, sessionId, chapter, position, total, conceptName,
     const missing = scenario.error instanceof ApiError && scenario.error.status === 404;
     return (
       <div className="card">
-        <h2>{missing ? "No verified scenario for this concept" : "Could not load this concept"}</h2>
-        <p className="muted">{missing ? "Its generated scenario did not pass verification, so there is nothing safe to show. Skipping it." : errText(scenario.error)}</p>
+        <h2>{missing ? "No checked scenario for this concept" : "Could not load this concept"}</h2>
+        <p className="muted">{missing ? "Its scenario did not pass the checks, so there is nothing safe to show. Skip to the next one." : errText(scenario.error)}</p>
         <div className="actions">
           <button className="btn btn-primary" onClick={() => void finish(true)}>
             Skip to the next concept
@@ -182,13 +183,21 @@ function ConceptFlow({ nodeId, sessionId, chapter, position, total, conceptName,
           {revealed && <span className="muted"> · {conceptName}</span>}
         </div>
         <div className="row">
-          <ElapsedClock read={readSeconds} />
+          <ElapsedClock read={readSeconds} explain="Your active time on this concept. It pauses while the tab is hidden." />
           <ReportButton itemId={sc.item_id} onReported={() => void finish(true)} />
           <button className="btn btn-ghost btn-small" onClick={onEndSession}>
             End session
           </button>
         </div>
       </div>
+
+      <ScreenIntro id="study" title="Studying a chapter" help="predict">
+        <p>
+          Each concept goes in steps: you <Term k="predict">predict</Term> the answer to a question, see what really happens, try to account for any gap, and then
+          read how the idea works. A few practice questions follow.
+        </p>
+        <p>A wrong prediction is useful, not a failure. Leaving partway loses only the concept you are on; End session keeps what you finished.</p>
+      </ScreenIntro>
 
       <StepsBar steps={STEPS} current={phase} />
 
@@ -235,18 +244,18 @@ function Practise({
   const [i, setI] = useState(0);
   const [score, setScore] = useState({ right: 0, done: 0 });
 
-  if (variants.loading && !variants.data) return <Spinner label="Loading practice problems…" />;
+  if (variants.loading && !variants.data) return <Spinner label="Loading practice questions…" />;
   if (variants.error) return <ErrorNote error={variants.error} onRetry={variants.reload} />;
   const list = variants.data ?? [];
 
   if (list.length === 0 || i >= list.length) {
     return (
       <div className="card">
-        <h2>{list.length === 0 ? "No practice problems for this concept" : "Concept complete"}</h2>
+        <h2>{list.length === 0 ? "No practice questions for this concept" : "Concept complete"}</h2>
         <p className="muted">
           {list.length === 0
-            ? "None of its generated variants passed verification."
-            : `You answered ${score.right} of ${score.done} practice problems correctly. Each one will come back later in a different form.`}
+            ? "None of its practice questions passed the checks."
+            : `You answered ${score.right} of ${score.done} practice questions correctly. The concept will come back for review in a different form.`}
         </p>
         {error && <div className="field-error">{error}</div>}
         <div className="actions">
@@ -392,7 +401,7 @@ function VariantCard({
             <Citations citations={res.citations} bookId={bookId} />
             <div className="actions">
               <button className="btn btn-primary btn-large" onClick={() => onNext(res.correct)} autoFocus>
-                {n === total ? "Finish concept" : "Next problem"}
+                {n === total ? "Finish concept" : "Next question"}
               </button>
             </div>
           </>
@@ -488,7 +497,7 @@ function SessionEnd({
               <button className="btn btn-primary btn-large" disabled={state === "saving"} onClick={() => void save()}>
                 Save and close session
               </button>
-              <span className="muted small">An honest answer is one of the things this app is measuring.</span>
+              <span className="muted small">An honest answer helps: it is one of the things Crucible measures.</span>
             </div>
           </div>
         )}

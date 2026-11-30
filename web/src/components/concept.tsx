@@ -1,4 +1,4 @@
-// The Predict → Collide → Explain → Learn flow for one concept, shared by the per-chapter study
+// The Predict → See what happens → Explain → Learn flow for one concept, shared by the per-chapter study
 // page (which adds its own practice problems) and the daily session's concept block (whose
 // practice arrives in a later block).
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -9,29 +9,46 @@ import { defaultsOf, fillParams, fmtParam, sameParams } from "../lib/params";
 import { pickSweepParam, simDrawable, simKindOf } from "../lib/sim";
 import { AnswerInput, Citations, ConfidenceTap, ErrorNote, ItemPrompt, Spinner } from "./controls";
 import { CurveView } from "./CurveView";
+import { Hint } from "./help";
 import { Markdown } from "./Markdown";
 import { SceneView } from "./SceneView";
 import { SimView } from "./SimView";
 import { ApiError } from "../api";
 import { useOfflineMode } from "../lib/mode";
+import "../styles/learn.css";
 
+// "collide" is the step the learner sees as "See what happens" (short: "Result").
 export type ConceptPhase = "predict" | "collide" | "explain" | "learn";
 
-export const CONCEPT_STEPS: { key: ConceptPhase; label: string }[] = [
+export interface Step<K extends string> {
+  key: K;
+  label: string;
+  /** A longer name for wide screens. */
+  long?: string;
+}
+
+export const CONCEPT_STEPS: Step<ConceptPhase>[] = [
   { key: "predict", label: "Predict" },
-  { key: "collide", label: "Collide" },
+  { key: "collide", label: "Result", long: "See what happens" },
   { key: "explain", label: "Explain" },
   { key: "learn", label: "Learn" },
 ];
 
 /** The row of step labels above a concept; `current` may be a step the caller added (e.g. "practise"). */
-export function StepsBar<K extends string>({ steps, current }: { steps: { key: K; label: string }[]; current: K }) {
+export function StepsBar<K extends string>({ steps, current }: { steps: Step<K>[]; current: K }) {
   const at = steps.findIndex((s) => s.key === current);
   return (
     <ol className="steps" aria-label="Progress through this concept">
       {steps.map((s, i) => (
         <li key={s.key} className={i < at ? "is-done" : i === at ? "is-current" : ""} aria-current={i === at ? "step" : undefined}>
-          {s.label}
+          {s.long ? (
+            <>
+              <span className="step-long">{s.long}</span>
+              <span className="step-short">{s.label}</span>
+            </>
+          ) : (
+            s.label
+          )}
         </li>
       ))}
     </ol>
@@ -154,11 +171,15 @@ function sweptValue(sc: ScenarioView, values: Record<string, number>): number | 
   return p ? (values[p.name] ?? null) : null;
 }
 
-export function ElapsedClock({ read, title }: { read: () => number; title?: string }) {
+/** A running clock of active time, with a "?" that says what it counts. */
+export function ElapsedClock({ read, explain }: { read: () => number; explain?: string }) {
   useNow(true);
   return (
-    <span className="countdown small" title={title ?? "Active time on this concept (pauses when the tab is hidden)"}>
-      {fmtClock(read())}
+    <span className="elapsed">
+      <span className="countdown small" aria-label="Active time">
+        {fmtClock(read())}
+      </span>
+      <Hint text={explain ?? "Time spent on this concept. It pauses while the tab is hidden."} label="What does this clock count?" />
     </span>
   );
 }
@@ -227,7 +248,7 @@ function PredictForm({
   const commit = async () => {
     if (busy) return;
     if (!text.trim()) {
-      setError("Enter a prediction first — a guess is fine.");
+      setError("Enter a prediction first. A guess is fine.");
       return;
     }
     if (confidence === null) {
@@ -257,7 +278,7 @@ function PredictForm({
 
   return (
     <div className="commit">
-      <div className="block-label">Your prediction — before you are told anything</div>
+      <div className="block-label">Your prediction, before you are told anything</div>
       <AnswerInput
         spec={scenario.answer}
         value={text}
@@ -281,15 +302,14 @@ function PredictForm({
       {nudge && <div className="field-hint">How sure are you? Press 1, 2 or 3, then Enter.</div>}
       <div className="actions">
         <button className="btn btn-primary btn-large" disabled={busy || !text.trim() || confidence === null} onClick={() => void commit()}>
-          {busy ? "Committing…" : "Commit and run"}
+          {busy ? "Locking in…" : "Lock in and see"}
         </button>
-        <span className="muted small">Your prediction is locked in before the simulation runs.</span>
       </div>
     </div>
   );
 }
 
-// ---------- 2. Collide ----------
+// ---------- 2. See what happens ----------
 
 const VERDICT_WORD = { hit: "Hit", near: "Near", miss: "Miss" } as const;
 
@@ -345,19 +365,19 @@ function ExplainForm({ result, onDone }: { result: PredictResult; onDone: (text:
     <div className="commit">
       <div className="row row-between">
         <div className="block-label" style={{ margin: 0 }}>
-          Propose any model that explains the result
+          What could explain it?
         </div>
         <span className="countdown" aria-label="Time remaining">
-          {left > 0 ? fmtClock(left) : "time's up — wrap up when ready"}
+          {left > 0 ? fmtClock(left) : "Time is up. Finish when ready."}
         </span>
       </div>
       <p className="muted" style={{ marginTop: 8 }}>
-        You predicted {fmtNum(result.value, 5)}; the answer is {fmtNum(result.exact, 5)}. What would have to be true for that to be the answer? A rough or wrong idea is
-        useful: the explanation that follows is built on your attempt.
+        You predicted {fmtNum(result.value, 5)} and the answer is {fmtNum(result.exact, 5)}. What would have to be true for that to be the answer? A rough or wrong idea is fine: the
+        explanation that follows starts from it.
       </p>
       {result.confident_miss && (
         <div className="note note-info">
-          <span>You were certain and it came out differently. Errors made with high confidence are the ones most reliably corrected by what comes next.</span>
+          <span>You were certain and it came out differently. Errors made with high confidence are the ones best corrected by what comes next.</span>
         </div>
       )}
       <textarea
@@ -517,7 +537,7 @@ function LearnPanel({
           )}
           {inst.data.misconception_md && (
             <div className="block">
-              <div className="block-label">A common wrong turn — and the one you took</div>
+              <div className="block-label">A common mistake</div>
               <div className="callout callout-misconception">
                 <Markdown>{inst.data.misconception_md}</Markdown>
               </div>
@@ -539,18 +559,18 @@ function LearnPanel({
             <>
               <p className="muted small" style={{ marginBottom: 0 }}>
                 {isScene
-                  ? `${scenario.params.length > 1 ? "The sliders are unlocked. Move one" : "The slider is unlocked. Move it"} and the drawing follows; the faint lines show where it started. The wording above follows too.`
+                  ? `Move ${scenario.params.length > 1 ? "a slider" : "the slider"} and the drawing follows. The faint lines show where it started.`
                   : isModel && sweepParam
                     ? scenario.params.length > 1
-                      ? `The sliders are unlocked. Move “${sweepParam.label}” to travel along the curve; changing another value redraws it. The wording above follows the sliders.`
-                      : `The slider is unlocked. Move it to travel along the curve; the wording above follows it.`
-                    : "The sliders are unlocked. Change a value and the simulation re-runs; the wording above follows the sliders."}
+                      ? `Move “${sweepParam.label}” to travel along the curve. Changing another value redraws it.`
+                      : "Move the slider to travel along the curve."
+                    : "Change a value and the simulation runs again."}
               </p>
               <ParamSliders params={scenario.params} values={values} onChange={onSlide} />
             </>
           ) : (
             <p className="muted small">
-              {isModel || isScene ? "This scenario has no adjustable values." : "This scenario has no adjustable parameters. You can run it again with fresh random trials."}
+              {isModel || isScene ? "This scenario has no adjustable values." : "This scenario has no adjustable values. You can run it again with fresh random trials."}
             </p>
           )}
           {isScene ? (
@@ -625,9 +645,7 @@ function WorkedExample({ md, scaffold }: { md: string; scaffold: Scaffold }) {
       ) : (
         <div className="callout scaffold-closed">
           <span>
-            {scaffold === "faded"
-              ? "Try deriving it first. You have been solving these, so the worked example stays folded until you ask for it."
-              : "You have been getting these right. A worked example is here if you want one; you probably do not need it."}
+            {scaffold === "faded" ? "You have been solving these, so try it yourself first." : "You have been getting these right, so you probably do not need one."}
           </span>
           <button type="button" className="btn btn-small" onClick={() => setOpen(true)}>
             Show the worked example
