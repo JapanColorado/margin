@@ -1,46 +1,42 @@
 {
   "starters": [
     {
-      "slug": "odds",
-      "title": "Odds & Ends",
-      "author": "Jonathan Weisberg",
+      "slug": "prob",
+      "title": "Introduction to Probability",
+      "author": "J. R. Baxter",
       "subject": "Probability",
-      "blurb": "An introduction to probability and decision-making with a visual emphasis: trees, tables and diagrams before formulas. Written for a first university course in philosophy.",
+      "blurb": "A first course in probability written for self-study: events and their rules, conditional probability and Bayes' theorem, random variables, expected values, the common distributions and the central limit theorem. Every exercise has a worked solution; the later chapters use calculus.",
       "license": {
-        "name": "Open access (no formal licence)",
-        "url": "https://jonathanweisberg.org/vip/",
-        "note": "The author describes the book as open access and open source, \"so other instructors can modify it to their liking\", but publishes no licence text. Ask the author before redistributing this bundle beyond personal use."
+        "name": "CC BY-SA 4.0",
+        "url": "https://creativecommons.org/licenses/by-sa/4.0/",
+        "note": "The material Crucible built from this book is an adaptation and is shared under the same licence."
       },
-      "attribution": "Odds & Ends: Introducing Probability & Decision with a Visual Emphasis, by Jonathan Weisberg (jonathanweisberg.org/vip). Transcribed and adapted into study material by Crucible.",
-      "homepage": "https://jonathanweisberg.org/vip/",
+      "attribution": "Introduction to Probability, by J. R. Baxter (version of 26 October 2026), licensed CC BY-SA 4.0. The latest version and source files are at www-users.cse.umn.edu/~baxter. Transcribed and adapted into study material by Crucible; changes were made.",
+      "homepage": "https://www-users.cse.umn.edu/~baxter/",
       "source": {
-        "url": "https://jonathanweisberg.org/vip/_main.pdf",
-        "sha256": "97764814b1f08ee290d87ed73fb7d30efccb22254e7c7ae4b0265d15a070680a",
+        "url": "https://www-users.cse.umn.edu/~baxter/IntroductionToProbability_2026_10_26_letter.pdf",
+        "sha256": "f6e723a8b079b7a89121a1e2e26ea8fb35b4e883473d42aa1ff8527a20c5550e",
         "format": "pdf",
-        "bytes": 12124562
+        "bytes": 2739966
       },
-      "bundle": "odds.json.gz",
-      "n_pages": 237,
+      "bundle": "prob.json.gz",
+      "n_pages": 709,
       "built": {
-        "n_chapters": 26,
-        "n_chapters_mapped": 24,
-        "n_concepts": 344,
-        "n_items": 502,
+        "n_chapters": 53,
+        "n_chapters_mapped": 22,
+        "n_concepts": 322,
+        "n_items": 157,
         "ready_chapters": [
           {
             "number": 1,
-            "title": "The Monty Hall Problem"
+            "title": "Probability and Events"
           },
           {
-            "number": 6,
-            "title": "Conditional Probability"
-          },
-          {
-            "number": 8,
-            "title": "Bayes' Theorem"
+            "number": 4,
+            "title": "Conditional probability"
           }
         ],
-        "has_diagnostic": true
+        "has_diagnostic": false
       }
     },
     {
@@ -66,8 +62,8 @@
       "n_pages": 595,
       "built": {
         "n_chapters": 28,
-        "n_chapters_mapped": 6,
-        "n_concepts": 102,
+        "n_chapters_mapped": 20,
+        "n_concepts": 310,
         "n_items": 198,
         "ready_chapters": [
           {
@@ -105,8 +101,8 @@
       "n_pages": 847,
       "built": {
         "n_chapters": 24,
-        "n_chapters_mapped": 3,
-        "n_concepts": 59,
+        "n_chapters_mapped": 13,
+        "n_concepts": 196,
         "n_items": 151,
         "ready_chapters": [
           {
@@ -140,8 +136,8 @@
       "n_pages": 769,
       "built": {
         "n_chapters": 13,
-        "n_chapters_mapped": 3,
-        "n_concepts": 59,
+        "n_chapters_mapped": 6,
+        "n_concepts": 115,
         "n_items": 100,
         "ready_chapters": [
           {
@@ -175,8 +171,8 @@
       "n_pages": 959,
       "built": {
         "n_chapters": 28,
-        "n_chapters_mapped": 4,
-        "n_concepts": 71,
+        "n_chapters_mapped": 17,
+        "n_concepts": 268,
         "n_items": 126,
         "ready_chapters": [
           {

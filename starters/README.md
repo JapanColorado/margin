@@ -5,7 +5,7 @@ something to study before any model call is made.
 
 | Slug | Book | Licence of the book and of its bundle |
 |---|---|---|
-| `odds` | *Odds & Ends: Introducing Probability & Decision with a Visual Emphasis*, Jonathan Weisberg. <https://jonathanweisberg.org/vip/> | Open access, no formal licence (see below) |
+| `prob` | *Introduction to Probability*, J. R. Baxter. Version of 26 October 2026. <https://www-users.cse.umn.edu/~baxter/> | CC BY-SA 4.0 |
 | `micro` | *Principles of Microeconomics 3e*, David Shapiro, Daniel MacDonald, Steven A. Greenlaw. OpenStax, 2022. <https://openstax.org/details/books/principles-microeconomics-3e> | CC BY-NC-SA 4.0 |
 | `stats` | *Introductory Statistics 2e*, Barbara Illowsky, Susan Dean. OpenStax, 2023. <https://openstax.org/details/books/introductory-statistics-2e> | CC BY-NC-SA 4.0 |
 | `calc1` | *Calculus Volume 1*, Gilbert Strang, Edwin "Jed" Herman. OpenStax, 2016. <https://openstax.org/details/books/calculus-volume-1> | CC BY-NC-SA 4.0 |
@@ -43,11 +43,15 @@ four bundles is shared under CC BY-NC-SA 4.0 as well**: it may be copied and ada
 non-commercial purposes, with this credit, under the same licence. This applies to the bundle
 files only, not to the rest of the repository.
 
-***Odds & Ends*** is © Jonathan Weisberg. The author describes it as "open access, hence free"
-and "open source, so other instructors can modify it to their liking", but publishes no licence
-text. Its bundle is included on the strength of that statement, for personal study. Before
-sharing it more widely (for instance, before making this repository public), ask the author or
-remove `odds.json.gz` and its catalogue entry.
+***Introduction to Probability*** is by J. R. Baxter and licensed under the
+[Creative Commons Attribution-ShareAlike 4.0 International License](https://creativecommons.org/licenses/by-sa/4.0/)
+(stated on page ii of the book's file). The latest version and its source files are at
+<https://www-users.cse.umn.edu/~baxter/>. Its bundle is an adaptation made in the same way as
+the OpenStax ones, changes were made, and the author does not endorse it. As the licence
+requires, **`prob.json.gz` is shared under CC BY-SA 4.0**, which unlike the OpenStax licence
+also allows commercial use. The file's name carries the date of the version, so `source.url`
+stops working when the author publishes a new one: the bundle still imports, without page
+images, until the starter is rebuilt from the new file.
 
 Model-written material is checked by Crucible's verifier, not by the books' authors. Errors in
 it are Crucible's.

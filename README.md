@@ -75,7 +75,7 @@ again from System.
 ### Starter textbooks
 
 Five openly licensed textbooks come with part of their build in [`starters/`](starters/README.md):
-the knowledge graph of the opening chapters and verified study material for the first one or two.
+the knowledge graph of every chapter and verified study material for one or two of them.
 Importing one makes no model call, so the first session can start at once; everything beyond
 what is bundled is written on your machine, as for any other book.
 
@@ -87,8 +87,8 @@ pixi run crucible starter import micro      # or --all; also a button in the set
 The repository holds the builds, not the books: import fetches each book's file from its
 publisher and checks it against the catalogue. If that fails the built material is imported
 anyway (without page images), and importing again retries. Four of the five are OpenStax books
-under CC BY-NC-SA 4.0, so their bundles are non-commercial and share-alike too; licences and
-credits are in [`starters/README.md`](starters/README.md).
+under CC BY-NC-SA 4.0, so their bundles are non-commercial and share-alike too; the fifth is
+CC BY-SA 4.0. Licences and credits are in [`starters/README.md`](starters/README.md).
 
 ### Claude access: one switch
 
