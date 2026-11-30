@@ -34,10 +34,31 @@
 .book-status {
   margin: 2px 0 0;
 }
+/* Map and Progress, and under them the book's one next step, as wide as the two together. */
 .book-actions {
+  flex-shrink: 0;
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: stretch;
   gap: 8px;
+}
+.book-links {
+  display: flex;
+  gap: 8px;
+}
+.book-links .btn {
+  flex: 1;
+  justify-content: center;
+  text-align: center;
+}
+.book-actions > .btn {
+  justify-content: center;
+  text-align: center;
+}
+@media (max-width: 640px) {
+  .book-actions {
+    width: 100%;
+  }
 }
 .book-suggest {
   margin: 0 0 12px;
@@ -89,12 +110,15 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
-.book-next {
+.book-next-note {
   display: grid;
   gap: 8px;
   margin-bottom: 14px;
 }
-.book-next > p {
+.book-next-note:empty {
+  display: none;
+}
+.book-next-note > p {
   margin: 0;
 }
 .book-next-more {
@@ -187,4 +211,11 @@
   table.stack.book-chapters td.chapter-status::before {
     content: none;
   }
+}
+
+/* the file button and, beside it, the starter textbooks */
+.dropzone-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }

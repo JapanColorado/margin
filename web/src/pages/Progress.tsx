@@ -1,15 +1,15 @@
 // Progress for one book. The default view answers three questions in plain sentences, one picture
 // each: how much have I learned, what am I about to forget, do I know what I know. The statistics
 // behind every answer (intervals, Brier score, the memory model's own track record, week by week)
-// sit folded under each section. A second tab goes further into self-judgement; a third reports
+// are shown with it; nothing is folded. A second tab goes further into self-judgement; a third reports
 // both experiments: Crucible against the textbook, and spot the mistake against explaining it
 // yourself.
 import { ReactNode, useEffect } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AbArm, AbOutcome, AbReport, api, CalibrationLedger, CalibrationLevel, MemoryReport, RetentionBin, Weather } from "../api";
 import { confidenceLabel, ErrorNote, Spinner } from "../components/controls";
-import { Hint, MoreDetails, ScreenIntro, Term } from "../components/help";
-import { BarsChart, CalibrationChart, ForecastChart, IntervalChart, RetentionChart, TrendChart } from "../components/plots";
+import { Hint, ScreenIntro, Term } from "../components/help";
+import { CalibrationChart, ForecastChart, IntervalChart, RetentionChart, TrendChart } from "../components/plots";
 import { rememberBook } from "../lib/book";
 import { fmtDay, fmtDuration, fmtNum, fmtPct, fmtPoints, plural } from "../lib/format";
 import { RECALL_NAME, RECALL_RANGE, TermKey } from "../lib/glossary";
@@ -41,16 +41,10 @@ export function ProgressPage() {
         <div>
           <h1>Progress</h1>
         </div>
-        <div className="linkrow">
-          <Link className="btn btn-small" to="/tests" data-testid="to-tests">
-            Unseen tests
-          </Link>
-          <Hint k="unseen_test" />
-        </div>
       </div>
       <ScreenIntro id="progress" title="How you are doing">
         <p>Three questions, answered from your own results: how much you have learned, what you are about to forget, and whether your confidence matches how often you are right.</p>
-        <p>Everything here is measured on what you can still do after a delay, not on time spent. The exact figures are folded away under each section.</p>
+        <p>Everything here is measured on what you can still do after a delay, not on time spent. Unseen tests are the check on all of it.</p>
       </ScreenIntro>
       <div className="page-tabs" role="tablist">
         {TABS.map((t) => (
@@ -121,14 +115,16 @@ function binLabel(b: RetentionBin): string {
 
 function MemoryTab({ bookId }: { bookId: number }) {
   const report = useAsync(() => api.memory(bookId), [bookId]);
-  const ledger = useAsync(() => api.calibration(bookId), [bookId]);
   return (
     <Loaded state={report}>
       {(m) => (
-        <div data-testid="memory-tab">
+        <div data-testid="memory-tab" className="progress-stack">
           <LearnedCard m={m} />
-          <ForgetCard m={m} />
-          <Loaded state={ledger}>{(c) => <JudgementCard c={c} more />}</Loaded>
+          <div className="progress-pair">
+            <ForgetCard m={m} bookId={bookId} />
+            <UnseenCard bookId={bookId} />
+          </div>
+          <ModelCard m={m} />
         </div>
       )}
     </Loaded>
@@ -152,42 +148,25 @@ function LearnedCard({ m }: { m: MemoryReport }) {
           </>
         )}
       </p>
-      <div className="stats">
+      <div className="stats stats-4">
         <Tile value={m.n_learned} label={`learned of ${m.n_nodes}`} k="learned" />
         <Tile value={m.n_mastered} label="mastered" k="mastered" />
         <Tile value={m.n_transfer_verified} label="applied in a new setting" k="applied" />
+        <Tile value={m.n_reviews} label="reviews so far" />
       </div>
       <div className="learn-bar" role="img" aria-label={`${mastered} mastered, ${m.n_learned - mastered} learned and not yet mastered, ${Math.max(0, m.n_nodes - m.n_learned)} not learned yet`}>
         <span className="learn-mastered" style={{ width: `${(mastered / total) * 100}%` }} />
         <span className="learn-learned" style={{ width: `${(Math.max(0, m.n_learned - mastered) / total) * 100}%` }} />
       </div>
-      <MoreDetails label="The numbers">
-        <dl className="kv">
-          <dt>Concepts in the book</dt>
-          <dd>{m.n_nodes}</dd>
-          <dt>Learned</dt>
-          <dd>{m.n_learned}</dd>
-          <dt>Mastered</dt>
-          <dd>{m.n_mastered} (95% sure, from right answers on two different days)</dd>
-          <dt>Applied</dt>
-          <dd>{m.n_transfer_verified} (right on an unseen question in a new setting, 7 or more days after study)</dd>
-          <dt>Reviews so far</dt>
-          <dd>{m.n_reviews}</dd>
-        </dl>
-      </MoreDetails>
     </div>
   );
 }
 
-function ForgetCard({ m }: { m: MemoryReport }) {
-  const cal = m.model_calibration;
+function ForgetCard({ m, bookId }: { m: MemoryReport; bookId: number }) {
   const n = (w: Weather) => m.weather[w] ?? 0;
-  const totalWeather = WEATHER.reduce((s, w) => s + n(w), 0) || 1;
+  const most = Math.max(1, ...WEATHER.map(n));
   const reviewed = n("clear") + n("cloudy") + n("rain") + n("storm");
   const atRisk = n("rain") + n("storm");
-  const dueTotal = m.due_forecast.reduce((s, d) => s + d.n_due, 0);
-  const dueToday = m.due_forecast[0]?.n_due ?? 0;
-  const days = m.due_forecast.length;
   return (
     <div className="card" data-testid="forget-card">
       <h2>What am I about to forget?</h2>
@@ -205,144 +184,152 @@ function ForgetCard({ m }: { m: MemoryReport }) {
         )}
       </p>
       <div className="block-label">
-        <Term k="recall">Recall chance</Term> of each concept, right now
+        Each concept by its <Term k="recall">recall chance</Term> today
       </div>
-      <div className="weather-bar" role="img" aria-label={WEATHER.map((w) => `${RECALL_NAME[w]} ${n(w)}`).join(", ")}>
-        {WEATHER.map((w) => (n(w) ? <span key={w} className={`weather-${w}`} style={{ width: `${(n(w) / totalWeather) * 100}%` }} /> : null))}
-      </div>
-      <div className="weather-legend">
+      <div className="recall-rows" role="img" aria-label={WEATHER.map((w) => `${RECALL_NAME[w]} ${n(w)}`).join(", ")}>
         {WEATHER.map((w) => (
-          <span key={w}>
-            <i className={`legend-dot weather-${w}`} />
-            <b>{n(w)}</b> {RECALL_NAME[w]}
-          </span>
+          <div key={w} className="recall-row">
+            <span className="recall-name">
+              {RECALL_NAME[w]}
+              {w !== "fog" ? <span className="muted">, {RECALL_RANGE[w]}</span> : null}
+            </span>
+            <span className="recall-track">
+              <i className={`weather-${w}`} style={{ width: `${(n(w) / most) * 100}%` }} />
+            </span>
+            <b>{n(w)}</b>
+          </div>
         ))}
       </div>
+      <p className="muted small">
+        A concept comes back for <Term k="review">review</Term> when its recall chance reaches {fmtPct(m.target_retention)}.
+      </p>
+      {atRisk > 0 && (
+        <div className="actions">
+          <Link className="btn" to={`/books/${bookId}/today`} data-testid="review-at-risk">
+            Review the {atRisk} at risk
+          </Link>
+        </div>
+      )}
+    </div>
+  );
+}
 
-      <h3 className="forget-due">
-        <Term k="review">Reviews</Term> falling <Term k="due">due</Term>
-      </h3>
-      {dueTotal === 0 ? (
-        <p className="muted">Nothing falls due in the next {days} days.</p>
+/** The honest measure beside the model's own: scores on questions never practised. */
+function UnseenCard({ bookId }: { bookId: number }) {
+  const all = useAsync(() => api.sealedTests(), []);
+  const tests = (all.data ?? []).filter((t) => t.book_id === bookId);
+  const taken = tests.filter((t) => t.status === "taken" && t.score !== null);
+  const mean = taken.length ? taken.reduce((sum, t) => sum + (t.score as number), 0) / taken.length : null;
+  // Taken ones first (newest first), then what can be taken now, then what opens later.
+  const order = { taken: 0, available: 1, locked: 2 } as const;
+  const rows = [...tests].sort((a, b) => order[a.status] - order[b.status] || (b.taken_at ?? "").localeCompare(a.taken_at ?? "") || (a.available_at ?? "").localeCompare(b.available_at ?? "")).slice(0, 6);
+  return (
+    <div className="card" data-testid="unseen-card">
+      <h2>
+        Do <Term k="unseen_test">unseen tests</Term> agree?
+      </h2>
+      {all.loading && !all.data ? (
+        <Spinner />
+      ) : all.error ? (
+        <ErrorNote error={all.error} onRetry={all.reload} />
       ) : (
         <>
-          <p>
-            {dueToday === 0 ? "None today" : `${dueToday} today`}, {dueTotal} over the next {days} days.
+          <p className="answer">
+            {tests.length === 0
+              ? "No unseen test yet. One is set aside for each chapter you study, to be taken days later."
+              : mean === null
+                ? "None taken yet. Scores on questions you have never practised appear here."
+                : `On questions you have never practised you scored ${fmtPct(mean)} on average, over ${plural(taken.length, "test")}.`}
           </p>
-          <BarsChart
-            label={`Reviews falling due over the next ${days} days`}
-            bars={m.due_forecast.map((d, i) => ({ label: i === 0 ? "today" : String(new Date(`${d.date}T12:00:00`).getDate()), value: d.n_due, strong: i === 0 }))}
-          />
-        </>
-      )}
-
-      <MoreDetails label="The numbers, and how well these predictions hold up" testid="forget-details">
-        <div className="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Recall chance</th>
-                <th>Range</th>
-                <th className="num">Concepts</th>
-              </tr>
-            </thead>
-            <tbody>
-              {WEATHER.map((w) => (
-                <tr key={w}>
-                  <td>{RECALL_NAME[w]}</td>
-                  <td className="muted">{RECALL_RANGE[w]}</td>
-                  <td className="num">{n(w)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="muted small">
-          A concept falls due when its predicted recall reaches {fmtPct(m.target_retention)}. Today includes anything overdue.
-        </p>
-
-        <h3>How often you remembered</h3>
-        {m.retention_curve.length === 0 ? (
-          <p className="muted" data-testid="retention-empty">
-            No reviews yet. This fills in once concepts you have learned come back for their first reviews.
-          </p>
-        ) : (
-          <>
-            <p className="muted small">How often you answered a review correctly, by how long it had been since the last one, against the recall the memory model predicted beforehand.</p>
-            <RetentionChart points={m.retention_curve.map((b) => ({ label: binLabel(b), n: b.n, observed: b.recalled, lo: b.ci_low, hi: b.ci_high, predicted: b.predicted_recall }))} target={m.target_retention} />
-            <Legend
-              items={[
-                { kind: "dot", tone: "observed", text: "how often you remembered, with its 95% interval" },
-                { kind: "line", tone: "model", text: "what the model predicted" },
-                { kind: "dash", tone: "muted", text: "review threshold" },
-              ]}
-            />
+          {rows.length > 0 && (
             <div className="table-scroll">
-              <table>
+              <table className="unseen-table">
                 <thead>
                   <tr>
-                    <th>Since last review</th>
-                    <th className="num">Reviews</th>
-                    <th className="num">Remembered</th>
-                    <th className="num">95% interval</th>
-                    <th className="num">Predicted recall</th>
-                    <th className="num">Predicted success</th>
+                    <th>Test</th>
+                    <th>When</th>
+                    <th className="num">Score</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {m.retention_curve.map((b) => (
-                    <tr key={b.days_lo}>
-                      <td>{binLabel(b)}</td>
-                      <td className="num">{b.n}</td>
-                      <td className="num">{fmtPct(b.recalled)}</td>
-                      <td className="num">
-                        {fmtPct(b.ci_low)}–{fmtPct(b.ci_high)}
-                      </td>
-                      <td className="num">{fmtPct(b.predicted_recall)}</td>
-                      <td className="num">{fmtPct(b.predicted_success)}</td>
+                  {rows.map((t) => (
+                    <tr key={t.id}>
+                      <td>{t.label}</td>
+                      <td className="muted">{t.status === "taken" ? (t.taken_at ? fmtDay(t.taken_at.slice(0, 10), false) : "taken") : t.status === "available" ? "ready to take" : t.available_at ? `opens ${fmtDay(t.available_at.slice(0, 10), false)}` : "not open yet"}</td>
+                      <td className="num">{t.status === "taken" && t.score !== null ? <b>{fmtPct(t.score)}</b> : <span className="muted">–</span>}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <p className="muted small">Predicted success is the model's chance of a correct answer: recall, adjusted for slips, guesses and how well the concept was learned.</p>
-          </>
-        )}
+          )}
+          <div className="actions">
+            <Link className="btn" to="/tests">
+              All tests
+            </Link>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
 
-        <h3>Is the memory model right about you?</h3>
-        {cal.n === 0 ? (
-          <p className="muted">No marked reviews yet, so there is nothing to check the model against.</p>
-        ) : (
-          <>
-            <p className="muted small">Before each answer the model commits to a chance that you will get it right. Grouped by that chance: how often you did. Points on the diagonal mean it can be trusted.</p>
-            <div className="chart-pair">
+/** How far the recall chances above can be trusted: the model's predictions against what happened. */
+function ModelCard({ m }: { m: MemoryReport }) {
+  const cal = m.model_calibration;
+  return (
+    <div className="card" data-testid="model-card">
+      <h2>Can these predictions be trusted?</h2>
+      {m.retention_curve.length === 0 && cal.n === 0 ? (
+        <p className="muted" data-testid="retention-empty">
+          No reviews yet. Once concepts you have learned come back for review, this compares what the memory model predicted with what you actually remembered.
+        </p>
+      ) : (
+        <>
+          <p className="answer">
+            {cal.n === 0
+              ? "Too few marked reviews yet to check the memory model against."
+              : `Over ${plural(cal.n, "answer")} the memory model expected you to be right ${fmtPct(cal.mean_predicted)} of the time, and you were right ${fmtPct(cal.mean_observed)} of the time.`}
+          </p>
+          <div className="chart-pair chart-pair-even">
+            {m.retention_curve.length > 0 && (
               <div>
+                <h4>How often you remembered, by time since the last review</h4>
+                <RetentionChart points={m.retention_curve.map((b) => ({ label: binLabel(b), n: b.n, observed: b.recalled, lo: b.ci_low, hi: b.ci_high, predicted: b.predicted_recall }))} target={m.target_retention} />
+                <Legend
+                  items={[
+                    { kind: "dot", tone: "observed", text: "you remembered, with its 95% interval" },
+                    { kind: "line", tone: "model", text: "the model predicted" },
+                    { kind: "dash", tone: "muted", text: "review threshold" },
+                  ]}
+                />
+              </div>
+            )}
+            {cal.n > 0 && (
+              <div>
+                <h4>The model's chance against how often you were right</h4>
                 <CalibrationChart points={cal.bins.map((b) => ({ x: b.predicted, y: b.observed, lo: b.ci_low, hi: b.ci_high, n: b.n }))} xLabel="the model predicted" yLabel="you got right" tone="model" />
                 <Legend
                   items={[
-                    { kind: "dot", tone: "model", text: "a group of answers (larger = more of them), with its 95% interval" },
+                    { kind: "dot", tone: "model", text: "a group of answers (larger = more of them)" },
                     { kind: "dash", tone: "muted", text: "a perfect prediction" },
                   ]}
                 />
               </div>
-              <div className="measures">
-                <Measure label="Brier score" value={fmtNum(cal.brier, 3)}>
-                  The mean squared gap between the model's chance and what happened. 0 is perfect; always saying 50% scores 0.25.
-                </Measure>
-                <Measure label="Skill" value={cal.skill === null ? "–" : fmtPct(cal.skill)}>
-                  How much better that is than always predicting your overall success rate (which scores {fmtNum(cal.brier_baseline, 3)}). Above zero, the model knows something about which answers you will miss.
-                </Measure>
-                <Measure label="Log loss" value={fmtNum(cal.log_loss, 3)}>
-                  Like the Brier score, but it punishes confident wrong predictions harder. Lower is better.
-                </Measure>
-                <Measure label="Predicted against observed" value={`${fmtPct(cal.mean_predicted)} / ${fmtPct(cal.mean_observed)}`}>
-                  The model's average prediction beside your actual success rate over {plural(cal.n, "answer")}.
-                </Measure>
-              </div>
+            )}
+          </div>
+          {cal.n > 0 && (
+            <div className="measures measures-row">
+              <Measure label="Brier score" value={fmtNum(cal.brier, 3)}>
+                The mean squared gap between the model's chance and what happened. 0 is perfect; always saying 50% scores 0.25.
+              </Measure>
+              <Measure label="Skill" value={cal.skill === null ? "–" : fmtPct(cal.skill)}>
+                How much better that is than always predicting your overall success rate. Above zero, the model knows something about which answers you will miss.
+              </Measure>
             </div>
-          </>
-        )}
-      </MoreDetails>
+          )}
+        </>
+      )}
     </div>
   );
 }
@@ -395,8 +382,8 @@ function LevelsTable({ levels, stated }: { levels: CalibrationLevel[]; stated: r
   );
 }
 
-/** "Do I know what I know?": one sentence, the chart, the numbers folded. `more` links to the full tab. */
-function JudgementCard({ c, more }: { c: CalibrationLedger; more?: boolean }) {
+/** "Do I know what I know?": one sentence, the chart, the numbers beside it. */
+function JudgementCard({ c }: { c: CalibrationLedger }) {
   const stated = c.levels.map((l) => l.stated);
   const withData = c.levels.filter((l) => l.n > 0 && l.observed !== null);
   return (
@@ -412,32 +399,26 @@ function JudgementCard({ c, more }: { c: CalibrationLedger; more?: boolean }) {
           <p className="muted" data-testid="calib-bias">
             {biasWords(c.overconfidence)}
           </p>
-          <CalibrationChart points={withData.map((l) => ({ x: l.stated, y: l.observed as number, lo: l.ci_low ?? (l.observed as number), hi: l.ci_high ?? (l.observed as number), n: l.n }))} xLabel="how sure you said you were" yLabel="how often you were right" tone="learner" />
-          <Legend
-            items={[
-              { kind: "dot", tone: "learner", text: "one level of confidence (larger = more answers)" },
-              { kind: "dash", tone: "muted", text: "where it would sit if your confidence were exact" },
-            ]}
-          />
-          <MoreDetails label="The numbers">
-            <LevelsTable levels={c.levels} stated={stated} />
-            <div className="measures">
-              <Measure label="Brier score" value={fmtNum(c.brier, 3)}>
-                The mean squared gap between the chance your confidence stands for and what happened, over {plural(c.n, "answer")}. 0 is perfect; 0.25 is what a coin-flip forecast scores.
-              </Measure>
-              <Measure label="Over- or underconfidence" value={fmtPoints(c.overconfidence)}>
-                Stated chance minus how often you were right, averaged. Above zero is overconfident. Concepts where this runs high come back for review sooner.
-              </Measure>
+          <div className="chart-pair">
+            <div>
+              <CalibrationChart points={withData.map((l) => ({ x: l.stated, y: l.observed as number, lo: l.ci_low ?? (l.observed as number), hi: l.ci_high ?? (l.observed as number), n: l.n }))} xLabel="how sure you said you were" yLabel="how often you were right" tone="learner" />
+              <Legend
+                items={[
+                  { kind: "dot", tone: "learner", text: "one level of confidence (larger = more answers)" },
+                  { kind: "dash", tone: "muted", text: "where it would sit if your confidence were exact" },
+                ]}
+              />
             </div>
-          </MoreDetails>
+            <div>
+              <LevelsTable levels={c.levels} stated={stated} />
+              <div className="measures">
+                <Measure label="Over- or underconfidence" value={fmtPoints(c.overconfidence)}>
+                  Stated chance minus how often you were right, averaged over {plural(c.n, "answer")}. Above zero is overconfident. Concepts where this runs high come back for review sooner.
+                </Measure>
+              </div>
+            </div>
+          </div>
         </>
-      )}
-      {more && (
-        <div className="actions">
-          <Link className="btn btn-small" to="?tab=calibration" replace>
-            More on self-judgement
-          </Link>
-        </div>
       )}
     </div>
   );
@@ -463,10 +444,10 @@ function GradingCard() {
   if (!g) return null; // still loading, or a server without the record: nothing to show
   const none = g.n_graded === 0 && g.n_self_graded === 0;
   return (
-    <div className="card card-flat">
-      <MoreDetails label="How far to trust the marking of written answers (all books)" testid="grading-card">
+    <div className="card" data-testid="grading-card">
+        <h2>Can the marking of written answers be trusted?</h2>
         <p className="muted small">
-          Written answers are marked by a model, and you can take a <Term k="second_look" /> at any mark. This is the record of those checks: if you often disagree, or by a lot, treat its scores with more caution.
+          Written answers are marked by a model, and you can take a <Term k="second_look" /> at any mark. This is the record of those checks, over all books: if you often disagree, or by a lot, treat its scores with more caution.
         </p>
         {none ? (
           <p className="muted" data-testid="grading-empty">
@@ -488,7 +469,6 @@ function GradingCard() {
             </Measure>
           </div>
         )}
-      </MoreDetails>
     </div>
   );
 }
@@ -525,42 +505,16 @@ function CalibrationView({ c }: { c: CalibrationLedger }) {
                 { kind: "dot", tone: "observed", text: "your score" },
               ]}
             />
-            <MoreDetails label="The numbers">
-              {c.forecast_mae !== null && <p className="muted small">A typical forecast is off by {Math.round(c.forecast_mae * 100)} points.</p>}
-              <div className="table-scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Session</th>
-                      <th className="num">Forecast</th>
-                      <th className="num">Score</th>
-                      <th className="num">Marked</th>
-                      <th className="num">Gap</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {c.forecasts.map((f) => (
-                      <tr key={f.daily_session_id}>
-                        <td>{fmtDay(f.day)}</td>
-                        <td className="num">{fmtPct(f.forecast)}</td>
-                        <td className="num">{fmtPct(f.actual)}</td>
-                        <td className="num">{f.n_graded}</td>
-                        <td className="num">{fmtPoints(f.forecast - f.actual)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </MoreDetails>
+            {c.forecast_mae !== null && <p className="muted small">A typical forecast is off by {Math.round(c.forecast_mae * 100)} points.</p>}
           </>
         )}
       </div>
 
       {(trend.length > 0 || c.by_topic.length > 0) && (
-        <div className="card card-flat">
-          <MoreDetails label="Week by week, and by chapter" testid="calibration-more">
+        <div className="card" data-testid="calibration-more">
             {trend.length > 0 && (
               <>
+                <h2>Week by week</h2>
                 <div className="chart-pair chart-pair-even">
                   <div>
                     <h4>Over- or underconfidence</h4>
@@ -573,33 +527,11 @@ function CalibrationView({ c }: { c: CalibrationLedger }) {
                     <p className="muted small">Lower is better.</p>
                   </div>
                 </div>
-                <div className="table-scroll">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Week</th>
-                        <th className="num">Answers</th>
-                        <th className="num">Brier</th>
-                        <th className="num">Overconfidence</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {trend.map((t) => (
-                        <tr key={t.week}>
-                          <td>{t.week}</td>
-                          <td className="num">{t.n}</td>
-                          <td className="num">{fmtNum(t.brier, 3)}</td>
-                          <td className="num">{fmtPoints(t.overconfidence)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
               </>
             )}
             {c.by_topic.length > 0 && (
               <>
-                <h3>By chapter</h3>
+                <h2>By chapter</h2>
                 <p className="muted small">Most overconfident first.</p>
                 <div className="table-scroll">
                   <table>
@@ -632,12 +564,11 @@ function CalibrationView({ c }: { c: CalibrationLedger }) {
                 </div>
               </>
             )}
-          </MoreDetails>
         </div>
       )}
 
-      <div className="card card-flat">
-        <MoreDetails label="Guesses before a concept is taught (counted separately)" testid="predictions-card">
+      <div className="card" data-testid="predictions-card">
+          <h2>Guesses before a concept is taught</h2>
           <p className="muted small">
             Before a new concept is explained you <Term k="predict">predict first</Term>. Those guesses are meant to be missed: each question is built so that the intuitive answer is wrong. They are not part of the numbers above.
           </p>
@@ -651,7 +582,6 @@ function CalibrationView({ c }: { c: CalibrationLedger }) {
               <LevelsTable levels={c.predictions.levels} stated={stated} />
             </>
           )}
-        </MoreDetails>
       </div>
     </div>
   );
@@ -824,7 +754,7 @@ function AbView({ r }: { r: AbReport }) {
             {trialWords(r.difference.sealed)}
           </p>
         )}
-        <MoreDetails label="The numbers" testid="ab-details">
+        <div data-testid="ab-details">
           <div className="arms">
             <ArmCard name="Spot the mistake" what="Find and argue down the errors in another student's solution." arm={a} tone="a" />
             <ArmCard name="Explain it yourself" what="Explain in your own words why the tempting answer is wrong." arm={b} tone="b" />
@@ -856,7 +786,7 @@ function AbView({ r }: { r: AbReport }) {
           <div className="note" data-testid="ab-note">
             <span>{r.note}</span>
           </div>
-        </MoreDetails>
+        </div>
       </div>
     </div>
   );

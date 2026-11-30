@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api, BuildStatus, ChapterSummary, Job, JobStatus } from "../api";
+import { api, BuildStatus, ChapterSummary, Job } from "../api";
 import { errText, fmtDate, fmtUntil, fmtUsd, plural } from "../lib/format";
 import { useNow } from "../lib/hooks";
 import { Badge, Meter } from "./controls";
@@ -7,15 +7,6 @@ import { MoreDetails } from "./help";
 import "../styles/library.css";
 
 export const isActive = (j: Job) => j.status === "queued" || j.status === "running" || j.status === "paused";
-
-const TONE: Record<JobStatus, "neutral" | "ok" | "warn" | "bad" | "info"> = {
-  queued: "neutral",
-  running: "info",
-  paused: "warn",
-  done: "ok",
-  error: "bad",
-  cancelled: "neutral",
-};
 
 const KIND_LABEL: Record<Job["kind"], string> = {
   chapter: "Preparing a chapter",
@@ -108,7 +99,7 @@ export function JobCard({ job, bookTitle, chapters, onChanged }: { job: Job; boo
       setBusy(false);
     }
   };
-  const { stage, done, total, detail } = job.progress;
+  const { done, total } = job.progress;
   const named = (chapters ?? []).filter((c) => job.chapter_ids.includes(c.id));
   const until = fmtUntil(job.resume_at, now);
   const sentence =
@@ -163,20 +154,17 @@ export function JobCard({ job, bookTitle, chapters, onChanged }: { job: Job; boo
         </div>
       )}
       {error && <div className="field-error">{error}</div>}
-      <MoreDetails label="Details">
-        <div className="job-meta">
-          <Badge tone={TONE[job.status]}>{job.status}</Badge>
-          <span>
-            {stage}
-            {total > 0 ? ` · ${done}/${total}` : ""}
-          </span>
-          {detail && <span>{detail}</span>}
-          <span>{fmtUsd(job.cost_usd)} list-price model usage</span>
-          <span>updated {fmtDate(job.updated_at)}</span>
-        </div>
-        {job.error && <div className="field-error">{job.error}</div>}
-        {job.log_tail.length > 0 && <pre className="job-log">{job.log_tail.join("\n")}</pre>}
-      </MoreDetails>
+      {job.error && <div className="field-error">{job.error}</div>}
+      <div className="job-meta">
+        <span>updated {fmtDate(job.updated_at)}</span>
+        <span>{fmtUsd(job.cost_usd)} list-price model usage</span>
+      </div>
+      {/* Up to 30 raw log lines: long, and only for working out what went wrong, so folded. */}
+      {job.log_tail.length > 0 && (
+        <MoreDetails label="Log">
+          <pre className="job-log">{job.log_tail.join("\n")}</pre>
+        </MoreDetails>
+      )}
     </div>
   );
 }

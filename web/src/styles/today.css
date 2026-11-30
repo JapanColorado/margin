@@ -165,52 +165,94 @@
   background: var(--ok);
 }
 
-/* also today: the routine extras, one row each */
+/* also today: the routine extras, three tiles in a row */
 .also {
-  margin-bottom: 28px;
+  margin-bottom: 16px;
 }
-.also-title {
-  font-size: 0.78rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--muted);
-  margin: 0 0 8px;
+.today-rule {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 20px 0;
 }
 .also-list {
   list-style: none;
   margin: 0;
   padding: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  overflow: hidden;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
 }
 .also-list li {
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: 4px;
-  padding-right: 12px;
-}
-.also-list li + li {
-  border-top: 1px solid var(--border);
 }
 .also-list .entry {
   flex: 1;
   min-width: 0;
+  gap: 2px;
+  padding: 14px 16px;
   border: 0;
-  border-radius: 0;
-  background: none;
-  min-height: 56px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  min-height: 84px;
 }
 .also-list .entry:hover {
-  background: var(--surface-2);
+  background: color-mix(in srgb, var(--surface) 90%, var(--text));
+}
+.also-list .entry-title {
+  align-items: baseline;
+  min-height: 1.75rem;
+  padding-right: 22px;
+  font-weight: 700;
+}
+.also-list .entry-count {
+  padding: 0;
+  background: none;
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 1.65rem;
+  font-weight: 800;
+  line-height: 1;
+}
+/* a tile that does something rather than going somewhere is a button, looking the same */
+.also-list button.entry {
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.also-list button.entry:disabled {
+  cursor: default;
+}
+.also-list button.entry:disabled:hover {
+  background: var(--surface);
+}
+.also-list .hint {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  margin: 0;
+}
+
+/* the plan beside the week's reviews */
+.today-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+.today-pair > .card {
+  margin: 0;
+}
+@media (max-width: 640px) {
+  .also-list,
+  .today-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* below the fold: one line and an action each */
 .today-more {
-  border-top: 1px solid var(--border);
-  padding-top: 20px;
+  scroll-margin-top: 70px;
 }
 .today-line-head {
   display: flex;

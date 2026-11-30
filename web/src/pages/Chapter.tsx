@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, ChapterDetail, SealedTestSummary } from "../api";
 import { Badge, ErrorNote, Spinner } from "../components/controls";
 import { CapstoneCard } from "../components/Capstone";
-import { Hint, MoreDetails, ScreenIntro, Term } from "../components/help";
+import { Hint, ScreenIntro, Term } from "../components/help";
 import { errText, fmtDate, fmtDuration, fmtPct, fmtUntil, plural } from "../lib/format";
 import { useAsync, useInterval, useNow } from "../lib/hooks";
 import "../styles/library.css";
@@ -107,14 +107,14 @@ export function ChapterPage() {
                   {c.stage0.status === "error" ? "Try again" : "Prepare this chapter"}
                 </button>
               </div>
-              <MoreDetails label="Experiment options" testid="experiment-options">
-                <p className="muted small">
+              <div className="block" data-testid="experiment-options">
+                <p className="muted small" style={{ marginTop: 0 }}>
                   For the <Term k="experiment" />, you can study this chapter from the book alone instead. Crucible then prepares only its unseen tests, and you time your own reading.
                 </p>
                 <button className="btn" disabled={busy} onClick={() => run(() => api.build(c.book_id, { kind: "chapter", chapter_ids: [c.id], baseline: true }))}>
                   Prepare as textbook only
                 </button>
-              </MoreDetails>
+              </div>
             </>
           )}
         </div>
@@ -150,6 +150,7 @@ export function ChapterPage() {
                   </div>
                   <div className="concept-side">
                     {k.studied_at ? <Badge tone="ok">studied</Badge> : k.ready ? <Badge tone="info">ready</Badge> : <Badge>not prepared</Badge>}
+                    {k.study_seconds > 0 && <span title="Time spent studying it">{fmtDuration(k.study_seconds)}</span>}
                     {k.ready && (
                       <Link className="small" to={`/chapters/${c.id}/study?node=${k.node_id}`}>
                         {k.studied_at ? "Study again" : "Study this"}
@@ -173,11 +174,11 @@ export function ChapterPage() {
 
 type Run = (fn: () => Promise<unknown>) => Promise<void>;
 
-/** Pages, counts and time spent: not needed to decide what to do next. */
+/** Pages, counts and time spent, under the concepts (each concept's own time is in its row). */
 function ChapterNumbers({ chapter: c }: { chapter: ChapterDetail }) {
-  const timed = c.concepts.filter((k) => k.study_seconds > 0);
   return (
-    <MoreDetails label="Chapter details" testid="chapter-numbers">
+    <div className="block" data-testid="chapter-numbers">
+      <div className="block-label">About this chapter</div>
       <dl className="kv">
         <dt>Pages</dt>
         <dd>
@@ -217,17 +218,7 @@ function ChapterNumbers({ chapter: c }: { chapter: ChapterDetail }) {
           </>
         )}
       </dl>
-      {timed.length > 0 && (
-        <ul className="chapter-times" aria-label="Time per concept">
-          {timed.map((k) => (
-            <li key={k.node_id}>
-              <span>{k.name}</span>
-              <span>{fmtDuration(k.study_seconds)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </MoreDetails>
+    </div>
   );
 }
 
@@ -278,7 +269,8 @@ function BaselinePanel({ chapter: c, busy, run }: { chapter: ChapterDetail; busy
               </button>
             ))}
         </div>
-        <MoreDetails label="Chapter details">
+        <div className="block">
+          <div className="block-label">About this chapter</div>
           <dl className="kv">
             <dt>Pages</dt>
             <dd>
@@ -287,7 +279,7 @@ function BaselinePanel({ chapter: c, busy, run }: { chapter: ChapterDetail; busy
             <dt>Unseen-test questions</dt>
             <dd>{c.stage0.n_items}</dd>
           </dl>
-        </MoreDetails>
+        </div>
       </div>
       <CompletePanel chapter={c} busy={busy} run={run} />
     </>

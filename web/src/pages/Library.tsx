@@ -35,13 +35,9 @@ export function LibraryPage() {
     jobs.reload();
   };
   const empty = !!books.data && books.data.length === 0;
-  // An empty library shows the shelf first. It stays there after a starter is imported from it,
-  // so the card can say how the import went.
-  const [wasEmpty, setWasEmpty] = useState(false);
-  useEffect(() => {
-    if (empty) setWasEmpty(true);
-  }, [empty]);
-  const prominent = empty || (wasEmpty && imported.length > 0);
+  // The starter textbooks open from a button beside the file button. In an empty library that
+  // button is the main one.
+  const [choosing, setChoosing] = useState(false);
   // With books in the library, the shelf lists what is not in it yet (and any whose PDF is missing).
   const shelf = (starters.data ?? []).filter((s) => s.book_id === null || s.file_missing || imported.includes(s.slug));
   const notYet = shelf.filter((s) => s.book_id === null).length;
@@ -74,15 +70,29 @@ export function LibraryPage() {
         <p>Each book shows its next step. After a daily session, Crucible also writes material for the next few concepts by itself, within a daily budget.</p>
       </ScreenIntro>
 
-      {prominent && (
-        <section className="section starter-section" aria-labelledby="starters-head">
-          <h2 id="starters-head">Start with a starter textbook</h2>
-          <p className="muted">Free textbooks that come with their concept map and checked questions, so you can begin straight away. Or add a textbook of your own below.</p>
-          {starters.loading && !starters.data ? <Spinner /> : starters.error ? <ErrorNote error={starters.error} onRetry={starters.reload} /> : <StarterShelf starters={starters.data ?? []} {...shelfProps} />}
-        </section>
+      <BookUpload
+        onUploaded={refresh}
+        primary={!empty}
+        hint={shelf.length > 0 ? "Drop a PDF or EPUB here; it stays on this machine. Or pick a free starter textbook, which comes with its concept map and checked questions." : undefined}
+        extra={
+          shelf.length > 0 ? (
+            <button className={empty ? "btn btn-primary" : "btn"} onClick={() => setChoosing(true)} data-testid="choose-starter">
+              Choose starter
+            </button>
+          ) : undefined
+        }
+      />
+      {choosing && (
+        <Modal title="Starter textbooks" onClose={() => setChoosing(false)} wide>
+          <div data-testid="starter-more">
+            <p className="muted small" style={{ marginTop: 0 }}>
+              Free textbooks that come with their concept map and checked questions, so they can be studied straight away.
+              {notYet > 0 ? ` ${notYet} not in your library yet.` : ""}
+            </p>
+            {starters.error ? <ErrorNote error={starters.error} onRetry={starters.reload} /> : <StarterShelf starters={shelf} {...shelfProps} />}
+          </div>
+        </Modal>
       )}
-
-      <BookUpload onUploaded={refresh} primary={!prominent} title={prominent ? "Or add a textbook of your own" : undefined} />
 
       {(loose.length > 0 || recentFailed.length > 0) && (
         <section className="section" style={{ marginTop: 20 }}>
@@ -107,16 +117,6 @@ export function LibraryPage() {
           books.data?.map((b) => <BookCard key={b.id} book={b} jobs={jobs.data ?? []} onChanged={refresh} />)
         )}
       </section>
-
-      {!prominent && books.data && shelf.length > 0 && (
-        <details className="card more-card starter-more" data-testid="starter-more">
-          <summary>
-            Starter textbooks{notYet > 0 && <span className="muted"> · {notYet} not in your library yet</span>}
-          </summary>
-          <p className="muted small">Free textbooks that come with their concept map and checked questions, so they can be studied straight away.</p>
-          <StarterShelf starters={shelf} {...shelfProps} />
-        </details>
-      )}
     </>
   );
 }
@@ -190,12 +190,12 @@ function BookCard({ book, jobs, onChanged }: { book: Book; jobs: Job[]; onChange
   };
 
   // The list is the book's chapters. Covers, contents pages and indexes are never listed;
-  // appendices and other unnumbered sections wait behind "Show all".
+  // appendices and other unnumbered sections are shown on request.
   const sections = book.chapters.filter((c) => !c.matter || c.stage0.status !== "none");
   const numbered = sections.filter((c) => c.number !== null);
   const main = numbered.length > 0 ? numbered : sections;
-  const many = main.length > 12 || sections.length > main.length;
-  const chapters = !many || showAll ? sections : main.slice(0, 12);
+  const extras = sections.length - main.length;
+  const chapters = showAll ? sections : main;
   const bank = book.diagnostic_bank;
   const mine = jobs.filter((j) => j.book_id === book.id);
   const active = mine.filter(isActive);
@@ -244,45 +244,43 @@ function BookCard({ book, jobs, onChanged }: { book: Book; jobs: Job[]; onChange
             : "Not mapped yet: Crucible has to read it and map its concepts first.";
 
   const costly = "It uses model time and runs in the background, so you can leave it running.";
-  const nextStep = (
-    <div className="book-next" data-testid="book-next" data-next={next.kind}>
-      {next.kind === "job" ? null : next.kind === "map" ? (
-        <>
-          <button className="btn btn-primary" disabled={busy} onClick={() => build({ kind: "graph" })}>
-            {book.graph.status === "error" ? "Try mapping again" : "Map its concepts"}
-          </button>
-          <p className="muted small">Crucible reads the whole book and maps its concepts and how they build on each other. {costly}</p>
-        </>
+  const nextButton =
+    next.kind === "job" ? null : next.kind === "map" ? (
+      <button className="btn btn-primary" disabled={busy} onClick={() => build({ kind: "graph" })}>
+        {book.graph.status === "error" ? "Try mapping again" : "Map its concepts"}
+      </button>
+    ) : next.kind === "prepare" ? (
+      <button className="btn btn-primary" disabled={busy} onClick={() => build({ kind: "chapter", chapter_ids: [next.chapter.id] })}>
+        {next.chapter.stage0.status === "error" ? `Prepare ${chapterLabel(next.chapter)} again` : `Prepare ${chapterLabel(next.chapter)}`}
+      </button>
+    ) : next.kind === "quiz" ? (
+      <>
+        <Link className="btn btn-primary" to={`/books/${book.id}/diagnostic`}>
+          Take the placement quiz
+        </Link>
+        <Link className="btn" to={`/books/${book.id}/today`}>
+          Skip and start studying
+        </Link>
+      </>
+    ) : (
+      <Link className="btn btn-primary" to={`/books/${book.id}/today`}>
+        Study today
+      </Link>
+    );
+  const nextNote = (
+    <div className="book-next-note" data-testid="book-next-note">
+      {next.kind === "map" ? (
+        <p className="muted small">Next: Crucible reads the whole book and maps its concepts and how they build on each other. {costly}</p>
       ) : next.kind === "prepare" ? (
-        <>
-          <button className="btn btn-primary" disabled={busy} onClick={() => build({ kind: "chapter", chapter_ids: [next.chapter.id] })}>
-            {next.chapter.stage0.status === "error" ? `Prepare ${chapterLabel(next.chapter)} again` : `Prepare ${chapterLabel(next.chapter)}`}
-          </button>
-          <p className="muted small">Writes and checks the questions for {chapterName(next.chapter)}, with its placement questions. {costly}</p>
-        </>
+        <p className="muted small">
+          Next: preparing {chapterName(next.chapter)} writes and checks its questions, with its placement questions. {costly}
+        </p>
       ) : next.kind === "quiz" ? (
-        <>
-          <div className="row">
-            <Link className="btn btn-primary" to={`/books/${book.id}/diagnostic`}>
-              Take the placement quiz
-            </Link>
-            <Link className="btn" to={`/books/${book.id}/today`}>
-              Skip and start studying
-            </Link>
-          </div>
-          <p className="muted small">
-            Optional: a short quiz on what you already know in the {ready.length === 1 ? "chapter" : "chapters"} ready so far, so you are not taught it again. It uses no model
-            time. <Term k="placement">What is it?</Term>
-          </p>
-        </>
-      ) : (
-        <>
-          <Link className="btn btn-primary" to={`/books/${book.id}/today`}>
-            Study today
-          </Link>
-          <p className="muted small">Opens today’s session: new concepts and reviews, in the time you set.</p>
-        </>
-      )}
+        <p className="muted small">
+          Next, and optional: a short quiz on what you already know in the {ready.length === 1 ? "chapter" : "chapters"} ready so far, so you are not taught it again. It uses no model time.{" "}
+          <Term k="placement">What is it?</Term>
+        </p>
+      ) : null}
       {active.map((j) => (
         <JobCard key={j.id} job={j} chapters={book.chapters} onChanged={onChanged} />
       ))}
@@ -306,20 +304,23 @@ function BookCard({ book, jobs, onChanged }: { book: Book; jobs: Job[]; onChange
             {status}
           </p>
         </div>
-        <div className="book-actions">
-          {book.graph.n_nodes > 0 && (
-            <Link className="btn btn-small" to={`/books/${book.id}/graph`}>
-              Map
+        <div className="book-actions book-next" data-testid="book-next" data-next={next.kind}>
+          <div className="book-links">
+            {book.graph.n_nodes > 0 && (
+              <Link className="btn btn-small" to={`/books/${book.id}/graph`}>
+                Map
+              </Link>
+            )}
+            <Link className="btn btn-small" to={`/books/${book.id}/progress`}>
+              Progress
             </Link>
-          )}
-          <Link className="btn btn-small" to={`/books/${book.id}/progress`}>
-            Progress
-          </Link>
+          </div>
+          {nextButton}
         </div>
       </div>
 
       <Trail steps={steps} />
-      {nextStep}
+      {nextNote}
 
       {topups.map((c) => (
         <p className="book-suggest" data-testid="placement-topup" key={c.id}>
@@ -345,16 +346,13 @@ function BookCard({ book, jobs, onChanged }: { book: Book; jobs: Job[]; onChange
           </tbody>
         </table>
       </div>
-      {many && (
-        <button className="btn btn-ghost btn-small" style={{ marginTop: 8 }} onClick={() => setShowAll((s) => !s)}>
-          {showAll ? "Show fewer" : main.length > 12 ? `Show all ${main.length} chapters${sections.length > main.length ? " and the appendices" : ""}` : "Show appendices and other sections"}
+      {extras > 0 && (
+        <button className="btn btn-ghost btn-small" style={{ marginTop: 8 }} onClick={() => setShowAll((x) => !x)} data-testid="show-appendices">
+          {showAll ? "Hide the appendices" : `Show the ${extras === 1 ? "appendix" : `${extras} appendices and other sections`}`}
         </button>
       )}
 
       <div className="book-folds">
-        <MoreDetails label="Chapter details" testid="chapter-details">
-          <ChapterDetails chapters={chapters} busy={busy} onBaseline={(id) => build({ kind: "chapter", chapter_ids: [id], baseline: true })} />
-        </MoreDetails>
         <MoreDetails label="Manage this book" testid="manage-book">
           <div className="book-manage">
             <div className="muted small">
@@ -421,6 +419,10 @@ function BookCard({ book, jobs, onChanged }: { book: Book; jobs: Job[]; onChange
                 and runs in the background.
               </p>
             )}
+            <div data-testid="chapter-details">
+              <div className="stat-label">Chapter by chapter</div>
+              <ChapterDetails chapters={chapters} busy={busy} onBaseline={(id) => build({ kind: "chapter", chapter_ids: [id], baseline: true })} />
+            </div>
             <div>
               <button className="btn btn-ghost btn-small btn-danger" onClick={() => setConfirmDelete(true)}>
                 Delete this book

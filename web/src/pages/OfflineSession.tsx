@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { setApiOverride } from "../api";
 import { ErrorNote, Spinner, Stat } from "../components/controls";
-import { MoreDetails, Term } from "../components/help";
+import { Term } from "../components/help";
 import { errText, fmtPct, plural } from "../lib/format";
 import { OfflineMode } from "../lib/mode";
 import { forgetSettings } from "../lib/settings";
@@ -111,12 +111,10 @@ function OfflineSummary({ state }: { state: OfflineSessionState }) {
         <Stat label={concepts === 1 ? "new concept" : "new concepts"} value={concepts} />
         <Stat label="written answers" value={free.length} />
       </div>
-      <p className="muted small">When the server can be reached again, the Today page offers to sync this session. Written answers are marked then.</p>
-      <MoreDetails label="What is stored">
-        <p className="muted small" style={{ margin: 0 }}>
-          {plural(state.events.length, "step")} logged on this device, each with its time. A sync replays them on the server with their original times.
-        </p>
-      </MoreDetails>
+      <p className="muted small">
+        When the server can be reached again, the Today page offers to sync this session: its {plural(state.events.length, "step")} are replayed on the server with their original times, and
+        written answers are marked then.
+      </p>
       <div className="actions">
         <Link className="btn btn-primary btn-large" to={`/books/${state.book_id}/today`}>
           Back to Today

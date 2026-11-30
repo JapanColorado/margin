@@ -371,10 +371,10 @@ function CloseBlock({ session, unfinished, readSeconds, onBack, onEnded }: { ses
             </p>
             <PercentInput value={tomorrow} onChange={setTomorrow} label="Forecast of tomorrow's recall" disabled={busy} />
           </div>
-          <details className="block">
-            <summary>Add a note about this session</summary>
+          <div className="block">
+            <div className="block-label">A note about this session (optional)</div>
             <textarea className="input" rows={2} value={note} onChange={(e) => setNote(e.target.value)} aria-label="Note about this session" />
-          </details>
+          </div>
         </>
       )}
       {error && <div className="field-error">{error}</div>}

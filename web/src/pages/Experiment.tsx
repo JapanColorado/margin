@@ -3,7 +3,7 @@
 import { Link } from "react-router-dom";
 import { api, ExperimentUnit } from "../api";
 import { Badge, ErrorNote, Spinner, Stat } from "../components/controls";
-import { Hint, MoreDetails, ScreenIntro, Term } from "../components/help";
+import { Hint, ScreenIntro, Term } from "../components/help";
 import { fmtDuration, fmtNum, fmtPct } from "../lib/format";
 import { useAsync } from "../lib/hooks";
 import "../styles/experiment.css";
@@ -68,6 +68,8 @@ export function ExperimentPage() {
             </>
           }
         />
+        <Stat label="with Crucible: score per study hour" value={fmtNum(summary.crucible_efficiency, 3)} />
+        <Stat label="textbook only: score per study hour" value={fmtNum(summary.baseline_efficiency, 3)} />
       </div>
       {summary.note && (
         <div className="note">
@@ -91,8 +93,11 @@ export function ExperimentPage() {
                     <Hint k="arm" />
                   </th>
                   <th className="num">Study time</th>
+                  <th className="num">Concepts</th>
+                  <th className="num">Min / concept</th>
                   <th>Unseen tests</th>
                   <th className="num">Score / hour</th>
+                  <th className="num">Want to return</th>
                 </tr>
               </thead>
               <tbody>
@@ -108,6 +113,12 @@ export function ExperimentPage() {
                     <td className="num" data-label="Study time">
                       {u.study_seconds > 0 ? fmtDuration(u.study_seconds) : "–"}
                     </td>
+                    <td className="num" data-label="Concepts">
+                      {u.n_concepts || "–"}
+                    </td>
+                    <td className="num" data-label="Minutes per concept">
+                      {fmtNum(u.minutes_per_concept, 3)}
+                    </td>
                     <td data-label="Unseen tests">
                       {u.tests.length === 0 ? (
                         <span className="muted">–</span>
@@ -122,50 +133,19 @@ export function ExperimentPage() {
                     <td className="num" data-label="Score per hour">
                       {fmtNum(u.efficiency, 3)}
                     </td>
+                    <td className="num" data-label="Want to return">
+                      {u.want_to_return_avg === null ? "–" : `${fmtNum(u.want_to_return_avg, 2)} / 5`}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
 
-          <MoreDetails label="The numbers" testid="pilot-numbers">
-            <div className="stats">
-              <Stat label="with Crucible: score per study hour" value={fmtNum(summary.crucible_efficiency, 3)} />
-              <Stat label="textbook only: score per study hour" value={fmtNum(summary.baseline_efficiency, 3)} />
-            </div>
-            <div className="table-scroll">
-              <table className="stack">
-                <thead>
-                  <tr>
-                    <th>Chapter</th>
-                    <th className="num">Concepts</th>
-                    <th className="num">Min / concept</th>
-                    <th className="num">Want to return</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sorted.map((u) => (
-                    <tr key={u.chapter_id}>
-                      <td className="stack-head">{u.title}</td>
-                      <td className="num" data-label="Concepts">
-                        {u.n_concepts || "–"}
-                      </td>
-                      <td className="num" data-label="Minutes per concept">
-                        {fmtNum(u.minutes_per_concept, 3)}
-                      </td>
-                      <td className="num" data-label="Want to return">
-                        {u.want_to_return_avg === null ? "–" : `${fmtNum(u.want_to_return_avg, 2)} / 5`}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="muted small">
-              Score per hour = latest unseen-test score (0 to 1) ÷ hours of study. Study time for chapters studied with Crucible is active session time; for textbook-only chapters it is the timer you ran. Want to return is the average of your answers
-              to “How much do you want to come back tomorrow?” at the end of a session, from 1 to 5.
-            </p>
-          </MoreDetails>
+          <p className="muted small" data-testid="pilot-numbers">
+            Score per hour = latest unseen-test score (0 to 1) ÷ hours of study. Study time for chapters studied with Crucible is active session time; for textbook-only chapters it is the timer you ran. Want to return is the average of your answers to
+            “How much do you want to come back tomorrow?” at the end of a session, from 1 to 5.
+          </p>
         </div>
       )}
     </>

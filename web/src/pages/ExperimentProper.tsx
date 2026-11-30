@@ -531,12 +531,10 @@ function Registered({ exp, jobIds, onReload }: { exp: Experiment; jobIds: number
           );
         })}
       </div>
-      <p className="muted small">Above 1× favours Crucible. The +{exp.primary_delay}-day figure is the one the decision rule reads.</p>
-      <MoreDetails label="How the speed-up is worked out">
-        <p className="muted small" style={{ margin: 0 }}>
-          Speed-up = unseen-test score per study hour with Crucible, divided by the same for the textbook-only chapter of the pair. Pairs are combined by their geometric mean; the 95% interval comes from resampling the pairs (a bootstrap).
-        </p>
-      </MoreDetails>
+      <p className="muted small">
+        Above 1× favours Crucible. The +{exp.primary_delay}-day figure is the one the decision rule reads. Speed-up = unseen-test score per study hour with Crucible, divided by the same for the textbook-only chapter of the pair. Pairs are combined by their
+        geometric mean; the 95% interval comes from resampling the pairs (a bootstrap).
+      </p>
 
       <h2 className="section-title">Chapters, by pair</h2>
       {byPair.map((p) => {
@@ -581,28 +579,25 @@ function Registered({ exp, jobIds, onReload }: { exp: Experiment; jobIds: number
 
       <div className="card card-flat" data-testid="prereg-frozen">
         <h3>The pre-registration, as frozen</h3>
-        <dl className="kv kv-stack frozen-facts">
+        <dl className="kv kv-stack frozen-facts" data-testid="prereg-proof">
           <dt>Frozen</dt>
           <dd>{fmtDate(exp.registered_at)}</dd>
+          <dt>
+            SHA-256 of the text
+            <Hint text="A fingerprint of the text. Changing a single character changes it completely, so it shows the text was not edited after registration." />
+          </dt>
+          <dd className="mono hash">{exp.prereg_sha ?? "–"}</dd>
+          <dt>
+            Seed of the assignment
+            <Hint text="The number the random assignment was drawn from. With it, anyone can redo the draw and get the same chapters for each arm." />
+          </dt>
+          <dd className="mono">{exp.seed ?? "–"}</dd>
         </dl>
+        {/* The full frozen document is long and read rarely, so it stays folded. */}
         <MoreDetails label="Read the text" testid="prereg-text">
           <div className="prereg-view">
             <Markdown>{exp.prereg_md}</Markdown>
           </div>
-        </MoreDetails>
-        <MoreDetails label="Hash and seed" testid="prereg-proof">
-          <dl className="kv kv-stack frozen-facts">
-            <dt>
-              SHA-256 of the text
-              <Hint text="A fingerprint of the text. Changing a single character changes it completely, so it shows the text was not edited after registration." />
-            </dt>
-            <dd className="mono hash">{exp.prereg_sha ?? "–"}</dd>
-            <dt>
-              Seed of the assignment
-              <Hint text="The number the random assignment was drawn from. With it, anyone can redo the draw and get the same chapters for each arm." />
-            </dt>
-            <dd className="mono">{exp.seed ?? "–"}</dd>
-          </dl>
         </MoreDetails>
       </div>
     </div>

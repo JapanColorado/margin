@@ -107,11 +107,6 @@
 .help-pop-title::first-letter {
   text-transform: uppercase;
 }
-.help-pop-more {
-  margin-top: 6px;
-  font-size: 0.8rem;
-}
-
 /* ---------- first visit to a screen ---------- */
 
 .intro {

@@ -43,15 +43,15 @@ bundled, so the UI works offline.
 
 | Route | Screen |
 |---|---|
-| `/` | Library: upload; the chapter list leaves out covers, contents and indexes, and keeps appendices behind "Show all"; each book card has a progress trail (added, mapped, first chapter ready, placement quiz (optional), studying), exactly one primary next step (Map its concepts, Prepare chapter N, Take the placement quiz with Skip, or Study today; a running build's job card takes its place until a chapter is ready), top-up offers for chapters prepared after the quiz, the chapter table, links to the map and Progress, and Manage this book (map again, placement questions for the rest, retake, delete). Starter textbooks: first when the library is empty, otherwise a folded section under the books listing those not imported yet. A first visit is sent to `/welcome` (see below) |
+| `/` | Library: upload; the chapter list leaves out covers, contents and indexes, and shows appendices on request; each book card has a progress trail (added, mapped, first chapter ready, placement quiz (optional), studying), exactly one primary next step, a button under the Map and Progress links (Map its concepts, Prepare chapter N, Take the placement quiz with Skip, or Study today; a running build's job card takes its place until a chapter is ready), top-up offers for chapters prepared after the quiz, the chapter table, links to the map and Progress, and Manage this book (map again, placement questions for the rest, retake, delete). Starter textbooks open in a dialog from a Choose starter button beside Choose file (the main button while the library is empty), listing those not imported yet. A first visit is sent to `/welcome` (see below) |
 | `/welcome` | The setup guide: Setup (what Crucible is, the health checks, with the fix for a missing Claude sign-in or Node) → Book (a starter, an upload, or a book already in the library) → You (interests, projects, background; optional) → Plan (minutes, days, goal: the chapters that are ready by default; the forecast once saved) → Start (summary, Open Today, the diagnostic and the map). The server remembers the step and the book; "Skip setup" and finishing end it |
 | `/today`, `/progress`, `/map` | Redirect to the last-used book (kept in `localStorage`), or the only book; otherwise a short list to pick from |
-| `/books/:id/today` | Today: what is due / learnable / learned / mastered, the plan's forecast, start or continue the daily session (Start session runs for the plan's minutes a day, Light session is the ten-minute one; the outline follows the concept chosen), "Prepare now" when material has to be written, offline sessions (download, sync), "Write a cumulative exam", ways into the queues. Without a connection: what is stored on the device, and "Start the offline session" |
+| `/books/:id/today` | Today: what is due / learnable / learned / mastered, the plan's forecast, start or continue the daily session (Start session runs for the plan's minutes a day, Light session is the ten-minute one; the outline follows the concept chosen), under a rule, six tiles each pressed as a whole (quick questions, bedtime five, unseen tests, offline sessions in a dialog, Prepare now, and the way to the Tests page for a cumulative exam), then the plan beside the week's reviews; the "have to be prepared first" card takes the session's place when nothing can start, and the offline card appears on the page itself only when a session waits to be synced or is in progress. Without a connection: what is stored on the device, and "Start the offline session" |
 | `/books/:id/offline` | A session run from the offline bundle: the same page and blocks as `/sessions/:dailyId`, talking to `offline/api.ts` |
 | `/books/:id/plan` | Plan editor: whole book or chosen chapters, minutes a day, days a week, exam date; shows the resulting forecast |
 | `/sessions/:dailyId` | The daily session: walks the blocks in order and resumes at the first one not done (see below) |
 | `/books/:id/micro`, `/books/:id/presleep` | Micro-retrieval (one tap per question) and the pre-sleep five |
-| `/books/:id/progress` | Progress: Memory, Self-judgement and Experiments tabs (`?tab=calibration`, `?tab=experiments`; the last holds the self-experiment's state with its way in, and the spot-the-mistake trial), and the link to the unseen tests |
+| `/books/:id/progress` | Progress: Memory, Self-judgement and Experiments tabs (`?tab=calibration`, `?tab=experiments`). Memory: how much is learned (four tiles and a bar), recall chance by band beside the unseen-test scores, then the memory model's own track record. The calibration curve of the learner's confidence is on Self-judgement only. Experiments holds the self-experiment's state with its way in, and the spot-the-mistake trial. Nothing on the page is folded |
 | `/profile` | Settings → Profile: interests, projects, background; the staged chat-export import (a sample by default, and "Read everything that would be sent" before the send button); derived claims and priors |
 | `/chapters/:id` | Chapter: concepts, start/continue session, baseline timer, mark complete, the capstone (write one; a model to code against checks, or a memo / derivation graded against a rubric), sealed tests |
 | `/chapters/:id/study` | Study session: Predict → Collide → Explain → Learn → Practise (`?node=ID` for one concept) |
@@ -66,10 +66,10 @@ bundled, so the UI works offline.
 
 ## Navigation and built-in explanations
 
-The top bar has four destinations (Today, Library, Progress, Map); on a phone they are a tab bar
-at the bottom. At its right-hand end are a light/dark switch, a cog for **Settings** (general
+The top bar has five destinations (Today, Library, Progress, Map, Tests); on a phone they are a
+tab bar at the bottom. At its right-hand end are a light/dark switch, a cog for **Settings** (general
 settings, Profile and the Question check as three tabs: `/system`, `/profile`, `/audit`), and
-**About** (`/help`). Unseen tests and both experiments are reached from Progress.
+**About** (`/help`). Both experiments are reached from Progress.
 
 The interface explains itself in four ways, all in `components/help.tsx`:
 
@@ -78,13 +78,14 @@ The interface explains itself in four ways, all in `components/help.tsx`:
   concept is known / shaky / not known yet / not seen yet; `RECALL_NAME`: fresh / fading /
   slipping / likely forgotten). Use these, never the API's own words, in copy.
 - `<Term k="due" />` prints a glossary word with a dotted underline; hover, focus or tap shows
-  its meaning and a link to its entry on `/help`. `<Hint />` is a small "?" for one-off notes.
+  its meaning (the same text as its entry on `/help`). `<Hint />` is a small "?" for one-off notes.
   Native `title=` is not used for explanations: it does nothing on a phone.
 - `<ScreenIntro id=… />` is a card at the top of a screen on the first visit (remembered per
   device in `localStorage`, `crucible.intro.<id>`); once dismissed it is gone, and
   `/help` can bring them all back.
-- `<MoreDetails>` folds away numbers that are not needed to act. A screen shows its primary action
-  and the one or two numbers behind it; statistics, intervals, ids and costs sit in a fold.
+- `<MoreDetails>` is a fold, and is used sparingly: only for something long and rarely needed
+  (a book's management actions, a frozen pre-registration text, the map's correction form).
+  Numbers a screen shows are shown outright; what is not worth showing is left out.
 
 ## The concept map
 
@@ -101,7 +102,7 @@ levels and `GraphCanvas` never holds more than a few dozen boxes:
 
 The side panel is the same content as a list (it is the way in on a phone): chapters with their
 bars, a chapter's concepts, or one concept (description, sources, what it needs and opens the way
-to). The learner's numbers and the tools for correcting the map are folded. Search opens the
+to). The learner's numbers are shown; the tools for correcting the map are folded. Search opens the
 match inside its chapter. The place is in the address, so the browser's Back works.
 
 ## The setup guide
@@ -335,7 +336,7 @@ console error fails a script. Screenshots go to `e2e/shots/`, named after the vi
 | `capstone.cjs` | model capstone fail → fix → pass, code kept over a reload; writing a capstone; memo with a 503, then graded; derivation history |
 | `experiment.cjs` | create (and a refused unit) → edit text and pairs → register behind the confirmation → the report while building, empty, partial and complete |
 | `pwa.cjs` | manifest and icons; the service worker registering and caching; starting offline; the token prompt; the push toggle, a test ping, and the worker's notifications |
-| `welcome.cjs` | the setup guide on a first visit (a deep link left alone, the checks with the sign-in fix, importing a starter, "About you" skipped, a plan for the ready chapters, the summary, Today); the Library's folded shelf with a failed download and its retry; resuming, Back and focus, "Skip setup"; an empty library's shelf; "Run the setup guide again" |
+| `welcome.cjs` | the setup guide on a first visit (a deep link left alone, the checks with the sign-in fix, importing a starter, "About you" skipped, a plan for the ready chapters, the summary, Today); the Library's starter dialog with a failed download and its retry; resuming, Back and focus, "Skip setup"; an empty library's shelf; "Run the setup guide again" |
 | `calculator.cjs` | the calculator opened from a sealed test: the level each item allows (arithmetic only refuses derivatives and solving; the full one differentiates, solves, integrates), the question's givens as chips, degrees, a result put into the item's own answer box, the sheet on a phone, and the answer box reading `comb(6, 2)/6^2` |
 | `placement.cjs` | a book from upload to study: the progress trail and the one primary step at each stage, the job card naming the chapter and its stage, the placement quiz (Resume and "Discard and start again" for a run in progress, the summary's copy, Back), a chapter queued behind another job and not queued twice, the top-up offer on the card and the chapter page, the top-up quiz scoped to that chapter |
 | `offline.cjs` | download the bundle, go offline, a whole session (with a reload in the middle), sync with the real grades beside the provisional ones, a duplicate sync, the provisional second session with a scene |

@@ -155,8 +155,9 @@ browser console errors.
 Interface copy uses the plain names in `web/src/lib/glossary.ts` (unseen test, concept map, recall
 chance, known / shaky / not seen yet, quick questions, …), never the server's own vocabulary
 (sealed, weather, fog, cleared, transfer). A specialised word is wrapped in `<Term>` or followed
-by a `<Hint>` (`components/help.tsx`), each screen opens with a `<ScreenIntro>`, and numbers that
-are not needed to act go inside `<MoreDetails>`. The concept map never draws a whole book: chapter
+by a `<Hint>` (`components/help.tsx`), each screen opens with a `<ScreenIntro>`, and folds
+(`<MoreDetails>`) are kept to what is long and rarely needed: show a number outright or leave it
+out. The concept map never draws a whole book: chapter
 tiles first, then one chapter's concepts (see `web/README.md`).
 
 `public/sw.js` is plain JS with no build step; bump `VERSION` in it when cached assets of earlier

@@ -4,16 +4,15 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { api, ApiError, BlockType, DailySession, FrontierOption, Today } from "../api";
-import { ErrorNote, Meter, Spinner } from "../components/controls";
-import { CumulativeExam } from "../components/CumulativeExam";
-import { Hint, MoreDetails, ScreenIntro, Term } from "../components/help";
+import { ErrorNote, Meter, Modal, Spinner } from "../components/controls";
+import { Hint, ScreenIntro, Term } from "../components/help";
 import { isActive, JobCard } from "../components/JobCard";
 import { lastBook, rememberBook } from "../lib/book";
 import { errText, fmtDay, fmtMinutes, fmtPct, fmtUsd, plural } from "../lib/format";
 import type { TermKey } from "../lib/glossary";
 import { useAsync, useInterval } from "../lib/hooks";
 import { unreachable, useOnline } from "../lib/online";
-import { OfflineCard, OfflineToday } from "../offline/OfflinePanel";
+import { OfflineTile, OfflineWaiting, OfflineToday } from "../offline/OfflinePanel";
 import { PlanForecastLine, scoreVsForecast } from "../components/summary";
 import { BLOCK_NAME } from "../session/common";
 import "../styles/learn.css";
@@ -48,7 +47,8 @@ export function TodayPage() {
   const waiting = c.learnable === 0 && c.waiting_for_material > 0;
   // The material card takes the session card's place when nothing can start without it.
   const blocking = (waiting && !t.session && !canStart) || refused !== null;
-  const material = (waiting || refused !== null || t.stock.job_id !== null) && (
+  // In the session card's place when nothing can start; otherwise a tile lower down offers it.
+  const material = blocking && (
     <MaterialCard
       today={t}
       blocking={blocking}
@@ -101,21 +101,18 @@ export function TodayPage() {
               </p>
             </div>
           ) : null}
-          {blocking && material}
+          {material}
 
+          <OfflineWaiting bookId={bookId} onSynced={today.reload} tick={t} />
           <Glance today={t} />
-          <AlsoToday today={t} />
+          <hr className="today-rule" />
+          <AlsoToday today={t} prepare={!blocking} onChanged={today.reload} />
 
-          <div className="today-more">
+          <div className="today-pair">
             <PlanCard today={t} />
-            {!blocking && material}
-            <OfflineCard bookId={bookId} onSynced={today.reload} />
-            <details className="card card-flat more-card" data-testid="cumulative-card">
-              <summary>Cumulative exam</summary>
-              <CumulativeExam bookId={bookId} onReady={today.reload} />
-            </details>
             <DueStrip days={t.due_forecast} />
           </div>
+
         </>
       )}
     </div>
@@ -165,31 +162,143 @@ function Glance({ today: t }: { today: Today }) {
 
 // ---------- the small things done routinely ----------
 
-function AlsoToday({ today: t }: { today: Today }) {
+function AlsoToday({ today: t, prepare, onChanged }: { today: Today; /** Offer "Prepare now" here (it is the page's main card when nothing else can start). */ prepare: boolean; onChanged: () => void }) {
   const id = t.book_id;
   const rows: { to: string; title: string; term: TermKey; text: string; count: number }[] = [
     { to: `/books/${id}/micro`, title: "Quick questions", term: "quick_questions", text: t.micro.n > 0 ? `${plural(t.micro.n, "one-tap question")} on what you are closest to forgetting` : "Nothing close to forgotten right now", count: t.micro.n },
     { to: `/books/${id}/presleep`, title: "Bedtime five", term: "bedtime_five", text: t.presleep.n > 0 ? `${plural(t.presleep.n, "question")} from today's hardest material` : "Fills up as you work today", count: t.presleep.n },
+    { to: "/tests", title: "Unseen tests", term: "unseen_test", text: t.sealed_available > 0 ? `${t.sealed_available} available to take` : "None to take right now", count: t.sealed_available },
   ];
-  if (t.sealed_available > 0) rows.push({ to: "/tests", title: "Unseen tests", term: "unseen_test", text: `${t.sealed_available} available to take`, count: t.sealed_available });
   return (
     <section className="also" aria-label="Also today">
-      <h3 className="also-title">Also today</h3>
       <ul className="also-list" data-testid="entries">
         {rows.map((e) => (
           <li key={e.to}>
             <Link to={e.to} className="entry">
               <span className="entry-title">
-                {e.title}
                 {e.count ? <span className="entry-count">{e.count}</span> : null}
+                {e.title}
               </span>
               <span className="entry-text">{e.text}</span>
             </Link>
             <Hint k={e.term} />
           </li>
         ))}
+        <OfflineTile bookId={id} onSynced={onChanged} />
+        {prepare && <PrepareTile today={t} onChanged={onChanged} />}
+        <CumulativeTile />
       </ul>
     </section>
+  );
+}
+
+/** Writing material ahead of time: what is still needed, and the button that starts it now. */
+function PrepareTile({ today: t, onChanged }: { today: Today; onChanged: () => void }) {
+  const [jobId, setJobId] = useState<number | null>(t.stock.job_id);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [ask, setAsk] = useState(false); // nothing is started without a yes
+  const job = useAsync(() => (jobId !== null ? api.job(jobId) : Promise.resolve(null)), [jobId]);
+  const running = !!job.data && isActive(job.data);
+  useInterval(() => job.reload(), 2000, running);
+  useEffect(() => {
+    if (t.stock.job_id !== null) setJobId(t.stock.job_id);
+  }, [t.stock.job_id]);
+  const status = job.data?.status;
+  useEffect(() => {
+    if (status === "done" || status === "error" || status === "cancelled") onChanged();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status]);
+  const prepare = async () => {
+    setBusy(true);
+    setError(null);
+    setNote(null);
+    try {
+      const r = await api.prepare(t.book_id);
+      if (r.job_id === null) setNote("Nothing needs preparing right now.");
+      else setJobId(r.job_id);
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const n = t.counts.waiting_for_material;
+  const needed = t.stock.review_needed + t.stock.study_needed;
+  return (
+    <li>
+      <button type="button" className="entry" disabled={busy || (!running && !(needed > 0 || n > 0))} onClick={() => setAsk(true)} data-testid="material-card">
+        <span className="entry-title">{running ? "Preparing now" : "Prepare now"}</span>
+        <span className="entry-text">
+          {error
+            ? error
+            : running
+              ? "The next concepts are being prepared in the background. Tap to see how far it is."
+              : status === "error"
+                ? "Preparing stopped with an error. Tap to start it again."
+                : note
+                  ? note
+                  : needed > 0
+                    ? `Write what is still needed: ${plural(t.stock.study_needed, "concept")} to study, ${plural(t.stock.review_needed, "review question")}.`
+                    : n > 0
+                      ? `Write the questions for the next ${plural(n, "concept")}.`
+                      : "Nothing needs preparing right now."}
+        </span>
+      </button>
+      {ask && (
+        <Modal title={running ? "Preparing now" : "Prepare now?"} onClose={() => setAsk(false)}>
+          {running && job.data ? (
+            <JobCard job={job.data} onChanged={() => job.reload()} />
+          ) : (
+            <div data-testid="prepare-confirm">
+              <p style={{ marginTop: 0 }}>
+                {needed > 0
+                  ? `This writes and checks what is still needed: ${plural(t.stock.study_needed, "concept")} to study and ${plural(t.stock.review_needed, "review question")}.`
+                  : `This writes and checks the questions for the next ${plural(n, "concept")}.`}
+              </p>
+              <p className="muted">
+                It starts straight away and ignores the daily budget{t.stock.spent_today_usd > 0 ? ` (${fmtUsd(t.stock.spent_today_usd)} used today)` : ""}. It takes a few minutes, uses your Claude access, and runs in the background.{" "}
+                {t.stock.auto ? "Left alone, preparing happens by itself after each session, within the budget." : "Automatic preparing is switched off in the configuration."}
+              </p>
+              <div className="actions actions-end">
+                <button className="btn" onClick={() => setAsk(false)}>
+                  Not now
+                </button>
+                <button
+                  className="btn btn-primary"
+                  disabled={busy}
+                  onClick={() => {
+                    setAsk(false);
+                    void prepare();
+                  }}
+                  data-testid="prepare-go"
+                >
+                  Prepare now
+                </button>
+              </div>
+            </div>
+          )}
+        </Modal>
+      )}
+      <Hint
+        text={`${t.stock.auto ? "Preparing normally happens by itself after each session, within a daily budget" : "Automatic preparing is switched off in the configuration"}${t.stock.spent_today_usd > 0 ? ` (${fmtUsd(t.stock.spent_today_usd)} used today)` : ""}. Prepare now starts straight away, ignoring the budget. It takes a few minutes and uses your Claude access.`}
+        label="About preparing ahead"
+      />
+    </li>
+  );
+}
+
+/** The way to the Tests page, where a cumulative exam is written (and how long it is, chosen). */
+function CumulativeTile() {
+  return (
+    <li>
+      <Link to="/tests#cumulative" className="entry" data-testid="cumulative-tile">
+        <span className="entry-title">Cumulative exam</span>
+        <span className="entry-text">Write an unseen test across everything you have studied so far</span>
+      </Link>
+      <Hint k="cumulative_exam" />
+    </li>
   );
 }
 
@@ -210,12 +319,10 @@ function PlanCard({ today: t }: { today: Today }) {
         </Link>
       </div>
       <PlanForecastLine forecast={p.forecast} examDate={p.exam_date} />
-      <MoreDetails label="Plan details">
-        <p className="muted small" style={{ margin: 0 }}>
+        <p className="muted small" style={{ margin: "6px 0 0" }} data-testid="plan-details">
           {p.is_default ? "Default plan" : "Goal"}: {goal} · {p.daily_minutes} min a day, {p.days_per_week} {p.days_per_week === 1 ? "day" : "days"} a week
           {p.exam_date ? ` · exam ${fmtDay(p.exam_date, false)}` : ""}. This week: {plural(t.week.sessions, "session")}, {fmtMinutes(t.week.minutes)}.
         </p>
-      </MoreDetails>
     </div>
   );
 }
@@ -291,14 +398,39 @@ function DoneCard({ session, today, canStart, onRefused }: { session: DailySessi
         <Link className="btn" to={`/sessions/${session.id}`}>
           See the summary
         </Link>
+        {canStart && <AnotherSession today={today} onRefused={onRefused} />}
       </div>
-      {canStart && (
-        <details className="more-today">
-          <summary>Another session today</summary>
-          <StartForm today={today} onRefused={onRefused} />
-        </details>
-      )}
     </div>
+  );
+}
+
+/** After today's session: a quiet way to do one more, with the suggested concept. */
+function AnotherSession({ today: t, onRefused }: { today: Today; onRefused: (detail: string) => void }) {
+  const nav = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const start = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      nav(`/sessions/${(await api.startDaily(t.book_id, {})).id}`);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) onRefused(errText(e));
+      else setError(errText(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button className="btn btn-ghost" disabled={busy} onClick={() => void start()} data-testid="another-session">
+        Another session today
+      </button>
+      {error && (
+        <span className="field-error" role="alert">
+          {error}
+        </span>
+      )}
+    </>
   );
 }
 
@@ -399,7 +531,8 @@ function StartForm({ today: t, onRefused }: { today: Today; onRefused: (detail: 
       </div>
 
       {outline.length > 0 && (
-        <MoreDetails label="What this session contains">
+        <div className="outline-wrap">
+          <div className="block-label">What this session contains</div>
           <ol className="outline" data-testid="outline" data-preview-minutes={preview.minutes}>
             {outline.map((b, i) => {
               const term = BLOCK_TERM[b.type];
@@ -418,7 +551,7 @@ function StartForm({ today: t, onRefused }: { today: Today; onRefused: (detail: 
               <span>about {fmtMinutes(preview.est_minutes)}</span>
             </li>
           </ol>
-        </MoreDetails>
+        </div>
       )}
     </>
   );
@@ -504,13 +637,11 @@ function MaterialCard({ today: t, blocking, refused, onChanged }: { today: Today
           </button>
         </div>
       )}
-      <MoreDetails label="What it takes">
-        <p className="muted small" style={{ margin: 0 }}>
+        <p className="muted small" style={{ margin: "10px 0 0" }}>
           {t.stock.auto ? "Preparing normally happens by itself after each session, within a daily budget" : "Automatic preparing is switched off in the configuration"}
           {t.stock.spent_today_usd > 0 ? ` (${fmtUsd(t.stock.spent_today_usd)} used today)` : ""}. “Prepare now” starts straight away, ignoring the budget. It takes a few minutes and uses your Claude access.
           {needed > 0 ? ` Still needed: ${plural(t.stock.study_needed, "concept")} to study, ${plural(t.stock.review_needed, "review question")}.` : ""}
         </p>
-      </MoreDetails>
     </div>
   );
 }

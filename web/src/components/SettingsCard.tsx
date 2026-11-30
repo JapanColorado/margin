@@ -6,7 +6,7 @@ import { api, Settings } from "../api";
 import { errText, fmtPct } from "../lib/format";
 import { loadSettings, setSettings, useSettings } from "../lib/settings";
 import { confidenceLabel, ErrorNote, Spinner } from "./controls";
-import { Hint, MoreDetails, Term } from "./help";
+import { Hint, Term } from "./help";
 import { PushSetting } from "./PushSetting";
 
 const browserZone = (): string => {
@@ -172,22 +172,23 @@ function SettingsForm({ settings }: { settings: Settings }) {
         {saved && !dirty && <span className="muted small">Saved.</span>}
       </div>
 
-      <div className="settings-fixed">
-        <MoreDetails label="Fixed in the configuration file">
-          <dl className="kv kv-stack" data-testid="settings-readonly">
-            <dt>
-              <Term k="confidence">Confidence</Term> taps stand for
-            </dt>
-            <dd>{([1, 2, 3] as const).map((c) => confidenceLabel(c, settings.calibration_levels)).join(" · ")}</dd>
-            <dt>Review threshold</dt>
-            <dd>
-              {fmtPct(settings.target_retention)} <Term k="recall" />: a concept comes up for review when it falls to this
-            </dd>
-            <dt>Prepare material automatically</dt>
-            <dd>{settings.prepare_auto ? "on: upcoming material is prepared in the background after a session" : "off: use “Prepare now” on the Today page"}</dd>
-          </dl>
-          <p className="muted small">These are set in config.toml on the machine Crucible runs on.</p>
-        </MoreDetails>
+      <div className="settings-fixed" data-testid="settings-readonly">
+        <h4>
+          Set in the configuration file
+          <Hint text="These are changed in config.toml on the machine Crucible runs on, not on this page." />
+        </h4>
+        <dl className="kv kv-stack">
+          <dt>
+            <Term k="confidence">Confidence</Term> taps stand for
+          </dt>
+          <dd>{([1, 2, 3] as const).map((c) => confidenceLabel(c, settings.calibration_levels)).join(" · ")}</dd>
+          <dt>Review threshold</dt>
+          <dd>
+            {fmtPct(settings.target_retention)} <Term k="recall" />: a concept comes up for review when it falls to this
+          </dd>
+          <dt>Prepare material automatically</dt>
+          <dd>{settings.prepare_auto ? "on: upcoming material is prepared in the background after a session" : "off: use “Prepare now” on the Today page"}</dd>
+        </dl>
       </div>
     </div>
   );

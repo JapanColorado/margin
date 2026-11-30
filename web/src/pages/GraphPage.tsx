@@ -1,6 +1,6 @@
 // The concept map. A book has hundreds of concepts, so the page never draws them all: it opens
 // on one tile per chapter, and a chapter opens to its own concepts. The side panel says what is
-// selected in plain words; the numbers and the tools for correcting the map are folded away.
+// selected in plain words, with where you stand on it; the tools for correcting the map are folded away.
 //
 // The address holds the place: ?chapter=<id> (a chapter is open), &node=<id> (a concept is
 // selected), ?check=1 (the link check).
@@ -11,7 +11,7 @@ import { Badge, Citations, ErrorNote, Meter, Modal, Spinner, Stat } from "../com
 import { ChapterInfo, chaptersOf, GraphCanvas, GraphColorMode, GraphView, RECALL_ORDER, recallOf, STATUS_ORDER } from "../components/GraphCanvas";
 import { Hint, MoreDetails, ScreenIntro, Term } from "../components/help";
 import { rememberBook } from "../lib/book";
-import { errText, fmtDate, fmtDue, fmtPct, fmtPoints } from "../lib/format";
+import { errText, fmtDate, fmtDue, fmtPct } from "../lib/format";
 import { RECALL_NAME, RECALL_RANGE, STATUS_NAME, STATUS_TERM } from "../lib/glossary";
 import { useAsync, useKey } from "../lib/hooks";
 import "../styles/progress.css";
@@ -49,7 +49,7 @@ function relation(e: GraphEdge, self: number): string {
 function StatusBadge({ state }: { state: MasteryState }) {
   return (
     <Badge tone={STATE_TONE[state]}>
-      <Term k={STATUS_TERM[state]} more={false} />
+      <Term k={STATUS_TERM[state]} />
     </Badge>
   );
 }
@@ -205,6 +205,7 @@ export function GraphPage() {
           <button className="btn btn-small" onClick={() => setFit((n) => n + 1)}>
             Show all
           </button>
+          {/* A menu of map controls laid over the canvas; spelled out in the toolbar it would push the map down on a phone. */}
           <details className="graph-options" data-testid="graph-options">
             <summary className="btn btn-small">Options</summary>
             <div className="graph-options-body">
@@ -367,7 +368,7 @@ function Legend({ mode, status, recall }: { mode: GraphColorMode; status: Record
       {STATUS_ORDER.map((s) => (
         <span key={s}>
           <i className={`legend-dot state-${s}`} />
-          <Term k={STATUS_TERM[s]} more={false} /> <b>{status[s]}</b>
+          <Term k={STATUS_TERM[s]} /> <b>{status[s]}</b>
         </span>
       ))}
     </div>
@@ -574,7 +575,7 @@ function NodePanel({
           <StatusBadge state={node.state} />
           {node.learner?.mastered && (
             <Badge tone="ok">
-              <Term k="mastered" more={false} />
+              <Term k="mastered" />
             </Badge>
           )}
         </div>
@@ -614,14 +615,16 @@ function NodePanel({
         </div>
       )}
 
-      <MoreDetails label="Your numbers on this concept" testid="learner-details">
+      <div data-testid="learner-details">
+        <h4>Your progress</h4>
         <LearnerPanel learner={node.learner} />
         <p className="muted small" style={{ marginTop: 6 }}>
           {node.n_items} checked {node.n_items === 1 ? "question" : "questions"} in stock
           {node.studied_at ? ` · studied ${fmtDate(node.studied_at)}` : ""}
         </p>
-      </MoreDetails>
+      </div>
 
+      {/* An editing mode of its own (buttons, every link with its controls, a form to add one), rarely needed: it stays folded. */}
       <MoreDetails label="Correct this concept or its links" testid="fix-details">
         <p className="muted small">The map is drawn by a model from the book and can be wrong. Corrections take effect at once and are remembered.</p>
         {error && <ErrorNote error={error} />}
@@ -755,18 +758,6 @@ function LearnerPanel({ learner: l }: { learner: LearnerView | null }) {
           </dd>
           <dt>Next review</dt>
           <dd>{l.due_at ? `${fmtDue(l.due_at)} (${fmtDate(l.due_at)})` : "–"}</dd>
-          <dt>Reviews so far</dt>
-          <dd>
-            {l.reps} · forgotten {l.lapses} {l.lapses === 1 ? "time" : "times"}
-          </dd>
-          {l.stability_days !== null && (
-            <>
-              <dt>
-                <Term k="memory_strength">Memory strength</Term>
-              </dt>
-              <dd>{l.stability_days < 10 ? l.stability_days.toFixed(1) : Math.round(l.stability_days)} days</dd>
-            </>
-          )}
           <dt>
             <Term k="applied">Applied</Term> in a new setting
           </dt>
@@ -774,10 +765,6 @@ function LearnerPanel({ learner: l }: { learner: LearnerView | null }) {
             {l.transfer.n === 0 ? <span className="muted">not tried</span> : `${l.transfer.n} ${l.transfer.n === 1 ? "try" : "tries"}${l.transfer.score !== null ? `, score ${fmtPct(l.transfer.score)}` : ""}`}{" "}
             {l.transfer.verified && <Badge tone="ok">yes</Badge>}
           </dd>
-          <dt>
-            <Term k="judgement">Self-judgement</Term>
-          </dt>
-          <dd>{l.overconfidence === null ? <span className="muted">too few answers to say</span> : Math.abs(l.overconfidence) < 0.03 ? "well judged" : `${l.overconfidence > 0 ? "overconfident" : "underconfident"} by ${fmtPoints(Math.abs(l.overconfidence)).replace("+", "")}`}</dd>
         </dl>
       )}
     </div>

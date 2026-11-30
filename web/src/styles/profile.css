@@ -197,3 +197,6 @@
 .full-scroll .excerpt pre {
   max-height: none;
 }
+.import-stats .tallies {
+  margin: 0;
+}

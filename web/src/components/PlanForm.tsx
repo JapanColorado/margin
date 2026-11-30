@@ -1,12 +1,12 @@
 // The plan form: what to learn (the whole book or chosen chapters), minutes a day, days a week
 // and an optional exam date, and the forecast the server returns for it (the finish date and
-// whether it is in time in plain view, the workings folded). The Plan page and the guide's
+// whether it is in time in plain view, the workings under it). The Plan page and the guide's
 // "Plan" step.
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api, Book, Plan } from "../api";
 import { PlanForecastLine } from "./summary";
-import { MoreDetails, Term } from "./help";
+import { Term } from "./help";
 import { errText, fmtMinutes } from "../lib/format";
 import "../styles/today.css";
 
@@ -184,7 +184,8 @@ export function PlanForm({
             </div>
           )}
           <PlanForecastLine forecast={f} examDate={plan.exam_date} />
-          <MoreDetails label="How this is worked out">
+          <div className="block">
+            <div className="block-label">How this is worked out</div>
             <dl className="kv">
               <dt>Your goal</dt>
               <dd>
@@ -202,10 +203,8 @@ export function PlanForm({
               <dd>
                 {fmtMinutes(f.minutes_left)} of new material, plus about {fmtMinutes(f.review_minutes_per_session)} of review in each session
               </dd>
-              <dt>Sessions left</dt>
-              <dd>{f.sessions_left}</dd>
             </dl>
-          </MoreDetails>
+          </div>
         </div>
       )}
     </>

@@ -144,15 +144,15 @@ const { open } = require("./lib.cjs");
   });
 
   // ---------------------------------------------------------------- the Library's shelf
-  await step("library: the folded shelf, a failed download and its retry", async () => {
+  await step("library: the starters behind a button, a failed download and its retry", async () => {
     await page.click('.nav a:has-text("Library")');
     await page.waitForSelector("[data-book-id]");
     check("the imported book is in the library", (await count("[data-book-id]")) === 1 && /Introduction to Probability/.test(await text("[data-book-id]")));
     const more = '[data-testid="starter-more"]';
+    check("starters are not on the page: a button beside Choose file opens them", (await count(more)) === 0 && (await count('.dropzone [data-testid="choose-starter"]')) === 1 && (await count("main details.starter-more")) === 0);
+    await page.click('[data-testid="choose-starter"]');
     await page.waitForSelector(more);
-    check("starters below the books, folded", !(await page.locator(more).evaluate((d) => d.open)));
-    check("counting the ones not imported", /2 not in your library yet/.test(await text(`${more} summary`)), await text(`${more} summary`));
-    await page.click(`${more} summary`);
+    check("counting the ones not imported", /2 not in your library yet/.test(await text(more)), (await text(more)).slice(0, 160));
     check("the imported one is not listed", (await count(`${more} [data-starter]`)) === 2 && (await count(`${more} ${card(PROB)}`)) === 0);
     await page.click(`${more} ${card(CALC)} button:has-text("Import")`);
     await page.waitForSelector(`${more} ${card(CALC)} [data-testid="starter-missing"]`, { timeout: 8000 });
@@ -164,7 +164,8 @@ const { open } = require("./lib.cjs");
     await page.click(`${more} ${card(CALC)} button:has-text("Try the download again")`);
     await page.waitForSelector(`${more} ${card(CALC)} .starter-done`, { timeout: 8000 });
     check("the retry downloads it", (await count(`${more} ${card(CALC)} [data-testid="starter-missing"]`)) === 0 && /Downloaded/.test(await text(`${more} ${card(CALC)} .starter-done`)));
-    check("still two books", (await count("[data-book-id]")) === 2);
+    await page.keyboard.press("Escape");
+    check("still two books, and the starters close", (await count("[data-book-id]")) === 2 && (await count(more)) === 0);
   });
 
   // ---------------------------------------------------------------- resume, Back, skip
@@ -187,17 +188,22 @@ const { open } = require("./lib.cjs");
     check("and ends the guide", (await guide()).completed_at !== null);
   });
 
-  await step("an empty library puts the starters first", async () => {
+  await step("an empty library offers the starters first", async () => {
+    const more = '[data-testid="starter-more"]';
     await page.goto(BASE + "/?mockwelcome=new");
     await at("setup");
     await page.click('button:has-text("Skip setup")');
-    await page.waitForSelector(".starter-section [data-starter]");
-    check("no books, three starters", (await count("[data-book-id]")) === 0 && (await count(".starter-section [data-starter]")) === 3);
-    check("upload offered below", /Or add a textbook of your own/.test(await text(".dropzone")));
+    await page.waitForSelector('[data-testid="choose-starter"]');
+    check("no books; Choose starter is the main button", (await count("[data-book-id]")) === 0 && /btn-primary/.test(await page.getAttribute('[data-testid="choose-starter"]', "class")) && !/btn-primary/.test(await page.getAttribute('.dropzone button:has-text("Choose file")', "class")));
     await shot("library-empty");
-    await page.click(`.starter-section ${card(ECON)} button:has-text("Import")`);
-    await page.waitForSelector(`.starter-section ${card(ECON)}[data-in-library="true"]`, { timeout: 8000 });
-    check("the shelf stays, the card says so", (await count(".starter-section [data-starter]")) === 3 && (await count(`${card(ECON)} a.btn:has-text("Study today")`)) === 1);
+    await page.click('[data-testid="choose-starter"]');
+    await page.waitForSelector(`${more} [data-starter]`);
+    check("three starters", (await count(`${more} [data-starter]`)) === 3);
+    await page.click(`${more} ${card(ECON)} button:has-text("Import")`);
+    await page.waitForSelector(`${more} ${card(ECON)}[data-in-library="true"]`, { timeout: 8000 });
+    check("the shelf stays, the card says so", (await count(`${more} [data-starter]`)) === 3 && (await count(`${card(ECON)} a.btn:has-text("Study today")`)) === 1);
+    await shot("library-starters-modal");
+    await page.keyboard.press("Escape");
     await page.waitForSelector("[data-book-id]");
     check("the book appears", /Principles of Microeconomics/.test(await text("[data-book-id]")));
   });

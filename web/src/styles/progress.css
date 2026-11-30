@@ -281,10 +281,127 @@
   margin: 8px 0 0;
 }
 .audit-summary .stats {
-  margin-bottom: 10px;
+  margin: 12px 0 10px;
 }
 
 /* a card that is only a fold: no gap above the summary */
 .progress .card-flat > details.more-details:first-child {
   margin-top: 0;
+}
+
+/* ---------- the layout of the page: full-width cards, and one pair side by side ---------- */
+
+.progress-stack,
+.progress [data-testid="calibration-tab"],
+.progress [data-testid="experiments-tab"] {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.progress .card {
+  margin: 0;
+}
+.progress-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+.progress-pair > .card {
+  display: flex;
+  flex-direction: column;
+}
+.progress-pair > .card > .actions {
+  margin-top: auto;
+  padding-top: 12px;
+}
+@media (max-width: 820px) {
+  .progress-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The numbers of the first card, as tiles on the page's own colour. */
+.progress .stats {
+  gap: 10px;
+}
+.progress .stats-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.progress .stat {
+  border: 0;
+  background: var(--bg);
+  padding: 14px 16px;
+}
+.progress .stat-value {
+  font-size: 1.9rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+.progress .stat-label {
+  font-size: 0.86rem;
+}
+@media (max-width: 640px) {
+  .progress .stats-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.progress .learn-bar {
+  height: 14px;
+  border: 0;
+  margin-top: 0;
+}
+
+/* one row per band of recall chance: its name, a bar, how many concepts */
+.recall-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+.recall-row {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr) 2.2em;
+  gap: 10px;
+  align-items: center;
+  font-size: 0.93rem;
+}
+.recall-row b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.recall-track {
+  display: block;
+  height: 18px;
+  border-radius: 9px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.recall-track i {
+  display: block;
+  height: 100%;
+  min-width: 0;
+  border-radius: 9px;
+}
+.unseen-table td,
+.unseen-table th {
+  padding-inline: 0 10px;
+}
+.measures-row {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 28px;
+}
+@media (max-width: 640px) {
+  .measures-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.progress .chart-pair h4 {
+  font-family: var(--font-ui);
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.progress > [data-testid="grading-card"] {
+  margin-top: 16px;
 }

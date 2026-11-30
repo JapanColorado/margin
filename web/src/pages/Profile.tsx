@@ -6,7 +6,7 @@ import { Link } from "react-router-dom";
 import { api, Profile, ProfileClaim, ProfileImport } from "../api";
 import { Badge, ErrorNote, Spinner } from "../components/controls";
 import { SettingsHead } from "../components/SettingsHead";
-import { Hint, MoreDetails, ScreenIntro, Term } from "../components/help";
+import { Hint, ScreenIntro, Term } from "../components/help";
 import { AboutCard, ListEditor } from "../components/ProfileAbout";
 import { isActive, JobCard } from "../components/JobCard";
 import { errText, fmtDate, fmtPct, plural } from "../lib/format";
@@ -213,8 +213,8 @@ function ImportCard({ profile, onChanged }: { profile: Profile; onChanged: () =>
       )}
 
       {finished.length > 0 && (
-        <details className="past-imports" open={stage === 1 && finished.length <= 2}>
-          <summary>Earlier imports</summary>
+        <div className="past-imports">
+          <div className="block-label">Earlier imports</div>
           <ul className="subtle-list">
             {finished.map((i) => (
               <li key={i.id} data-import-done={i.id}>
@@ -230,7 +230,7 @@ function ImportCard({ profile, onChanged }: { profile: Profile; onChanged: () =>
               </li>
             ))}
           </ul>
-        </details>
+        </div>
       )}
     </div>
   );
@@ -259,7 +259,6 @@ function ImportReview({
   // The preview may be a sample of the selection, not all of it. Say exactly which.
   const partial = preview.length < s.selected_conversations || shownChars < s.chars_selected;
   const tallies = Object.entries(s.redactions).sort((a, b) => b[1] - a[1]);
-  const totalRedactions = tallies.reduce((n, [, v]) => n + v, 0);
 
   return (
     <div data-testid="import-review">
@@ -270,6 +269,26 @@ function ImportReview({
       </div>
 
       <dl className="kv import-stats">
+        <dt>File</dt>
+        <dd>{imp.filename}</dd>
+        <dt>Found</dt>
+        <dd>
+          {plural(s.conversations, "conversation")}, {s.messages.toLocaleString()} of your messages
+        </dd>
+        <dt>Stripped out</dt>
+        <dd>
+          {tallies.length === 0 ? (
+            "nothing matched any redaction rule"
+          ) : (
+            <ul className="tallies" data-testid="redaction-tallies">
+              {tallies.map(([k, n]) => (
+                <li key={k}>
+                  {REDACTION_LABEL[k] ?? k.replace(/_/g, " ")} <b>{n}</b>
+                </li>
+              ))}
+            </ul>
+          )}
+        </dd>
         <dt>Would be sent</dt>
         <dd data-testid="import-would-send">
           the text of {plural(s.selected_conversations, "conversation")} most relevant to your books ({s.chars_selected.toLocaleString()} characters, redacted)
@@ -278,28 +297,6 @@ function ImportReview({
         <dt>Would not be sent</dt>
         <dd>everything else in the file, and anything the other side of a conversation wrote</dd>
       </dl>
-
-      <MoreDetails label={`What was found and stripped out · ${totalRedactions.toLocaleString()} replacements`}>
-        <dl className="kv import-stats">
-          <dt>File</dt>
-          <dd>{imp.filename}</dd>
-          <dt>Found</dt>
-          <dd>
-            {plural(s.conversations, "conversation")}, {s.messages.toLocaleString()} of your messages
-          </dd>
-        </dl>
-        {tallies.length === 0 ? (
-          <p className="muted small">Nothing matched any redaction rule.</p>
-        ) : (
-          <ul className="tallies" data-testid="redaction-tallies">
-            {tallies.map(([k, n]) => (
-              <li key={k}>
-                {REDACTION_LABEL[k] ?? k.replace(/_/g, " ")} <b>{n}</b>
-              </li>
-            ))}
-          </ul>
-        )}
-      </MoreDetails>
 
       <div className="note note-warn names-warning" data-testid="names-warning">
         <div>
@@ -486,22 +483,6 @@ function RedactNames({ onSaved }: { onSaved: () => void }) {
 
 // ---------- what was derived ----------
 
-/** A list that shows its first `limit` entries and folds the rest away. */
-function Folded<T>({ items, limit, className, render }: { items: T[]; limit: number; className: string; render: (item: T) => ReactNode }) {
-  const shown = items.length > limit + 1 ? items.slice(0, limit) : items;
-  const rest = items.slice(shown.length);
-  return (
-    <>
-      <ul className={className}>{shown.map(render)}</ul>
-      {rest.length > 0 && (
-        <MoreDetails label={`${rest.length} more`}>
-          <ul className={className}>{rest.map(render)}</ul>
-        </MoreDetails>
-      )}
-    </>
-  );
-}
-
 const CLAIM_GROUPS: { kind: ProfileClaim["kind"]; title: string; empty: string }[] = [
   { kind: "interest", title: "Interests", empty: "None yet." },
   { kind: "competence", title: "Things you can already do", empty: "None yet." },
@@ -538,11 +519,8 @@ function ClaimsCard({ profile, onChanged }: { profile: Profile; onChanged: (p: P
               {list.length === 0 ? (
                 <p className="muted small">{g.empty}</p>
               ) : (
-                <Folded
-                  items={list}
-                  limit={4}
-                  className="claims"
-                  render={(c) => (
+                <ul className="claims">
+                  {list.map((c) => (
                     <li key={c.id} data-claim={c.id}>
                       <div>
                         <div>
@@ -554,8 +532,8 @@ function ClaimsCard({ profile, onChanged }: { profile: Profile; onChanged: (p: P
                         Delete
                       </button>
                     </li>
-                  )}
-                />
+                  ))}
+                </ul>
               )}
             </div>
           );
@@ -577,11 +555,8 @@ function PriorsCard({ profile }: { profile: Profile }) {
         <p className="muted">None.</p>
       ) : (
         <div data-testid="priors">
-          <Folded
-            items={profile.priors}
-            limit={5}
-            className="subtle-list priors"
-            render={(pr) => (
+          <ul className="subtle-list priors">
+            {profile.priors.map((pr) => (
               <li key={`${pr.book_id}-${pr.node_id}`}>
                 <div className="row row-between">
                   <Link to={`/books/${pr.book_id}/graph`}>{pr.node_name}</Link>
@@ -589,8 +564,8 @@ function PriorsCard({ profile }: { profile: Profile }) {
                 </div>
                 {pr.evidence && <div className="muted small">{pr.evidence}</div>}
               </li>
-            )}
-          />
+            ))}
+          </ul>
         </div>
       )}
     </div>

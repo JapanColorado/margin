@@ -8,7 +8,7 @@ import { errText, fmtDue, fmtNum, fmtPct } from "../lib/format";
 import { useKey } from "../lib/hooks";
 import { useOfflineMode } from "../lib/mode";
 import { AnswerInput, Badge, ChoiceList, Citations, ConfidenceTap, ItemPrompt, PercentInput } from "./controls";
-import { Hint, MoreDetails, Term } from "./help";
+import { Hint, Term } from "./help";
 import { Markdown } from "./Markdown";
 import { TranscriptSource, typedSource } from "./transcript";
 import "../styles/learn.css";
@@ -246,24 +246,11 @@ function KeyPoints({ points, wrongClaims, first }: { points: RubricMark[]; wrong
   );
 }
 
-/** Few enough key points and short enough to read at a glance. */
-function shortMarks(points: RubricMark[], wrongClaims: string[]): boolean {
-  const chars = points.reduce((n, p) => n + p.point_md.length + (p.note?.length ?? 0), 0) + wrongClaims.reduce((n, w) => n + w.length, 0);
-  return points.length <= 3 && wrongClaims.length <= 1 && chars <= 320;
-}
-
-/**
- * The score, the feedback and the model answer; the marks against each key point beside them
- * when they are short, folded away when not (but always open when the learner has to score the
- * answer themselves); then the second look.
- */
+/** The score, the feedback and the model answer; the marks against each key point; then the second look. */
 export function FreeGradeView({ grade, modelLabel = "Model answer", onChecked }: { grade: FreeGrade; modelLabel?: string; onChecked?: (score: number) => void }) {
   // In a session run from an offline bundle the real grade comes when it is synced.
   const offline = useOfflineMode();
   const passed = grade.score !== null && grade.score >= PASS_MARK;
-  const met = grade.points.filter((p) => p.met).length;
-  const hasMarks = grade.points.length > 0 || grade.wrong_claims.length > 0;
-  const foldMarks = hasMarks && !grade.pending && !shortMarks(grade.points, grade.wrong_claims);
   return (
     <div className="free-grade" data-testid="free-grade">
       {grade.pending ? (
@@ -285,14 +272,7 @@ export function FreeGradeView({ grade, modelLabel = "Model answer", onChecked }:
           </div>
         </div>
       )}
-      {hasMarks &&
-        (foldMarks ? (
-          <MoreDetails label={`Key points${grade.points.length ? `: ${met} of ${grade.points.length} met` : ""}${grade.wrong_claims.length ? ", and what was wrong" : ""}`}>
-            <KeyPoints points={grade.points} wrongClaims={grade.wrong_claims} first />
-          </MoreDetails>
-        ) : (
-          <KeyPoints points={grade.points} wrongClaims={grade.wrong_claims} />
-        ))}
+      <KeyPoints points={grade.points} wrongClaims={grade.wrong_claims} />
       <SpotCheck attemptId={grade.attempt_id} pending={grade.pending} onDone={onChecked} />
     </div>
   );

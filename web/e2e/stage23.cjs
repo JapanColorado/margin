@@ -30,7 +30,7 @@ const { open } = require("./lib.cjs");
     await page.goto(BASE + "/");
     await page.waitForSelector("[data-book-id='1']");
     const links = await page.locator(".nav a").allTextContents();
-    check("nav: four destinations in the bar", links.join("|") === "Today|Library|Progress|Map", links.join("|"));
+    check("nav: five destinations in the bar", links.join("|") === "Today|Library|Progress|Map|Tests", links.join("|"));
     check("nav: the theme switch, Settings and About end the bar", (await count('.topbar [data-testid="theme-toggle"]')) === 1 && (await count('.topbar a[data-testid="nav-settings"][href="/system"]')) === 1 && (await text('.topbar a.nav-help[href="/help"]')).trim() === "About");
     const before = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     await page.click('[data-testid="theme-toggle"]');
@@ -42,7 +42,7 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector("[data-book-id='1']");
     check("library: each book links to Today and Progress", (await count("[data-book-id='1'] a:has-text('Today')")) === 1 && (await count("[data-book-id='1'] a:has-text('Progress')")) === 1);
     // A 360px screen: the top bar keeps the name, the theme, Settings and About on one row; the
-    // four destinations are one row in the bar at the bottom; nothing scrolls sideways.
+    // five destinations are one row in the bar at the bottom; nothing scrolls sideways.
     const size = page.viewportSize();
     await page.setViewportSize({ width: 360, height: 740 });
     const bar = await page.evaluate(() => {
@@ -59,7 +59,7 @@ const { open } = require("./lib.cjs");
         overflow: document.documentElement.scrollWidth - window.innerWidth,
       };
     });
-    check("nav at 360px: a one-row top bar, the four destinations in one row at the bottom, all of it on screen", bar.height <= 56 && bar.topRows === 1 && bar.tabRows === 1 && bar.tabsAtBottom && bar.right <= 360 && bar.overflow <= 1, JSON.stringify(bar));
+    check("nav at 360px: a one-row top bar, the five destinations in one row at the bottom, all of it on screen", bar.height <= 56 && bar.topRows === 1 && bar.tabRows === 1 && bar.tabsAtBottom && bar.right <= 360 && bar.overflow <= 1, JSON.stringify(bar));
     await page.screenshot({ path: require("path").join(__dirname, "shots", `nav-360${t.SCHEME === "dark" ? "-dark" : ""}.png`) });
     await page.click('[data-testid="nav-settings"]');
     await page.waitForSelector('[data-testid="settings-card"]');
@@ -96,19 +96,18 @@ const { open } = require("./lib.cjs");
   };
 
   await step("progress: memory", async () => {
-    await page.waitForSelector('[data-testid="judgement-card"]');
+    await page.waitForSelector('[data-testid="model-card"]');
     await page.waitForTimeout(400);
-    check("memory: the three questions, answered in sentences", /How much have I learned\?/.test(await text('[data-testid="memory-tab"]')) && /What am I about to forget\?/.test(await text('[data-testid="memory-tab"]')) && /Do I know what I know\?/.test(await text('[data-testid="memory-tab"]')));
+    check("memory: the three questions, answered in sentences", /How much have I learned\?/.test(await text('[data-testid="memory-tab"]')) && /What am I about to forget\?/.test(await text('[data-testid="memory-tab"]')) && /Do unseen tests agree\?/.test(await text('[data-testid="memory-tab"]')));
     check("memory: learned and mastered in a sentence", /You have learned \d+ of the \d+ concepts/.test(await text('[data-testid="learned-card"]')), await text('[data-testid="learned-card"] .answer'));
-    check("memory: self-judgement in a sentence", /When you say certain, you are right \d+% of the time/.test(await text('[data-testid="judgement-card"] .answer')), await text('[data-testid="judgement-card"] .answer'));
-    check("memory: statistics folded away by default", (await count("main details[open]")) === 0);
+    check("memory: unseen tests in a sentence, with their scores", /unseen test|never practised|None taken yet/.test(await text('[data-testid="unseen-card"] .answer')), await text('[data-testid="unseen-card"] .answer'));
     const shown = await chartsDrawn();
     check("memory: two charts in the default view", shown.filter((n) => n > 20).length === 2, JSON.stringify(shown));
     await shot("progress-memory");
     await openDetails();
     const drawn = await chartsDrawn();
-    check("memory: four charts drawn, details open", drawn.length === 4 && drawn.every((n) => n > 20), JSON.stringify(drawn));
-    check("memory: recall chance counts", /fresh/.test(await text(".weather-legend")) && /not reviewed yet/.test(await text(".weather-legend")));
+    check("memory: two charts drawn, nothing folded", (await count(".progress details")) === 0 && drawn.length === 2 && drawn.every((n) => n > 20), JSON.stringify(drawn));
+    check("memory: recall chance counts", /fresh/.test(await text(".recall-rows")) && /not reviewed yet/.test(await text(".recall-rows")) && (await count('[data-testid="unseen-card"]')) === 1 && (await count('[data-testid="judgement-card"]')) === 0);
     check("memory: Brier and skill explained", /Brier score/.test(await text(".measures")) && /Skill/.test(await text(".measures")));
     await shot("progress-memory-details");
   });
@@ -134,7 +133,7 @@ const { open } = require("./lib.cjs");
     check("experiments: ?tab=experiments in the address", /\?tab=experiments$/.test(page.url()), page.url());
     await page.waitForSelector('[data-testid="textbook-experiment-state"]');
     check("experiments: both are here, the textbook one with its way in", (await count('[data-testid="textbook-experiment"] a[data-testid="open-experiment"]')) === 1 && (await count('[data-testid="textbook-experiment"] a[href="/experiment"]')) === 1, await text('[data-testid="textbook-experiment-state"]'));
-    check("progress: unseen tests are reached from here", (await count('a[data-testid="to-tests"][href="/tests"]')) === 1);
+    check("tests: in the bar, and linked from the Memory tab's card", (await count('.nav a[href="/tests"]')) === 1);
     check("ab: the result in one sentence", /points on unseen questions|Too few unseen test results/.test(await text('[data-testid="ab-result"]')), await text('[data-testid="ab-result"]'));
     await page.waitForTimeout(400);
     await shot("progress-ab-plain");
@@ -398,9 +397,7 @@ const { open } = require("./lib.cjs");
       return { concepts: c.nodes(".concept").length, fills: new Set(c.nodes(".concept").map((n) => n.data("fill"))).size, selected: c.nodes(":selected").length };
     });
     check("map: a found concept opens inside its own chapter", view.concepts >= 4 && view.concepts <= 6 && view.selected === 1, JSON.stringify(view));
-    check("map: the numbers stay folded until asked for", !(await page.locator('[data-testid="learner-panel"]').isVisible()));
     await shot("map-node", false);
-    await page.click('[data-testid="learner-details"] > summary');
     const panel = await text('[data-testid="learner-panel"]');
     check("map: the folded numbers, in plain words", /Recall chance now/.test(panel) && /Next review/.test(panel) && /Applied in a new setting/.test(panel) && !/Transfer|stability|lapse/i.test(panel), panel.slice(0, 160));
     await page.waitForTimeout(300);
@@ -543,7 +540,6 @@ const { open } = require("./lib.cjs");
     await page.goto(BASE + "/books/1/today");
     await page.waitForSelector('[data-testid="outline"]', { state: "attached" });
     // The outline is folded away under "What this session contains".
-    await page.locator('.session-card summary:has-text("What this session contains")').click();
     await page.waitForSelector('[data-testid="outline"]');
     check("outline: composed for the plan's minutes at first", (await page.getAttribute('[data-testid="outline"]', "data-preview-minutes")) === "45" && /about 45 min/.test(await text('[data-testid="outline"] .outline-total')), await text('[data-testid="outline"] .outline-total'));
     await shot("today-outline");
@@ -554,20 +550,30 @@ const { open } = require("./lib.cjs");
   });
 
   // ---------------------------------------------------------------- cumulative exam
-  await step("cumulative exam: write it from Today, take it", async () => {
+  await step("cumulative exam: from Today's tile to the Tests page, write it, take it", async () => {
     await page.goto(BASE + "/books/1/today");
-    await page.waitForSelector('[data-testid="cumulative-card"]');
-    await page.locator('[data-testid="cumulative-card"] summary').click();
-    check("cumulative: says what it is and what it costs", /unseen test across everything you have studied/.test(await text('[data-testid="cumulative-exam"]')) && /uses your Claude access/.test(await text('[data-testid="cumulative-exam"]')));
+    await page.waitForSelector('[data-testid="cumulative-tile"]');
+    check("today: six tiles under a rule, no heading, no buttons inside them", (await count('[data-testid="entries"] > li')) === 6 && (await count("hr.today-rule")) === 1 && (await count(".also-title")) === 0 && (await count('[data-testid="entries"] .btn')) === 0, `${await count('[data-testid="entries"] > li')} tiles`);
+    check("today: preparing is a tile, pressed as a whole", /Prepare now|Preparing now/.test(await text('[data-testid="entries"] button[data-testid="material-card"]')));
+    await page.click('[data-testid="entries"] button[data-testid="material-card"]');
+    await page.waitForSelector('[data-testid="prepare-confirm"]');
+    const ask = await text('[data-testid="prepare-confirm"]');
+    check("prepare: the tile asks first, and says what it costs", /ignores the daily budget/.test(ask) && /uses your Claude access/.test(ask) && (await count('[data-testid="prepare-go"]')) === 1, ask.slice(0, 160));
+    await shot("today-prepare-confirm");
+    await clickText("Not now");
+    check("prepare: Not now starts nothing", (await count('[data-testid="prepare-confirm"]')) === 0 && /Prepare now/.test(await text('[data-testid="entries"] button[data-testid="material-card"]')));
+    check("today: no offline card on the page, its tile opens it", (await count('[data-testid="offline-card"]')) === 0 && (await count('[data-testid="entries"] button[data-testid="to-offline"]')) === 1);
+    check("cumulative: the tile says what it is", /unseen test across everything you have studied/.test(await text('[data-testid="cumulative-tile"]')));
     await shot("cumulative-today");
+    await page.click('[data-testid="cumulative-tile"]');
+    await page.waitForSelector('[data-testid="cumulative-card"]');
+    check("cumulative: the tile leads to the Tests page", /\/tests$/.test(new URL(page.url()).pathname));
+    await page.selectOption('select[aria-label="Book for the cumulative exam"]', { label: "Odds & Ends" });
     await page.click('[data-testid="cumulative-write"]');
     await page.waitForSelector('[data-testid="cumulative-exam"] .job');
     check("cumulative: job labelled", /Cumulative exam/.test(await text('[data-testid="cumulative-exam"] .job')));
     await page.waitForSelector('[data-testid="cumulative-ready"]', { timeout: 20000 });
-    await page.waitForFunction(() => /1 available to take/.test(document.querySelector('[data-testid="entries"]')?.textContent || ""));
-    check("cumulative: Today counts it among the tests to take", /1 available to take/.test(await text('[data-testid="entries"]')));
-    await page.locator('[data-testid="cumulative-ready"] a').click();
-    await page.waitForSelector('tr[data-test-kind="cumulative"]');
+    await page.waitForSelector('tr[data-test-kind="cumulative"]', { timeout: 8000 });
     const row = await text('tr[data-test-kind="cumulative"]');
     check("tests: listed and labelled as cumulative, for the whole book", /cumulative/.test(row) && /whole book/.test(row) && /cumulative exam/.test(row) && /available/.test(row), row);
     await shot("tests-with-cumulative");
@@ -588,7 +594,6 @@ const { open } = require("./lib.cjs");
   await step("cumulative exam: refused with too little studied (409)", async () => {
     await page.goto(BASE + "/tests");
     await page.waitForSelector('[data-testid="cumulative-card"]');
-    await page.locator('[data-testid="cumulative-card"] summary').click();
     await page.selectOption('select[aria-label="Book for the cumulative exam"]', { label: "A Large Synthetic Textbook (400 concepts)" });
     await page.click('[data-testid="cumulative-write"]');
     await page.waitForSelector('[data-testid="cumulative-error"]');

@@ -58,7 +58,7 @@ const { open } = require("./lib.cjs");
     check("trail: added, nothing else", tr.added === "done" && tr.mapped === "todo" && tr.chapter === "todo" && tr.placement === "todo" && tr.studying === "todo", JSON.stringify(tr));
     check("the placement step is marked optional", /optional/.test(await text(`${card()} [data-step="placement"]`)));
     check("next: map its concepts, the only primary button", (await next()) === "map" && (await primaries()) === 1 && /Map its concepts/.test(await text(`${card()} .book-next .btn-primary`)));
-    check("says it uses model time and can be left running", /model time/.test(await text(`${card()} .book-next`)) && /leave it running/.test(await text(`${card()} .book-next`)));
+    check("says it uses model time and can be left running", /model time/.test(await text(`${card()} .book-next-note`)) && /leave it running/.test(await text(`${card()} .book-next-note`)));
     check("no Study today yet", (await count(`${card()} a:has-text("Study today")`)) === 0);
     await page.locator(card()).scrollIntoViewIfNeeded();
     await shot("placement-1-added");
@@ -66,7 +66,7 @@ const { open } = require("./lib.cjs");
 
   await step("map: the job card takes the button's place, then the trail advances", async () => {
     await page.click(`${card()} .book-next .btn-primary`);
-    await page.waitForSelector(`${card()} .book-next .job[data-job-status="running"]`, { timeout: 8000 });
+    await page.waitForSelector(`${card()} .book-next-note .job[data-job-status="running"]`, { timeout: 8000 });
     check("no button while it runs", (await primaries()) === 0);
     await page.waitForSelector(`${card()} [data-testid="job-stage"]`, { timeout: 8000 });
     check("the stage in plain words, without opening Details", /Now: /.test(await text(`${card()} [data-testid="job-stage"]`)), await text(`${card()} [data-testid="job-stage"]`));
@@ -80,8 +80,8 @@ const { open } = require("./lib.cjs");
 
   await step("prepare chapter 1: named on the job card, then the quiz is offered", async () => {
     await page.click(`${card()} .book-next .btn-primary`);
-    await page.waitForSelector(`${card()} .book-next .job[data-job-status="running"]`, { timeout: 8000 });
-    check("the job names the chapter", /chapter 1, Chapter one/.test(await text(`${card()} .book-next .job`)), await text(`${card()} .book-next .job`));
+    await page.waitForSelector(`${card()} .book-next-note .job[data-job-status="running"]`, { timeout: 8000 });
+    check("the job names the chapter", /chapter 1, Chapter one/.test(await text(`${card()} .book-next-note .job`)), await text(`${card()} .book-next-note .job`));
     await shot("placement-3-preparing");
     await waitNext("quiz");
     const tr = await trail();

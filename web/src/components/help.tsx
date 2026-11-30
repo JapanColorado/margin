@@ -6,7 +6,7 @@
 //   <ScreenIntro id="today" …>          a card shown the first time a screen is opened; once
 //                                       dismissed it is gone (About → "Show the introductions
 //                                       again" brings them all back)
-//   <MoreDetails>                       secondary numbers, folded away until asked for
+//   <MoreDetails>                       a fold, only for what is long and rarely needed
 import { ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
@@ -118,7 +118,7 @@ function usePopover() {
  * A glossary word. With no children it prints the entry's own name; pass children to keep the
  * sentence's wording ("3 due today") while still explaining the term.
  */
-export function Term({ k, children, more = true }: { k: TermKey; children?: ReactNode; more?: boolean }) {
+export function Term({ k, children }: { k: TermKey; children?: ReactNode }) {
   const entry = GLOSSARY[k];
   const ref = useRef<HTMLSpanElement>(null);
   const id = useId();
@@ -144,13 +144,6 @@ export function Term({ k, children, more = true }: { k: TermKey; children?: Reac
       {open && ref.current && (
         <Popover anchor={ref.current} id={id} title={entry.name} onClose={close}>
           {entry.short}
-          {more && (
-            <div className="help-pop-more">
-              <Link to={`/help#${k}`} onClick={close}>
-                How it works
-              </Link>
-            </div>
-          )}
         </Popover>
       )}
     </>
@@ -233,7 +226,7 @@ export function ScreenIntro({ id, title, children, help }: { id: string; title: 
 
 // ---------- secondary detail ----------
 
-/** Numbers that are not needed to act, folded away. `label` says what is inside. */
+/** A fold, for something long and rarely needed only. `label` says what is inside. */
 export function MoreDetails({ label = "Details", children, testid, open }: { label?: ReactNode; children: ReactNode; testid?: string; open?: boolean }) {
   return (
     <details className="more-details" data-testid={testid} open={open}>

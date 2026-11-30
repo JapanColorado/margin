@@ -103,34 +103,32 @@ function StatsHeader({ stats }: { stats: AuditStats }) {
         </span>
         <Meter value={stats.audited} max={stats.target} />
       </div>
-      <p className="audit-sentence">{errorWords(stats)}</p>
-      <MoreDetails label="The numbers">
+      <p className="audit-sentence">
+        {errorWords(stats)}
+        <Hint text="The error rate counts wrong answers among the questions judged right or wrong; unclear ones are left out. The 95% interval is the range the true rate most likely lies in, given how few have been checked." />
+      </p>
+      {stats.audited > 0 && (
         <div className="stats">
-          <Stat label={`checked of ${stats.target}`} value={stats.audited} />
           <Stat
             label="error rate"
             value={stats.error_rate === null ? "–" : fmtPct(stats.error_rate, 1)}
-            sub={stats.ci_low !== null && stats.ci_high !== null ? `95% interval ${fmtPct(stats.ci_low, 1)} – ${fmtPct(stats.ci_high, 1)}` : "no data yet"}
+            sub={stats.ci_low !== null && stats.ci_high !== null ? `95% interval ${fmtPct(stats.ci_low, 1)} – ${fmtPct(stats.ci_high, 1)}` : undefined}
           />
           <Stat label="right" value={stats.correct} />
           <Stat label="wrong" value={stats.wrong} />
           <Stat label="unclear" value={stats.unclear} />
         </div>
-        {cats.length > 0 && (
-          <div className="row small muted">
-            Problems found:
-            {cats.map(([k, n]) => (
-              <Badge key={k} tone="bad">
-                {CATEGORIES.find((c) => c.value === k)?.label ?? k} · {n}
-              </Badge>
-            ))}
-          </div>
-        )}
-        <p className="muted small">
-          The error rate counts wrong answers among the questions judged right or wrong; unclear ones are left out. The 95% interval is the range the true rate most
-          likely lies in, given how few have been checked.
-        </p>
-      </MoreDetails>
+      )}
+      {cats.length > 0 && (
+        <div className="row small muted">
+          Problems found:
+          {cats.map(([k, n]) => (
+            <Badge key={k} tone="bad">
+              {CATEGORIES.find((c) => c.value === k)?.label ?? k} · {n}
+            </Badge>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -258,8 +256,9 @@ function AuditCard({ item, bookId, onSubmitted }: { item: AuditItem; bookId: num
       )}
       <Citations citations={item.citations} bookId={citeBook} />
 
-      <MoreDetails label="How this was checked" testid="audit-internals">
-        <p className="muted small">
+      <div className="block" data-testid="audit-internals">
+        <div className="block-label">How this was checked</div>
+        <p className="muted small" style={{ marginTop: 0 }}>
           Before use, every question was <Term k="checked" />. {failing > 0 ? `${failing} of the checks below failed.` : "All the checks below passed."}
         </p>
         <ul className="checks">
@@ -292,19 +291,18 @@ function AuditCard({ item, bookId, onSubmitted }: { item: AuditItem; bookId: num
             </>
           )}
         </dl>
+        {/* Full source listings: long, and needed only to trace a disagreement, so folded. */}
         {item.sim_js && (
-          <details style={{ marginTop: 8 }}>
-            <summary>{isScene ? "Scene code (JavaScript, returns a drawing)" : isModel ? "Model code (JavaScript, deterministic)" : "Simulation code (JavaScript, one trial)"}</summary>
+          <MoreDetails label={isScene ? "Scene code (JavaScript, returns a drawing)" : isModel ? "Model code (JavaScript, deterministic)" : "Simulation code (JavaScript, one trial)"}>
             <pre>{item.sim_js}</pre>
-          </details>
+          </MoreDetails>
         )}
         {item.exact_py && (
-          <details style={{ marginTop: 8 }}>
-            <summary>Exact-answer code (Python)</summary>
+          <MoreDetails label="Exact-answer code (Python)">
             <pre>{item.exact_py}</pre>
-          </details>
+          </MoreDetails>
         )}
-      </MoreDetails>
+      </div>
 
       <div className="commit">
         <div className="block-label">Your verdict</div>

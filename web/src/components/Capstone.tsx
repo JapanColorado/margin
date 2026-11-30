@@ -380,8 +380,8 @@ function History({ capstone: c }: { capstone: Capstone }) {
   if (c.submissions.length === 0) return null;
   const rows = [...c.submissions].reverse();
   return (
-    <details className="block capstone-history" open={rows.length <= 4}>
-      <summary>Handed in so far: {rows.length}</summary>
+    <div className="block capstone-history">
+      <div className="block-label">Handed in so far</div>
       <ol className="subtle-list" data-testid="capstone-history">
         {rows.map((s) => (
           <li key={s.id}>
@@ -391,6 +391,6 @@ function History({ capstone: c }: { capstone: Capstone }) {
           </li>
         ))}
       </ol>
-    </details>
+    </div>
   );
 }

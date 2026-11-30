@@ -120,7 +120,7 @@ const fakePush = () => {
     await page.reload();
     await page.waitForSelector(".topbar .brand");
     check("the browser really is offline", (await page.evaluate(() => navigator.onLine)) === false);
-    check("the shell renders from the cache", (await text(".brand-name")) === "Crucible" && (await count(".nav a")) === 4 && (await page.evaluate(() => !!navigator.serviceWorker.controller)));
+    check("the shell renders from the cache", (await text(".brand-name")) === "Crucible" && (await count(".nav a")) === 5 && (await page.evaluate(() => !!navigator.serviceWorker.controller)));
     await page.waitForFunction(() => (document.querySelector("main")?.textContent || "").trim().length > 20);
     check("the page says something, it is not blank", /offline/i.test(await text("main")), (await text("main")).slice(0, 120));
     await shot("pwa-1-offline");

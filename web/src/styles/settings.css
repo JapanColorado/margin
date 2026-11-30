@@ -17,9 +17,11 @@
   flex-wrap: wrap;
   gap: 8px;
 }
-.settings-jobs-title {
-  margin: 18px 0 8px;
+.settings-title {
+  margin: 4px 0 10px;
 }
 .settings-fixed {
-  margin-top: 14px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }

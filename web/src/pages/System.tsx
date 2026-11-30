@@ -1,17 +1,17 @@
 // Settings (the /system page): what a learner changes first (reminder times, bedtime,
-// notifications, time zone), then the setup guide, then folded away the system itself (health
-// checks, version, data directory, access token) and model usage. A failing health check is never
-// folded away: it is shown at the top in plain words, with its fix.
+// notifications, time zone), then the setup guide, then the system itself (health checks,
+// version, data directory, access token), model usage and background jobs. A failing health check
+// is also shown at the top in plain words, with its fix.
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, HealthCheck } from "../api";
 import { Badge, ErrorNote, Spinner, Stat } from "../components/controls";
 import { SettingsHead, ThemePick } from "../components/SettingsHead";
-import { Hint, MoreDetails, ScreenIntro, Term } from "../components/help";
+import { Hint, ScreenIntro, Term } from "../components/help";
 import { isActive, JobCard } from "../components/JobCard";
 import { MemoryModelCard } from "../components/MemoryModelCard";
 import { SettingsCard } from "../components/SettingsCard";
-import { fmtTokens, fmtUsd, plural } from "../lib/format";
+import { fmtTokens, fmtUsd } from "../lib/format";
 import { useAsync, useInterval } from "../lib/hooks";
 import "../styles/settings.css";
 
@@ -92,7 +92,7 @@ export function SystemPage() {
         <p>
           Choose when <Term k="quick_questions" /> and the <Term k="bedtime_five" /> are offered, whether this device gets a notification, and your time zone.
         </p>
-        <p>Health checks and model usage are folded away at the bottom. If something is wrong with the system, it is shown at the top of this page.</p>
+        <p>Health checks, model usage and background jobs are at the bottom. If something is wrong with the system, it is shown at the top of this page.</p>
       </ScreenIntro>
 
       {health.error ? <ErrorNote error={health.error} onRetry={health.reload} /> : failing.length > 0 && <HealthProblems checks={failing} />}
@@ -128,164 +128,130 @@ export function SystemPage() {
         <MemoryModelCard />
       </section>
 
-      <section className="section">
-        <MoreDetails label={h ? `System ·${h.ok && failing.length === 0 ? "all checks pass" : plural(failing.length, "problem")}` : "System"} testid="system-details">
-          {health.loading && !h ? (
-            <Spinner />
-          ) : !h ? (
-            <p className="muted small">The health checks could not be loaded.</p>
-          ) : (
-            <div className="card" data-testid="health-card">
-              <div className="card-head">
-                <h2>Health</h2>
-                <Badge tone={h.ok ? "ok" : "bad"}>{h.ok ? "all checks pass" : "attention needed"}</Badge>
-              </div>
-              <dl className="kv kv-stack" style={{ marginBottom: 14 }}>
-                <dt>Version</dt>
-                <dd className="mono">{h.version}</dd>
-                <dt>Claude access</dt>
-                <dd>
-                  <Badge tone="info">{h.auth_mode === "subscription" ? "Claude plan (subscription login)" : "API key"}</Badge>{" "}
-                  <span className="muted small">
-                    {h.auth_mode === "subscription" ? "Usage draws on your plan's limits. Any ANTHROPIC_API_KEY in the environment is ignored in this mode." : "Usage is billed per token to your Console account."}
-                  </span>
-                </dd>
-                <dt>Data directory</dt>
-                <dd className="mono">{h.data_dir}</dd>
-                {auth.data && (
-                  <>
-                    <dt>
-                      Access token
-                      <Hint text="A password for this Crucible server, set as server.token in config.toml. With one set, a browser has to enter it once before it can use Crucible." />
-                    </dt>
-                    <dd data-testid="auth-state">
-                      {auth.data.required ? "Required. This browser holds it." : "Not set: anyone who can reach this address can use Crucible. Set server.token in the configuration before exposing it beyond your own machine."}
-                    </dd>
-                  </>
-                )}
-              </dl>
-              <ul className="checks">
-                {h.checks.map((c) => (
-                  <li key={c.name}>
-                    <span className={c.ok ? "check-ok" : "check-bad"}>{c.ok ? "✓" : "✗"}</span>
-                    <span>{c.name}</span>
-                    <span className="muted">{c.detail}</span>
-                  </li>
-                ))}
-              </ul>
+      <section className="section" data-testid="system-details">
+        {health.loading && !h ? (
+          <Spinner />
+        ) : !h ? (
+          <p className="muted small">The health checks could not be loaded.</p>
+        ) : (
+          <div className="card" data-testid="health-card">
+            <div className="card-head">
+              <h2>Health</h2>
+              <Badge tone={h.ok ? "ok" : "bad"}>{h.ok ? "all checks pass" : "attention needed"}</Badge>
             </div>
-          )}
-        </MoreDetails>
-
-        <MoreDetails label="Model usage" testid="usage-details">
-          {usage.loading && !u ? (
-            <Spinner />
-          ) : usage.error || !u ? (
-            <ErrorNote error={usage.error} onRetry={usage.reload} />
-          ) : (
-            <>
-              <p className="muted small" style={{ marginTop: 0 }}>
-                How much model time Crucible has used
-                <Hint k="usage" />
-              </p>
-              <div className="stats">
-                <Stat label="list-price equivalent" value={fmtUsd(u.total_cost_usd)} sub="what this usage would cost on the API" />
-                <Stat label="model calls" value={u.calls.toLocaleString()} />
-              </div>
-              <div className="card">
-                {u.by_role.length === 0 ? (
-                  <p className="muted" style={{ margin: 0 }}>
-                    No model calls yet.
-                  </p>
-                ) : (
-                  <div className="table-scroll">
-                    <table className="stack">
-                      <thead>
-                        <tr>
-                          <th>Role</th>
-                          <th>Model</th>
-                          <th className="num">Calls</th>
-                          <th className="num">Input</th>
-                          <th className="num">Cached input</th>
-                          <th className="num">Output</th>
-                          <th className="num">Cost</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {u.by_role.map((r) => (
-                          <tr key={`${r.role}-${r.model}`}>
-                            <td className="stack-head">{r.role}</td>
-                            <td className="mono small" data-label="Model">
-                              {r.model}
-                            </td>
-                            <td className="num" data-label="Calls">
-                              {r.calls}
-                            </td>
-                            <td className="num" data-label="Input">
-                              {fmtTokens(r.input_tokens)}
-                            </td>
-                            <td className="num" data-label="Cached input">
-                              {fmtTokens(r.cache_read_tokens)}
-                            </td>
-                            <td className="num" data-label="Output">
-                              {fmtTokens(r.output_tokens)}
-                            </td>
-                            <td className="num" data-label="Cost">
-                              {fmtUsd(r.cost_usd)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-              {u.by_job.length > 0 && (
-                <div className="card">
-                  <h3>By background job</h3>
-                  <div className="table-scroll">
-                    <table className="stack">
-                      <thead>
-                        <tr>
-                          <th>Job</th>
-                          <th>Kind</th>
-                          <th className="num">Calls</th>
-                          <th className="num">Cost</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {u.by_job.map((j) => (
-                          <tr key={j.job_id}>
-                            <td className="mono stack-head">#{j.job_id}</td>
-                            <td data-label="Kind">{j.kind}</td>
-                            <td className="num" data-label="Calls">
-                              {j.calls}
-                            </td>
-                            <td className="num" data-label="Cost">
-                              {fmtUsd(j.cost_usd)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
+            <dl className="kv kv-stack" style={{ marginBottom: 14 }}>
+              <dt>Version</dt>
+              <dd className="mono">{h.version}</dd>
+              <dt>Claude access</dt>
+              <dd>
+                <Badge tone="info">{h.auth_mode === "subscription" ? "Claude plan (subscription login)" : "API key"}</Badge>{" "}
+                <span className="muted small">
+                  {h.auth_mode === "subscription" ? "Usage draws on your plan's limits. Any ANTHROPIC_API_KEY in the environment is ignored in this mode." : "Usage is billed per token to your Console account."}
+                </span>
+              </dd>
+              <dt>Data directory</dt>
+              <dd className="mono">{h.data_dir}</dd>
+              {auth.data && (
+                <>
+                  <dt>
+                    Access token
+                    <Hint text="A password for this Crucible server, set as server.token in config.toml. With one set, a browser has to enter it once before it can use Crucible." />
+                  </dt>
+                  <dd data-testid="auth-state">
+                    {auth.data.required ? "Required. This browser holds it." : "Not set: anyone who can reach this address can use Crucible. Set server.token in the configuration before exposing it beyond your own machine."}
+                  </dd>
+                </>
               )}
-            </>
-          )}
-          <h3 className="settings-jobs-title">
-            <Term k="job">Background jobs</Term>
-          </h3>
-          {jobs.loading && !jobs.data ? (
-            <Spinner />
-          ) : jobs.error ? (
-            <ErrorNote error={jobs.error} onRetry={jobs.reload} />
-          ) : (jobs.data ?? []).length === 0 ? (
-            <div className="empty">No background jobs have run yet.</div>
-          ) : (
-            (jobs.data ?? []).map((j) => <JobCard key={j.id} job={j} bookTitle={titleOf(j.book_id)} onChanged={jobs.reload} />)
-          )}
-        </MoreDetails>
+            </dl>
+            <ul className="checks">
+              {h.checks.map((c) => (
+                <li key={c.name}>
+                  <span className={c.ok ? "check-ok" : "check-bad"}>{c.ok ? "✓" : "✗"}</span>
+                  <span>{c.name}</span>
+                  <span className="muted">{c.detail}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+
+      <section className="section" data-testid="usage-details">
+        <h2 className="settings-title">
+          Model usage
+          <Hint k="usage" />
+        </h2>
+        {usage.loading && !u ? (
+          <Spinner />
+        ) : usage.error || !u ? (
+          <ErrorNote error={usage.error} onRetry={usage.reload} />
+        ) : (
+          <>
+            <div className="stats">
+              <Stat label="list-price equivalent" value={fmtUsd(u.total_cost_usd)} sub="what this usage would cost on the API" />
+              <Stat label="model calls" value={u.calls.toLocaleString()} />
+            </div>
+            {u.by_role.length > 0 && (
+              <div className="card">
+                <div className="table-scroll">
+                  <table className="stack">
+                    <thead>
+                      <tr>
+                        <th>Role</th>
+                        <th>Model</th>
+                        <th className="num">Calls</th>
+                        <th className="num">Input</th>
+                        <th className="num">Cached input</th>
+                        <th className="num">Output</th>
+                        <th className="num">Cost</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {u.by_role.map((r) => (
+                        <tr key={`${r.role}-${r.model}`}>
+                          <td className="stack-head">{r.role}</td>
+                          <td className="mono small" data-label="Model">
+                            {r.model}
+                          </td>
+                          <td className="num" data-label="Calls">
+                            {r.calls}
+                          </td>
+                          <td className="num" data-label="Input">
+                            {fmtTokens(r.input_tokens)}
+                          </td>
+                          <td className="num" data-label="Cached input">
+                            {fmtTokens(r.cache_read_tokens)}
+                          </td>
+                          <td className="num" data-label="Output">
+                            {fmtTokens(r.output_tokens)}
+                          </td>
+                          <td className="num" data-label="Cost">
+                            {fmtUsd(r.cost_usd)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </section>
+
+      <section className="section">
+        <h2 className="settings-title">
+          <Term k="job">Background jobs</Term>
+        </h2>
+        {jobs.loading && !jobs.data ? (
+          <Spinner />
+        ) : jobs.error ? (
+          <ErrorNote error={jobs.error} onRetry={jobs.reload} />
+        ) : (jobs.data ?? []).length === 0 ? (
+          <div className="empty">No background jobs have run yet.</div>
+        ) : (
+          (jobs.data ?? []).map((j) => <JobCard key={j.id} job={j} bookTitle={titleOf(j.book_id)} onChanged={jobs.reload} />)
+        )}
       </section>
     </>
   );

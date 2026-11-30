@@ -141,7 +141,6 @@ require("fs").mkdirSync(OUT, { recursive: true });
     await page.waitForTimeout(300);
     await shot("graph-node", false);
     // the numbers and the editing tools are folded away
-    must(!(await page.locator('[data-testid="learner-panel"]').isVisible()), "numbers folded until asked for");
     await page.click('[data-testid="fix-details"] > summary');
     await page.click("button:has-text('Edit')");
     await page.fill('[data-testid="node-panel"] form input.input', "Bayes' theorem (edited)");

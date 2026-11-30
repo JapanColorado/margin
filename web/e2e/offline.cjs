@@ -56,6 +56,8 @@ const idb = (page, store) =>
   // ---------------------------------------------------------------- online: download
   await step("download the next two sessions", async () => {
     await page.goto(BASE + "/books/1/today?sw=1");
+    await page.waitForSelector('[data-testid="to-offline"]');
+    await page.click('[data-testid="to-offline"]');
     await page.waitForSelector('[data-testid="offline-card"]');
     await page.waitForSelector('html[data-sw="ready"]', { timeout: 30000 });
     const card = await text('[data-testid="offline-card"]');

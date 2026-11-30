@@ -32,8 +32,9 @@ const GraphPage = lazy(() => import("./pages/GraphPage").then((m) => ({ default:
 // Today and Progress live under a book (/books/:id/…); these patterns keep their nav entries
 // lit on every screen that belongs to them.
 const TODAY = /^\/(today$|sessions\/|books\/\d+\/(today|plan|micro|presleep|offline)$)/;
-// Unseen tests and the experiments are reached from Progress, and belong to it.
-const PROGRESS = /^\/(progress$|tests(\/|$)|experiment$|books\/\d+\/(progress|experiment)$)/;
+// The experiments are reached from Progress, and belong to it.
+const PROGRESS = /^\/(progress$|experiment$|books\/\d+\/(progress|experiment)$)/;
+const TESTS = /^\/tests(\/|$)/;
 
 const MAP = /^\/(map$|books\/\d+\/graph)/;
 const SETTINGS = /^\/(system|profile|audit)(\/|$)/;
@@ -105,6 +106,9 @@ export function App() {
           </Link>
           <Link to="/map" className={lit(MAP)}>
             Map
+          </Link>
+          <Link to="/tests" className={lit(TESTS)}>
+            Tests
           </Link>
         </nav>
         <ThemeToggle />

@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { api, Confidence, ItemView, SealedTestSummary, TestAnswer, TestResult } from "../api";
 import { AnswerInput, Badge, ChoiceList, ConfidenceTap, ErrorNote, ItemPrompt, Modal, Spinner } from "../components/controls";
 import { CumulativeExam } from "../components/CumulativeExam";
-import { MoreDetails, ScreenIntro, Term } from "../components/help";
+import { ScreenIntro, Term } from "../components/help";
 import { lastBook } from "../lib/book";
 import { errText, fmtClock, fmtDate, fmtPct, fmtUntil } from "../lib/format";
 import { useActiveTimer, useAsync, useNow } from "../lib/hooks";
@@ -66,24 +66,6 @@ export function TestsPage() {
           <li>Most open a set number of days after you finish studying a chapter. The wait is deliberate: it shows what you still know later, not what is fresh in your mind.</li>
         </ul>
       </ScreenIntro>
-      {bookId !== null && (
-        <details className="card card-flat more-card" data-testid="cumulative-card">
-          <summary>Write a cumulative exam</summary>
-          {bookList.length > 1 && (
-            <label className="field" style={{ maxWidth: 420 }}>
-              <span>Book</span>
-              <select className="input" value={bookId} onChange={(e) => setExamBook(Number(e.target.value))} aria-label="Book for the cumulative exam">
-                {bookList.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <CumulativeExam key={bookId} bookId={bookId} onReady={tests.reload} />
-        </details>
-      )}
       {sorted.length === 0 ? (
         <div className="empty">No unseen tests yet. They are set aside when a chapter is prepared.</div>
       ) : (
@@ -106,12 +88,14 @@ export function TestsPage() {
                     <tr key={t.id} data-test-kind={t.kind}>
                       <td className="stack-head">
                         <b>{testName(t)}</b>
+                        <div className="muted small">{t.n_items} questions</div>
                       </td>
                       <td data-label="Chapter">
                         {t.chapter_id !== null ? <Link to={`/chapters/${t.chapter_id}`}>{t.chapter_title}</Link> : <span className="muted">whole book</span>}
                         <div className="muted small">
                           {t.book_title}
                           {KIND_NOTE[t.kind] ? ` · ${KIND_NOTE[t.kind]}` : ""}
+                          {t.condition ? ` · ${CONDITION_NAME[t.condition] ?? t.condition}` : ""}
                         </div>
                       </td>
                       <td data-label="Status">
@@ -153,33 +137,29 @@ export function TestsPage() {
               </tbody>
             </table>
           </div>
-          <MoreDetails label="Questions per test, and the experiment">
-            <div className="table-scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Test</th>
-                    <th className="num">Questions</th>
-                    <th>Experiment</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sorted.map((t) => (
-                    <tr key={t.id}>
-                      <td>
-                        {t.chapter_title ?? t.book_title} <span className="muted">· {testName(t)}</span>
-                      </td>
-                      <td className="num">{t.n_items}</td>
-                      <td>{t.condition ? <Badge tone={t.condition === "crucible" ? "accent" : "neutral"}>{CONDITION_NAME[t.condition] ?? t.condition}</Badge> : <span className="muted">not part of it</span>}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+          {sorted.some((t) => t.condition) && (
             <p className="muted small">
               A chapter in the <Term k="experiment" /> is either studied with Crucible or read from the textbook only, and its unseen tests compare the two.
             </p>
-          </MoreDetails>
+          )}
+        </div>
+      )}
+      {bookId !== null && (
+        <div className="card card-flat" id="cumulative" data-testid="cumulative-card">
+          <h3>Write a cumulative exam</h3>
+          {bookList.length > 1 && (
+            <label className="field" style={{ maxWidth: 420 }}>
+              <span>Book</span>
+              <select className="input" value={bookId} onChange={(e) => setExamBook(Number(e.target.value))} aria-label="Book for the cumulative exam">
+                {bookList.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <CumulativeExam key={bookId} bookId={bookId} onReady={tests.reload} />
         </div>
       )}
     </>
@@ -319,11 +299,9 @@ export function TestTakePage() {
             </>
           )}
           {test.condition && (
-            <MoreDetails label="Details">
-              <p className="muted small">
-                Part of the <Term k="experiment" />: this chapter was {CONDITION_NAME[test.condition] ?? test.condition}.
-              </p>
-            </MoreDetails>
+            <p className="muted small">
+              Part of the <Term k="experiment" />: this chapter was {CONDITION_NAME[test.condition] ?? test.condition}.
+            </p>
           )}
         </div>
         {confirmEarly && (
