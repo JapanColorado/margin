@@ -37,6 +37,11 @@ const { open } = require("./lib.cjs");
         await page.click(".choice >> nth=1");
         await page.keyboard.press("3");
         await page.keyboard.press("Enter");
+      } else if (await page.locator('[data-testid="figure-chips"]').count()) {
+        // a question answered on a figure: its buttons are the keyboard's way in
+        await page.click('.fig-chip[data-mark="p2"]');
+        await page.keyboard.press("3");
+        await page.keyboard.press("Enter");
       } else {
         await page.fill(".input-answer", i === 0 ? "16/52" : "2");
         await page.keyboard.press("Enter");

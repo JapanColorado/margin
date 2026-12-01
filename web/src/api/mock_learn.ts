@@ -39,6 +39,9 @@ import {
   dueAtOf,
   fail,
   firstPrediction,
+  flagUnknown,
+  forgetPlacement,
+  restorePlacement,
   freeAttempts,
   gradeFree,
   graphs,
@@ -62,6 +65,7 @@ import {
   wilson,
 } from "./mock";
 import { bindRedactNames, episodes, missions } from "./mock_stage3";
+import { markUnitRead, readBlocksFor } from "./mock_reader";
 
 // ---------- fixtures: material on the knowledge map's own nodes ----------
 
@@ -148,6 +152,7 @@ cloneItem(1301, 5111, 43); // free throws
 addItem({
   view: { item_id: 5201, node_id: 17, role: "variant", kind: "numeric", title: null, setup_md: "A bag holds 4 red and 6 blue marbles. You draw one, put it back, and draw again.", question_md: "What is the probability that both draws are red?", answer: { kind: "probability", unit: null, hint: null }, options_md: null },
   exact: () => 0.16,
+  mistakes: [{ value: 0.4, why_md: "$0.4$ is the chance of red on one draw; both draws have to be red." }],
   solution_md: "The first marble goes back, so the draws are independent and the probabilities multiply: $0.4 \\times 0.4 = 0.16$.",
   citations: [cite(170, 49, "5.1 The multiplication rule", "If A and B are independent, Pr(A & B) = Pr(A) × Pr(B).")],
   sealed: false,
@@ -165,6 +170,7 @@ addItem({
     options_md: ["Black is now more likely, to even things out.", "Red is now more likely: the wheel is on a streak.", "Red is exactly as likely as on any other spin."],
   },
   correctIndex: 2,
+  mistakes: [{ option: 0, why_md: "The wheel has no memory of the last five spins: nothing pushes it back towards black." }],
   solution_md: "The spins are independent: the wheel has no memory of the last five. Runs like this are what a fair wheel produces; they do not have to be paid back.",
   citations: [cite(150, 40, "4.2 The gambler's fallacy", "A fair process has no memory: past outcomes do not change the chances of future ones.")],
   sealed: false,
@@ -262,6 +268,15 @@ const PRACTICE: Record<number, { id: number; reason: BlockReason }[]> = {
   43: [
     { id: 5111, reason: "new" },
     { id: 5001, reason: "due" },
+  ],
+  // "The tax wedge": every way of answering on a figure, and a numeric item with a drawing (e2e/graph.cjs).
+  [SCENE_NODE]: [
+    { id: 5601, reason: "new" },
+    { id: 5602, reason: "new" },
+    { id: 5603, reason: "contrast" },
+    { id: 5604, reason: "new" },
+    { id: 5605, reason: "new" },
+    { id: 5606, reason: "new" },
   ],
 };
 const EPISODE_FOR: Record<number, number> = { 21: 7001, 43: 7002 };
@@ -471,14 +486,11 @@ function blockItem(id: number, reason: BlockReason): BlockItem {
 
 function compose(bookId: number, opts: { minutes: number; light: boolean; prefer?: number }): Block[] {
   const blocks: Block[] = [{ type: "forecast", title: "Forecast your score", est_minutes: 0.3, done: false }];
-  const conceptBlock = (id: number): Block => {
-    const n = nodeOf(id);
-    return { type: "concept", title: "New concept", node_id: id, node_name: n.name, chapter_id: n.chapter_id, est_minutes: scenarios[id] ? MINUTES_PER_CONCEPT : 4, done: false, reading: !scenarios[id] };
-  };
+  // New material is read in the book (mock_reader.ts): the sitting that introduces the concept chosen.
   const options = frontierIds(bookId);
   if (bookId !== 1) {
-    // A book with no review stock yet: reading-only concepts are all there is.
-    if (!opts.light && options.length) blocks.push(conceptBlock(opts.prefer !== undefined && options.includes(opts.prefer) ? opts.prefer : options[0]));
+    // A book with no review stock yet: reading is all there is.
+    if (!opts.light && options.length) blocks.push(...readBlocksFor(opts.prefer !== undefined && options.includes(opts.prefer) ? opts.prefer : options[0], opts.minutes).slice(0, 1));
     blocks.push({ type: "close", title: "Close", est_minutes: 1, done: false });
     return blocks;
   }
@@ -489,15 +501,16 @@ function compose(bookId: number, opts: { minutes: number; light: boolean; prefer
   if (!opts.light) {
     const chosen = opts.prefer !== undefined && options.includes(opts.prefer) ? opts.prefer : options[0];
     if (chosen !== undefined && opts.minutes >= 10) {
-      blocks.push(conceptBlock(chosen));
+      const reads = readBlocksFor(chosen, opts.minutes);
+      if (reads.length) blocks.push(reads[0]);
       // The real Director gives a session one "argue" block, by the concept's arm of the
       // A/B. This fixture session has both arms' activities so every block type is on show.
       const episodeId = EPISODE_FOR[chosen];
       if (opts.minutes >= 25 && episodeId !== undefined && !episodes[episodeId].used) {
         blocks.push({ type: "apprentice", title: "Flawed Apprentice", node_id: chosen, node_name: nodeOf(chosen).name, episode_id: episodeId, est_minutes: 6, done: false });
       }
-      // A second new concept with no verified scenario: learned from the book's own passages.
-      if (opts.minutes >= 40 && chosen !== 23 && !nodeOf(23).studied_at) blocks.push(conceptBlock(23));
+      // A long session reads on into the next sitting of the chapter.
+      if (reads.length > 1) blocks.push(reads[1]);
     }
     if (opts.minutes >= 25 && !exposedSelfExplain.has(SELF_EXPLAIN.node)) {
       blocks.push({ type: "self_explain", title: "Explain it yourself", node_id: SELF_EXPLAIN.node, node_name: nodeOf(SELF_EXPLAIN.node).name, item_id: SELF_EXPLAIN.item, est_minutes: 5, done: false });
@@ -531,14 +544,14 @@ export function offlineSessions(bookId: number, n: number): { minutes: number; p
   if (!nothingToDo(first)) out.push({ minutes, provisional: false, blocks: first });
   if (out.length && n >= 2 && bookId === 1 && !nodeOf(SCENE_NODE).studied_at) {
     // The day after: two reviews that the first session does not use, and the next concept.
-    const warm = [blockItem(5501, "due"), blockItem(5504, "due")];
+    const warm = [blockItem(5501, "due"), blockItem(5504, "due"), blockItem(5607, "due")];
     out.push({
       minutes,
       provisional: true,
       blocks: [
         { type: "forecast", title: "Forecast your score", est_minutes: 0.3, done: false },
         { type: "recall", title: "Warm recall", est_minutes: warm.length * 1.5, items: warm, done: false },
-        { type: "concept", title: "New concept", node_id: SCENE_NODE, node_name: nodeOf(SCENE_NODE).name, chapter_id: nodeOf(SCENE_NODE).chapter_id, est_minutes: MINUTES_PER_CONCEPT, done: false, reading: false },
+        ...readBlocksFor(SCENE_NODE, minutes).slice(0, 1),
         { type: "close", title: "Close", est_minutes: 1, done: false },
       ],
     });
@@ -569,7 +582,8 @@ function summarise(d: DailySession): SessionSummary {
     n_correct: k,
     score: n ? k / n : null,
     forecast: d.forecast,
-    n_concepts: d.blocks.filter((b) => b.type === "concept" && b.done).length,
+    // The concepts of the sittings read (and of new-concept blocks, in sessions from before the Reader).
+    n_concepts: d.blocks.reduce((k, b) => k + (b.done ? (b.type === "read" ? (b.node_ids?.length ?? 0) : b.type === "concept" ? 1 : 0) : 0), 0),
     n_retrievals: log.filter((x) => x.retrieval).length,
     // crossed into "mastered" during the session, and still there at the end of it
     newly_mastered: names(Array.from(masteredIn.get(d.session_id) ?? []).filter((id) => {
@@ -808,9 +822,43 @@ export const mockLearn = {
         const n = nodeOf(b.node_id);
         n.studied_at ??= iso();
       }
+      // Finishing a sitting marks it read, and its concepts studied.
+      if (b.type === "read" && b.unit_id !== undefined) markUnitRead(b.unit_id);
       if (b.type === "self_explain" && b.node_id !== undefined) exposedSelfExplain.add(b.node_id);
     }
     return delay(d);
+  },
+  markUnknown: (nodeId) => {
+    const node = forgetPlacement(nodeId);
+    // What is left of the session in progress loses the concept: its questions, a mission or an oral explanation on it.
+    const d = dailies.find((x) => x.status === "active" && nodesOf(x.book_id).some((n) => n.id === nodeId)) ?? null;
+    for (const b of d?.blocks ?? []) {
+      if (b.items) {
+        for (const it of b.items) if (it.node_id === nodeId && !it.done) it.done = it.dropped = true;
+        if (b.items.length && b.items.every((x) => x.done)) b.done = true;
+      } else if (b.node_id === nodeId && (b.type === "mission" || b.type === "oral") && !b.done) {
+        b.done = b.dropped = true;
+      }
+    }
+    return delay({ node, daily_session: d });
+  },
+  unmarkUnknown: (nodeId) => {
+    const node = restorePlacement(nodeId);
+    const d = dailies.find((x) => x.status === "active" && nodesOf(x.book_id).some((n) => n.id === nodeId)) ?? null;
+    for (const b of d?.blocks ?? []) {
+      if (b.items) {
+        const back = b.items.filter((it) => it.node_id === nodeId && it.dropped);
+        for (const it of back) {
+          delete it.dropped;
+          it.done = answered.has(it.item_id); // answered before the mark: not asked again
+        }
+        if (back.length) b.done = b.items.every((x) => x.done);
+      } else if (b.node_id === nodeId && b.dropped) {
+        delete b.dropped;
+        b.done = false;
+      }
+    }
+    return delay({ node, daily_session: d });
   },
   endDaily: (id, _body) => {
     const d = daily(id);
@@ -857,17 +905,17 @@ export const mockLearn = {
     // A self-explanation is logged for the A/B; it does not move the learner model.
     freeAttempts.set(attempt_id, { nodeId: null, source: "practice", score: g.score, modelScore: g.score, pending: g.pending, sessionId: null });
     exposedSelfExplain.add(nodeId);
-    const out: SelfExplainResult = { attempt_id, pending: g.pending, score: g.score, points: g.points, wrong_claims: g.wrong_claims, feedback_md: g.feedback_md, model_answer_md: sc.explanation_md };
+    const out: SelfExplainResult = { attempt_id, pending: g.pending, score: g.score, points: g.points, wrong_claims: g.wrong_claims, feedback_md: g.feedback_md, model_answer_md: "", citations: sc.citations };
     return delay(out, 1500);
   },
 
   micro: (bookId) => {
     bookOf(bookId);
-    return delay({ items: bookId === 1 ? microQueue.filter((id) => !answered.has(id)).map((id) => items[id].view) : [] });
+    return delay({ items: bookId === 1 ? microQueue.filter((id) => !answered.has(id)).map((id) => flagUnknown(items[id].view)) : [] });
   },
   presleep: (bookId) => {
     bookOf(bookId);
-    return delay({ items: bookId === 1 ? presleepQueue.filter((q) => !answered.has(q.id)).map((q) => ({ ...items[q.id].view, repeat: q.repeat })) : [] });
+    return delay({ items: bookId === 1 ? presleepQueue.filter((q) => !answered.has(q.id)).map((q) => ({ ...flagUnknown(items[q.id].view), repeat: q.repeat })) : [] });
   },
 
   prepare: (bookId) => {

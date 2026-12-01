@@ -21,6 +21,7 @@ import numpy as np
 from ..api.common import grade_lenient, item_view
 from ..config import get_settings
 from ..db import DB
+from ..grading import graph_n_options
 from ..util import jdump, jload, now, now_iso, parse_iso
 from . import scope
 from .model import Candidate, DiagnosticModel, likelihoods, state_of
@@ -60,8 +61,16 @@ def _graph(db: DB, book_id: int) -> tuple[list[int], list[tuple[int, int]], dict
 
 def _item_meta(db: DB, item_id: int) -> tuple[str, int]:
     row = db.one("SELECT kind, payload FROM items WHERE id = ?", [item_id])
-    n_opts = len(jload(row["payload"], {}).get("options_md") or []) or 4
-    return row["kind"], n_opts
+    return _kind_opts(row)
+
+
+def _kind_opts(row) -> tuple[str, int]:
+    """(kind, number of options) as the placement model reads an item: a graph item is a choice
+    among the marks of its figure."""
+    p = jload(row["payload"], {})
+    if row["kind"] == "graph":
+        return "choice", graph_n_options(p)
+    return row["kind"], len(p.get("options_md") or []) or 4
 
 
 def run_chapters(db: DB, run) -> list[int]:
@@ -223,8 +232,7 @@ def _candidates(db: DB, run) -> list[tuple[Candidate, int]]:
         if r["node_id"] in asked or r["node_id"] in seen:
             continue
         seen.add(r["node_id"])
-        n_opts = len(jload(r["payload"], {}).get("options_md") or []) or 4
-        out.append((Candidate(r["node_id"], r["kind"], n_opts), r["id"]))
+        out.append((Candidate(r["node_id"], *_kind_opts(r)), r["id"]))
     return out
 
 
@@ -305,13 +313,15 @@ def next_item(db: DB, run_id: int) -> dict:
     return {"done": False, "item": item_view(db.one("SELECT * FROM items WHERE id = ?", [item_id])), "progress": progress(db, run_id)}
 
 
-def record_answer(db: DB, run_id: int, item_id: int, text: str | None, choice_index: int | None, dont_know: bool, confidence: int, latency_ms: int) -> None:
+def record_answer(
+    db: DB, run_id: int, item_id: int, text: str | None, choice_index: int | None, dont_know: bool, confidence: int, latency_ms: int, graph: dict | None = None
+) -> None:
     run = db.one("SELECT * FROM diagnostic_runs WHERE id = ?", [run_id])
     _require_running(run)
     if run["current_item_id"] != item_id:
         raise DiagnosticError("That is not the current question.")
     row = db.one("SELECT * FROM items WHERE id = ?", [item_id])
-    g = {"correct": False, "value": None, "choice_index": None} if dont_know else grade_lenient(row, text, choice_index)
+    g = {"correct": False, "value": None, "choice_index": None} if dont_know else grade_lenient(row, text, choice_index, graph)
     conf = confidence if confidence in (1, 2, 3) else 2
     db.insert(
         "diagnostic_responses",
@@ -320,7 +330,7 @@ def record_answer(db: DB, run_id: int, item_id: int, text: str | None, choice_in
     )
     db.insert(
         "attempts",
-        session_id=run["session_id"], item_id=item_id, phase="diagnostic", response=text, value=g["value"], choice_index=g["choice_index"],
+        session_id=run["session_id"], item_id=item_id, phase="diagnostic", response=jdump(graph) if row["kind"] == "graph" and graph else text, value=g["value"], choice_index=g["choice_index"],
         exact=row["exact"], correct=int(g["correct"]), confidence=conf, latency_ms=latency_ms, ts=now_iso(),
     )
     db.update("diagnostic_runs", run_id, current_item_id=None)
@@ -343,6 +353,8 @@ def finish_run(db: DB, run_id: int) -> int | None:
     from ..learner import model as lm
 
     studied = {r["node_id"] for r in db.all(f"SELECT DISTINCT node_id FROM learner_events WHERE book_id = ? AND source NOT IN {scope.NOT_STUDY_SQL}", [run["book_id"]])}
+    # A concept the learner marked as not known keeps that mark: their word outranks the quiz.
+    studied |= {r["node_id"] for r in db.all("SELECT DISTINCT node_id FROM learner_events WHERE book_id = ? AND source = 'unknown'", [run["book_id"]])}
     placed = {nid: p for nid, p in marg.items() if nid not in studied}
     with db.tx() as con:
         con.executemany("UPDATE nodes SET p_mastery = ?, mastery_source = 'diagnostic' WHERE id = ?", [(round(p, 4), nid) for nid, p in placed.items()])

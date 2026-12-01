@@ -14,7 +14,7 @@ const STEPS: { title: string; text: string; where?: { to: string; label: string 
   },
   {
     title: "Prepare a chapter",
-    text: "Press Prepare on a chapter. Crucible writes its practice questions, small interactive simulations and placement questions. Every question is solved three independent ways before you see it, and thrown away unless all three agree. It takes a few minutes per chapter, uses model time and runs in the background. After each session, Crucible also writes material for the next few concepts by itself, within a daily budget.",
+    text: "Press Prepare on a chapter. Crucible writes the questions set between its paragraphs, its practice questions, small interactive simulations and placement questions. Every question is solved three independent ways before you see it, and thrown away unless all three agree. It takes a few minutes per chapter, uses model time and runs in the background. After each session, Crucible also writes material for the next few concepts by itself, within a daily budget.",
     where: { to: "/", label: "Library" },
   },
   {
@@ -24,7 +24,7 @@ const STEPS: { title: string; text: string; where?: { to: string; label: string 
   },
   {
     title: "Do one session a day",
-    text: "A session is sized to the minutes you choose. It starts with reviews of older concepts, then teaches one or two new ones. For a new concept you predict an answer first, see what really happens, then read the explanation and practise.",
+    text: "A session is sized to the minutes you choose. It starts with reviews of older concepts, then you read the next section of your book in the author's own words, answering questions as you go: one on what you have just read, a guess just before the book gives a result, problems in the steps of its worked examples. Practice on what you read follows.",
     where: { to: "/today", label: "Today" },
   },
   {
@@ -86,8 +86,8 @@ export function HelpPage() {
       <h2>The three ideas behind it</h2>
       <dl className="glossary">
         <div>
-          <dt>Predict before you are told</dt>
-          <dd>Guessing an answer first, and being wrong, makes the explanation that follows far more memorable than reading it cold.</dd>
+          <dt>Read the book, and answer as you go</dt>
+          <dd>The author's own text explains an idea better than any summary of it. Answering a question on each part as you read, and guessing a result before the book gives it, turns reading into something you do.</dd>
         </div>
         <div>
           <dt>Recall beats rereading</dt>

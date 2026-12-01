@@ -224,6 +224,13 @@ SOLUTIONS = {  # phrase in the question text -> solver code / choice
     "both land heads": "from fractions import Fraction\ndef solve():\n    return Fraction(1, 4)\n",
     "ordered pairs": "def solve():\n    return 36\n",
     "probability of A given B": 0,
+    # graph questions (tests/test_graph.py)
+    "consumer surplus once the tax": {"marks": ["A"]},
+    "what buyers pay and how much is traded": {"marks": ["E1"]},
+    "supply curve once the tax": {"marks": ["c2"]},
+    "incomes rise": {"marks": ["D"], "direction": "right"},
+    "Mark the new equilibrium": {"xy": [15.2, 69.5]},
+    "deadweight loss": {"marks": ["B"]},  # the solver disagrees with the author here
 }
 
 
@@ -297,6 +304,13 @@ class Scripted:
                 "competences": [{"topic": "conditional probability by counting outcomes", "quote": "cross out the outcomes where the condition fails", "level": 1.0}],
                 "confusions": [{"topic": "independence versus exclusivity", "quote": "aren't independent events the ones that cannot both happen"}],
             }
+        if role == "solver" and "## Drawings to check" in prompt:
+            # The scripted checker knows the book by two words planted in a question.
+            self.calls.append((role, "diagrams"))
+            verdicts = []
+            for m in re.finditer(r"### Drawing (\d+)\n(.*?)(?=\n\n### Drawing|\Z)", prompt, re.S):
+                verdicts.append({"id": int(m.group(1)), "faithful": "UNLIKE-THE-BOOK" not in m.group(2), "reveals_answer": "GIVEAWAY" in m.group(2), "reason": "compared with the chapter"})
+            return {"verdicts": verdicts}
         if role == "solver":
             self.calls.append((role, "solve"))
             answers = []
@@ -308,6 +322,9 @@ class Scripted:
                     answers.append({"id": int(m.group(1)), "solve_py": None, "choice_index": n_opts - 1 if mark == "NONE" else int(mark), "ambiguous": False, "note": "marked"})
                     continue
                 sol = next((v for k, v in SOLUTIONS.items() if k in text), None)
+                if isinstance(sol, dict):  # a graph question: marks / direction / xy
+                    answers.append({"id": int(m.group(1)), "solve_py": None, "choice_index": None, "marks": None, "direction": None, "xy": None, "ambiguous": False, "note": "read off the figure", **sol})
+                    continue
                 if isinstance(sol, int):
                     # The solver sees shuffled-free authored order, so the authored index is right.
                     answers.append({"id": int(m.group(1)), "solve_py": None, "choice_index": sol, "ambiguous": False, "note": "by definition"})
@@ -429,6 +446,36 @@ class Scripted:
                 out.append({"node": k, "problem": [GOOD_A, CHOICE, GOOD_C][i % 3]})
                 out.append({"node": k, "problem": [GOOD_B, COUNT, GOOD_A][i % 3]})
             return {"items": out}
+        if "Lay out one section of this chapter" in prompt:
+            # The Reader's editor: the first paragraph is called filler (it holds a citation or
+            # not, the code decides), a recall stop follows the second paragraph, a predict stop
+            # hides the paragraph after that, and the last paragraph is a worked example.
+            self.calls.append((role, "reader"))
+            blocks = [(int(i), t) for i, t in re.findall(r"^\[\[block (\d+) \| (\w+)\]\]", prompt, re.M)]
+            paras = [i for i, t in blocks if t == "para"]
+            keys = re.findall(r"^- ([a-z0-9-]+): ", prompt.split("Knowledge components this section introduces")[1].split("Return:")[0], re.M)
+            key = keys[0] if keys else None
+            wrong = [{"option": k, "value": None, "why_md": f"Option {k} mixes up the rule."} for k in (1, 2, 3)]
+            stops = []
+            if len(paras) >= 2:
+                stops.append({"kind": "recall", "after_block": paras[1], "reveal_to": None, "concept": key, "problem": {**CHOICE, "setup_md": "", "mistakes": wrong}})
+            if len(paras) >= 4:
+                stops.append({"kind": "predict", "after_block": paras[1], "reveal_to": paras[2], "concept": key, "problem": {**GOOD_A, "mistakes": [{"option": None, "value": 0.5, "why_md": "One half ignores that the result is known to be even."}]}})
+                # Not allowed: it would hide a section heading.
+                stops.append({"kind": "predict", "after_block": paras[0], "reveal_to": paras[1], "concept": None, "problem": {**GOOD_C, "mistakes": []}})
+            return {"cut": paras[:1] + [blocks[0][0]], "asides": [], "stops": stops, "examples": [{"from_block": paras[-1], "to_block": paras[-1], "concept": key}] if len(paras) >= 3 else []}
+        if "Write a faded sequence of practice problems" in prompt:
+            self.calls.append((role, "ladder"))
+            ask = lambda prob: {**prob, "setup_md": "", "solution_md": "", "mistakes": []}  # noqa: E731
+            return {
+                "n_steps": 2,
+                "step_names": ["Count the outcomes", "Divide"],
+                "rungs": [
+                    {"title": "Two Coins", "setup_md": "Two fair coins are tossed.", "steps": [{"work_md": "There are four outcomes.", "ask": None}, {"work_md": "Three of four have a head: $3/4$.", "ask": ask(GOOD_B)}]},
+                    {"title": "Skipped Middle", "setup_md": "Not used: two steps fade in two problems.", "steps": [{"work_md": "x", "ask": None}, {"work_md": "y", "ask": None}]},
+                    {"title": "Two Dice", "setup_md": "Two dice with six faces each are rolled.", "steps": [{"work_md": "There are $36$ ordered pairs.", "ask": ask(COUNT)}, {"work_md": "Two faces of six exceed four: $1/3$.", "ask": ask(GOOD_C)}]},
+                ],
+            }
         raise AssertionError(f"unscripted call: role={role} prompt={prompt[:120]!r}")
 
 

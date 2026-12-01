@@ -1,7 +1,8 @@
 // Offline sessions against the MOCK build (see run.cjs), with the service worker on (?sw=1) so
 // that the app can be reloaded while offline: download the bundle, go offline, run a whole
-// session from it (a wrong and a right numeric answer, a choice, a prediction on a concept,
-// written answers scored by the learner, a mission, the oral prompt), reload in the middle,
+// session from it (a wrong and a right numeric answer, a choice, two sittings of the book with
+// their questions graded and their held-back text opened on the device, a simulation, written
+// answers scored by the learner, a mission, the oral prompt), reload in the middle,
 // close; then go online, sync, and see the real grades next to the provisional ones. Also: a
 // sync whose answer was lost (the server says "duplicate"), and the second, provisional
 // session with a drawn scene explored without the server.
@@ -134,38 +135,62 @@ const idb = (page, store) =>
     check("own score kept as provisional", /provisional/.test(await text('[data-testid="spot-check-done"]')), await text('[data-testid="spot-check-done"]'));
     await shot("offline-4-written");
     await clickText("Finish reviews");
-    await page.waitForSelector(".item-title");
+    await page.waitForSelector('[data-testid="reader-unit"]');
   });
 
   await step("offline session: nothing is lost on a reload", async () => {
     const before = await idb(page, "sessions");
     check("every step is already on the device", before.length === 1 && before[0].status === "active" && before[0].events.map((e) => e.type).join(" ") === "forecast answer block_done answer block_done answer block_done", before[0].events.map((e) => e.type).join(" "));
     await page.reload();
-    await page.waitForSelector(".item-title");
-    check("after a reload, offline, it resumes at the first block not done", (await text(".item-title")) === "At least one six" && (await count(".strip li.is-done")) === 2 && /New concept/.test(await text(".session-where")));
+    await page.waitForSelector('[data-testid="reader-unit"]');
+    check("after a reload, offline, it resumes at the first block not done", /Sometimes we learn something/.test(await text('[data-testid="reader-unit"]')) && (await count(".strip li.is-done")) === 2 && /Read the book/.test(await text(".session-where")));
   });
 
-  await step("offline session: a concept (predict, collide, explain, learn)", async () => {
-    await page.fill(".input-answer", "1/6");
-    await page.keyboard.press("Enter");
-    await page.keyboard.press("3");
-    await page.keyboard.press("Enter");
-    await page.waitForSelector('.sim[data-sim-status="done"]', { timeout: 40000 });
-    const verdict = await text('[data-testid="verdict"]');
-    check("prediction: verdict worked out on the device", /Miss/.test(verdict) && /exact value is 0\.090909/.test(verdict), verdict);
-    await shot("offline-5-concept");
-    await clickText("Explain the gap");
-    await page.waitForSelector(".card textarea");
-    await page.fill(".card textarea", "Knowing only that one of them is a six leaves more cases than I counted.");
-    await page.keyboard.press("Control+Enter");
-    await page.waitForSelector("[data-scaffold]");
-    check("instruction comes from the bundle, with the misconception that was hit", /eleven equally likely rolls|keeps 11 of them/.test(await text(".card")) && (await count(".callout-misconception")) === 1);
-    await page.waitForTimeout(2200);
-    check("no bridge offline (it needs a model)", (await count('[data-testid="bridge"]')) === 0);
-    await clickText("Continue");
-    await page.waitForSelector('[data-testid="reading-concept"]');
-    check("a reading concept is served from the bundle", (await text('[data-testid="reading-concept"] h2')) === "Order of conditioning" && (await count('[data-testid="reading-concept"] .cite')) >= 1);
-    await clickText("I've read it");
+  await step("offline session: the book's section, graded and opened on the device", async () => {
+    const q = (kind) => `[data-testid="reader-stop"][data-kind="${kind}"]`;
+    check("the text stops at the first question", !/Take a fair six-sided die/.test(await text('[data-testid="reader-unit"]')));
+    // A foreseen wrong answer: the note comes from the bundle.
+    await page.locator(`${q("recall")} .choice`).nth(1).click();
+    await page.locator(`${q("recall")} .conf-btn`).nth(2).click();
+    await page.locator(`${q("recall")} button:has-text("Check")`).click();
+    await page.waitForSelector(`${q("recall")} [data-testid="reader-result"]`);
+    const r = await text(`${q("recall")} [data-testid="reader-result"]`);
+    check("question: graded on the device, with the note on this mistake", /Not right/.test(r) && /the bar keeps the cases/.test(r) && (await count(`${q("recall")} .choice.is-right`)) === 1, r);
+    // "I have no idea" on the prediction: the passage the bundle held back appears.
+    check("prediction: the book's answer is held back", !/There are three even results/.test(await text('[data-testid="reader-unit"]')));
+    await page.locator(`${q("predict")} [data-testid="reader-no-idea"]`).click();
+    await page.waitForSelector(".reader-block.is-answer");
+    check("prediction: the held-back passage, from the bundle", /There are three even results/.test(await text('[data-testid="reader-unit"]')) && /No answer given/.test(await text(`${q("predict")} [data-testid="reader-result"]`)));
+    // One step of the faded problems, then the rest skipped.
+    await page.fill(`${q("ladder")} .reader-step[data-state="ask"] .input-answer`, "1/4");
+    await page.locator(`${q("ladder")} .reader-step[data-state="ask"] .conf-btn`).nth(1).click();
+    await page.locator(`${q("ladder")} .reader-step[data-state="ask"] button:has-text("Check")`).click();
+    await page.waitForSelector(`${q("ladder")} [data-rung="1"]`);
+    check("problems: the step graded, the next problem's question opened from the bundle", /Right/.test(await text(`${q("ladder")} [data-rung="0"]`)) && /Of the 36 equally likely rolls/.test(await text(`${q("ladder")} [data-rung="1"]`)));
+    await page.locator('[data-testid="reader-ladder-skip"]').click();
+    // The simulation: a prediction judged on the device, then the note on the tempting answer.
+    await page.fill(`${q("try")} .input-answer`, "1/6");
+    await page.locator(`${q("try")} .conf-btn`).nth(2).click();
+    await page.locator(`${q("try")} button:has-text("Lock in and see")`).click();
+    await page.waitForSelector(`${q("try")} .sim[data-sim-status="done"]`, { timeout: 40000 });
+    const verdict = await text(`${q("try")} [data-testid="verdict"]`);
+    check("simulation: verdict worked out on the device", /Miss/.test(verdict) && /exact value is 0\.090909/.test(verdict), verdict);
+    await shot("offline-5-reading");
+    await page.locator(`${q("try")} button:has-text("Explore it")`).click();
+    await page.waitForSelector(`${q("try")} .callout-misconception`);
+    check("simulation: the note on the tempting answer, from the bundle; nothing model-written", /eleven equally likely rolls/.test(await text(`${q("try")} .callout-misconception`)) && (await count('[data-testid="bridge"], [data-scaffold]')) === 0);
+    await page.locator(`${q("try")} button:has-text("Back to the reading")`).click();
+    await page.locator('[data-testid="reader-end"] button:has-text("Finished reading")').click();
+    const events = (await idb(page, "sessions"))[0].events.filter((e) => e.type === "read_answer");
+    check("the answers are logged as read_answer events, the unknown one marked", events.length === 3 && events[1].unknown === true && events[1].item_id === 7602 && events[0].choice_index === 1, JSON.stringify(events));
+    // The second sitting of the chapter.
+    await page.waitForSelector('[data-testid="reader-unit"][data-unit="602"]');
+    await page.fill(`${q("recall")} .input-answer`, "1/2");
+    await page.locator(`${q("recall")} .conf-btn`).nth(1).click();
+    await page.locator(`${q("recall")} button:has-text("Check")`).click();
+    await page.waitForSelector(`${q("recall")} [data-testid="reader-result"]`);
+    check("second sitting: graded right on the device", /Right/.test(await text(`${q("recall")} [data-testid="reader-result"]`)));
+    await page.locator('[data-testid="reader-end"] button:has-text("Finished reading")').click();
   });
 
   await step("offline session: self-explanation, practice, mission, oral", async () => {
@@ -223,14 +248,14 @@ const idb = (page, store) =>
     await page.locator('[data-testid="close-block"] button:has-text("End session")').click();
     await page.waitForSelector('[data-testid="offline-summary"]');
     const sum = await text('[data-testid="offline-summary"]');
-    check("summary: what the device could check, and what waits", /5 of 7 answers the device could check were right/.test(sum) && /You forecast 70%/.test(sum) && /4 written answers wait for the grader/.test(sum) && /has not reached the server yet/.test(sum), sum.slice(0, 260));
+    check("summary: what the device could check, and what waits", /7 of 11 answers the device could check were right/.test(sum) && /3\s*new concepts/.test(sum) && /You forecast 70%/.test(sum) && /4 written answers wait for the grader/.test(sum) && /has not reached the server yet/.test(sum), sum.slice(0, 260));
     await shot("offline-7-summary");
     await page.locator('a:has-text("Back to Today")').first().click();
     await page.waitForSelector('[data-testid="offline-today"]');
     check("still offline: the session waits, the second stored one is on offer", /1 finished offline session waits/.test(await text('[data-testid="offline-waiting"]')) && (await text('[data-testid="offline-start"]')) === "Start the offline session");
     const [s] = await idb(page, "sessions");
     const types = new Set(s.events.map((e) => e.type));
-    check("the log is in the contract's form: every kind of event, each with its time", ["forecast", "predict", "explain", "answer", "self_explain", "mission_case", "mission_boundary", "block_done"].every((k) => types.has(k)) && s.events.every((e) => /^\d{4}-\d\d-\d\dT/.test(e.ts)) && s.status === "done" && s.want_to_return === 4, [...types].join(" "));
+    check("the log is in the contract's form: every kind of event, each with its time", ["forecast", "predict", "answer", "read_answer", "self_explain", "mission_case", "mission_boundary", "block_done"].every((k) => types.has(k)) && s.events.every((e) => /^\d{4}-\d\d-\d\dT/.test(e.ts)) && s.status === "done" && s.want_to_return === 4, [...types].join(" "));
     const oral = s.events.find((e) => e.type === "answer" && e.item_id === 5204);
     const pred = s.events.find((e) => e.type === "predict");
     check("events carry what the server needs to replay them", s.events[0].score === 0.7 && oral.context === "review" && oral.spoken === false && pred.item_id === 10021 && pred.confidence === 3 && s.blocks.length === 9 && s.sent_blocks.every((b) => b.done === false), JSON.stringify(pred));
@@ -247,7 +272,7 @@ const idb = (page, store) =>
     await page.click('[data-testid="offline-sync"]');
     await page.waitForSelector('[data-testid="sync-report"]', { timeout: 30000 });
     const summary = await text('[data-testid="sync-summary"]');
-    check("the server's summary of the replayed session", /7 of 9 graded questions right/.test(summary) && /You forecast 70%/.test(summary), summary);
+    check("the server's summary of the replayed session", /9 of 13 graded questions right/.test(summary) && /You forecast 70%/.test(summary), summary);
     const rows = await page.locator('[data-testid="sync-grades"] tbody tr').allTextContents();
     const flat = rows.map((r) => r.replace(/\s+/g, " "));
     check("four written answers, each with the learner's score and the grader's", rows.length === 4 && /80%.*100%.*2 of 2 met/.test(flat[0]) && /Explain it yourself.*60%.*100%/.test(flat[1]) && /Apply it.*90%.*100%/.test(flat[2]) && /50%.*67%.*2 of 3 met/.test(flat[3]), flat.join(" | "));
@@ -309,7 +334,20 @@ const idb = (page, store) =>
     await page.fill(".percent-num", "60");
     await clickText("Lock in forecast");
     await numeric(5501, "0.15");
-    await numeric(5504, "8/52", "Finish reviews");
+    await numeric(5504, "8/52");
+    // A graph question offline: the point placed with the number boxes, graded on the device.
+    await waitItem(5607);
+    check("graph offline: Check waits for a point", await page.locator('.item-answer button:has-text("Check")').isDisabled());
+    await page.fill('[data-testid="place-x"]', "29");
+    await page.fill('[data-testid="place-y"]', "42");
+    await confidence(2);
+    await clickText("Check");
+    await page.waitForSelector('[data-testid="answer-result"]');
+    check("graph offline: graded on the device by the 6% rule", /Correct/.test(await text('[data-testid="answer-result"]')) && /Where it belongs: Quantity \(units\) 30, Price \(dollars\) 40/.test(await text('[data-testid="figure-readout"]')), await text('[data-testid="answer-result"]'));
+    const logged = (await idb(page, "sessions")).flatMap((x) => x.events).find((e) => e.type === "answer" && e.item_id === 5607);
+    check("graph offline: the answer event carries the graph answer", !!logged && logged.graph && logged.graph.x === 29 && logged.graph.y === 42 && logged.text === undefined, JSON.stringify(logged));
+    await shot("offline-10a-graph");
+    await page.locator('.item-answer button:has-text("Finish reviews")').click();
     await page.waitForSelector('.sim-scene[data-sim-status="done"]');
     check("scene offline: drawn in the sandbox, answer withheld", (await page.getAttribute(".sim-scene", "data-scene-withheld")) === "1");
     await page.fill(".input-answer", "48");
@@ -318,7 +356,7 @@ const idb = (page, store) =>
     await page.keyboard.press("Enter");
     await page.waitForSelector('.sim-scene[data-scene-settled="1"]', { timeout: 10000 });
     check("scene offline: a hit, judged on the device", /Hit/.test(await text('[data-testid="verdict"]')));
-    await clickText("See why it works");
+    await clickText("Explore it");
     await page.waitForSelector('.sim-scene[data-scene-mode="explore"][data-sim-status="done"]');
     await page.locator("#param-t").fill("24");
     await page.waitForSelector('[data-testid="scene-exact-note"]');

@@ -64,8 +64,8 @@ export function ChapterPage() {
       </div>
       <ScreenIntro id="chapter" title="One chapter of your book">
         <p>
-          Here you can work through this chapter’s <Term k="concept">concepts</Term> in order, outside the daily session. Each one starts with a question to <Term k="predict" />, then
-          the explanation, then practice.
+          Here you can <Term k="read_book">read the chapter</Term> in the book's own words, a section at a time, outside the daily session. Questions sit between the paragraphs,
+          and the text goes on once you answer. Its <Term k="concept">concepts</Term> are listed below, each with a simulation to try and practice questions.
         </p>
         <p>
           When you feel ready to be tested, mark its study complete. Its <Term k="unseen_test">unseen tests</Term> open some days later and show how much stayed with you.
@@ -73,6 +73,20 @@ export function ChapterPage() {
       </ScreenIntro>
 
       {error && <ErrorNote error={error} />}
+
+      {!baseline && (
+        <div className="card" data-testid="chapter-read">
+          <div className="card-head">
+            <div>
+              <h2>Read the chapter</h2>
+              <div className="muted small">The book's own text, a section at a time, with questions as you go.</div>
+            </div>
+            <Link className="btn btn-primary btn-large" to={`/chapters/${c.id}/read`}>
+              Read the chapter
+            </Link>
+          </div>
+        </div>
+      )}
 
       {c.placement?.topup && (
         <p className="note note-info" data-testid="chapter-topup">
@@ -132,7 +146,7 @@ export function ChapterPage() {
               </div>
               <div className="row">
                 {remaining.length > 0 ? (
-                  <button className="btn btn-primary btn-large" onClick={() => nav(`/chapters/${c.id}/study`)}>
+                  <button className="btn" onClick={() => nav(`/chapters/${c.id}/study`)}>
                     {studied.length > 0 ? "Continue studying" : "Start studying"}
                   </button>
                 ) : (

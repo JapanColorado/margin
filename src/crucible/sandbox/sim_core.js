@@ -37,7 +37,15 @@
  *   //          regions?: [{id, label, polygon: [[x, y], ...]}],
  *   //          answer_from: {point, coord: "x" | "y"} | {region} | {curve, at_x}}
  *
- * The page draws it and redraws it as the sliders move. `answer_from` ties the number to the
+ * A question may also carry a drawing with no number attached, the picture the learner reads
+ * (and, in a graph question, answers on):
+ *
+ *   function figure(params) { ... }   // returns {x, y, curves, points?, regions?} as above
+ *
+ * Scene and figure code may call SimCore.plot(f, x0, x1, n) for the points of y = f(x) and
+ * SimCore.between(a, b, x0, x1) for the polygon between two curves.
+ *
+ * The page draws a scene and redraws it as the sliders move. `answer_from` ties the number to the
  * drawing, so the picture and the answer cannot disagree: evaluateScene() recomputes the answer
  * from the geometry and reports how far every marked point is from the curves it claims to lie on.
  */
@@ -393,14 +401,11 @@
     return { label: typeof raw.label === "string" && raw.label ? raw.label.slice(0, 60) : fallback, min: min, max: max };
   }
 
-  // Run a compiled scene and return it validated and normalised, together with what the
-  // geometry itself says: `derived.from_picture` (the answer read off the drawing through
-  // answer_from) and `derived.on` (how far each marked point is from each curve it names).
-  function evaluateScene(scene, params) {
-    const raw = scene(params);
-    if (!raw || typeof raw !== "object") throw new Error("scene must return an object");
-    if (!fin(raw.answer)) throw new Error("scene.answer is not a finite number: " + String(raw.answer));
-    if (!Array.isArray(raw.curves) || raw.curves.length < 1 || raw.curves.length > 8) throw new Error("scene needs 1 to 8 curves");
+  // The drawing part of a scene or a figure, validated and normalised: axes, curves, marked
+  // points, shaded regions, and how far each marked point is from each curve it names.
+  function drawing(raw, what) {
+    if (!raw || typeof raw !== "object") throw new Error(what + " must return an object");
+    if (!Array.isArray(raw.curves) || raw.curves.length < 1 || raw.curves.length > 8) throw new Error(what + " needs 1 to 8 curves");
     const ids = {};
     const claim = function (id, what) {
       if (typeof id !== "string" || !id || ids[id]) throw new Error(what + " needs a unique string id");
@@ -421,7 +426,7 @@
       byId[c.id] = c;
     });
     const rawPoints = Array.isArray(raw.points) ? raw.points : [];
-    if (rawPoints.length > 12) throw new Error("scene has more than 12 marked points");
+    if (rawPoints.length > 12) throw new Error(what + " has more than 12 marked points");
     const points = rawPoints.map(function (q, i) {
       claim(q && q.id, "point " + i);
       if (!fin(q.x) || !fin(q.y)) throw new Error("point " + q.id + " is not finite");
@@ -432,7 +437,7 @@
       return { id: q.id, label: String(q.label === undefined ? q.id : q.label).slice(0, 60), x: q.x, y: q.y, on: on };
     });
     const rawRegions = Array.isArray(raw.regions) ? raw.regions : [];
-    if (rawRegions.length > 6) throw new Error("scene has more than 6 regions");
+    if (rawRegions.length > 8) throw new Error(what + " has more than 8 regions");
     const regions = rawRegions.map(function (r, i) {
       claim(r && r.id, "region " + i);
       return { id: r.id, label: String(r.label === undefined ? r.id : r.label).slice(0, 60), polygon: pairs(r.polygon, "region " + r.id, 3, 600) };
@@ -461,6 +466,27 @@
     const y = axis(raw.y, ylo, yhi, "y");
     const sx = x.max - x.min;
     const sy = y.max - y.min;
+    const on = [];
+    points.forEach(function (q) {
+      q.on.forEach(function (cid) {
+        on.push({ point: q.id, curve: cid, distance: distanceToCurve(byId[cid].points, q.x, q.y, sx, sy) });
+      });
+    });
+    return { x: x, y: y, curves: curves, points: points, regions: regions, byId: byId, on: on };
+  }
+
+  // Run a compiled scene and return it validated and normalised, together with what the
+  // geometry itself says: `derived.from_picture` (the answer read off the drawing through
+  // answer_from) and `derived.on` (how far each marked point is from each curve it names).
+  function evaluateScene(scene, params) {
+    const raw = scene(params);
+    if (!raw || typeof raw !== "object") throw new Error("scene must return an object");
+    if (!fin(raw.answer)) throw new Error("scene.answer is not a finite number: " + String(raw.answer));
+    const d = drawing(raw, "scene");
+    const curves = d.curves;
+    const points = d.points;
+    const regions = d.regions;
+    const byId = d.byId;
 
     const af = raw.answer_from && typeof raw.answer_from === "object" ? raw.answer_from : null;
     let fromPicture = null;
@@ -487,27 +513,73 @@
       if (fromPicture === null) throw new Error("answer_from.at_x lies outside curve " + af.curve);
     }
 
-    const on = [];
-    points.forEach(function (q) {
-      q.on.forEach(function (cid) {
-        on.push({ point: q.id, curve: cid, distance: distanceToCurve(byId[cid].points, q.x, q.y, sx, sy) });
-      });
-    });
     return {
       answer: raw.answer,
-      x: x,
-      y: y,
+      x: d.x,
+      y: d.y,
       curves: curves,
       points: points,
       regions: regions,
       answer_from: answerFrom,
-      derived: { from_picture: fromPicture, on: on },
+      derived: { from_picture: fromPicture, on: d.on },
     };
+  }
+
+  // ---- figures: a drawing with no number attached (the picture shown with a question) ----
+
+  function compileFigure(code) {
+    const factory = new Function(
+      '"use strict";\n' + code + '\n;if (typeof figure !== "function") { throw new Error("figure code must define function figure(params)"); }\nreturn figure;'
+    );
+    return factory();
+  }
+
+  function evaluateFigure(figure, params) {
+    const d = drawing(figure(params), "figure");
+    return { x: d.x, y: d.y, curves: d.curves, points: d.points, regions: d.regions, derived: { on: d.on } };
+  }
+
+  // ---- helpers scene and figure code may call (as SimCore.plot, SimCore.between) ----
+
+  // The graph of y = f(x) from x0 to x1 as n + 1 points; x values where f is not finite are skipped.
+  function plot(f, x0, x1, n) {
+    n = Math.max(1, Math.min(599, Math.floor(n || 120)));
+    const out = [];
+    for (let i = 0; i <= n; i++) {
+      const x = x0 + ((x1 - x0) * i) / n;
+      const y = f(x);
+      if (fin(y)) out.push([x, y]);
+    }
+    return out;
+  }
+
+  // The polygon between two curves (each a function of x, or a list of points) from x0 to x1:
+  // along the first from x0 to x1, back along the second.
+  function between(a, b, x0, x1, n) {
+    n = Math.max(1, Math.min(290, Math.floor(n || 60)));
+    const at = function (c, x) {
+      return typeof c === "function" ? c(x) : curveAt(c, x);
+    };
+    const there = [];
+    const back = [];
+    for (let i = 0; i <= n; i++) {
+      const x = x0 + ((x1 - x0) * i) / n;
+      const ya = at(a, x);
+      const yb = at(b, x);
+      if (!fin(ya) || !fin(yb)) throw new Error("between(): a curve has no value at x = " + x);
+      there.push([x, ya]);
+      back.push([x, yb]);
+    }
+    return there.concat(back.reverse());
   }
 
   root.SimCore = {
     compileScene: compileScene,
     evaluateScene: evaluateScene,
+    compileFigure: compileFigure,
+    evaluateFigure: evaluateFigure,
+    plot: plot,
+    between: between,
     curveAt: curveAt,
     polygonArea: polygonArea,
     simKind: simKind,

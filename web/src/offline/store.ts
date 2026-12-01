@@ -6,7 +6,7 @@
 //             form, written as each thing happens, plus what the page needs to resume it
 //
 // A finished session waits here until it is synced; then it is deleted.
-import type { Block, BoundaryResult, MissionCaseResult, OfflineBundle, OfflineEvent, OfflineSessionLog, Verdict } from "../api/types";
+import type { Block, BoundaryResult, MissionCaseResult, OfflineBundle, OfflineEvent, OfflineSessionLog, ReaderResult, Verdict } from "../api/types";
 import { idbAll, idbDelete, idbGet, idbPut } from "./idb";
 
 export interface StoredBundle {
@@ -59,6 +59,8 @@ export interface OfflineSessionState {
   free: Record<string, FreeNote>;
   /** Answers the device graded itself. */
   tally: { graded: number; correct: number };
+  /** Answers to the questions of the sittings read, by item id (absent in sessions stored before the Reader). */
+  reader?: Record<string, ReaderResult>;
 }
 
 export const getBundle = (bookId: number) => idbGet<StoredBundle>("bundles", bookId);
@@ -97,6 +99,7 @@ export async function startSession(stored: StoredBundle): Promise<OfflineSession
     missions: {},
     free: {},
     tally: { graded: 0, correct: 0 },
+    reader: {},
   };
   await saveSession(state);
   await saveBundle({ ...stored, used: stored.used + 1 });

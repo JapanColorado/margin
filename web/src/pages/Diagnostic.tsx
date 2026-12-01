@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { api, ChapterSummary, Confidence, DiagnosticNext, DiagnosticProgress, MasteryState } from "../api";
+import { api, ChapterSummary, Confidence, DiagnosticNext, DiagnosticProgress, GraphAnswer, MasteryState } from "../api";
 import { AnswerInput, ChoiceList, ConfidenceTap, ErrorNote, ItemPrompt, Spinner, Stat } from "../components/controls";
+import { GraphField } from "../components/FigureView";
+import { graphMarked } from "../lib/grading";
 import { ScreenIntro, Term } from "../components/help";
 import { STATUS_NAME, STATUS_TERM } from "../lib/glossary";
 import { errText, fmtClock, plural } from "../lib/format";
@@ -294,6 +296,7 @@ function Runner({ initial, onFinished }: { initial: DiagnosticProgress; onFinish
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState("");
   const [choice, setChoice] = useState<number | null>(null);
+  const [graph, setGraph] = useState<GraphAnswer | null>(null);
   const [confidence, setConfidence] = useState<Confidence | null>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [nudge, setNudge] = useState(false);
@@ -332,6 +335,7 @@ function Runner({ initial, onFinished }: { initial: DiagnosticProgress; onFinish
       setCur(n);
       setText("");
       setChoice(null);
+      setGraph(null);
       setConfidence(null);
       setFieldError(null);
       setNudge(false);
@@ -353,13 +357,14 @@ function Runner({ initial, onFinished }: { initial: DiagnosticProgress; onFinish
 
   const item = cur?.item ?? null;
   const isChoice = item?.kind === "choice";
-  const answered = isChoice ? choice !== null : text.trim().length > 0;
+  const isGraph = item?.kind === "graph";
+  const answered = isChoice ? choice !== null : isGraph ? !!item?.graph && graphMarked(item.graph, graph) : text.trim().length > 0;
 
   const send = async (dontKnow: boolean) => {
     if (!item || busy) return;
     if (!dontKnow) {
       if (!answered) {
-        setFieldError(isChoice ? "Pick an option, or say you don't know." : "Enter an answer, or say you don't know.");
+        setFieldError(isChoice ? "Pick an option, or say you don't know." : isGraph ? "Mark your answer on the drawing, or say you don't know." : "Enter an answer, or say you don't know.");
         return;
       }
       if (confidence === null) {
@@ -373,7 +378,7 @@ function Runner({ initial, onFinished }: { initial: DiagnosticProgress; onFinish
     try {
       const r = await api.diagnosticAnswer(runId, {
         item_id: item.item_id,
-        ...(dontKnow ? { dont_know: true } : isChoice ? { choice_index: choice as number } : { text: text.trim() }),
+        ...(dontKnow ? { dont_know: true } : isChoice ? { choice_index: choice as number } : isGraph ? { graph: graph as GraphAnswer } : { text: text.trim() }),
         confidence: dontKnow ? 1 : (confidence as Confidence),
         latency_ms: Math.round(performance.now() - shownAt.current),
       });
@@ -388,7 +393,7 @@ function Runner({ initial, onFinished }: { initial: DiagnosticProgress; onFinish
     }
   };
 
-  useKey((e) => e.key === "Enter" && void send(false), [item, text, choice, confidence, busy]);
+  useKey((e) => e.key === "Enter" && void send(false), [item, text, choice, graph, confidence, busy]);
 
   const overBudget = elapsed >= progress.time_budget_seconds;
 
@@ -415,6 +420,17 @@ function Runner({ initial, onFinished }: { initial: DiagnosticProgress; onFinish
           <div className="commit">
             {isChoice ? (
               <ChoiceList options={item.options_md ?? []} value={choice} onChange={setChoice} disabled={busy} />
+            ) : isGraph ? (
+              <GraphField
+                key={item.item_id}
+                item={item}
+                value={graph}
+                onChange={(g) => {
+                  setGraph(g);
+                  setFieldError(null);
+                }}
+                disabled={busy}
+              />
             ) : (
               <AnswerInput
                 spec={item.answer}
@@ -424,12 +440,12 @@ function Runner({ initial, onFinished }: { initial: DiagnosticProgress; onFinish
                   setFieldError(null);
                 }}
                 onEnter={() => void send(false)}
-                error={isChoice ? null : fieldError}
+                error={fieldError}
                 disabled={busy}
                 autoFocus
               />
             )}
-            {isChoice && fieldError && <div className="field-error">{fieldError}</div>}
+            {(isChoice || isGraph) && fieldError && <div className="field-error">{fieldError}</div>}
             <ConfidenceTap
               value={confidence}
               onChange={(c) => {

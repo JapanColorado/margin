@@ -242,7 +242,7 @@ function startSweep(msg, post) {
  * startScene(msg, post) -> cancel()
  *
  * msg:  {type:"scene", runId, code, params, withhold}
- * post: receives {type:"scene", runId, scene, withheld, hidden: {points, regions}}
+ * post: receives {type:"scene", runId, scene, withheld, hidden: {points, regions}, mark}
  *       or {type:"error", runId, message}
  *
  * With `withhold` (before the learner has committed a prediction) the answer never leaves the
@@ -259,8 +259,14 @@ function startScene(msg, post) {
       __sceneCache = { code: msg.code, fn: SimCore.compileScene(msg.code) };
     }
     var scene = SimCore.evaluateScene(__sceneCache.fn, msg.params || {});
-    var hidden = msg.withhold ? withholdAnswer(scene) : { points: 0, regions: 0 };
-    post({ type: "scene", runId: runId, scene: scene, withheld: !!msg.withhold, hidden: hidden });
+    var mark = null;
+    var hidden = { points: 0, regions: 0 };
+    if (msg.withhold) {
+      var held = withholdAnswer(scene);
+      hidden = { points: held.points, regions: held.regions };
+      mark = held.mark;
+    }
+    post({ type: "scene", runId: runId, scene: scene, withheld: !!msg.withhold, hidden: hidden, mark: mark });
   } catch (err) {
     post({ type: "error", runId: runId, message: String((err && err.message) || err) });
   }
@@ -275,7 +281,9 @@ function startScene(msg, post) {
  *                         draw a line at the answer)
  *   a region's area       nothing is removed: the region is drawn, its area is not stated
  *   a curve's height      marked points standing at that x
- * Returns how many points and regions were removed.
+ * Returns how many points and regions were removed, and `mark`: when the answer is a marked
+ * point's coordinate, {coord} (the axis it is read on, so the learner may predict by marking
+ * the drawing); otherwise null. It says nothing else about the answer.
  */
 function withholdAnswer(scene) {
   "use strict";
@@ -318,5 +326,6 @@ function withholdAnswer(scene) {
       return kept[o.point];
     }),
   };
-  return { points: nPoints - scene.points.length, regions: nRegions - scene.regions.length };
+  var mark = af && typeof af.point === "string" ? { coord: af.coord === "x" ? "x" : "y" } : null;
+  return { points: nPoints - scene.points.length, regions: nRegions - scene.regions.length, mark: mark };
 }

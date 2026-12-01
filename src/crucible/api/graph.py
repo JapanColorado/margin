@@ -301,6 +301,7 @@ class DiagAnswer(BaseModel):
     item_id: int
     text: str | None = None
     choice_index: int | None = None
+    graph: dict | None = None
     dont_know: bool = False
     confidence: int = 2
     latency_ms: int = 0
@@ -311,7 +312,7 @@ def diagnostic_answer(run_id: int, body: DiagAnswer) -> dict:
     d = db()
     need(d.one("SELECT id FROM diagnostic_runs WHERE id = ?", [run_id]), "diagnostic run")
     try:
-        diag.record_answer(d, run_id, body.item_id, body.text, body.choice_index, body.dont_know, body.confidence, body.latency_ms)
+        diag.record_answer(d, run_id, body.item_id, body.text, body.choice_index, body.dont_know, body.confidence, body.latency_ms, body.graph)
     except diag.DiagnosticError as e:
         raise HTTPException(e.status, str(e)) from None
     return {"progress": diag.progress(d, run_id)}

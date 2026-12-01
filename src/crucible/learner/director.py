@@ -1,8 +1,8 @@
 """The Director: composes one session across chapters, ahead of time.
 
-    forecast -> warm recall -> Predict-then-Run + instruction -> argue (Flawed Apprentice, or the
-    time-matched self-explanation of the control arm) -> interleaved practice -> transfer
-    mission -> oral explanation -> close
+    forecast -> warm recall -> read the next unit of the book, with its stops -> argue (Flawed
+    Apprentice, or the time-matched self-explanation of the control arm) -> interleaved
+    practice -> transfer mission -> oral explanation -> close
 
 Everything is chosen from material that already exists and has been verified, so a composed
 session needs no model call to start, and can be cached on the phone.
@@ -19,12 +19,13 @@ from ..util import jload, parse_iso
 from ..util import now as _now
 from . import model as lm
 from . import plan as plan_mod
+from . import reading
 from . import scheduler as sch
 
 APPRENTICE_MIN = 8.0
 MISSION_MIN = 6.0
 ORAL_MIN = 3.0
-MAX_NEW = 3
+MAX_NEW_PROBLEMS = 6  # practice problems on the concepts just read, over all of them
 
 
 def _title(row, fallback: str) -> str:
@@ -33,13 +34,13 @@ def _title(row, fallback: str) -> str:
 
 def compose(
     db: DB, book_id: int, *, minutes: int, light: bool = False, prefer_node: int | None = None, when: datetime | None = None,
-    exclude_items: set[int] | None = None, assume_learned: set[int] | None = None,
+    exclude_items: set[int] | None = None, assume_learned: set[int] | None = None, exclude_units: set[int] | None = None,
 ) -> dict:
     """Returns {"blocks": [...], "needs": {...}}. Each block has type, title, est_minutes, done.
 
     `exclude_items` and `assume_learned` let a second session be composed before the first has
-    been done (the phone caches two): it leaves out what the first uses and supposes the first
-    one's new concepts were learned."""
+    been done (the phone caches two): it leaves out what the first uses (`exclude_units`: the
+    units it reads) and supposes the first one's new concepts were learned."""
     when = when or _now()
     s = get_settings()
     g = sch.load_graph(db, book_id)
@@ -83,15 +84,12 @@ def compose(
         spent += len(warm) * r_min
     later_reviews = [c for c in due[n_warm:]]
 
-    # ---- new concepts
+    # ---- new material: the next unit of the book, read in the app
     learn = [c for c in cands if c.kind == "learn" and c.ready]
-    if prefer_node is not None:
-        learn.sort(key=lambda c: c.node_id != prefer_node)
-    new_nodes: list[int] = []
-    if not light:
-        budget_new = max(0.0, 0.5 * minutes)
-        n_new = min(MAX_NEW, len(learn), max(1 if minutes >= 10 else 0, int(budget_new // c_min)))
-        new_nodes = [c.node_id for c in learn[:n_new]]
+    reads: list[dict] = []
+    if not light and minutes >= 10:
+        reads = reading.next_units(db, g, states, [c.node_id for c in learn], path=path, prefer_node=prefer_node, exclude_units=exclude_units, budget_minutes=0.6 * minutes)
+    new_nodes: list[int] = [nid for u in reads for nid in u["new_nodes"]]
 
     # ---- the "argue" block: one per session, for a node whose arm's material is ready
     argue: dict | None = None
@@ -114,25 +112,25 @@ def compose(
                     argue = {"type": "apprentice", "title": "Flawed Apprentice", "node_id": nid, "node_name": name(nid), "episode_id": ep["id"], "est_minutes": APPRENTICE_MIN, "done": False}
                     break
             else:
-                sc = db.one("SELECT id FROM items WHERE node_id = ? AND role = 'prediction' AND status = 'verified' ORDER BY id LIMIT 1", [nid])
+                # Explaining the tempting answer away needs a prediction to have been made: the
+                # simulation is offered during the reading, so this comes in a later session.
+                sc = db.one(
+                    """SELECT i.id FROM items i WHERE i.node_id = ? AND i.role = 'prediction' AND i.status = 'verified'
+                       AND EXISTS (SELECT 1 FROM attempts a WHERE a.item_id = i.id AND a.phase = 'predict') ORDER BY i.id LIMIT 1""",
+                    [nid],
+                )
                 if sc:
                     argue = {"type": "self_explain", "title": "Explain it yourself", "node_id": nid, "node_name": name(nid), "item_id": sc["id"], "est_minutes": APPRENTICE_MIN, "done": False}
                     break
 
-    verified_scenario = {r["node_id"] for r in db.all("SELECT DISTINCT node_id FROM items WHERE book_id = ? AND role = 'prediction' AND status = 'verified'", [book_id])}
-    for i, nid in enumerate(new_nodes):
+    for u in reads:
         blocks.append(
             {
-                "type": "concept", "title": "New concept", "node_id": nid, "node_name": name(nid), "chapter_id": g.nodes[nid]["chapter_id"], "est_minutes": round(c_min, 1), "done": False,
-                # No verified scenario exists for this node: it is learned from the book's passages, then practised.
-                "reading": nid not in verified_scenario,
+                "type": "read", "title": "Read", "unit_id": u["id"], "unit_title": u["title"], "chapter_id": u["chapter_id"], "node_ids": u["new_nodes"],
+                "node_names": [name(nid) for nid in u["new_nodes"]], "est_minutes": u["est_minutes"], "done": False,
             }
         )
-        spent += c_min
-        if argue is not None and (argue["node_id"] == nid or (i == len(new_nodes) - 1 and argue["node_id"] not in new_nodes)):
-            blocks.append(argue)
-            spent += APPRENTICE_MIN
-            argue = None
+        spent += u["est_minutes"]
     if argue is not None:
         blocks.append(argue)
         spent += APPRENTICE_MIN
@@ -141,8 +139,9 @@ def compose(
     practice: list[dict] = []
     review_iter = iter(sch.interleave(g, [c.node_id for c in later_reviews]))
     review_reason = {c.node_id: c.reason for c in later_reviews}
+    per_node = max(1, min(s.variants_per_concept, MAX_NEW_PROBLEMS // max(1, len(new_nodes))))  # a unit may introduce several concepts
     for nid in new_nodes:
-        own = [r for r in pool.get(nid, {}).get("variant", []) if r["id"] not in used][: s.variants_per_concept]
+        own = [r for r in pool.get(nid, {}).get("variant", []) if r["id"] not in used][:per_node]
         for k, r in enumerate(own):
             used.add(r["id"])
             practice.append({"item_id": r["id"], "node_id": nid, "node_name": name(nid), "kind": r["kind"], "role": r["role"], "repeat": False, "reason": "new", "done": False})

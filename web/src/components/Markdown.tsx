@@ -4,6 +4,7 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import "katex/dist/katex.min.css";
+import { CalcImport } from "./CalcImport";
 
 const isSpace = (c: string | undefined) => c === undefined || /\s/.test(c);
 const isDigit = (c: string | undefined) => c !== undefined && c >= "0" && c <= "9";
@@ -85,6 +86,24 @@ function fixSegment(input: string): string {
   return out;
 }
 
+interface HastNode {
+  type?: string;
+  tagName?: string;
+  value?: string;
+  children?: HastNode[];
+}
+
+/** The TeX source KaTeX keeps beside what it rendered (its <annotation>), or "". */
+function texOf(node: HastNode | undefined): string {
+  if (!node) return "";
+  if (node.tagName === "annotation") return (node.children || []).map((c) => c.value || "").join("");
+  for (const c of node.children || []) {
+    const t = texOf(c);
+    if (t) return t;
+  }
+  return "";
+}
+
 interface Props {
   children: string | null | undefined;
   className?: string;
@@ -104,6 +123,17 @@ function MarkdownImpl({ children, className, inline }: Props) {
         rehypePlugins={rehypePlugins}
         components={{
           a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer noopener" />,
+          // A rendered formula, followed (inside an item that allows the calculator) by the
+          // button that takes it over there.
+          span: ({ node, ...props }) =>
+            props.className === "katex" ? (
+              <>
+                <span {...props} />
+                <CalcImport tex={texOf(node as HastNode)} />
+              </>
+            ) : (
+              <span {...props} />
+            ),
           table: ({ node: _node, ...props }) => (
             <div className="table-scroll">
               <table {...props} />

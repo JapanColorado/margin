@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, Confidence, ItemView, SealedTestSummary, TestAnswer, TestResult } from "../api";
+import { api, Confidence, GraphAnswer, ItemView, SealedTestSummary, TestAnswer, TestResult } from "../api";
 import { AnswerInput, Badge, ChoiceList, ConfidenceTap, ErrorNote, ItemPrompt, Modal, Spinner } from "../components/controls";
+import { GraphField } from "../components/FigureView";
+import { graphMarked } from "../lib/grading";
 import { CumulativeExam } from "../components/CumulativeExam";
 import { ScreenIntro, Term } from "../components/help";
 import { lastBook } from "../lib/book";
@@ -171,6 +173,7 @@ export function TestsPage() {
 interface Draft {
   text: string;
   choice: number | null;
+  graph: GraphAnswer | null;
   confidence: Confidence | null;
   ms: number;
 }
@@ -334,7 +337,7 @@ export function TestTakePage() {
 
 function TestForm({ testId, sessionId, items, onResult }: { testId: number; sessionId: number; items: ItemView[]; onResult: (r: TestResult) => void }) {
   const [drafts, setDrafts] = useState<Record<number, Draft>>(() =>
-    Object.fromEntries(items.map((it) => [it.item_id, { text: "", choice: null, confidence: null, ms: 0 }])),
+    Object.fromEntries(items.map((it) => [it.item_id, { text: "", choice: null, graph: null, confidence: null, ms: 0 }])),
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -366,7 +369,7 @@ function TestForm({ testId, sessionId, items, onResult }: { testId: number; sess
 
   const isAnswered = (it: ItemView) => {
     const d = drafts[it.item_id];
-    return it.kind === "choice" ? d.choice !== null : d.text.trim().length > 0;
+    return it.kind === "choice" ? d.choice !== null : it.kind === "graph" ? !!it.graph && graphMarked(it.graph, d.graph) : d.text.trim().length > 0;
   };
   const unanswered = items.filter((it) => !isAnswered(it)).length;
   const noConfidence = items.filter((it) => isAnswered(it) && drafts[it.item_id].confidence === null).length;
@@ -379,7 +382,17 @@ function TestForm({ testId, sessionId, items, onResult }: { testId: number; sess
       const d = drafts[it.item_id];
       return {
         item_id: it.item_id,
-        ...(it.kind === "choice" ? (d.choice !== null ? { choice_index: d.choice } : {}) : d.text.trim() ? { text: d.text.trim() } : {}),
+        ...(it.kind === "choice"
+          ? d.choice !== null
+            ? { choice_index: d.choice }
+            : {}
+          : it.kind === "graph"
+            ? d.graph
+              ? { graph: d.graph }
+              : {}
+            : d.text.trim()
+              ? { text: d.text.trim() }
+              : {}),
         confidence: d.confidence ?? 1,
         latency_ms: Math.round(d.ms),
       };
@@ -412,6 +425,8 @@ function TestForm({ testId, sessionId, items, onResult }: { testId: number; sess
               <ItemPrompt item={it} showTitle={false} />
               {it.kind === "choice" ? (
                 <ChoiceList options={it.options_md ?? []} value={d.choice} onChange={(c) => patch(it.item_id, { choice: c })} disabled={busy} />
+              ) : it.kind === "graph" ? (
+                <GraphField item={it} value={d.graph} onChange={(g) => patch(it.item_id, { graph: g })} disabled={busy} />
               ) : (
                 <div style={{ marginTop: 14 }}>
                   <AnswerInput spec={it.answer} value={d.text} onChange={(v) => patch(it.item_id, { text: v })} disabled={busy} />

@@ -410,3 +410,21 @@ details.more-card[open] > summary {
     min-height: 40px;
   }
 }
+
+/* ---------- the book's own words beside an answer ---------- */
+
+.book-quote {
+  margin: 0;
+  padding: 4px 14px;
+  border-left: 3px solid var(--border-strong);
+}
+.book-quote .prose {
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Times New Roman", serif;
+  font-size: 1.05rem;
+}
+.book-passage .citations {
+  margin-top: 8px;
+}
+.result-line.is-open {
+  color: var(--muted);
+}

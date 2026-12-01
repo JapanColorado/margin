@@ -17,6 +17,7 @@ export interface BlockProps {
 export const BLOCK_LABEL: Record<BlockType, string> = {
   forecast: "Forecast",
   recall: "Review",
+  read: "Read",
   concept: "Concept",
   apprentice: "Mistake",
   self_explain: "Explain",
@@ -29,6 +30,7 @@ export const BLOCK_LABEL: Record<BlockType, string> = {
 export const BLOCK_NAME: Record<BlockType, string> = {
   forecast: "Score forecast",
   recall: "Review",
+  read: "Read the book",
   concept: "New concept",
   apprentice: "Spot the mistake",
   self_explain: "Explain it yourself",
@@ -43,6 +45,7 @@ export type Part = "review" | "concept" | "mistake" | "apply" | "aloud" | "plain
 export const BLOCK_PART: Record<BlockType, Part> = {
   forecast: "plain",
   recall: "review",
+  read: "concept",
   concept: "concept",
   apprentice: "mistake",
   self_explain: "concept",
@@ -77,6 +80,7 @@ export function PartIcon({ part }: { part: Part }) {
 const BLOCK_WHY: Record<BlockType, TermKey | string | null> = {
   forecast: "score_forecast",
   recall: "review",
+  read: "read_book",
   concept: "predict",
   apprentice: "spot_mistake",
   self_explain: "explain",

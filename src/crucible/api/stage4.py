@@ -23,7 +23,7 @@ from ..pipeline import verify
 from ..sandbox.jsrunner import run_model
 from ..sandbox.pyrunner import run_exact
 from ..util import jdump, jload, now, now_iso, parse_iso
-from .common import citation_views, db, item_view, need, node_citations, option_order, scenario_view
+from .common import citation_views, db, graph_reveal, item_view, need, node_citations, option_order, scenario_view
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("crucible.stage4")
@@ -250,7 +250,7 @@ def auth_state(request: Request) -> dict:
 
 # ================================================================ offline bundle + sync
 
-OFFLINE_BLOCKS = {"forecast", "recall", "concept", "self_explain", "practice", "mission", "oral", "close"}  # an apprentice needs its referee
+OFFLINE_BLOCKS = {"forecast", "recall", "read", "concept", "self_explain", "practice", "mission", "oral", "close"}  # an apprentice needs its referee
 
 
 def _seal(obj: dict) -> str:
@@ -264,9 +264,13 @@ def _item_answer(d, row) -> dict:
     out: dict = {"kind": row["kind"], "solution_md": p.get("solution_md") or p.get("why_md") or p.get("model_answer_md") or "", "citations": node_citations(d, row["node_id"])}
     if row["kind"] == "numeric":
         out.update({"exact": row["exact"], "integer": bool((p.get("answer") or {}).get("integer"))})
+        out["mistakes"] = [{"option": None, "value": m["value"], "why_md": m["why_md"]} for m in p.get("mistakes") or [] if m.get("value") is not None]
     elif row["kind"] == "choice":
         order = option_order(row["id"], len(p.get("options_md") or []))
         out["correct_index"] = order.index(row["correct_index"]) if row["correct_index"] in order else None
+        out["mistakes"] = [{"option": order.index(m["option"]), "value": None, "why_md": m["why_md"]} for m in p.get("mistakes") or [] if m.get("option") in order]
+    elif row["kind"] == "graph":
+        out["graph"] = graph_reveal(p)
     else:
         out["points"] = p.get("points") or []
     return out
@@ -286,8 +290,9 @@ def offline_bundle(book_id: int, sessions: int = 2) -> dict:
     out_sessions = []
     used: set[int] = set()
     assume: set[int] = set()
+    read_units: set[int] = set()
     for k in range(max(1, min(3, sessions))):
-        comp = director.compose(d, book_id, minutes=plan["daily_minutes"], when=now() + timedelta(days=k), exclude_items=used, assume_learned=assume)
+        comp = director.compose(d, book_id, minutes=plan["daily_minutes"], when=now() + timedelta(days=k), exclude_items=used, assume_learned=assume, exclude_units=read_units)
         blocks = [b for b in comp["blocks"] if b["type"] in OFFLINE_BLOCKS]
         if all(b["type"] in ("forecast", "close") for b in blocks):
             break
@@ -295,7 +300,21 @@ def offline_bundle(book_id: int, sessions: int = 2) -> dict:
         scenarios: dict[str, dict] = {}
         missions: dict[str, dict] = {}
         nodes: dict[str, dict] = {}
+        units: dict[str, dict] = {}
         for b in blocks:
+            if b["type"] == "read":
+                from . import reader as reader_api
+
+                view, sealed, sims = reader_api.offline_unit(d, b["unit_id"])
+                units[str(b["unit_id"])] = {"view": view, "sealed": _seal(sealed)}
+                for sc in sims:  # the simulations offered after the passages they illustrate
+                    p = jload(sc["payload"], {})
+                    scenarios[str(sc["node_id"])] = {
+                        "view": scenario_view(sc),
+                        "sealed": _seal({"exact": sc["exact"], "answer": p.get("answer") or {}, "naive": None, "explanation_md": "", "worked_example_md": None, "citations": []}),
+                    }
+                read_units.add(b["unit_id"])
+                assume.update(b.get("node_ids") or [])
             for it in b.get("items", []):
                 row = d.one("SELECT * FROM items WHERE id = ?", [it["item_id"]])
                 items[str(row["id"])] = {"view": item_view(row), "sealed": _seal(_item_answer(d, row))}
@@ -315,8 +334,8 @@ def offline_bundle(book_id: int, sessions: int = 2) -> dict:
                         "sealed": _seal(
                             {
                                 "exact": sc["exact"], "answer": p.get("answer") or {}, "naive": {"value": p["naive"]["value"], "why_md": p["naive"].get("why_md")} if p.get("naive") else None,
-                                "explanation_md": p.get("explanation_md") or "", "worked_example_md": p.get("worked_example_md"),
-                                "citations": citation_views(d, p.get("citations") or [], False),
+                                # No model-written explanation travels any more: the book's passage does.
+                                "explanation_md": "", "worked_example_md": None, "citations": node_citations(d, b["node_id"]),
                             }
                         ),
                     }
@@ -337,12 +356,12 @@ def offline_bundle(book_id: int, sessions: int = 2) -> dict:
                         "correct_tool_index": order.index(ip["correct_tool"]), "solution_md": ip.get("solution_md") or "",
                     }
                 missions[str(m["id"])] = {"view": _mission_view(d, m), "sealed": _seal({"cases": answers, "pair_type": m["pair_type"], "boundary_model_answer_md": mp["boundary"].get("model_answer_md") or "", "boundary_points": mp["boundary"].get("points") or []})}
-        out_sessions.append({"minutes": plan["daily_minutes"], "provisional": k > 0, "blocks": blocks, "items": items, "scenarios": scenarios, "missions": missions, "nodes": nodes})
+        out_sessions.append({"minutes": plan["daily_minutes"], "provisional": k > 0, "blocks": blocks, "items": items, "scenarios": scenarios, "missions": missions, "nodes": nodes, "units": units})
     return {"book_id": book_id, "generated_at": now_iso(), "calibration_levels": get_settings().calibration_levels, "sessions": out_sessions}
 
 
 class OfflineEvent(BaseModel):
-    type: str  # forecast | predict | explain | answer | self_explain | mission_case | mission_boundary | block_done
+    type: str  # forecast | predict | explain | answer | read_answer | self_explain | mission_case | mission_boundary | block_done
     ts: str
     item_id: int | None = None
     node_id: int | None = None
@@ -350,6 +369,7 @@ class OfflineEvent(BaseModel):
     block: int | None = None
     text: str | None = None
     choice_index: int | None = None
+    graph: dict | None = None
     tool_index: int | None = None
     confidence: int = 2
     latency_ms: int = 0
@@ -358,6 +378,7 @@ class OfflineEvent(BaseModel):
     params: dict[str, float] | None = None
     context: str | None = None
     spoken: bool = False
+    unknown: bool = False  # answer, read_answer: "I have no idea"
 
 
 class OfflineSession(BaseModel):
@@ -414,8 +435,16 @@ async def offline_sync(book_id: int, body: SyncBody, request: Request) -> dict:
                         d.update("attempts", att["id"], explain_text=(ev.text or "")[:8000], explain_seconds=max(0.0, ev.seconds))
                 elif ev.type == "answer":
                     row = study._item(ev.item_id, study.ANSWERABLE)
-                    r = await study.commit_answer(d, row, study.AnswerBody(session_id=sid, text=ev.text, choice_index=ev.choice_index, confidence=ev.confidence, latency_ms=ev.latency_ms, context=ev.context, spoken=ev.spoken), when=when)
+                    r = await study.commit_answer(d, row, study.AnswerBody(session_id=sid, text=ev.text, choice_index=ev.choice_index, graph=ev.graph, confidence=ev.confidence, latency_ms=ev.latency_ms, context=ev.context, spoken=ev.spoken, unknown=ev.unknown), when=when)
                     res.update({k: r.get(k) for k in ("attempt_id", "correct", "score", "points", "feedback_md", "pending")})
+                elif ev.type == "read_answer":
+                    from . import reader as reader_api
+
+                    row = need(d.one("SELECT * FROM items WHERE id = ? AND role = 'reader' AND status = 'verified'", [ev.item_id]), "item")
+                    r = reader_api.commit_reader_answer(
+                        d, row, reader_api.ReaderAnswer(session_id=sid, text=ev.text, choice_index=ev.choice_index, graph=ev.graph, confidence=ev.confidence, latency_ms=ev.latency_ms, unknown=ev.unknown), when=when
+                    )
+                    res.update({"attempt_id": r["result"]["attempt_id"], "correct": r["result"]["correct"]})
                 elif ev.type == "self_explain":
                     r = await learn.self_explain(ev.node_id, learn.SelfExplainBody(session_id=sid, text=ev.text or "", seconds=ev.seconds))
                     res.update({k: r.get(k) for k in ("attempt_id", "score", "points", "feedback_md", "pending")})

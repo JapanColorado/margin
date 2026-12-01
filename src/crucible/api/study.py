@@ -15,16 +15,16 @@ from pydantic import BaseModel
 from .. import grader
 from ..grading import prediction_tolerance, prediction_verdict
 from ..learner import model as lm
-from ..llm import LLMError, get_llm
-from ..pipeline import prompts
-from ..pipeline.verify import _snap, default_params, render_text
+from ..llm import get_llm
+from ..pipeline.verify import _snap, default_params
 from ..sandbox.pyrunner import run_exact
 from ..util import jdump, jload, now, now_iso, parse_iso
 from .common import (
     chapter_summary,
-    citation_views,
     db,
+    flag_unknown,
     grade,
+    graph_reveal,
     item_view,
     need,
     node_citations,
@@ -259,64 +259,17 @@ def instruction(item_id: int, session_id: int) -> dict:
     naive = p.get("naive")
     if naive and att["verdict"] != "hit" and _matches_naive(p, att["value"], jload(att["params"], {})):
         misconception = naive.get("why_md")
+    # What follows a prediction is the book's own passage (the concept's citations), and a
+    # sentence on the learner's answer only when it is the tempting one. The model-written
+    # explanation and worked example of earlier builds are no longer served; the fields stay
+    # so that clients written against them keep working.
     return {
-        "explanation_md": p.get("explanation_md") or "",
-        "worked_example_md": p.get("worked_example_md"),
+        "explanation_md": "",
+        "worked_example_md": None,
         "misconception_md": misconception,
-        "citations": citation_views(d, p.get("citations") or [], _is_epub(d, row["book_id"])),
-        "scaffold": _scaffold(d, row["book_id"], att["verdict"]),
+        "citations": node_citations(d, row["node_id"]),
+        "scaffold": "none",
     }
-
-
-def _scaffold(d, book_id: int, verdict: str) -> str:
-    """How much of the worked example to show. Worked examples help novices and hold experts
-    back (expertise reversal), so they fade as the learner's recent solve rate rises:
-    "full" (shown), "faded" (collapsed: try it first), "none" (on request only)."""
-    rows = d.all(
-        """SELECT a.correct FROM attempts a JOIN items i ON i.id = a.item_id
-           WHERE i.book_id = ? AND a.phase = 'answer' AND a.correct IS NOT NULL ORDER BY a.id DESC LIMIT 12""",
-        [book_id],
-    )
-    if len(rows) < 6:
-        return "full"
-    rate = sum(r["correct"] for r in rows) / len(rows)
-    if rate > 0.9 and verdict == "hit":
-        return "none"
-    return "faded" if rate > 0.8 else "full"
-
-
-class BridgeBody(BaseModel):
-    attempt_id: int
-
-
-@router.post("/items/{item_id}/bridge")
-async def bridge(item_id: int, body: BridgeBody) -> dict:
-    """A few sentences tying the prepared explanation to what THIS learner predicted and wrote."""
-    d = db()
-    row = _item(item_id, ("prediction",))
-    att = need(d.one("SELECT * FROM attempts WHERE id = ? AND item_id = ? AND phase = 'predict'", [body.attempt_id, item_id]), "attempt")
-    p = jload(row["payload"], {})
-    params = jload(att["params"], {})
-    conf = {1: "low", 2: "medium", 3: "high"}.get(att["confidence"], "medium")
-    from ..profile import background_line
-
-    background = background_line(d)
-    prompt = (
-        f"## The scenario\n{render_text(p.get('setup_md', ''), params)}\n\n{render_text(p.get('question_md', ''), params)}\n\n"
-        f"## What happened\nThe learner predicted {att['value']:.6g} with {conf} confidence. "
-        f"The true value is {att['exact']:.6g} (verdict: {att['verdict']}).\n\n"
-        f"## The learner's own account of the result\n{(att['explain_text'] or '').strip() or '(they wrote nothing)'}\n\n"
-        + (f"## The tempting wrong line of reasoning for this scenario\n{p['naive']['why_md']}\n\n" if p.get("naive") else "")
-        + f"## The prepared explanation they will read next\n{p.get('explanation_md', '')}\n\n"
-        + (f"## The learner's world (one analogy from it is welcome if, and only if, it fits exactly)\n{background}\n\n" if background else "")
-        + "Write the bridge."
-    )
-    try:
-        text = await get_llm().text("tutor", prompts.BRIDGE_SYSTEM, prompt)
-    except (LLMError, Exception) as e:  # the session must go on without it
-        log.warning("bridge unavailable: %s", e)
-        raise HTTPException(503, "The tutor is unavailable right now.") from None
-    return {"bridge_md": text.strip()}
 
 
 # ---------------------------------------------------------------- practice
@@ -337,10 +290,12 @@ class AnswerBody(BaseModel):
     session_id: int | None = None  # omitted for the micro and pre-sleep queues
     text: str | None = None
     choice_index: int | None = None
+    graph: dict | None = None  # a graph item's answer (GraphAnswer): marks | curve + direction | x, y
     confidence: int = 2
     latency_ms: int = 0
     context: str | None = None  # practice (default) | review | prove | micro | presleep
     spoken: bool = False  # the text is a speech transcript
+    unknown: bool = False  # "I have no idea": an answer, counted wrong; no grading call, no note on a mistake
 
 
 def ambient_session(d, book_id: int) -> int:
@@ -379,16 +334,23 @@ async def commit_answer(d, row, body: AnswerBody, *, when=None) -> dict:
     if context == "micro":
         conf = None  # a one-tap answer states no confidence: it must not count in the calibration ledger
     repeat = d.val("SELECT COUNT(*) FROM attempts WHERE item_id = ? AND phase = 'answer'", [row["id"]], 0) > 0
-    out: dict = {"citations": node_citations(d, row["node_id"])}
+    out: dict = {"citations": node_citations(d, row["node_id"]), "unknown": bool(body.unknown)}
 
+    if body.unknown:
+        conf = 1 if conf is not None else None
     if row["kind"] == "free":
         text = (body.text or "").strip()
         graded, pending = None, 0
         try:
+            if body.unknown:
+                graded = {"score": 0.0, "passed": False, "points": [{"point_md": x, "met": False, "note": ""} for x in p.get("points") or []], "wrong_claims": [], "feedback_md": ""}
+                raise LookupError
             graded = await grader.grade_free(
                 get_llm(), question_md=(p.get("setup_md") or "") + "\n\n" + (p.get("question_md") or ""), points=p.get("points") or [],
                 answer=text, role="examiner" if row["role"] == "oral" else "grader",
             )
+        except LookupError:
+            pass
         except Exception as e:  # the session goes on: the learner checks their own answer against the model answer
             log.warning("grader unavailable: %s", e)
             pending = 1
@@ -409,20 +371,32 @@ async def commit_answer(d, row, body: AnswerBody, *, when=None) -> dict:
         )
         learner_correct = score
     else:
-        if row["kind"] == "choice" and body.choice_index is None:
+        if row["kind"] == "choice" and body.choice_index is None and not body.unknown:
             raise HTTPException(422, "Choose an option.")
-        g = grade(row, body.text, body.choice_index)
+        is_graph = row["kind"] == "graph"
+        if body.unknown:
+            from .common import grade_lenient
+
+            g = grade_lenient(row, None, None, None)
+        else:
+            g = grade(row, body.text, body.choice_index, body.graph)
         aid = d.insert(
             "attempts",
-            session_id=session_id, item_id=row["id"], phase="answer", response=body.text, value=g["value"], choice_index=g["choice_index"],
-            exact=row["exact"], correct=int(g["correct"]), confidence=conf, latency_ms=body.latency_ms, context=context, ts=ts,
+            session_id=session_id, item_id=row["id"], phase="answer", response=jdump(body.graph) if is_graph and not body.unknown else body.text, value=g["value"], choice_index=g["choice_index"],
+            exact=row["exact"], correct=int(g["correct"]), confidence=conf, latency_ms=body.latency_ms, context=context,
+            grade=jdump({"unknown": True}) if body.unknown else None, ts=ts,
         )
+        from .reader import note_for
+
+        out["note_md"] = note_for(row, d.one("SELECT * FROM attempts WHERE id = ?", [aid]))
         out.update(
             {
                 "attempt_id": aid, "correct": g["correct"], "value": g["value"], "exact": row["exact"] if row["kind"] == "numeric" else None,
                 "correct_index": g["display_correct_index"], "solution_md": p.get("solution_md") or p.get("why_md") or "",
             }
         )
+        if is_graph:
+            out["graph"] = graph_reveal(p)
         learner_correct = bool(g["correct"])
     out["learner"] = lm.record(
         d, row["node_id"], source=_source_for(row["role"], context), correct=learner_correct, item=row, attempt_id=aid, session_id=session_id,
@@ -436,7 +410,7 @@ async def commit_answer(d, row, body: AnswerBody, *, when=None) -> dict:
 @router.get("/items/{item_id}")
 def get_item(item_id: int) -> dict:
     """One unsealed, answerable item, without its answer."""
-    return item_view(_item(item_id, ANSWERABLE))
+    return flag_unknown(db(), [item_view(_item(item_id, ANSWERABLE))])[0]
 
 
 @router.post("/items/{item_id}/answer")

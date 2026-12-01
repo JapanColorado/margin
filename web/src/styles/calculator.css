@@ -235,3 +235,36 @@
   flex-shrink: 0;
   margin-left: auto;
 }
+
+/* Beside a formula of the question that the calculator can take over (components/CalcImport.tsx). */
+.calc-import {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: 0 2px 0 5px;
+  padding: 0;
+  vertical-align: middle;
+  color: var(--muted);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+/* A 40px target for a thumb around the small mark. */
+.calc-import::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+.calc-import:hover,
+.calc-import:focus-visible {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.katex-display:has(> .calc-import) > .katex {
+  display: inline-block;
+}

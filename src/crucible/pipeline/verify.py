@@ -8,6 +8,11 @@ A numeric item is accepted only if three independent computations agree:
      skipped only for answers with nothing to simulate;
   3. a blind solve by a different model that sees only the question text and writes its own code.
 A choice item is accepted only if the blind solver picks the same option.
+A graph item (answered on its figure) is accepted only if its key is consistent with the
+geometry of the figure (pipeline/figure.py) and the blind solver, given the figure in words,
+marks the same thing.
+Every drawing (a scene, a response curve, a figure) must also be the textbook's own diagram:
+`check_diagrams` has a model compare each with the chapter.
 """
 
 from __future__ import annotations
@@ -17,10 +22,12 @@ import random
 import re
 from dataclasses import dataclass, field
 
+from ..grading import graph_correct
 from ..llm import LLM
 from ..sandbox.jsrunner import run_model, run_scene, run_sim, sim_kind
 from ..sandbox.pyrunner import run_calls, run_exact, run_points
 from ..util import markdown_problem, quote_in_text, sha
+from . import figure as figures
 from . import prompts
 
 SIM_BATCHES = 80
@@ -403,11 +410,17 @@ def check_citations(citations: list[dict], chunks_by_id: dict[int, str], rep: Re
 # ------------------------------------------------------------------ blind solver
 
 
-def solver_view(p: dict) -> str:
-    """The problem exactly as a learner sees it, at default parameter values."""
+def solver_view(p: dict, facts: dict | None = None) -> str:
+    """The problem exactly as a learner sees it, at default parameter values. `facts` (from the
+    local checks) supplies the figure, which is given in words."""
     values = default_params(p.get("params") or [])
     parts = [render_text(p.get("setup_md", ""), values), "", render_text(p.get("question_md", ""), values)]
-    if p.get("kind") == "choice":
+    fig = (facts or {}).get("figure")
+    if fig:
+        parts += ["", "Figure shown with the problem:", figures.describe(fig)]
+    if p.get("kind") == "graph":
+        parts += ["", figures.answer_format((facts or {})["graph"])]
+    elif p.get("kind") == "choice":
         parts.append("")
         parts += [f"({i}) {o}" for i, o in enumerate(p.get("options_md") or [])]
     else:
@@ -420,12 +433,14 @@ def solver_view(p: dict) -> str:
     return "\n".join(parts).strip()
 
 
-async def blind_solve(llm: LLM, problems: list[dict], job_id: int | None = None) -> list[dict]:
+async def blind_solve(llm: LLM, problems: list[dict], job_id: int | None = None, facts: list[dict] | None = None) -> list[dict]:
     """Ask the solver model to solve `problems` blind. Returns, per problem,
-    {ok, value | choice_index, ambiguous, note, error}."""
+    {ok, value | choice_index | graph, ambiguous, note, error}. `facts` (parallel to
+    `problems`) carries each problem's figure."""
     if not problems:
         return []
-    body = "\n\n".join(f"### Problem {i}\n{solver_view(p)}" for i, p in enumerate(problems))
+    facts = facts or [{} for _ in problems]
+    body = "\n\n".join(f"### Problem {i}\n{solver_view(p, f)}" for i, (p, f) in enumerate(zip(problems, facts)))
     out = await llm.structured("solver", prompts.SOLVER_SYSTEM, prompts.SOLVER_TASK.format(problems=body), prompts.SOLVER_SCHEMA, job_id=job_id)
     by_id = {int(a["id"]): a for a in out.get("answers", [])}
     results: list[dict] = []
@@ -435,6 +450,17 @@ async def blind_solve(llm: LLM, problems: list[dict], job_id: int | None = None)
             results.append({"ok": False, "error": "solver returned no answer"})
         elif a.get("ambiguous"):
             results.append({"ok": False, "ambiguous": True, "note": a.get("note", ""), "error": f"solver found it ambiguous: {a.get('note', '')}"})
+        elif p.get("kind") == "graph":
+            mode = facts[i]["graph"]["mode"]
+            marks = [m for m in a.get("marks") or [] if isinstance(m, str)]
+            xy = a.get("xy") or []
+            if mode == "shift":
+                ans = {"curve": marks[0] if marks else None, "direction": a.get("direction")}
+            elif mode == "place":
+                ans = {"x": xy[0], "y": xy[1]} if len(xy) == 2 else {}
+            else:
+                ans = {"marks": marks}
+            results.append({"ok": True, "graph": ans, "note": a.get("note", "")})
         elif p.get("kind") == "choice":
             results.append({"ok": a.get("choice_index") is not None, "choice_index": a.get("choice_index"), "note": a.get("note", "")})
         elif not a.get("solve_py"):
@@ -445,9 +471,18 @@ async def blind_solve(llm: LLM, problems: list[dict], job_id: int | None = None)
     return results
 
 
-def judge_solver(p: dict, exact: float | None, solved: dict, rep: Report, model: str) -> bool:
+def judge_solver(p: dict, exact: float | None, solved: dict, rep: Report, model: str, facts: dict | None = None) -> bool:
     if not solved.get("ok"):
         return rep.add("independent_solver", False, solved.get("error") or "no answer")
+    if p.get("kind") == "graph":
+        f = facts or {}
+        same = graph_correct(f["graph"]["mode"], f["figure"], f["graph_key"], solved["graph"])
+        said = _graph_text(solved["graph"])
+        return rep.add(
+            "independent_solver",
+            same,
+            f"{model}, reading the question and the figure, marked {said}" + ("" if same else f"; the author's key is {_graph_text(f['graph_key'])} ({solved.get('note', '')})"),
+        )
     if p.get("kind") == "choice":
         same = solved["choice_index"] == p.get("correct_index")
         return rep.add(
@@ -463,25 +498,125 @@ def judge_solver(p: dict, exact: float | None, solved: dict, rep: Report, model:
     )
 
 
+def _graph_text(a: dict) -> str:
+    if a.get("marks") is not None:
+        return ", ".join(a["marks"]) or "nothing"
+    if "curve" in a:
+        return f"{a.get('curve')} moving {a.get('direction')}"
+    if "x" in a:
+        return f"({a['x']:.5g}, {a['y']:.5g})"
+    return "nothing"
+
+
+async def verify_local(p: dict, *, need_sim: bool = False) -> tuple[Report, dict]:
+    """Every check that needs no model, for a problem of any kind: the answer's computations
+    (numeric), the options (choice), and the figure with its key (graph, or any problem that
+    carries a figure)."""
+    kind = p.get("kind")
+    if kind == "choice":
+        rep, facts = check_choice_static(p), {"correct_index": p.get("correct_index")}
+    elif kind == "graph":
+        rep, facts = Report(), {}
+        check_markdown(p, rep)
+    else:
+        rep, facts = await verify_numeric_local(p, need_sim=need_sim)
+    if rep.ok:
+        await figures.verify_figure(p, rep, facts)
+    return rep, facts
+
+
+# ------------------------------------------------------------------ drawings against the book
+
+
+def drawing_of(p: dict, facts: dict) -> str | None:
+    """What an item draws for the learner, in words, or None if it draws nothing: its figure,
+    or (a scenario, which has sliders) its scene or the response curve of its model. The
+    simulation of a standalone problem is a check only and is never shown."""
+    parts = []
+    if facts.get("figure"):
+        parts.append("A figure shown with the question, before the learner answers:\n" + figures.describe(facts["figure"]))
+    kind = sim_kind(p["sim_js"]) if p.get("sim_js") else None
+    params = p.get("params") or []
+    if kind == "scene" and params and facts.get("scene"):
+        sc = facts["scene"]
+        parts.append(
+            f"A scene the learner explores (a scenario's scene; its answer is hidden until they predict): \"{sc['y_label']}\" (vertical) against "
+            f"\"{sc['x_label']}\" (horizontal); curves: {', '.join(sc['curves']) or 'none'}; marked points: {', '.join(sc['points']) or 'none'}; "
+            f"shaded regions: {', '.join(sc['regions']) or 'none'}."
+            + (f" Sliders: {', '.join(x['label'] for x in params)}." if params else "")
+        )
+    elif kind == "model" and params:
+        sp = next((x for x in params if x["name"] == facts.get("sweep_param")), params[0])
+        parts.append(f"A response curve: the answer to the question (vertical) plotted against \"{sp['label']}\" (horizontal).")
+    return "\n".join(parts) or None
+
+
+async def check_diagrams(llm: LLM, system: str | None, items: list[tuple[dict, Report, dict]], chunks_by_id: dict[int, str] | None, *, model: str, job_id: int | None = None) -> None:
+    """Hold every drawing among `items` ((problem, report, facts), reports still passing) to the
+    book. First mechanically: the author must say where the drawing comes from, and a passage
+    claimed must really be in the chapter. Then one call to a model that has the chapter: is this
+    the chapter's diagram (or, for a drawing claimed as the author's own, does the chapter really
+    have none), and does a figure give its answer away? Adds a `diagram` check to each report."""
+    asked: list[tuple[dict, Report, str, str]] = []
+    for p, rep, facts in items:
+        if not rep.ok:
+            continue
+        shown = drawing_of(p, facts)
+        if shown is None:
+            continue
+        d = p.get("diagram") or {}
+        if d.get("source") == "book":
+            good = check_citations([{"chunk": d.get("chunk"), "quote": d.get("quote") or ""}], chunks_by_id or {}) if d.get("chunk") is not None else []
+            if chunks_by_id is not None and not good:
+                rep.add("diagram", False, "`diagram` cites a passage that is not in that chunk word for word: quote the figure caption, figure description or equation exactly")
+                continue
+            source = f"the book, chunk {d.get('chunk')}: \"{(d.get('quote') or '').strip()}\""
+        elif d.get("source") == "own":
+            source = "own (the author says the chapter has no diagram or equation for this)"
+        else:
+            rep.add("diagram", False, "the item draws something but `diagram` does not say where the drawing comes from")
+            continue
+        asked.append((p, rep, shown, source))
+    if not asked or system is None:
+        return
+    body = "\n\n".join(
+        f"### Drawing {i}\nQuestion: {' '.join((render_text(p.get('setup_md', ''), default_params(p.get('params') or [])) + ' ' + render_text(p.get('question_md', ''), default_params(p.get('params') or []))).split())}\n"
+        f"{shown}\nSaid to come from: {source}"
+        for i, (p, _, shown, source) in enumerate(asked)
+    )
+    out = await llm.structured("solver", system, prompts.DIAGRAM_TASK.format(drawings=body), prompts.DIAGRAM_SCHEMA_OUT, job_id=job_id)
+    by_id = {int(v["id"]): v for v in out.get("verdicts", [])}
+    for i, (p, rep, _, source) in enumerate(asked):
+        v = by_id.get(i)
+        if v is None:
+            rep.add("diagram", False, "the drawing was not checked against the book (no verdict returned)")
+        elif not v.get("faithful"):
+            rep.add("diagram", False, f"{model} does not find this drawing in the chapter: {v.get('reason', '')}")
+        elif v.get("reveals_answer") and p.get("figure_js"):
+            rep.add("diagram", False, f"the figure gives the answer away: {v.get('reason', '')}")
+        else:
+            rep.add("diagram", True, f"{model} recognises the drawing as the chapter's ({source.split(':')[0]}): {v.get('reason', '')}")
+
+
 # ------------------------------------------------------------------ one-call verification for standalone problems
 
 
-async def verify_problems(llm: LLM, problems: list[dict], *, solver_model: str, job_id: int | None = None) -> list[tuple[Report, dict]]:
+async def verify_problems(
+    llm: LLM, problems: list[dict], *, solver_model: str, job_id: int | None = None, system: str | None = None, chunks_by_id: dict[int, str] | None = None
+) -> list[tuple[Report, dict]]:
     """Verify a batch of standalone problems (variants, sealed items, diagnostic items).
-    Returns (report, facts) per problem; facts has exact / correct_index etc."""
+    Returns (report, facts) per problem; facts has exact / correct_index / figure etc.
+    `system` is the chapter prompt and `chunks_by_id` its chunks: with them, drawings are
+    checked against the book."""
     import asyncio
 
-    async def local(p: dict) -> tuple[Report, dict]:
-        if p.get("kind") == "choice":
-            return check_choice_static(p), {"correct_index": p.get("correct_index")}
-        return await verify_numeric_local(p, need_sim=False)
-
-    locals_ = await asyncio.gather(*(local(p) for p in problems))
+    locals_ = await asyncio.gather(*(verify_local(p) for p in problems))
     passing = [i for i, (rep, _) in enumerate(locals_) if rep.ok]
-    solved = await blind_solve(llm, [problems[i] for i in passing], job_id=job_id)
+    solved = await blind_solve(llm, [problems[i] for i in passing], job_id=job_id, facts=[locals_[i][1] for i in passing])
     for i, s in zip(passing, solved):
         rep, facts = locals_[i]
-        judge_solver(problems[i], facts.get("exact"), s, rep, solver_model)
+        judge_solver(problems[i], facts.get("exact"), s, rep, solver_model, facts)
+    await check_diagrams(llm, system, [(p, rep, facts) for p, (rep, facts) in zip(problems, locals_)], chunks_by_id, model=solver_model, job_id=job_id)
     return list(locals_)
 
 

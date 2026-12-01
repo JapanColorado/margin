@@ -8,8 +8,8 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from ..learner import model as lm
-from ..util import jload, now_iso, wilson
-from .common import answer_spec, citation_views, db, grade_lenient, item_view, need, node_citations, option_order, sealed_test_view, sim_meta
+from ..util import jdump, jload, now_iso, wilson
+from .common import answer_spec, citation_views, db, grade_lenient, graph_reveal, item_view, need, node_citations, option_order, sealed_test_view, sim_meta
 
 router = APIRouter(prefix="/api")
 
@@ -49,6 +49,7 @@ class TestAnswer(BaseModel):
     item_id: int
     text: str | None = None
     choice_index: int | None = None
+    graph: dict | None = None
     confidence: int = 2
     latency_ms: int = 0
 
@@ -76,13 +77,14 @@ def submit_test(test_id: int, body: SubmitBody) -> dict:
             continue
         a = given.get(item_id)
         # A blank or unreadable answer is simply wrong: one bad box must not void the test.
-        g = grade_lenient(row, a.text if a else None, a.choice_index if a else None)
+        g = grade_lenient(row, a.text if a else None, a.choice_index if a else None, a.graph if a else None)
+        given_text = jdump(a.graph) if a and a.graph and row["kind"] == "graph" else (a.text if a else None)
         n_correct += int(g["correct"])
         per_item.append({"item_id": item_id, "correct": g["correct"]})
         conf = a.confidence if a and a.confidence in (1, 2, 3) else None
         aid = d.insert(
             "attempts",
-            session_id=body.session_id, item_id=item_id, phase="sealed", response=a.text if a else None, value=g["value"],
+            session_id=body.session_id, item_id=item_id, phase="sealed", response=given_text, value=g["value"],
             choice_index=g["choice_index"], exact=row["exact"], correct=int(g["correct"]),
             confidence=conf, latency_ms=a.latency_ms if a else None, ts=now_iso(),
         )
@@ -217,6 +219,10 @@ def _audit_item(d, row) -> dict:
         "options_md": opts,
         "exact": row["exact"],
         "correct_index": display_correct,
+        "figure": p.get("figure"),
+        "graph": p.get("graph") if row["kind"] == "graph" else None,
+        "graph_key": graph_reveal(p) if row["kind"] == "graph" else None,
+        "figure_js": p.get("figure_js"),
         "params": p.get("params") or [],
         "exact_py": p.get("exact_py"),
         "sim_js": p.get("sim_js"),

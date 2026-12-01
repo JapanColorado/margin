@@ -21,7 +21,11 @@ import {
   DiagnosticProgress,
   EdgeType,
   ExperimentReport,
+  Figure,
   Graph,
+  GraphAnswer,
+  GraphReveal,
+  GraphSpec,
   GraphEdge,
   GraphNode,
   ItemView,
@@ -32,13 +36,13 @@ import {
   NodeDetail,
   ReviewStats,
   RubricMark,
-  Scaffold,
   ScenarioView,
   SealedTestSummary,
   Verdict,
   Weather,
 } from "./types";
-import { isCorrect, parseAnswer as parseTyped, predictionVerdict } from "../lib/grading";
+import { graphCorrect, graphMarked, isCorrect, parseAnswer as parseTyped, predictionVerdict } from "../lib/grading";
+import { CROSS_FIGURE, ELASTIC_FIGURE, FIGURE_JS, PLACE_REVEAL, POINTS_FIGURE, SHIFT_REVEAL, TAX_FIGURE } from "./mock_figures";
 
 /** 0 while an offline session is being replayed (mock_offline.ts): its many calls should not each wait. */
 export const pace = { scale: 1 };
@@ -92,6 +96,20 @@ export interface MockItem {
   graderDown?: boolean;
   /** Numeric items whose answer is a whole number: it must be exact. */
   integer?: boolean;
+  /** Graph items: the key, and the figure to show afterwards. */
+  graphKey?: GraphReveal;
+  /** Numeric and choice items: wrong answers the author foresaw, each with one sentence on it (option: a display index). */
+  mistakes?: { option?: number; value?: number; why_md: string }[];
+}
+
+/** The note on a wrong answer: only for a mistake the author foresaw (the server's `note_for`). */
+export function noteFor(item: MockItem, correct: boolean, value: number | null, choice: number | null | undefined): string | null {
+  if (correct) return null;
+  for (const m of item.mistakes ?? []) {
+    if (item.view.kind === "choice" && choice !== undefined && choice !== null && m.option === choice) return m.why_md;
+    if (item.view.kind === "numeric" && value !== null && m.value !== undefined && isCorrect(value, m.value, !!item.integer)) return m.why_md;
+  }
+  return null;
 }
 
 export interface MockScenario extends MockItem {
@@ -507,6 +525,95 @@ addItem({
   sealed: false,
 });
 
+// Graph questions (answered on the figure) and a numeric item that carries a figure: the
+// practice of "The tax wedge" in the daily session (PRACTICE in mock_learn.ts), one in an
+// unseen test, one in the placement quiz, one in the second offline session.
+const econCite = [cite(490, 232, "12.5 A tax in the diagram", "…a specific tax shifts the supply curve up by the amount of the tax…")];
+const graphItem = (
+  id: number,
+  nodeId: number,
+  role: ItemView["role"],
+  setup: string,
+  question: string,
+  figure: Figure,
+  graph: GraphSpec,
+  key: GraphReveal,
+  solution: string,
+  sealed = false,
+): void =>
+  addItem({
+    view: { item_id: id, node_id: nodeId, role, kind: "graph", title: null, setup_md: setup, question_md: question, answer: null, options_md: null, figure, graph, calculator: "none" },
+    graphKey: key,
+    solution_md: sealed ? "" : solution,
+    citations: sealed ? [] : econCite,
+    sealed,
+  });
+const TAX_SETUP = "Demand is $P = 100 - 2Q$ and supply is $P = 10 + Q$. A tax of 15 dollars per unit is collected from sellers, which moves supply up to the dashed line.";
+graphItem(
+  5601,
+  49,
+  "variant",
+  TAX_SETUP,
+  "Which area is the consumer surplus after the tax?",
+  TAX_FIGURE,
+  { mode: "regions", directions: null },
+  { correct: { marks: ["r1"] }, figure_after: null },
+  "Buyers now pay 50 and buy 25 units. Their surplus is the triangle under demand and above 50: **A**. B is the tax collected, C what sellers keep as surplus, D is lost to both.",
+);
+graphItem(
+  5602,
+  49,
+  "variant",
+  "Demand is $P = 100 - 2Q$ and supply is $P = 10 + Q$.",
+  "Which marked point is where the market clears?",
+  POINTS_FIGURE,
+  { mode: "point", directions: null },
+  { correct: { marks: ["p2"] }, figure_after: null },
+  "The market clears where the curves cross: $100 - 2Q = 10 + Q$ gives $Q = 30$, $P = 40$, the point **B**. A lies on demand only and C on supply only.",
+);
+graphItem(
+  5603,
+  49,
+  "variant",
+  "Both demand curves pass through the marked point P.",
+  "On which curve is demand more elastic at P?",
+  ELASTIC_FIGURE,
+  { mode: "curve", directions: null },
+  { correct: { marks: ["c1"] }, figure_after: null },
+  "Through the same point, the flatter curve is the more elastic: a small change in price moves the quantity a lot. That is **Demand A**.",
+);
+graphItem(
+  5604,
+  49,
+  "variant",
+  "An early frost destroys part of the orange crop.",
+  "Which curve moves, and which way?",
+  CROSS_FIGURE,
+  { mode: "shift", directions: ["left", "right"] },
+  SHIFT_REVEAL,
+  "The frost makes oranges scarcer at every price: **supply moves left**. Buyers' wishes have not changed, so demand stays put. The new equilibrium has a higher price and a smaller quantity.",
+);
+graphItem(
+  5605,
+  49,
+  "variant",
+  "Demand is $P = 100 - 2Q$ and supply is $P = 10 + Q$.",
+  "Put a point where the market clears.",
+  CROSS_FIGURE,
+  { mode: "place", directions: null },
+  PLACE_REVEAL,
+  "Set the two prices equal: $100 - 2Q = 10 + Q$, so $Q = 30$ and $P = 40$.",
+);
+addItem({
+  view: { item_id: 5606, node_id: 49, role: "variant", kind: "numeric", title: null, setup_md: TAX_SETUP, question_md: "How much tax is collected, in dollars?", answer: { kind: "number", unit: "dollars", hint: null }, options_md: null, figure: TAX_FIGURE },
+  exact: () => 375,
+  solution_md: "With the tax, $100 - 2Q = 25 + Q$, so 25 units are traded. Each carries 15 dollars of tax: $25 \\times 15 = 375$, the rectangle B.",
+  citations: econCite,
+  sealed: false,
+});
+// The second offline session's review: the place question, answered on the device.
+graphItem(5607, 49, "variant", "Demand is $P = 100 - 2Q$ and supply is $P = 10 + Q$.", "Put a point where the market clears.", CROSS_FIGURE, { mode: "place", directions: null }, PLACE_REVEAL, "Set the two prices equal: $100 - 2Q = 10 + Q$, so $Q = 30$ and $P = 40$.");
+
 // sealed + diagnostic items (never shown with solutions)
 const sealedItem = (id: number, nodeId: number | null, role: ItemView["role"], setup: string, question: string, exact: number, prob = true, calculator?: ItemView["calculator"]): void =>
   addItem({
@@ -520,6 +627,8 @@ sealedItem(2001, 101, "sealed_test", "A bag holds 3 red and 2 blue marbles. You 
 sealedItem(2002, 102, "sealed_test", "You flip a fair coin three times and are told there was at least one head.", "What is the probability of exactly two heads?", 3 / 7);
 sealedItem(2003, 103, "sealed_test", "A machine fails on any given day with probability 0.05, independently.", "What is the expected number of days up to and including the first failure?", 20, false);
 sealedItem(2004, 101, "sealed_test", "Two fair dice are rolled.", "What is the probability that the product of the numbers is odd?", 0.25);
+// A graph question in an unseen test: no key, no reveal.
+graphItem(2005, 105, "sealed_test", TAX_SETUP, "Which areas together are the surplus that buyers and sellers keep after the tax?", TAX_FIGURE, { mode: "regions", directions: null }, { correct: { marks: ["r1", "r3"] }, figure_after: null }, "", true);
 // Test 2 carries the calculator's levels (e2e/calculator.cjs): 2101 allows arithmetic only,
 // 2102 the full calculator and has two givens in its text; the check's 2201 allows none.
 sealedItem(2101, null, "sealed_test", "A fair die is rolled twice.", "What is the probability that the second roll is strictly larger than the first?", 15 / 36, true, "arithmetic");
@@ -527,7 +636,8 @@ sealedItem(2102, null, "sealed_test", "Events $A$ and $B$ are independent, with 
 sealedItem(2201, null, "sealed_check", "A fair coin is flipped 4 times.", "What is the probability of at least one tail?", 15 / 16, true, "none");
 sealedItem(2202, null, "sealed_check", "$\\Pr(A) = 0.3$ and $\\Pr(B \\mid A) = 0.5$.", "What is $\\Pr(A \\,\\&\\, B)$?", 0.15);
 
-const diagItems: number[] = [3001, 3002, 3003, 3004, 3005, 3006];
+// The third question is answered on a figure (pages.cjs answers it "I don't know"; placement.cjs marks it).
+const diagItems: number[] = [3001, 3002, 3007, 3004, 3005, 3006];
 sealedItem(3001, 5, "diagnostic", "A card is drawn from a standard 52-card deck.", "What is the probability that it is a heart or a king?", 16 / 52);
 addItem({
   view: { item_id: 3002, node_id: 9, role: "diagnostic", kind: "choice", title: null, setup_md: "Events $A$ and $B$ satisfy $\\Pr(A \\mid B) = \\Pr(A)$.", question_md: "Which statement must be true?", answer: null, options_md: ["$A$ and $B$ are mutually exclusive.", "$\\Pr(B \\mid A) = \\Pr(B)$.", "$\\Pr(A) = \\Pr(B)$.", "$\\Pr(A \\,\\&\\, B) = 0$."] },
@@ -537,6 +647,7 @@ addItem({
   sealed: true,
 });
 sealedItem(3003, 14, "diagnostic", "A fair coin is flipped until the first head.", "What is the expected number of flips?", 2, false);
+graphItem(3007, 14, "diagnostic", "Demand is $P = 100 - 2Q$ and supply is $P = 10 + Q$.", "Which marked point is where the market clears?", POINTS_FIGURE, { mode: "point", directions: null }, { correct: { marks: ["p2"] }, figure_after: null }, "", true);
 sealedItem(3004, 20, "diagnostic", "A lottery ticket costs \\$2 and pays \\$100 with probability 0.01, otherwise nothing.", "What is the expected net gain from buying one ticket, in dollars?", -1, false);
 sealedItem(3005, 27, "diagnostic", "1% of a population has a disease. A test has a 95% true-positive rate and a 5% false-positive rate.", "What is the probability that a person who tests positive has the disease?", (0.95 * 0.01) / (0.95 * 0.01 + 0.05 * 0.99));
 sealedItem(3006, 33, "diagnostic", "$X$ takes the values 0 and 10 with probability $\\tfrac12$ each.", "What is the variance of $X$?", 25, false);
@@ -627,7 +738,7 @@ const concepts: Record<number, ConceptSummary[]> = {
 };
 
 export const sealedTests: (SealedTestSummary & { items: number[]; delay_days?: number })[] = [
-  { id: 1, kind: "chapter", book_id: 1, book_title: "Odds & Ends", chapter_id: 1, chapter_title: chapterTitles[0], condition: "crucible", label: "+7d", n_items: 4, available_at: null, status: "locked", score: null, n_correct: null, taken_at: null, items: [2001, 2002, 2003, 2004] },
+  { id: 1, kind: "chapter", book_id: 1, book_title: "Odds & Ends", chapter_id: 1, chapter_title: chapterTitles[0], condition: "crucible", label: "+7d", n_items: 5, available_at: null, status: "locked", score: null, n_correct: null, taken_at: null, items: [2001, 2002, 2003, 2004, 2005] },
   { id: 2, kind: "chapter", book_id: 1, book_title: "Odds & Ends", chapter_id: 2, chapter_title: chapterTitles[1], condition: "baseline", label: "+7d", n_items: 2, available_at: iso(DAY), status: "locked", score: null, n_correct: null, taken_at: null, items: [2101, 2102] },
 ];
 
@@ -729,7 +840,7 @@ function graphView(bookId: number): Graph {
 function nodeDetail(id: number): NodeDetail {
   const g = graphOfNode(id);
   const node = g.nodes.find((n) => n.id === id) as GraphNode;
-  return { node: withLearner(node), citations: g.citations[id] ?? [], edges_in: g.edges.filter((e) => e.dst === id), edges_out: g.edges.filter((e) => e.src === id) };
+  return { node: withLearner(node), can_mark_unknown: canMarkUnknown(id), marked_unknown: isMarkedUnknown(id), citations: g.citations[id] ?? [], edges_in: g.edges.filter((e) => e.dst === id), edges_out: g.edges.filter((e) => e.src === id) };
 }
 function wouldCycle(g: MockGraph, src: number, dst: number): boolean {
   // adding src -> dst closes a cycle if src is reachable from dst
@@ -823,6 +934,48 @@ function viewOfLearner(st: MockLearner): LearnerView {
   };
 }
 
+/**
+ * Concepts the placement quiz placed and no lesson has taught: the ones a learner may mark as
+ * not known. 26 has only the quiz's estimate; 18 has been reviewed since, and is in the bedtime
+ * five. One leaves the set when it is marked.
+ */
+export const placedUntaught = new Set<number>([18, 26]);
+export function canMarkUnknown(nodeId: number | null): boolean {
+  if (nodeId === null || !placedUntaught.has(nodeId)) return false;
+  const st = learners.get(nodeId);
+  return st ? st.stability !== null || st.p >= 0.5 : (findGraphNode(nodeId)?.p_mastery ?? 0) >= 0.5;
+}
+/** An item as its endpoints send it: with whether its concept may be marked as not known. */
+export const flagUnknown = <T extends ItemView>(view: T): T => ({ ...view, can_mark_unknown: canMarkUnknown(view.node_id) });
+/** What each marked concept looked like before the mark, for the undo. */
+const beforeMark = new Map<number, { learner: MockLearner | undefined; p: number | null; state: MasteryState; studied_at: string | null }>();
+export const isMarkedUnknown = (nodeId: number): boolean => beforeMark.has(nodeId) && !findGraphNode(nodeId)?.studied_at;
+/** The mark taken back: the concept stands as it did before. */
+export function restorePlacement(nodeId: number): GraphNode {
+  if (!isMarkedUnknown(nodeId)) fail(409, "This concept is not marked as not known, or it has been taught since.");
+  const was = beforeMark.get(nodeId)!;
+  beforeMark.delete(nodeId);
+  placedUntaught.add(nodeId);
+  if (was.learner) learners.set(nodeId, was.learner);
+  else learners.delete(nodeId);
+  const node = findGraphNode(nodeId) as GraphNode;
+  Object.assign(node, { p_mastery: was.p, state: was.state, studied_at: was.studied_at });
+  return withLearner(node);
+}
+/** Back to a concept nothing is known about, with no memory: it is taught, not reviewed. */
+export function forgetPlacement(nodeId: number): GraphNode {
+  if (!canMarkUnknown(nodeId)) fail(409, "Only a concept the placement quiz placed, and that you have not been taught yet, can be marked as not known.");
+  const now = findGraphNode(nodeId) as GraphNode;
+  beforeMark.set(nodeId, { learner: learners.get(nodeId), p: now.p_mastery, state: now.state, studied_at: now.studied_at });
+  placedUntaught.delete(nodeId);
+  learners.set(nodeId, newLearner(0.1));
+  const node = findGraphNode(nodeId) as GraphNode;
+  node.p_mastery = 0.1;
+  node.state = stateOf(0.1);
+  node.studied_at = null;
+  return withLearner(node);
+}
+
 /** A node as the server sends it: with the learner's view, or null when nothing is known. */
 export function withLearner(n: GraphNode): GraphNode {
   const st = learners.get(n.id);
@@ -853,7 +1006,7 @@ const PREDICT_LIK: Record<Verdict, [number, number]> = { hit: [0.5, 0.04], near:
  */
 export function recordLearner(
   nodeId: number | null,
-  source: "predict" | "practice" | "review" | "recall" | "micro" | "presleep" | "mission" | "apprentice" | "oral",
+  source: "predict" | "practice" | "review" | "recall" | "micro" | "presleep" | "mission" | "apprentice" | "oral" | "read",
   outcome: boolean | number | null,
   opts: { confidence?: number; verdict?: Verdict; transfer?: boolean } = {},
 ): LearnerDelta | null {
@@ -877,7 +1030,8 @@ export function recordLearner(
     const guess = 0.1;
     st.p = ok ? (st.p * (1 - slip)) / (st.p * (1 - slip) + (1 - st.p) * guess) : (st.p * slip) / (st.p * slip + (1 - st.p) * (1 - guess));
     st.p += (1 - st.p) * 0.1;
-    if (source !== "apprentice") {
+    // An answer given with the book open, or an argument with the apprentice, is not a retrieval.
+    if (source !== "apprentice" && source !== "read") {
       if (ok) {
         st.stability = st.stability === null ? 1.5 : st.stability * (1.6 + 1.4 * (1 - (recallBefore ?? 1)));
         if (st.firstCorrect !== null && now - st.firstCorrect >= DAY) st.spacedOk = true;
@@ -1045,7 +1199,7 @@ export const firstPrediction = new Map<number, { value: number; params: Record<s
 const attempts = new Map<number, { itemId: number; value: number }>();
 export const retired = new Set<number>();
 const audits: Record<number, { verdict: string; category?: string }> = {};
-const auditSample = [1001, 1101, 1002, 1102, 1202, 1003, 1301, 1201, 1005, 1008];
+const auditSample = [1001, 1101, 1002, 1102, 1202, 1003, 1301, 1201, 1005, 1008, 5601, 5605];
 export type MockJob = Job & { startedAt: number; durationMs: number; onDone?: () => void; stages?: string[]; serial?: boolean; baseline?: boolean; onStart?: () => void };
 export const jobs: MockJob[] = [
   {
@@ -1141,8 +1295,13 @@ export function testStatus(t: (typeof sealedTests)[number]): SealedTestSummary {
   return rest;
 }
 
-export function grade(item: MockItem, body: { text?: string; choice_index?: number }, params: Record<string, number> = {}): { correct: boolean; value: number | null; exact: number | null } {
+export function grade(item: MockItem, body: { text?: string; choice_index?: number; graph?: GraphAnswer }, params: Record<string, number> = {}): { correct: boolean; value: number | null; exact: number | null } {
   if (item.view.kind === "choice") return { correct: body.choice_index === item.correctIndex, value: null, exact: null };
+  if (item.view.kind === "graph") {
+    const { graph, figure } = item.view;
+    const ok = !!graph && !!figure && !!item.graphKey && graphCorrect(graph, figure, item.graphKey.correct, body.graph);
+    return { correct: ok, value: null, exact: null };
+  }
   if (!body.text) return { correct: false, value: null, exact: item.exact ? item.exact(params) : null };
   const value = parseAnswer(body.text, item.view.answer?.kind);
   const exact = (item.exact as (p: Record<string, number>) => number)(params);
@@ -1170,14 +1329,18 @@ function auditItem(id: number): AuditItem {
   return {
     item_id: id,
     role: it.view.role,
-    kind: it.view.kind === "choice" ? "choice" : "numeric",
-    concept: concepts[1].find((c) => c.node_id === it.view.node_id)?.name ?? null,
+    kind: it.view.kind === "choice" ? "choice" : it.view.kind === "graph" ? "graph" : "numeric",
+    concept: concepts[1].find((c) => c.node_id === it.view.node_id)?.name ?? (it.view.node_id === 49 ? "The tax wedge" : null),
     chapter_title: chapterTitles[0],
     title: it.view.title,
     setup_md: it.view.setup_md,
     question_md: it.view.question_md,
     answer: it.view.answer,
     options_md: it.view.options_md,
+    figure: it.view.figure ?? null,
+    graph: it.view.graph ?? null,
+    graph_key: it.graphKey ?? null,
+    figure_js: it.view.figure ? FIGURE_JS : null,
     exact,
     correct_index: it.correctIndex ?? null,
     params,
@@ -1202,7 +1365,8 @@ function auditItem(id: number): AuditItem {
                 : { name: "simulation agrees", ok: true, detail: `estimand=mean; 5 parameter settings, max |z| = 1.7 (200,000 trials each)` },
             ]
           : []),
-        { name: "independent solver", ok: true, detail: it.view.kind === "choice" ? "blind solver chose the same option" : "blind solver within tolerance" },
+        ...(it.view.figure ? [{ name: "figure code runs", ok: true, detail: "figure() returns a valid drawing; every mark the key names is in it" }] : []),
+        { name: "independent solver", ok: true, detail: it.view.kind === "choice" ? "blind solver chose the same option" : it.view.kind === "graph" ? "blind solver marked the same answer" : "blind solver within tolerance" },
         { name: "citations found", ok: true, detail: `${it.citations.length} quote(s) located in the cited text` },
       ],
     },
@@ -1329,15 +1493,6 @@ function diagProgress(r: DiagRun): DiagnosticProgress {
 }
 
 // ---------- the API ----------
-
-/** The mock's version of the server's fading rule: how much of the worked example to show. */
-function scaffoldFor(verdict: Verdict): Scaffold {
-  const last = recentAnswers.slice(-12);
-  if (last.length < 3) return "full";
-  const rate = last.filter(Boolean).length / last.length;
-  if (rate > 0.9 && verdict === "hit") return "none";
-  return rate > 0.6 ? "faded" : "full";
-}
 
 const ANSWERABLE: ItemView["role"][] = ["variant", "recall", "micro", "oral"];
 
@@ -1561,18 +1716,14 @@ export const mockCore = {
     const s = items[itemId] as MockScenario;
     const defaults = Object.fromEntries(s.scenario.params.map((x) => [x.name, x.default]));
     const hitMisconception = s.misconception && Math.abs((p as { value: number }).value - s.misconception.value(defaults)) < 0.011;
-    return delay({ explanation_md: s.explanation_md, worked_example_md: s.worked_example_md, misconception_md: hitMisconception ? (s.misconception as { md: string }).md : null, citations: s.citations, scaffold: scaffoldFor((p as { verdict: Verdict }).verdict) });
-  },
-  bridge: (_itemId, body) => {
-    const a = attempts.get(body.attempt_id);
-    if (!a) fail(404, "Attempt not found");
-    return delay({ bridge_md: `You predicted **${Number((a as { value: number }).value.toPrecision(4))}**. The step worth looking at is the one where you treated the remaining possibilities as equally likely — the explanation below shows why they are not.` }, 1800);
+    // As the server now does: nothing model-written, only the note on the tempting answer and the book's passage.
+    return delay({ explanation_md: "", worked_example_md: null, misconception_md: hitMisconception ? (s.misconception as { md: string }).md : null, citations: s.citations, scaffold: "none" as const });
   },
   variants: (nodeId) => delay((variantsByNode[nodeId] ?? []).filter((id) => !retired.has(id)).map((id) => items[id].view)),
   item: (itemId) => {
     const it = items[itemId];
     if (!it || it.sealed || retired.has(itemId) || !ANSWERABLE.includes(it.view.role)) fail(404, "Item not found");
-    return delay(it.view);
+    return delay(flagUnknown(it.view));
   },
   answer: (itemId, body) => {
     const it = items[itemId] ?? fail(404, "Item not found");
@@ -1587,9 +1738,10 @@ export const mockCore = {
     const attempt_id = nextId++;
     if (it.view.kind === "free") {
       // The real call waits for a grading model; this one waits for a timer.
-      const down = !!it.graderDown && !graderWasDown.has(itemId);
+      // "I have no idea" is graded as nothing met, without calling the grader.
+      const down = !body.unknown && !!it.graderDown && !graderWasDown.has(itemId);
       if (down) graderWasDown.add(itemId);
-      const g = gradeFree(it.rubric ?? { points: [] }, body.text ?? "", down);
+      const g = gradeFree(it.rubric ?? { points: [] }, body.unknown ? "" : (body.text ?? ""), down);
       freeAttempts.set(attempt_id, { nodeId: it.view.node_id, source, score: g.score, modelScore: g.score, pending: g.pending, sessionId: body.session_id ?? null });
       const correct = g.score === null ? null : g.score >= PASS_SCORE;
       if (correct !== null) {
@@ -1613,8 +1765,9 @@ export const mockCore = {
       };
       return delay(res, 1600);
     }
-    if (it.view.kind === "choice" && body.choice_index === undefined) fail(422, "Choose an option.");
-    const g = grade(it, body);
+    if (!body.unknown && it.view.kind === "choice" && body.choice_index === undefined) fail(422, "Choose an option.");
+    if (!body.unknown && it.view.kind === "graph" && !(it.view.graph && graphMarked(it.view.graph, body.graph))) fail(422, "Mark your answer on the graph.");
+    const g = body.unknown ? { correct: false, value: null, exact: it.exact ? it.exact({}) : null } : grade(it, body);
     recentAnswers.push(g.correct);
     logGraded(body.session_id, it.view.node_id, g.correct, attempt_id, source !== "practice");
     const res: AnswerResult = {
@@ -1623,9 +1776,11 @@ export const mockCore = {
       value: g.value,
       exact: g.exact,
       correct_index: it.correctIndex ?? null,
+      ...(it.view.kind === "graph" ? { graph: it.graphKey ?? null } : {}),
       solution_md: it.solution_md,
       citations: it.citations,
-      learner: recordLearner(it.view.node_id, source, g.correct, { confidence }),
+      learner: recordLearner(it.view.node_id, source, g.correct, { confidence: body.unknown && confidence !== undefined ? 1 : confidence }),
+      note_md: body.unknown ? null : noteFor(it, g.correct, g.value, body.choice_index),
     };
     return delay(res);
   },

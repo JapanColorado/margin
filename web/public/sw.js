@@ -20,7 +20,7 @@
  *
  * Bump VERSION to drop every cached file on the next activation.
  */
-const VERSION = "v2";
+const VERSION = "v4";
 const CACHE = "crucible-" + VERSION;
 const SHELL = "/index.html";
 

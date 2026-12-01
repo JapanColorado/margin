@@ -58,16 +58,11 @@ require("fs").mkdirSync(OUT, { recursive: true });
   check("verdict is a miss", /Miss/.test(await text('[data-testid="verdict"]')));
   await shot("model-3-collide-done");
 
-  // ---- explain
+  // ---- the book's passage + explore (no explain step, nothing model-written)
   await page.keyboard.press("Enter");
-  await page.waitForSelector("textarea");
-  await page.fill("textarea", "I assumed sellers would pass the whole tax on, but a higher price loses them sales.");
-  await page.keyboard.press("Control+Enter");
-
-  // ---- learn + explore
-  await page.waitForSelector("text=Explanation");
-  await page.waitForSelector('[data-testid="bridge"]', { timeout: 8000 });
+  await page.waitForSelector('[data-testid="book-passage"]');
   check("misconception shown", (await page.locator(".callout-misconception").count()) === 1);
+  check("no model-written explanation", (await page.locator("text=Explanation").count()) === 0 && (await page.locator("textarea").count()) === 0);
   await page.waitForSelector('.sim-model[data-sim-status="done"]');
   const s0 = await sweeps();
   check("explore shows the prediction", /your prediction 3/.test(await text(".sim-legend")));

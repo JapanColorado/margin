@@ -1,0 +1,74 @@
+// /read/:unitId — one sitting of the book read outside a daily session. Finishing it marks it
+// read (and its concepts studied), then offers the next one.
+import { useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { ErrorNote, Spinner } from "../components/controls";
+import { ScreenIntro } from "../components/help";
+import { useAsync } from "../lib/hooks";
+import { api, type ReaderUnit } from "../api";
+import { UnitView } from "./UnitView";
+
+export function ReaderPage() {
+  const unitId = Number(useParams().unitId);
+  // A new unit is a new page: nothing carries over from the last one.
+  return <ReaderUnitScreen key={unitId} unitId={unitId} />;
+}
+
+function ReaderUnitScreen({ unitId }: { unitId: number }) {
+  const loaded = useAsync(() => api.readerUnit(unitId), [unitId]);
+  const [unit, setUnit] = useState<ReaderUnit | null>(null);
+  const [finished, setFinished] = useState(false);
+  useEffect(() => {
+    if (loaded.data) setUnit(loaded.data);
+  }, [loaded.data]);
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [unitId]);
+
+  if (!unit) return loaded.error ? <ErrorNote error={loaded.error} onRetry={loaded.reload} /> : <Spinner label="Loading the book's text…" />;
+  return (
+    <div className="page-narrow reader-page-wrap" style={{ margin: "0 auto" }}>
+      <div className="crumbs">
+        <Link to="/">Library</Link> / <Link to={`/chapters/${unit.chapter_id}/read`}>{unit.chapter_title}</Link>
+      </div>
+      <ReaderIntro />
+      <UnitView
+        unit={unit}
+        onUnit={setUnit}
+        bookId={unit.book_id}
+        finishLabel={unit.read_at ? "Finished reading again" : "Finished reading"}
+        onFinish={async (seconds) => {
+          setUnit(await api.readerDone(unit.id, seconds));
+          setFinished(true);
+        }}
+      />
+      {finished && (
+        <div className="card reader-next" data-testid="reader-next" role="status">
+          <h2>Marked as read</h2>
+          <p className="muted">The concepts it introduces count as studied, and come back as reviews.</p>
+          <div className="actions">
+            {unit.next_unit_id !== null ? (
+              <Link className="btn btn-primary btn-large" to={`/read/${unit.next_unit_id}`}>
+                Read the next section
+              </Link>
+            ) : (
+              <span className="muted">That was the last section of the chapter.</span>
+            )}
+            <Link className="btn" to={`/chapters/${unit.chapter_id}/read`}>
+              All sections of the chapter
+            </Link>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ReaderIntro() {
+  return (
+    <ScreenIntro id="reader" title="Reading the book">
+      <p>This is your book's own text, one section at a time. Crucible writes none of it. What it adds are the cards between the paragraphs: a question on what you have just read, a guess before the book gives a result, problems worked in the book's own steps.</p>
+      <p>The text pauses at each card until you answer, and "I have no idea" always counts as an answer. Passages the section can do without are folded away; open them if you like.</p>
+    </ScreenIntro>
+  );
+}

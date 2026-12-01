@@ -447,6 +447,7 @@ function StartCard({ today, onRefused }: { today: Today; onRefused: (detail: str
 const BLOCK_TERM: Partial<Record<BlockType, TermKey>> = {
   forecast: "score_forecast",
   recall: "review",
+  read: "read_book",
   concept: "concept",
   apprentice: "spot_mistake",
   self_explain: "explain",

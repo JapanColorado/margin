@@ -1,5 +1,5 @@
 // The whole in-memory API (VITE_MOCK=1): Stages 0-1 from mock.ts, Stage 2 from mock_learn.ts,
-// Stage 3 from mock_stage3.ts, Stage 4 and the experiment from mock_stage4.ts, the offline
+// Stage 3 from mock_stage3.ts, the Reader from mock_reader.ts, Stage 4 and the experiment from mock_stage4.ts, the offline
 // bundle and its sync from mock_offline.ts, the starter textbooks and the first-run guide from
 // mock_starters.ts, the memory model's parameters from mock_memory.ts.
 import { Api, ApiError } from "./types";
@@ -10,8 +10,9 @@ import { mockStage4, tokenHeld, tokenRequired } from "./mock_stage4";
 import { mockOffline } from "./mock_offline";
 import { mockStarters } from "./mock_starters";
 import { mockMemory } from "./mock_memory";
+import { mockReader } from "./mock_reader";
 
-const online = { ...mockCore, ...mockLearn, ...mockStage3, ...mockStage4, ...mockStarters, ...mockMemory, ...withSessionBookkeeping({ ...mockCore, ...mockStage3 }) };
+const online = { ...mockCore, ...mockLearn, ...mockStage3, ...mockStage4, ...mockStarters, ...mockMemory, ...mockReader, ...withSessionBookkeeping({ ...mockCore, ...mockStage3 }) };
 const assembled: Api = { ...online, ...mockOffline(online as unknown as Api) };
 
 // The fixtures signal an error by throwing on the spot. The HTTP client never does that: it
@@ -22,7 +23,7 @@ function rejecting(api: Api): Api {
   const out: Record<string, unknown> = {};
   for (const [name, fn] of Object.entries(api) as [keyof Api, (...args: unknown[]) => unknown][]) {
     out[name] =
-      name === "pageImageUrl"
+      name === "pageImageUrl" || name === "readerFigureUrl"
         ? fn
         : (...args: unknown[]) => {
             if (typeof navigator !== "undefined" && navigator.onLine === false) return Promise.reject(new ApiError(0, "This device is offline."));

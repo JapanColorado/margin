@@ -178,18 +178,30 @@ async def test_offline_bundle_and_sync(graph_book):
     assert len(bundle["sessions"]) == 2 and bundle["sessions"][1]["provisional"] and bundle["calibration_levels"] == [0.4, 0.7, 0.95]
     s1, s2 = bundle["sessions"]
     assert "apprentice" not in [b["type"] for b in s1["blocks"]], "an apprentice needs its referee: not offline"
-    concept = next(b for b in s1["blocks"] if b["type"] == "concept")
+    concept = next(b for b in s1["blocks"] if b["type"] == "read")
     practice = next(b for b in s1["blocks"] if b["type"] == "practice")
-    sc = s1["scenarios"][str(concept["node_id"])]
+    # The reading travels with the session: the unit as it stands, and (encoded) what its
+    # questions hold back.
+    unit = s1["units"][str(concept["unit_id"])]
+    held = [b for b in unit["view"]["blocks"] if b["type"] == "hidden"]
+    kept = unseal(unit["sealed"])
+    assert held and all("md" not in b for b in held) and all(kept["blocks"][str(b["i"])]["md"] for b in held)
+    predict = next(st for st in unit["view"]["stops"] if st["kind"] == "predict")
+    key = kept["answers"][str(predict["item"]["item_id"])]
+    assert key["exact"] == pytest.approx(2 / 3) and key["mistakes"][0]["value"] == 0.5 and "exact" not in json.dumps(predict["item"])
+    ladder = next(st for st in unit["view"]["stops"] if st["kind"] == "ladder")
+    assert all(step["work_md"] for rung in kept["ladders"][str(ladder["id"])] for step in rung)
+    tries = [st for st in unit["view"]["stops"] if st["kind"] == "try"]
+    sc = s1["scenarios"][str(tries[0]["node_id"])]
     assert "exact" not in json.dumps(sc["view"]) and "function trial" in sc["view"]["sim"]["js"]
     hidden = unseal(sc["sealed"])
-    assert hidden["exact"] == pytest.approx(1 / 11) and hidden["explanation_md"] and hidden["naive"]["value"] == pytest.approx(1 / 6)
+    assert hidden["exact"] == pytest.approx(1 / 11) and hidden["explanation_md"] == ""
     first = practice["items"][0]
     ans = unseal(s1["items"][str(first["item_id"])]["sealed"])
     assert ans["kind"] == "numeric" and ans["exact"] is not None and "exact" not in json.dumps(s1["items"][str(first["item_id"])]["view"])
     # The second session supposes the first went well: it moves on, and reuses nothing.
-    c2 = next(b for b in s2["blocks"] if b["type"] == "concept")
-    assert c2["node_id"] != concept["node_id"]
+    c2 = next(b for b in s2["blocks"] if b["type"] == "read")
+    assert c2["unit_id"] != concept["unit_id"]
     ids1 = {it["item_id"] for b in s1["blocks"] for it in b.get("items", [])}
     ids2 = {it["item_id"] for b in s2["blocks"] for it in b.get("items", [])}
     assert not ids1 & ids2
@@ -203,6 +215,8 @@ async def test_offline_bundle_and_sync(graph_book):
         {"type": "forecast", "ts": ts(0), "score": 0.7},
         {"type": "predict", "ts": ts(1), "item_id": sc_item, "text": "1/6", "confidence": 3, "latency_ms": 20000},
         {"type": "explain", "ts": ts(2), "item_id": sc_item, "text": "I treated the other die as a fresh roll.", "seconds": 40},
+        {"type": "read_answer", "ts": ts(3), "item_id": predict["item"]["item_id"], "text": "0.5", "confidence": 2, "latency_ms": 9000},
+        {"type": "read_answer", "ts": ts(4), "item_id": ladder["rungs"][0]["steps"][-1]["item"]["item_id"], "unknown": True},
         {"type": "block_done", "ts": ts(6), "block": s1["blocks"].index(concept), "seconds": 300},
     ]
     for k, it in enumerate(practice["items"]):
@@ -214,7 +228,9 @@ async def test_offline_bundle_and_sync(graph_book):
     out = client.post(f"/api/books/{book_id}/offline-sync", json=body).json()["sessions"][0]
     assert not out["duplicate"] and out["summary"]["n_graded"] == len(practice["items"]) and out["summary"]["score"] == 1 and out["summary"]["forecast"] == 0.7
     assert [e["ok"] for e in out["events"]].count(False) == 1 and out["events"][-1]["error"] == "item not found"
-    node = concept["node_id"]
+    reads = db.all("SELECT a.*, i.id AS iid FROM attempts a JOIN items i ON i.id = a.item_id WHERE i.role = 'reader' ORDER BY a.id")
+    assert [(r["correct"], r["ts"]) for r in reads] == [(0, ts(3)), (0, ts(4))] and db.val("SELECT read_at FROM reader_units WHERE id = ?", [concept["unit_id"]]) is not None
+    node = practice["items"][0]["node_id"]
     st = lm.get_state(db, node)
     assert st.learned and st.last_review_at < util.now() - timedelta(days=1.9), "evidence carries the time it happened, not the time it was synced"
     assert db.val("SELECT ts FROM attempts WHERE item_id = ? AND phase = 'predict'", [sc_item]) == ts(1)

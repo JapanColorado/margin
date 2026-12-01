@@ -18,7 +18,7 @@ from ..learner import model as lm
 from ..learner import plan as plan_mod
 from ..llm import get_llm
 from ..util import jdump, jload, now, now_iso, parse_iso
-from .common import db, item_view, need, sealed_test_view
+from .common import db, flag_unknown, item_view, need, node_citations, node_view, sealed_test_view
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("crucible.learn")
@@ -386,6 +386,10 @@ def block_done(daily_id: int, index: int, body: BlockDone) -> dict:
             for x in left:
                 x["done"] = True
                 add_study_time(d, x["node_id"], secs / len(left))
+        elif b["type"] == "read":
+            from ..learner import reading
+
+            reading.mark_read(d, b["unit_id"], secs)
         elif b.get("node_id") is not None:
             add_study_time(d, b["node_id"], secs)
             if b["type"] == "concept":
@@ -408,13 +412,19 @@ async def end_daily(daily_id: int, body: EndBody, request: Request) -> dict:
     if row["status"] == "done":
         return _session_view(row)
     sid = row["session_id"]
-    graded = d.all("SELECT a.correct, a.score, i.node_id FROM attempts a JOIN items i ON i.id = a.item_id WHERE a.session_id = ? AND a.phase != 'predict' AND a.correct IS NOT NULL AND a.pending = 0", [sid])
+    # The score a session is forecast and judged on is its reviews and practice. Questions
+    # answered while reading new material (context 'read') are part of being taught, not of it.
+    graded = d.all(
+        """SELECT a.correct, a.score, i.node_id FROM attempts a JOIN items i ON i.id = a.item_id
+           WHERE a.session_id = ? AND a.phase != 'predict' AND a.correct IS NOT NULL AND a.pending = 0 AND COALESCE(a.context, '') != 'read'""",
+        [sid],
+    )
     n = len(graded)
     k = sum(r["correct"] for r in graded)
     events = d.all("SELECT e.*, n.name FROM learner_events e JOIN nodes n ON n.id = e.node_id WHERE e.session_id = ? AND e.source != 'implicit'", [sid])
     started = row["started_at"] or now_iso()
     mastered = [r["name"] for r in d.all("SELECT n.name FROM learner_state s JOIN nodes n ON n.id = s.node_id WHERE s.book_id = ? AND s.mastered_at >= ?", [row["book_id"], started])]
-    missed = sorted({e["name"] for e in events if e["source"] != "predict" and e["correct"] is not None and e["correct"] < lm.PASS_SCORE})
+    missed = sorted({e["name"] for e in events if e["source"] not in ("predict", "read") and e["correct"] is not None and e["correct"] < lm.PASS_SCORE})
     blocks = jload(row["blocks"], [])
     tomorrow = now() + timedelta(days=1)
     summary = {
@@ -422,7 +432,7 @@ async def end_daily(daily_id: int, body: EndBody, request: Request) -> dict:
         "n_correct": k,
         "score": k / n if n else None,
         "forecast": row["forecast"],
-        "n_concepts": sum(1 for b in blocks if b["type"] == "concept" and b["done"]),
+        "n_concepts": sum(1 if b["type"] == "concept" else len(b.get("node_ids") or []) for b in blocks if b["type"] in ("concept", "read") and b["done"]),
         "n_retrievals": sum(1 for e in events if e["source"] in ("review", "recall", "micro", "presleep")),
         "newly_mastered": mastered,
         "missed": missed,
@@ -441,6 +451,85 @@ async def end_daily(daily_id: int, body: EndBody, request: Request) -> dict:
     except Exception as e:  # never fail the end of a session over background work
         log.warning("could not start the prepare job: %s", e)
     return _session_view(d.one("SELECT * FROM daily_sessions WHERE id = ?", [daily_id]))
+
+
+# ---------------------------------------------------------------- correcting the placement quiz
+
+
+def _drop_node(d, row, node_id: int) -> None:
+    """Take a concept out of what is left of a daily session: its unanswered questions, and a
+    mission or oral explanation on it. They are marked done and `dropped`, not removed."""
+    blocks = jload(row["blocks"], [])
+    changed = False
+    for b in blocks:
+        if "items" in b:
+            for it in b["items"]:
+                if it["node_id"] == node_id and not it["done"]:
+                    it["done"] = it["dropped"] = changed = True
+            if b["items"] and all(x["done"] for x in b["items"]):
+                b["done"] = True
+        elif b.get("node_id") == node_id and b["type"] in ("mission", "oral") and not b["done"]:
+            b["done"] = b["dropped"] = changed = True
+    if changed:
+        d.update("daily_sessions", row["id"], blocks=jdump(blocks))
+
+
+def _restore_node(d, row, node_id: int) -> None:
+    """Undo `_drop_node`: what was dropped comes back, except a question already answered in
+    this session (it was marked after the answer), which stays done."""
+    blocks = jload(row["blocks"], [])
+    changed = False
+    for b in blocks:
+        if "items" in b:
+            back = [it for it in b["items"] if it["node_id"] == node_id and it.pop("dropped", False)]
+            for it in back:
+                it["done"] = d.one("SELECT 1 FROM attempts WHERE item_id = ? AND session_id = ? AND phase = 'answer'", [it["item_id"], row["session_id"]]) is not None
+            if back:
+                b["done"] = all(x["done"] for x in b["items"])
+                changed = True
+        elif b.get("node_id") == node_id and b.pop("dropped", False):
+            b["done"] = False
+            changed = True
+    if changed:
+        d.update("daily_sessions", row["id"], blocks=jdump(blocks))
+
+
+def _unknown_result(d, node_id: int, active) -> dict:
+    if active is not None:
+        active = d.one("SELECT * FROM daily_sessions WHERE id = ?", [active["id"]])
+    return {"node": node_view(d, d.one("SELECT * FROM nodes WHERE id = ?", [node_id])), "daily_session": _session_view(active) if active is not None else None}
+
+
+@router.delete("/concepts/{node_id}/mark-unknown")
+def unmark_unknown(node_id: int) -> dict:
+    """Take a "not known" mark back, while no lesson has taught the concept since: it stands
+    again as the placement quiz (and any answers since) left it, and what the mark dropped
+    from the session in progress returns."""
+    d = db()
+    n = need(d.one("SELECT * FROM nodes WHERE id = ? AND status = 'active'", [node_id]), "concept")
+    if node_id not in lm.marked_unknown(d, n["book_id"]):
+        raise HTTPException(409, "This concept is not marked as not known, or it has been taught since.")
+    lm.unmark_unknown(d, node_id)
+    active = _active(d, n["book_id"])
+    if active is not None:
+        _restore_node(d, active, node_id)
+    return _unknown_result(d, node_id, active)
+
+
+@router.post("/concepts/{node_id}/mark-unknown")
+def mark_unknown(node_id: int) -> dict:
+    """The placement quiz was wrong about this concept: the learner does not know it. Its
+    estimate and review schedule are dropped, so it is taught as a new concept, and it leaves
+    what remains of today's session. Only for a concept the quiz placed and no lesson taught."""
+    d = db()
+    n = need(d.one("SELECT * FROM nodes WHERE id = ? AND status = 'active'", [node_id]), "concept")
+    if node_id not in lm.can_mark_unknown(d, node_id=node_id):
+        raise HTTPException(409, "Only a concept the placement quiz placed, and that you have not been taught yet, can be marked as not known.")
+    active = _active(d, n["book_id"])
+    lm.mark_unknown(d, node_id, session_id=active["session_id"] if active is not None else None)
+    if active is not None:
+        _drop_node(d, active, node_id)
+    return _unknown_result(d, node_id, active)
 
 
 # ---------------------------------------------------------------- the control arm's activity
@@ -506,7 +595,9 @@ async def self_explain(node_id: int, body: SelfExplainBody) -> dict:
         "attempt_id": aid, "pending": pending, "score": None if graded is None else graded["score"],
         "points": graded["points"] if graded else [{"point_md": x, "met": None, "note": ""} for x in points],
         "wrong_claims": graded["wrong_claims"] if graded else [], "feedback_md": graded["feedback_md"] if graded else "",
-        "model_answer_md": p.get("explanation_md") or "",
+        # Checked against the book: the passage the concept comes from, not a model's explanation.
+        "model_answer_md": "",
+        "citations": node_citations(d, node_id),
     }
 
 
@@ -518,7 +609,7 @@ def micro(book_id: int) -> dict:
     """Up to three one-tap questions on the nodes most at risk of being forgotten."""
     d = db()
     need(d.one("SELECT id FROM books WHERE id = ?", [book_id]), "book")
-    return {"items": [item_view(r) for r in scheduler.micro_queue(d, book_id)]}
+    return {"items": flag_unknown(d, [item_view(r) for r in scheduler.micro_queue(d, book_id)])}
 
 
 @router.get("/books/{book_id}/presleep")
@@ -526,7 +617,7 @@ def presleep(book_id: int) -> dict:
     """The day's hardest five, for a last look before sleep."""
     d = db()
     need(d.one("SELECT id FROM books WHERE id = ?", [book_id]), "book")
-    return {"items": [{**item_view(r), "repeat": rep} for r, rep in scheduler.presleep_queue(d, book_id, day_start())]}
+    return {"items": flag_unknown(d, [{**item_view(r), "repeat": rep} for r, rep in scheduler.presleep_queue(d, book_id, day_start())])}
 
 
 # ---------------------------------------------------------------- measures

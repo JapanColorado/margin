@@ -4,7 +4,7 @@ import katex from "katex";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CalcError, Calculator, type Result } from "./engine";
 import { givensIn, type Given } from "./givens";
-import { answerFor, closeCalculator, useCalculatorState } from "./store";
+import { answerFor, closeCalculator, takeImports, useCalculatorState } from "./store";
 import "../styles/calculator.css";
 
 interface Row {
@@ -38,7 +38,7 @@ const KEYS: { label: string; insert: string; full?: boolean; name: string }[] = 
 ];
 
 export default function CalculatorPanel() {
-  const { site, level, version } = useCalculatorState();
+  const { site, level, version, imports } = useCalculatorState();
   const [rows, setRows] = useState<Row[]>(history);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -88,20 +88,28 @@ export default function CalculatorPanel() {
   const last = [...rows].reverse().find((r) => r.result.kind === "value" || r.result.kind === "assign");
   const lastText = last && (last.result.kind === "value" || last.result.kind === "assign") ? last.result.text : null;
 
-  const run = (line: string) => {
+  // `typed`: the line came from the input box, which is then emptied. A formula taken from the
+  // question leaves what is being typed alone.
+  const run = (line: string, typed = true) => {
     if (!line.trim()) return;
     try {
       const result = calc.evaluate(line);
       const row: Row = { id: nextId++, tex: calc.preview(line), input: line, result };
       history = [...history, row].slice(-60);
       setRows(history);
-      setText("");
+      if (typed) setText("");
       setError(null);
       setPlaced(null);
     } catch (e) {
       setError(e instanceof CalcError ? e.message : "That cannot be worked out.");
     }
   };
+  // Formulas sent from the page by the button beside them (components/CalcImport.tsx), also
+  // the one that opened this panel.
+  useEffect(() => {
+    for (const line of takeImports()) run(line, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [imports]);
   const insert = (piece: string) => {
     const el = input.current;
     const at = el?.selectionStart ?? text.length;
@@ -164,7 +172,7 @@ export default function CalculatorPanel() {
         <div className="calc-givens" data-testid="calc-givens">
           <span className="calc-label">From the question</span>
           {givens.map((g) => (
-            <button key={g.input} type="button" className="calc-chip" onClick={() => run(g.input)} title="Use this in the calculator">
+            <button key={g.input} type="button" className="calc-chip" onClick={() => run(g.input, false)} title="Use this in the calculator">
               <Tex tex={g.tex} />
             </button>
           ))}

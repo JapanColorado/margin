@@ -40,3 +40,54 @@ def prediction_verdict(value: float, exact: float, answer: dict) -> str:
     if err <= max(near_abs, 0.15 * abs(exact)):
         return "near"
     return "miss"
+
+
+# ---------------------------------------------------------------- graph questions
+
+GRAPH_MODES = ("regions", "point", "curve", "shift", "place")
+DIRECTIONS = ("left", "right", "up", "down")
+PLACE_TOL = 0.06  # a placed point counts within this share of the plot of where it belongs
+
+
+def graph_answered(mode: str, answer: dict | None) -> bool:
+    """Has the learner marked anything a graph question of this mode can be graded on?"""
+    a = answer or {}
+    if mode == "shift":
+        return isinstance(a.get("curve"), str) and a.get("direction") in DIRECTIONS
+    if mode == "place":
+        return all(isinstance(a.get(k), (int, float)) and math.isfinite(a[k]) for k in ("x", "y"))
+    marks = a.get("marks")
+    return isinstance(marks, list) and bool(marks) and all(isinstance(m, str) for m in marks)
+
+
+def graph_correct(mode: str, figure: dict, key: dict, answer: dict | None) -> bool:
+    """Grade a graph answer against the key (both in the GraphAnswer shape of docs/api.md).
+    Regions: the same set of ids. Point, curve: the one id. Shift: curve and direction.
+    Place: within PLACE_TOL of the target, each axis scaled by its range."""
+    if not graph_answered(mode, answer):
+        return False
+    a = answer or {}
+    if mode == "shift":
+        return a["curve"] == key.get("curve") and a["direction"] == key.get("direction")
+    if mode == "place":
+        sx = figure["x"]["max"] - figure["x"]["min"]
+        sy = figure["y"]["max"] - figure["y"]["min"]
+        return math.hypot((a["x"] - key["x"]) / sx, (a["y"] - key["y"]) / sy) <= PLACE_TOL + 1e-12
+    if mode in ("point", "curve") and len(a["marks"]) != 1:
+        return False
+    return set(a["marks"]) == set(key.get("marks") or [])
+
+
+def graph_n_options(p: dict) -> int:
+    """Roughly how many equally likely answers a guesser chooses between on a graph item (for
+    the guess rates of the learner model and the placement quiz)."""
+    fig, mode = p.get("figure") or {}, (p.get("graph") or {}).get("mode")
+    if mode == "regions":
+        return max(2, 2 ** len(fig.get("regions") or []) - 1)
+    if mode == "point":
+        return max(2, len(fig.get("points") or []))
+    if mode == "curve":
+        return max(2, len(fig.get("curves") or []))
+    if mode == "shift":
+        return max(2, 2 * len(fig.get("curves") or []))
+    return 20  # place: a tap lands within tolerance of a given spot about one time in twenty or less

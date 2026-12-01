@@ -9,7 +9,7 @@ from fastapi import HTTPException
 
 from ..db import DB, get_db
 from ..diagnostic.model import state_of
-from ..grading import is_correct, prediction_tolerance
+from ..grading import graph_answered, graph_correct, graph_n_options, is_correct, prediction_tolerance  # noqa: F401
 from ..sandbox.jsrunner import sim_kind
 from ..util import NumberParseError, jload, parse_number
 
@@ -79,7 +79,28 @@ def item_view(row) -> dict:
         "calculator": calculator_level(p),
         # Free-text items (recall prompts, oral explanations): graded by a model against a rubric.
         "free": {"seconds": p.get("seconds"), "spoken": row["role"] == "oral"} if kind == "free" else None,
+        # The drawing shown with the question (data: the verifier ran the author's code), and for
+        # a graph item how it is answered. Never the key: see graph_reveal().
+        "figure": p.get("figure"),
+        "graph": p.get("graph") if kind == "graph" else None,
     }
+
+
+def graph_reveal(p: dict) -> dict:
+    """GraphReveal for a graph item's payload: the right marks and the figure to show once the
+    answer is in. Only ever sent with a graded answer, in an offline bundle's sealed part, and
+    to the audit view."""
+    return {"correct": p.get("graph_key") or {}, "figure_after": p.get("figure_after")}
+
+
+def flag_unknown(d: DB, views: list[dict]) -> list[dict]:
+    """Item views with `can_mark_unknown`: the item's concept was placed by the placement quiz and
+    never taught, so the learner may say the quiz was wrong (POST /concepts/{id}/mark-unknown)."""
+    from ..learner import model as lm
+
+    for v in views:
+        v["can_mark_unknown"] = v["node_id"] is not None and v["node_id"] in lm.can_mark_unknown(d, node_id=v["node_id"])
+    return views
 
 
 def scenario_view(row) -> dict:
@@ -109,10 +130,15 @@ def sim_meta(p: dict) -> dict:
     return {"kind": "trial", "estimand": p.get("estimand") or "mean", "outcome": p.get("outcome") or default, "sweep_param": None}
 
 
-def grade(row, text: str | None, choice_index: int | None) -> dict:
+def grade(row, text: str | None, choice_index: int | None, graph: dict | None = None) -> dict:
     """Grade one answer. Returns {correct, value, choice_index (authored), display_correct_index}.
-    Raises 422 for unreadable numeric input."""
+    Raises 422 for unreadable numeric input, and for a graph answer with nothing marked."""
     p = jload(row["payload"], {})
+    if row["kind"] == "graph":
+        mode = (p.get("graph") or {}).get("mode")
+        if not graph_answered(mode, graph):
+            raise HTTPException(422, "Mark your answer on the graph.")
+        return {"correct": graph_correct(mode, p["figure"], p.get("graph_key") or {}, graph), "value": None, "choice_index": None, "display_correct_index": None}
     if row["kind"] == "choice":
         opts = p.get("options_md") or []
         order = option_order(row["id"], len(opts))
@@ -138,12 +164,12 @@ def parse_answer(text: str | None, ans: dict) -> float:
     return value
 
 
-def grade_lenient(row, text: str | None, choice_index: int | None) -> dict:
+def grade_lenient(row, text: str | None, choice_index: int | None, graph: dict | None = None) -> dict:
     """Like grade(), but unreadable or missing input counts as wrong (tests, diagnostic)."""
     if row["kind"] == "numeric" and not (text or "").strip():
         return {"correct": False, "value": None, "choice_index": None, "display_correct_index": None}
     try:
-        return grade(row, text, choice_index)
+        return grade(row, text, choice_index, graph)
     except HTTPException:
         return {"correct": False, "value": None, "choice_index": None, "display_correct_index": None}
 
@@ -306,9 +332,14 @@ def edge_view(e) -> dict:
 
 
 def node_detail(d: DB, node_id: int) -> dict:
+    from ..learner import model as lm
+
     n = need(d.one("SELECT * FROM nodes WHERE id = ? AND status = 'active'", [node_id]), "node")
     return {
         "node": node_view(d, n),
+        "can_mark_unknown": node_id in lm.can_mark_unknown(d, node_id=node_id),
+        # Marked as not known and not taught since: the mark can still be taken back.
+        "marked_unknown": node_id in lm.marked_unknown(d, n["book_id"]),
         "citations": node_citations(d, node_id),
         "edges_in": [edge_view(e) for e in d.all("SELECT * FROM edges WHERE dst = ? AND status = 'active'", [node_id])],
         "edges_out": [edge_view(e) for e in d.all("SELECT * FROM edges WHERE src = ? AND status = 'active'", [node_id])],

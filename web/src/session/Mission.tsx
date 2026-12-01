@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, BoundaryResult, Confidence, LearnerDelta, Mission, MissionCase } from "../api";
 import { FreeGradeView, LearnerNote } from "../components/answer";
-import { useCalculatorSite } from "../calc/store";
+import { CalculatorSiteContext, useCalculatorSite } from "../calc/store";
 import { AnswerInput, Badge, ChoiceList, ConfidenceTap, Spinner } from "../components/controls";
 import { Markdown } from "../components/Markdown";
 import { errText, fmtNum } from "../lib/format";
@@ -178,7 +178,9 @@ function CaseCard({
         </span>
       </div>
       <div className="item-prompt">
-        <Markdown>{c.text_md}</Markdown>
+        <CalculatorSiteContext.Provider value={site}>
+          <Markdown>{c.text_md}</Markdown>
+        </CalculatorSiteContext.Provider>
       </div>
 
       <div className="commit">
@@ -188,7 +190,9 @@ function CaseCard({
         <div className="block">
           <div className="block-label">2. Apply it</div>
           <div className="item-question" style={{ marginTop: 0, marginBottom: 12 }}>
-            <Markdown>{c.question_md}</Markdown>
+            <CalculatorSiteContext.Provider value={site}>
+              <Markdown>{c.question_md}</Markdown>
+            </CalculatorSiteContext.Provider>
           </div>
           {!res && (
             <AnswerInput

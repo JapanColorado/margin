@@ -4,7 +4,7 @@
 // A "site" is an item's prompt on screen, with what its item allows (ItemView.calculator). The
 // panel follows the site it was opened from; when that item leaves the screen it moves to the
 // one that took its place, and closes when no item that allows a calculator is left.
-import { useEffect, useState, useSyncExternalStore, type RefObject } from "react";
+import { createContext, useEffect, useState, useSyncExternalStore, type RefObject } from "react";
 import type { CalculatorLevel } from "../api/types";
 
 interface State {
@@ -13,18 +13,28 @@ interface State {
   level: CalculatorLevel;
   /** Goes up whenever an item's text is (re)registered: what the panel read from it may be stale. */
   version: number;
+  /** Goes up whenever a formula of the page is sent to the calculator (`importToCalculator`). */
+  imports: number;
 }
+
+/**
+ * The site that the text below it belongs to, where its item allows a calculator: formulas
+ * rendered inside it get a button that takes them over (components/CalcImport.tsx).
+ */
+export const CalculatorSiteContext = createContext<RefObject<Element | null> | null>(null);
 
 const sites = new Map<Element, CalculatorLevel>();
 const answers = new Map<HTMLInputElement, (value: string) => void>();
 /** Sites whose button is shown beside their answer box rather than under the question. */
 const claimed = new Set<Element>();
 const listeners = new Set<() => void>();
-let state: State = { open: false, site: null, level: "full", version: 0 };
+/** Lines sent from the page that the panel has not run yet. */
+let pending: string[] = [];
+let state: State = { open: false, site: null, level: "full", version: 0, imports: 0 };
 
 function set(next: Partial<State>): void {
   const merged = { ...state, ...next };
-  if (merged.open === state.open && merged.site === state.site && merged.level === state.level && merged.version === state.version) return;
+  if (merged.open === state.open && merged.site === state.site && merged.level === state.level && merged.version === state.version && merged.imports === state.imports) return;
   state = merged;
   listeners.forEach((l) => l());
 }
@@ -46,7 +56,23 @@ export function openCalculator(site: Element): void {
 }
 
 export function closeCalculator(): void {
+  pending = [];
   set({ open: false, site: null });
+}
+
+/** Open the calculator at `site` (or keep it open) and have it run `input`, a line it can read. */
+export function importToCalculator(site: Element, input: string): void {
+  const level = sites.get(site) ?? "full";
+  if (level === "none") return;
+  pending.push(input);
+  set({ open: true, site, level, imports: state.imports + 1 });
+}
+
+/** The lines waiting to be run, handed over once. */
+export function takeImports(): string[] {
+  const lines = pending;
+  pending = [];
+  return lines;
 }
 
 export function useCalculatorState(): State {

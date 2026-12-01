@@ -568,9 +568,9 @@ function CalibrationView({ c }: { c: CalibrationLedger }) {
       )}
 
       <div className="card" data-testid="predictions-card">
-          <h2>Guesses before a concept is taught</h2>
+          <h2>Guesses before a result is given</h2>
           <p className="muted small">
-            Before a new concept is explained you <Term k="predict">predict first</Term>. Those guesses are meant to be missed: each question is built so that the intuitive answer is wrong. They are not part of the numbers above.
+            Before a simulation runs you <Term k="predict">predict first</Term>. Those guesses are meant to be missed: each question is built so that the intuitive answer is wrong. They are not part of the numbers above.
           </p>
           {c.predictions.n === 0 ? (
             <p className="muted">No predictions yet.</p>

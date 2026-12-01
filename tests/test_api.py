@@ -78,8 +78,11 @@ def test_study_flow_enforces_attempt_before_answer(built):
 
     assert client.post(f"/api/attempts/{pr['attempt_id']}/explain", json={"text": "I treated the other die as a fresh roll.", "seconds": 40}).json() == {"ok": True}
     ins = client.get(f"/api/items/{item}/instruction", params={"session_id": sid}).json()
-    assert ins["explanation_md"] and ins["misconception_md"].startswith("If you treat") and ins["citations"][0]["page"] == 2
-    assert client.post(f"/api/items/{item}/bridge", json={"attempt_id": pr["attempt_id"]}).json()["bridge_md"].startswith("You treated")
+    # After the prediction: the book's own passage, and a note on the answer only because it is
+    # the tempting one. No model-written explanation, and no live tutor.
+    assert ins["explanation_md"] == "" and ins["worked_example_md"] is None
+    assert ins["misconception_md"].startswith("If you treat") and ins["citations"][0]["page"] == 2 and ins["citations"][0]["quote"]
+    assert client.post(f"/api/items/{item}/bridge", json={"attempt_id": pr["attempt_id"]}).status_code in (404, 405)
     # Slider exploration: the exact value for other parameters comes from the sandbox.
     assert client.post(f"/api/items/{item}/exact", json={"session_id": sid, "params": {"n": 8}}).json()["exact"] == pytest.approx(1 / 15)
 

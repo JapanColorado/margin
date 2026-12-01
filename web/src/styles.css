@@ -935,10 +935,12 @@ th.num {
   font-size: 1.04em;
 }
 .prose .katex-display {
-  margin: 0.9em 0;
+  /* Wide formulas scroll sideways, which also clips them above and below: the padding is the
+     room for what stands outside the line (an integral's upper limit, a tall fraction). */
+  margin: 0.3em 0;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 2px 0;
+  padding: 0.6em 0;
 }
 .prose-inline {
   font-size: 1rem;
@@ -1433,6 +1435,93 @@ th.num {
   .chart-scene {
     height: 270px;
   }
+}
+/* ---------- a figure: the drawing shown with a question, and a graph question answered on it ---------- */
+.figure {
+  margin: 12px 0;
+}
+.chart-figure.is-pickable {
+  cursor: pointer;
+}
+/* Placing a point and marking a prediction are drags: the page must not scroll under the finger. */
+.chart-figure.is-placeable,
+.chart-scene.is-markable {
+  cursor: crosshair;
+  touch-action: none;
+}
+.figure-how {
+  margin: 0 0 6px;
+}
+.scene-mark-hint {
+  margin: 2px 0 8px;
+}
+.fig-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.fig-chip {
+  font: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 6px 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+.fig-chip:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.fig-chip.is-on {
+  border-color: var(--chart-estimate);
+  box-shadow: inset 0 0 0 1px var(--chart-estimate);
+  background: color-mix(in srgb, var(--chart-estimate) 16%, var(--surface));
+  font-weight: 600;
+}
+.fig-chip.is-right {
+  border-color: var(--ok);
+  box-shadow: inset 0 0 0 1px var(--ok);
+  background: var(--ok-soft);
+}
+.fig-chip.is-wrong {
+  border-color: var(--bad);
+  box-shadow: none;
+  background: var(--bad-soft);
+}
+.fig-chip:disabled {
+  cursor: default;
+}
+.fig-chip-note {
+  font-size: 0.78rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+.figure-coords {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 10px;
+}
+.figure-coord {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 140px;
+  max-width: 220px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+.figure-coord .input {
+  min-height: 40px;
+}
+.figure-note {
+  font-size: 0.9rem;
+  margin: 8px 0 0;
 }
 .scene-what {
   font-family: var(--font-ui);
@@ -2483,4 +2572,8 @@ details[open] > summary {
   .chapter-row {
     min-height: 44px;
   }
+}
+.fig-chip .scene-dot,
+.fig-chip .scene-patch {
+  margin-right: 0;
 }

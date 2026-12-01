@@ -33,6 +33,13 @@ def book(env):
     for src, dst in [("a", "b"), ("b", "c"), ("c", "d")]:
         d.insert("edges", book_id=bid, src=ids[src], dst=ids[dst], type="prerequisite", confidence=0.9)
     d.insert("edges", book_id=bid, src=ids["b"], dst=ids["c"], type="contrasts_with", confidence=0.8)
+    # The book's text: a section per concept, each long enough to be a sitting of its own.
+    for page_no, keys in ((1, "abc"), (2, "d")):
+        md = "\n\n".join(f"## Section {k.upper()}\n\nThe idea of {k}{k} is stated here. " + f"filler{k} " * 320 for k in keys)
+        d.insert("pages", book_id=bid, page_no=page_no, raw_text=md, markdown=md, source="local", needs_model=0)
+        for j, k in enumerate(keys):
+            cid = d.insert("chunks", book_id=bid, chapter_id=ch1 if page_no == 1 else ch2, ord=j, section=f"Section {k.upper()}", page_start=page_no, page_end=page_no, text=f"The idea of {k}{k} is stated here.")
+            d.insert("node_citations", node_id=ids[k], chunk_id=cid, quote=f"The idea of {k}{k} is stated here")
     items: dict[str, list[int]] = {}
     for key, nid in ids.items():
         ch = ch1 if key != "d" else ch2
@@ -57,6 +64,8 @@ def study(b, key: str, when: datetime, n_correct: int = 3):
     d = b["db"]
     sc = d.one("SELECT * FROM items WHERE node_id = ? AND role = 'prediction'", [b["nodes"][key]])
     lm.record(d, b["nodes"][key], source="predict", correct=None, verdict="miss", item=sc, confidence=2, when=when)
+    sid = d.val("SELECT id FROM sessions LIMIT 1") or d.insert("sessions", kind="daily", book_id=b["book_id"], started_at=now_iso())
+    d.insert("attempts", session_id=sid, item_id=sc["id"], phase="predict", correct=0, ts=when.isoformat())
     d.run("UPDATE nodes SET studied_at = ? WHERE id = ?", [when.isoformat(), b["nodes"][key]])
     out = None
     for k in range(n_correct):
@@ -350,9 +359,9 @@ def test_director_composes_a_session(book):
     d, bid, n = book["db"], book["book_id"], book["nodes"]
     first = director.compose(d, bid, minutes=45, when=day(0))
     types = [b["type"] for b in first["blocks"]]
-    assert types[0] == "forecast" and types[-1] == "close" and "concept" in types and "recall" not in types
-    concept = next(b for b in first["blocks"] if b["type"] == "concept")
-    assert concept["node_id"] == n["a"]
+    assert types[0] == "forecast" and types[-1] == "close" and "read" in types and "concept" not in types and "recall" not in types
+    read = next(b for b in first["blocks"] if b["type"] == "read")
+    assert read["unit_title"] == "Section A" and read["node_ids"] == [n["a"]]
     practice = next(b for b in first["blocks"] if b["type"] == "practice")
     assert [it["reason"] for it in practice["items"]] == ["new"] * 3 and all(it["node_id"] == n["a"] for it in practice["items"])
 
@@ -361,11 +370,15 @@ def test_director_composes_a_session(book):
     later = director.compose(d, bid, minutes=45, when=day(6))
     recall = next(b for b in later["blocks"] if b["type"] == "recall")
     assert {it["node_id"] for it in recall["items"]} == {n["a"], n["b"]} and not any(it["repeat"] for it in recall["items"])
-    assert next(b for b in later["blocks"] if b["type"] == "concept")["node_id"] == n["c"]
+    # New material is the next section of the book that holds something not yet learned.
+    assert next(b for b in later["blocks"] if b["type"] == "read")["node_ids"] == [n["c"]]
+    second = director.compose(d, bid, minutes=45, when=day(6), exclude_units={next(b for b in later["blocks"] if b["type"] == "read")["unit_id"]})
+    assert not any(b["type"] == "read" for b in second["blocks"])  # d needs c, and nothing else is on the frontier
     ids = [it["item_id"] for b in later["blocks"] if "items" in b for it in b["items"]]
     assert len(ids) == len(set(ids)), "no item appears twice in a session"
-    # The control arm of the in-app A/B needs no generated material, so some node always gets an "argue" block.
-    assert any(b["type"] in ("self_explain", "apprentice") for b in later["blocks"]) or scheduler.ab_arm(d, n["c"]) == "apprentice"
+    # The control arm of the in-app A/B needs no generated material, only a prediction made earlier
+    # (a and b have one), so a studied node in that arm gets an "argue" block.
+    assert any(b["type"] in ("self_explain", "apprentice") for b in later["blocks"]) or all(scheduler.ab_arm(d, n[k]) == "apprentice" for k in "ab")
 
     light = director.compose(d, bid, minutes=10, light=True, when=day(6))
     assert [b["type"] for b in light["blocks"]] == ["forecast", "recall", "close"]
@@ -539,3 +552,130 @@ def test_a_real_fit_on_a_small_history(env):
     assert tuple(out["parameters"]) != lm.DEFAULT_PARAMETERS and lm.valid_parameters(out["parameters"])
     st = lm.get_state(d, nodes[0])
     assert lm.rebuild_node(d, nodes[0]).stability == pytest.approx(st.stability, rel=1e-9) and st.reps == 10
+
+
+# ---------------------------------------------------------------- marking a placed concept as not known
+
+
+def test_marking_a_placed_concept_unknown_gets_it_taught(book):
+    """The placement quiz said "known"; the learner says otherwise. The estimate and the
+    provisional memory go, the concept is taught like any frontier node, and what was built
+    on it waits again. A replay of the log arrives at the same state."""
+    d, bid, n = book["db"], book["book_id"], book["nodes"]
+    lm.apply_diagnostic(d, bid, {n["a"]: 0.95, n["b"]: 0.7, n["c"]: 0.2}, when=day(0))
+    assert lm.can_mark_unknown(d, book_id=bid) == {n["a"], n["b"]}, "c was placed as not known: it is taught anyway"
+    assert kinds(scheduler.candidates(d, bid, day(30)), book)["a"] == ("review", True)
+    # A missed review alone leaves it in the review rotation, never taught.
+    answer(book, "a", 0, False, day(30), source="review")
+    assert kinds(scheduler.candidates(d, bid, day(30.1)), book)["a"][0] == "review"
+    assert n["a"] in lm.can_mark_unknown(d, node_id=n["a"])
+
+    st = lm.mark_unknown(d, n["a"], when=day(30.2))
+    assert st.p == lm.PRIOR_DEFAULT and st.stability is None and st.due_at is None and not st.placed and not st.learned
+    k = kinds(scheduler.candidates(d, bid, day(30.3)), book)
+    assert k == {"a": ("learn", False)}, "a is taught; b, which rests on it, waits"
+    assert lm.can_mark_unknown(d, book_id=bid) == {n["b"]} and lm.marked_unknown(d, bid) == {n["a"]}
+    again = lm.rebuild_node(d, n["a"])
+    assert again.p == lm.PRIOR_DEFAULT and again.stability is None and not again.placed
+    # A later placement quiz does not overrule the learner.
+    lm.apply_diagnostic(d, bid, {n["a"]: 0.97}, when=day(31))
+    assert lm.get_state(d, n["a"]).p == lm.PRIOR_DEFAULT
+    # Once taught, it is an ordinary studied concept: reviews, and no second mark.
+    study(book, "a", day(32))
+    assert lm.marked_unknown(d, bid) == set() and n["a"] not in lm.can_mark_unknown(d, book_id=bid)
+    assert kinds(scheduler.candidates(d, bid, day(40)), book)["a"] == ("review", True)
+
+
+def test_a_marked_concept_stays_out_of_reviews_until_its_lesson(book):
+    """A stray answer after the mark (a session composed earlier) gives the concept a memory
+    again; it is still owed a lesson, not put back into reviews."""
+    d, bid, n = book["db"], book["book_id"], book["nodes"]
+    lm.apply_diagnostic(d, bid, {n["a"]: 0.95}, when=day(0))
+    lm.mark_unknown(d, n["a"], when=day(1))
+    answer(book, "a", 0, False, day(1.1), source="review")
+    st = lm.get_state(d, n["a"])
+    assert st.stability is not None and not st.learned
+    assert kinds(scheduler.candidates(d, bid, day(5)), book)["a"] == ("learn", False)
+    d.insert("items", book_id=bid, chapter_id=book["chapters"][0], node_id=n["a"], role="micro", kind="choice", payload=jdump({"options_md": ["x", "y"]}), correct_index=0, status="verified", created_at=now_iso())
+    assert scheduler.micro_queue(d, bid, day(5)) == []
+    # Only a concept the quiz placed and nobody taught can be marked.
+    study(book, "d", day(2))
+    assert n["d"] not in lm.can_mark_unknown(d, book_id=bid)
+
+
+def test_mark_unknown_over_http_drops_the_concept_from_todays_session(book):
+    from fastapi.testclient import TestClient
+
+    from crucible.api.app import create_app
+
+    d, bid, n = book["db"], book["book_id"], book["nodes"]
+    lm.apply_diagnostic(d, bid, {n["a"]: 0.95, n["b"]: 0.95}, when=util.now() - timedelta(days=40))
+    client = TestClient(create_app())
+    s = client.post(f"/api/books/{bid}/daily-sessions", json={"minutes": 30}).json()
+    recall = next(b for b in s["blocks"] if b["type"] == "recall")
+    mine = [it for it in recall["items"] if it["node_id"] == n["a"]]
+    assert mine and client.get(f"/api/items/{mine[0]['item_id']}").json()["can_mark_unknown"] is True
+    assert client.get(f"/api/nodes/{n['a']}").json()["can_mark_unknown"] is True
+    assert client.get(f"/api/nodes/{n['c']}").json()["can_mark_unknown"] is False
+    assert client.post(f"/api/concepts/{n['c']}/mark-unknown").status_code == 409
+
+    r = client.post(f"/api/concepts/{n['a']}/mark-unknown")
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["node"]["learner"]["p_mastery"] == pytest.approx(lm.PRIOR_DEFAULT) and out["node"]["learner"]["due_at"] is None
+    left = [it for b in out["daily_session"]["blocks"] for it in b.get("items", []) if it["node_id"] == n["a"]]
+    assert left and all(it["done"] and it["dropped"] for it in left)
+    assert any(not it["done"] for b in out["daily_session"]["blocks"] for it in b.get("items", [])), "b's review is still there"
+    ev = d.one("SELECT * FROM learner_events WHERE node_id = ? AND source = 'unknown'", [n["a"]])
+    assert ev["session_id"] == s["session_id"] and ev["correct"] is None
+    assert client.get(f"/api/items/{mine[0]['item_id']}").json()["can_mark_unknown"] is False
+    assert client.post(f"/api/concepts/{n['a']}/mark-unknown").status_code == 409, "once is enough"
+    # The next session teaches it.
+    client.post(f"/api/daily-sessions/{s['id']}/end", json={})
+    nxt = director.compose(d, bid, minutes=30)
+    assert any(b["type"] == "read" and n["a"] in b["node_ids"] for b in nxt["blocks"])
+
+
+def test_a_mark_can_be_taken_back_until_the_lesson(book):
+    """Undo removes the mark and replays the rest: the quiz's estimate, its review schedule and
+    the answers given before and after all count again. Once taught, there is nothing to undo."""
+    from fastapi.testclient import TestClient
+
+    from crucible.api.app import create_app
+
+    d, bid, n = book["db"], book["book_id"], book["nodes"]
+    lm.apply_diagnostic(d, bid, {n["a"]: 0.95, n["b"]: 0.95}, when=util.now() - timedelta(days=40))
+    before = lm.get_state(d, n["a"])
+    client = TestClient(create_app())
+    s = client.post(f"/api/books/{bid}/daily-sessions", json={"minutes": 30}).json()
+    mine = [it["item_id"] for b in s["blocks"] for it in b.get("items", []) if it["node_id"] == n["a"]]
+    assert client.delete(f"/api/concepts/{n['a']}/mark-unknown").status_code == 409, "nothing to take back yet"
+    client.post(f"/api/concepts/{n['a']}/mark-unknown")
+    assert client.get(f"/api/nodes/{n['a']}").json()["marked_unknown"] is True
+
+    out = client.delete(f"/api/concepts/{n['a']}/mark-unknown").json()
+    after = lm.get_state(d, n["a"])
+    assert after.p == pytest.approx(before.p) and after.stability == before.stability and after.due_at == before.due_at and after.placed and after.learned
+    assert d.val("SELECT COUNT(*) FROM learner_events WHERE node_id = ? AND source = 'unknown'", [n["a"]]) == 0
+    back = [it for b in out["daily_session"]["blocks"] for it in b.get("items", []) if it["node_id"] == n["a"]]
+    assert [it["item_id"] for it in back] == mine and not any(it["done"] or "dropped" in it for it in back)
+    assert not next(b for b in out["daily_session"]["blocks"] if b["type"] == "recall")["done"]
+    detail = client.get(f"/api/nodes/{n['a']}").json()
+    assert detail["marked_unknown"] is False and detail["can_mark_unknown"] is True, "it can be marked again"
+
+    # Marked after answering: the answer stays in the log, and counts again once the mark is undone.
+    item = client.get(f"/api/items/{mine[0]}").json()
+    r = client.post(f"/api/items/{item['item_id']}/answer", json={"session_id": s["session_id"], "text": "7", "confidence": 2, "context": "review"})
+    assert r.status_code == 200 and r.json()["correct"] is False
+    missed = lm.get_state(d, n["a"])
+    client.post(f"/api/concepts/{n['a']}/mark-unknown")
+    out = client.delete(f"/api/concepts/{n['a']}/mark-unknown").json()
+    again = lm.get_state(d, n["a"])
+    assert again.p == pytest.approx(missed.p, abs=1e-4) and again.stability == pytest.approx(missed.stability) and again.lapses == missed.lapses
+    it = next(it for b in out["daily_session"]["blocks"] for it in b.get("items", []) if it["item_id"] == mine[0])
+    assert it["done"] and "dropped" not in it, "a question answered before the mark is not asked again"
+
+    # After the lesson the mark is history.
+    client.post(f"/api/concepts/{n['a']}/mark-unknown")
+    study(book, "a", util.now())
+    assert client.delete(f"/api/concepts/{n['a']}/mark-unknown").status_code == 409

@@ -5,6 +5,7 @@ import { SettingsHead } from "../components/SettingsHead";
 import { Hint, MoreDetails, ScreenIntro, Term } from "../components/help";
 import { Markdown } from "../components/Markdown";
 import { CurveView } from "../components/CurveView";
+import { GraphField } from "../components/FigureView";
 import { SceneView } from "../components/SceneView";
 import { SimView } from "../components/SimView";
 import { errText, fmtNum, fmtPct } from "../lib/format";
@@ -141,7 +142,7 @@ function AuditCard({ item, bookId, onSubmitted }: { item: AuditItem; bookId: num
   const [error, setError] = useState<string | null>(null);
   const [runSim, setRunSim] = useState(0);
   const defaults = defaultsOf(item.params);
-  const prompt = { title: item.title, setup_md: fillParams(item.setup_md, defaults), question_md: fillParams(item.question_md, defaults) };
+  const prompt = { title: item.title, setup_md: fillParams(item.setup_md, defaults), question_md: fillParams(item.question_md, defaults), kind: item.kind, figure: item.figure ?? null };
   const failing = item.verification.checks.filter((c) => !c.ok).length;
   // Older servers send only `sim_js`; newer ones add the sim spec and the item's book.
   const citeBook = item.book_id ?? bookId;
@@ -191,6 +192,9 @@ function AuditCard({ item, bookId, onSubmitted }: { item: AuditItem; bookId: num
         <div className="block-label">Stored answer</div>
         {item.kind === "choice" && item.options_md ? (
           <ChoiceList options={item.options_md} value={item.correct_index} onChange={() => undefined} disabled correctIndex={item.correct_index} />
+        ) : item.kind === "graph" ? (
+          // The figure as served, with the key marked on it (and, for shift and place, the figure afterwards).
+          <GraphField item={item} value={null} disabled reveal={item.graph_key ?? null} />
         ) : (
           <dl className="kv">
             <dt>Exact value</dt>
@@ -295,6 +299,11 @@ function AuditCard({ item, bookId, onSubmitted }: { item: AuditItem; bookId: num
         {item.sim_js && (
           <MoreDetails label={isScene ? "Scene code (JavaScript, returns a drawing)" : isModel ? "Model code (JavaScript, deterministic)" : "Simulation code (JavaScript, one trial)"}>
             <pre>{item.sim_js}</pre>
+          </MoreDetails>
+        )}
+        {item.figure_js && (
+          <MoreDetails label="Figure code (JavaScript, returns a drawing)">
+            <pre>{item.figure_js}</pre>
           </MoreDetails>
         )}
         {item.exact_py && (

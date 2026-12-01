@@ -30,7 +30,7 @@ from ..ingest.chunk import chunk_chapter, render_for_prompt
 from ..ingest.structure import detect_chapters_with_model
 from ..llm import LLM, get_llm
 from ..util import jdump, jload, markdown_problem, now_iso
-from . import graphops, prompts, verify
+from . import graphops, prompts, reader, verify
 
 
 class JobCtx:
@@ -240,23 +240,22 @@ class Builder:
             problem_fields=prompts.PROBLEM_FIELDS,
         )
         mat = await self.llm.structured("smith", system, task, prompts.CONCEPT_SCHEMA, job_id=self.job_id)
-        res = await self._verify_material(mat)
+        res = await self._verify_material(mat, system, chunk_text)
         repaired = False
         if not res["all_ok"]:
             report = "\n".join(res["report_lines"])
             fix_task = task + "\n\n---\n\n" + prompts.REPAIR_TASK.format(name=node["name"], original=json.dumps(mat, ensure_ascii=False), report=report)
             try:
                 mat2 = await self.llm.structured("smith", system, fix_task, prompts.CONCEPT_SCHEMA, job_id=self.job_id)
-                res2 = await self._verify_material(mat2)
+                res2 = await self._verify_material(mat2, system, chunk_text)
                 if res2["n_ok"] >= res["n_ok"]:
                     mat, res, repaired = mat2, res2, True
             except Exception as e:  # a failed repair must not lose the parts that passed
                 self.ctx.log(f"{node['name']}: repair attempt failed ({type(e).__name__}: {e})")
         instruction = None
         pred_rep, pred_facts = res["prediction"]
-        if pred_rep.ok:
-            # Only a verified scenario gets an explanation, written against its verified answer.
-            instruction = await self._write_instruction(node, system, mat["prediction"], pred_facts, res["naive"], chunk_text, pred_rep)
+        # No explanation is written for the scenario any more: the concept is taught by the
+        # book's own text (pipeline/reader.py) and the simulation is offered after that reading.
         self._store_material(node, mat, res, repaired, instruction)
         return {"prediction_ok": pred_rep.ok, "variants_ok": sum(1 for r, _ in res["variants"] if r.ok), "repaired": repaired}
 
@@ -312,30 +311,27 @@ class Builder:
         rep.add("instruction", False, f"no usable instruction after two attempts: {problem}")
         return None
 
-    async def _verify_material(self, mat: dict) -> dict:
-        pred = {**mat["prediction"], "kind": "numeric"}
+    async def _verify_material(self, mat: dict, system: str | None = None, chunk_text: dict[int, str] | None = None) -> dict:
+        pred = {**mat["prediction"], "kind": "numeric", "figure_js": None}
         variants = [dict(v) for v in mat.get("variants", [])]
         solver_model = self.s.models["solver"]
 
-        async def local(p: dict, need_sim: bool):
-            if p.get("kind") == "choice":
-                return verify.check_choice_static(p), {"correct_index": p.get("correct_index")}
-            return await verify.verify_numeric_local(p, need_sim=need_sim)
-
-        results = await asyncio.gather(local(pred, True), *(local(v, False) for v in variants))
+        results = await asyncio.gather(verify.verify_local(pred, need_sim=True), *(verify.verify_local(v) for v in variants))
         pred_rep, pred_facts = results[0]
         var_res = list(results[1:])
 
         # One blind-solver call for everything that passed locally.
-        batch, where = [], []
+        batch, where, batch_facts = [], [], []
         if pred_rep.ok and "exact" in pred_facts:
             batch.append(pred)
             where.append(("pred", 0))
-        for i, (rep, _) in enumerate(var_res):
+            batch_facts.append(pred_facts)
+        for i, (rep, vf) in enumerate(var_res):
             if rep.ok:
                 batch.append(variants[i])
                 where.append(("var", i))
-        solved = await verify.blind_solve(self.llm, batch, job_id=self.job_id)
+                batch_facts.append(vf)
+        solved = await verify.blind_solve(self.llm, batch, job_id=self.job_id, facts=batch_facts)
         disputes = []
         for (kind, i), s in zip(where, solved):
             if kind == "pred":
@@ -343,7 +339,7 @@ class Builder:
                     disputes.append((pred, pred_facts.get("exact"), s, pred_rep))
             else:
                 rep, facts = var_res[i]
-                if not verify.judge_solver(variants[i], facts.get("exact"), s, rep, solver_model):
+                if not verify.judge_solver(variants[i], facts.get("exact"), s, rep, solver_model, facts):
                     disputes.append((variants[i], facts.get("exact"), s, rep))
         # Author against solver: on drawn scenes and quantum items (or everywhere, by config) a
         # third model adjudicates instead of the item being dropped outright.
@@ -353,6 +349,11 @@ class Builder:
                     await verify.adjudicate(self.llm, item, exact, s, rep, self.s.models["adjudicator"], job_id=self.job_id)
                 except Exception as e:  # adjudication is a rescue attempt; its failure leaves the rejection standing
                     self.ctx.log(f"adjudication failed ({type(e).__name__}: {e})")
+
+        # Every drawing that survived is held to the book's own diagram.
+        await verify.check_diagrams(
+            self.llm, system, [(pred, pred_rep, pred_facts)] + [(v, r, f) for v, (r, f) in zip(variants, var_res)], chunk_text, model=solver_model, job_id=self.job_id
+        )
 
         naive = None
         if pred_rep.ok:
@@ -398,6 +399,7 @@ class Builder:
             "sim_range": facts.get("sim_range"),
             "has_labels": facts.get("has_labels", False),
             "scene": facts.get("scene"),
+            "diagram": p.get("diagram"),
         }
         ver = pred_rep.as_json()
         ver["repaired"] = repaired
@@ -422,6 +424,7 @@ class Builder:
         node_list = "\n".join(f"- {n['key']}: {n['name']}. {n['description']}" for n in nodes)
         rnd = random.Random(f"sealed-{chapter_id}")
         solver_model = self.s.models["solver"]
+        chunk_text = self.chapter_context(chapter_id)[3]
 
         # 1. Hold out a share of the textbook's own end-of-chapter problems.
         has_ex = self.db.val("SELECT COUNT(*) FROM chunks WHERE chapter_id = ? AND kind = 'exercises'", [chapter_id], 0) > 0
@@ -444,7 +447,7 @@ class Builder:
             task = prompts.EXERCISE_ITEMS_TASK.format(exercises=listing, code_rules=prompts.CODE_RULES, problem_fields=prompts.PROBLEM_FIELDS)
             out = await self.llm.structured("smith", system, task, prompts.EXERCISE_ITEMS_SCHEMA, job_id=self.job_id)
             got = [(it, it["problem"]) for it in out.get("items", []) if it.get("convertible") and it.get("problem")]
-            checked = await verify.verify_problems(self.llm, [p for _, p in got], solver_model=solver_model, job_id=self.job_id)
+            checked = await verify.verify_problems(self.llm, [p for _, p in got], solver_model=solver_model, job_id=self.job_id, system=system, chunks_by_id=chunk_text)
             concept_of = {_label(e["label"]): next((by_key[k] for k in e.get("concepts", []) if k in by_key), None) for e in group}
             with self.db.tx() as con:
                 for (it, p), (rep, facts) in zip(got, checked):
@@ -460,7 +463,7 @@ class Builder:
             task = prompts.TRANSFER_ITEMS_TASK.format(nodes=listing, code_rules=prompts.CODE_RULES, problem_fields=prompts.PROBLEM_FIELDS)
             out = await self.llm.structured("smith", system, task, prompts.NODE_ITEMS_SCHEMA, job_id=self.job_id)
             got = [(by_key[it["node"]], it["problem"]) for it in out.get("items", []) if it.get("node") in by_key]
-            checked = await verify.verify_problems(self.llm, [p for _, p in got], solver_model=solver_model, job_id=self.job_id)
+            checked = await verify.verify_problems(self.llm, [p for _, p in got], solver_model=solver_model, job_id=self.job_id, system=system, chunks_by_id=chunk_text)
             with self.db.tx() as con:
                 for (node, p), (rep, facts) in zip(got, checked):
                     _insert_item(con, node, "sealed_test", p.get("kind", "numeric"), "far_transfer", 1, rep.ok, _problem_payload(p, facts), facts.get("exact"), facts.get("correct_index"), rep.as_json())
@@ -532,7 +535,7 @@ class Builder:
             frees += [(node, role, entry[role]) for role in ("recall", "oral") if entry.get(role)]
         as_problem = [verify.micro_as_problem(p) if role == "micro" else p for _, role, p in probs]
         checked, free_checked = await asyncio.gather(
-            verify.verify_problems(self.llm, as_problem, solver_model=solver_model, job_id=self.job_id),
+            verify.verify_problems(self.llm, as_problem, solver_model=solver_model, job_id=self.job_id, system=system, chunks_by_id=chunk_text),
             verify.verify_free(self.llm, [f for _, _, f in frees], chunk_text, job_id=self.job_id),
         )
         n = {"variants": 0, "free": 0, "micro": 0}
@@ -585,6 +588,11 @@ class Builder:
         chapters = sorted({c for ids in need.values() for c in by_chapter(ids)})
         await self.prepare_text(chapters)
         ctx = {c: self.chapter_context(c) for c in chapters}
+
+        # The reading comes first: it is what the next session opens with.
+        for cid in by_chapter(need.get("read", [])):
+            self._prepare_cap(force)
+            await reader.build_reader(self, cid)
 
         study = need.get("study", [])
         if study:
@@ -700,6 +708,9 @@ class Builder:
                         await one(nodes[0])
                         await asyncio.gather(*(one(n) for n in nodes[1:]))
                 await self.build_sealed(cid, system, delays)
+                if not baseline:
+                    # The chapter laid out for reading in the app: the book's own text with stops.
+                    await reader.build_reader(self, cid)
                 self.db.update("chapters", cid, stage0_status="ready", condition="baseline" if baseline else "crucible")
         except BaseException:
             for cid in chapter_ids:
@@ -860,10 +871,11 @@ class Builder:
                 work.append((ch, [n for n, _ in group], max(r for _, r in group)))
         self.ctx.stage("writing placement questions", sum(len(g) for _, g, _ in work))
         systems: dict[int, str] = {}
+        chunks: dict[int, dict[int, str]] = {}
 
         async def one(ch, group, retry: int) -> None:
             if ch["id"] not in systems:
-                systems[ch["id"]] = self.chapter_context(ch["id"])[2]
+                _, _, systems[ch["id"]], chunks[ch["id"]] = self.chapter_context(ch["id"])
             by_key = {n["key"]: n for n in group}
             listing = "\n".join(f"- {n['key']}: {n['name']} ({n['kind']}). {n['description']}" for n in group)
             task = prompts.DIAGNOSTIC_ITEMS_TASK.format(per_node=per_node, nodes=listing, code_rules=prompts.CODE_RULES, problem_fields=prompts.PROBLEM_FIELDS)
@@ -871,7 +883,7 @@ class Builder:
             salt = f"try{retry}" if retry else ""
             out = await self.llm.structured("smith", systems[ch["id"]], task, prompts.NODE_ITEMS_SCHEMA, job_id=self.job_id, salt=salt)
             got = [(by_key[it["node"]], it["problem"]) for it in out.get("items", []) if it.get("node") in by_key]
-            checked = await verify.verify_problems(self.llm, [p for _, p in got], solver_model=solver_model, job_id=self.job_id)
+            checked = await verify.verify_problems(self.llm, [p for _, p in got], solver_model=solver_model, job_id=self.job_id, system=systems[ch["id"]], chunks_by_id=chunks[ch["id"]])
             n_ok: dict[int, int] = {}
             with self.db.tx() as con:
                 for (node, p), (rep, facts) in zip(got, checked):
@@ -928,7 +940,19 @@ def _problem_payload(p: dict, facts: dict) -> dict:
         "sim_js": p.get("sim_js"),
         "options_md": p.get("options_md"),
         "solution_md": p.get("solution_md"),
+        # The wrong answers the author foresaw, each with why it is wrong: shown only to a
+        # learner who gave exactly that answer.
+        "mistakes": reader.clean_mistakes(p, facts),
         "exact_text": facts.get("exact_text"),
+        "calculator": p.get("calculator"),
+        # The figure as drawn by the verifier (data, served as is) and, for a graph question,
+        # how it is answered, its key, and the figure shown once it has been answered.
+        "figure_js": p.get("figure_js"),
+        "figure": facts.get("figure"),
+        "graph": facts.get("graph"),
+        "graph_key": facts.get("graph_key"),
+        "figure_after": facts.get("figure_after"),
+        "diagram": p.get("diagram"),
     }
 
 

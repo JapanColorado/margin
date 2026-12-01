@@ -40,9 +40,10 @@ interface Param {                             // one slider of a simulation
 interface ItemView {                          // an item WITHOUT its answer
   item_id: number;
   node_id: number | null;
-  role: "prediction" | "variant" | "diagnostic" | "sealed_test" | "sealed_check"
+  role: "prediction" | "variant" | "reader" | "diagnostic" | "sealed_test" | "sealed_check"
       | "recall" | "micro" | "oral" | "mission" | "apprentice";       // Stage 2+
-  kind: "numeric" | "choice" | "free";        // "free": free text, graded by a model against a rubric
+  kind: "numeric" | "choice" | "free" | "graph";   // "free": free text, graded by a model against a rubric;
+                                              // "graph": answered on the figure (see "Figures and graph questions")
   title: string | null;
   setup_md: string;                           // may be "" (recall prompts, one-tap questions)
   question_md: string;
@@ -50,12 +51,18 @@ interface ItemView {                          // an item WITHOUT its answer
   options_md: string[] | null;                // choice items
   free: { seconds: number | null;             // free items: suggested speaking time (oral: 90)
           spoken: boolean } | null;           //             true for role "oral"
+  figure: Figure | null;                      // a drawing shown with the question (any kind); always set for "graph"
+  graph: GraphSpec | null;                    // graph items: how the learner answers on the figure
   // What the in-app calculator may do while this item is answered. "arithmetic": numbers,
   // functions and variables, but no derivatives, integrals or equation solving (the item tests
   // one of those). "none": no calculator. The author writes it with each problem; items stored
   // before the field existed, and material without it, are "full". Sealed items follow the
   // same rule. The calculator runs entirely in the page and never sees an answer.
   calculator: "none" | "arithmetic" | "full";
+  // Only from GET /api/items/{id}, /micro and /presleep: the item's concept was placed by the
+  // placement quiz and never taught, so the learner may mark it as not known
+  // (POST /api/concepts/{node_id}/mark-unknown). Absent elsewhere and in offline bundles.
+  can_mark_unknown?: boolean;
 }
 
 interface ScenarioView extends ItemView {     // a Predict-then-Run prediction item
@@ -250,10 +257,9 @@ interface ChapterDetail extends ChapterSummary {
 | POST | `/api/items/{item_id}/exact` | `{session_id, params}` | `{exact: number}` — slider exploration; 403 until a prediction exists in the session |
 | POST | `/api/attempts/{attempt_id}/explain` | `{text: string, seconds: number}` | `{ok: true}` — the learner's own model of why reality differed |
 | GET | `/api/items/{item_id}/instruction?session_id=` | | `Instruction` — 403 until a prediction exists |
-| POST | `/api/items/{item_id}/bridge` | `{attempt_id}` | `{bridge_md: string}` — live model call tying the instruction to this learner's attempt; 503 if the model is unavailable (UI should simply omit it) |
 | GET | `/api/concepts/{node_id}/variants` | | `ItemView[]` (practice problems, no answers) |
 | GET | `/api/items/{item_id}` | | `ItemView` — any unsealed item with role `variant`, `recall`, `micro` or `oral` |
-| POST | `/api/items/{item_id}/answer` | `{session_id?: number, text?: string, choice_index?: number, confidence: Confidence, latency_ms, context?: "practice"\|"review"\|"prove"\|"micro"\|"presleep", spoken?: boolean}` | `AnswerResult` — roles `variant`, `recall`, `micro`, `oral`. `context` defaults to `practice` (a concept's first problems); use `review` / `prove` for warm-recall and interleaved retrievals. `session_id` may be omitted for the micro and pre-sleep queues (the server logs them under the day's ambient session). For `free` items `text` is the answer (or speech transcript) and the call waits for the grader (a few seconds). A `micro` answer states no confidence: whatever is sent is ignored, and it stays out of the calibration ledger. `prove` behaves as `review` |
+| POST | `/api/items/{item_id}/answer` | `{session_id?: number, text?: string, choice_index?: number, graph?: GraphAnswer, unknown?: boolean, confidence: Confidence, latency_ms, context?: "practice"\|"review"\|"prove"\|"micro"\|"presleep", spoken?: boolean}` | `AnswerResult` — roles `variant`, `recall`, `micro`, `oral`. `context` defaults to `practice` (a concept's first problems); use `review` / `prove` for warm-recall and interleaved retrievals. `session_id` may be omitted for the micro and pre-sleep queues (the server logs them under the day's ambient session). For `free` items `text` is the answer (or speech transcript) and the call waits for the grader (a few seconds). A `micro` answer states no confidence: whatever is sent is ignored, and it stays out of the calibration ledger. `prove` behaves as `review` |
 | POST | `/api/attempts/{attempt_id}/spot-check` | `{agree: boolean, score?: number, note?: string}` | `{ok: true, score, learner: (LearnerView & {node_id: number}) \| null}` — the learner's check on a model-graded answer. `score` (0..1) is required when disagreeing or when the answer was `pending`; a changed outcome is replayed through the learner model and `learner` is the node's state afterwards (null when nothing changed, and always null for self-explanations and mission boundary answers, which are never evidence for the learner model) |
 | POST | `/api/concepts/{node_id}/complete` | `{session_id, seconds: number}` | `{ok: true}` |
 | POST | `/api/sessions/{id}/end` | `{active_seconds: number, want_to_return?: 1\|2\|3\|4\|5, note?: string}` | `{ok: true}` |
@@ -269,22 +275,26 @@ interface PredictResult {
   learner: LearnerDelta | null;                // set for the first prediction on an item only
 }
 interface Instruction {
-  explanation_md: string;                      // compact, textbook-grounded, <= ~300 words
-  worked_example_md: string | null;
+  // What follows a prediction is the book's own passage and, at most, one note on the answer.
+  // The model-written explanation and worked example of earlier versions are no longer served
+  // (nor is the live "bridge"): those fields stay, empty, for older clients.
+  explanation_md: string;                      // always ""
+  worked_example_md: string | null;            // always null
   misconception_md: string | null;             // set when the prediction matched a known wrong answer
-  citations: Citation[];
-  // How much of the worked example to show; it fades as the recent solve rate rises
-  // (expertise reversal): "full" = shown, "faded" = collapsed behind "try it first",
-  // "none" = on request only.
-  scaffold: "full" | "faded" | "none";
+  citations: Citation[];                       // the concept's passages in the book
+  scaffold: "full" | "faded" | "none";         // always "none"
 }
 interface AnswerResult {
   attempt_id: number;
   correct: boolean | null;                     // null only while a free-text answer is ungraded (pending)
   value: number | null;                        // parsed numeric answer
   exact: number | null; correct_index: number | null;
-  solution_md: string;                         // free items: the model answer
-  citations: Citation[];
+  graph?: GraphReveal | null;                  // graph items: the right marks, and the figure to show now
+  solution_md: string;                         // the bare working (free items: the model answer)
+  unknown?: boolean;                           // the learner answered "I have no idea"
+  note_md?: string | null;                     // one sentence on THIS wrong answer, only when the author foresaw it
+                                               // (numeric, choice); never a guess at what the learner thought
+  citations: Citation[];                       // the concept's passages in the book: show the passage with the working
   learner: LearnerDelta | null;                // what this answer did to the learner model (null if pending)
   // free-text items only:
   score?: number | null;                       // 0..1; passes at 0.6
@@ -336,7 +346,7 @@ interface SealedTestSummary {
 |---|---|---|---|
 | GET | `/api/sealed-tests` | | `SealedTestSummary[]` |
 | POST | `/api/sealed-tests/{id}/start` | `{force?: boolean}` | `{session_id, items: ItemView[]}` — 403 if locked and not forced |
-| POST | `/api/sealed-tests/{id}/submit` | `{session_id, seconds, answers: {item_id, text?: string, choice_index?: number, confidence: Confidence, latency_ms}[]}` | `{score, n_correct, n_items, per_item: {item_id, correct: boolean}[]}` — no solutions; a missing or unreadable answer is graded wrong rather than rejected; a test can be taken once (409 afterwards) |
+| POST | `/api/sealed-tests/{id}/submit` | `{session_id, seconds, answers: {item_id, text?: string, choice_index?: number, graph?: GraphAnswer, confidence: Confidence, latency_ms}[]}` | `{score, n_correct, n_items, per_item: {item_id, correct: boolean}[]}` — no solutions; a missing or unreadable answer is graded wrong rather than rejected; a test can be taken once (409 afterwards) |
 | GET | `/api/experiments` | | `ExperimentReport` |
 
 ```ts
@@ -357,8 +367,10 @@ interface ExperimentReport {
 
 ```ts
 interface AuditItem {
-  item_id: number; book_id: number; role: string; kind: "numeric" | "choice"; concept: string | null; chapter_title: string;
+  item_id: number; book_id: number; role: string; kind: "numeric" | "choice" | "graph"; concept: string | null; chapter_title: string;
   title: string | null; setup_md: string; question_md: string;
+  figure: Figure | null; graph: GraphSpec | null; graph_key: GraphReveal | null;   // graph_key: graph items only
+  figure_js: string | null;                    // the author's code for the figure
   answer: AnswerSpec | null; options_md: string[] | null;
   exact: number | null; correct_index: number | null;
   params: Param[]; exact_py: string | null; sim_js: string | null;
@@ -407,7 +419,9 @@ interface LearnerView {
 interface GraphEdge { id: number; src: number; dst: number; type: EdgeType; confidence: number; origin: "model" | "user"; rationale: string | null; }
 // A prerequisite edge src -> dst means: src must be understood before dst.
 interface Graph { nodes: GraphNode[]; edges: GraphEdge[]; stats: { n_nodes: number; n_edges: number; by_type: Record<EdgeType, number> }; }
-interface NodeDetail { node: GraphNode; citations: Citation[]; edges_in: GraphEdge[]; edges_out: GraphEdge[]; }
+interface NodeDetail { node: GraphNode; citations: Citation[]; edges_in: GraphEdge[]; edges_out: GraphEdge[];
+                       can_mark_unknown: boolean;    // see POST /api/concepts/{node_id}/mark-unknown
+                       marked_unknown: boolean; }    // marked and not taught since: DELETE takes it back
 interface ReviewStats { target: number; reviewed: number; correct: number; precision: number | null; ci_low: number | null; ci_high: number | null; by_verdict: Record<string, number>; }
 ```
 
@@ -460,7 +474,7 @@ return 409.
 | POST | `/api/books/{id}/diagnostic` | `{time_budget_min?: number, max_items?: number, chapter_ids?: number[]}` | `DiagnosticProgress` — 400 for a chapter not in the book; 409 for a chapter of an experiment, a textbook-only chapter or front/back matter, and when there are no placement questions to ask |
 | GET | `/api/books/{id}/diagnostic/latest` | | `DiagnosticProgress \| null` — the newest run that was not set aside |
 | GET | `/api/diagnostic/{run_id}/next` | | `{done: boolean, item: ItemView \| null, progress: DiagnosticProgress}` |
-| POST | `/api/diagnostic/{run_id}/answer` | `{item_id, text?: string, choice_index?: number, dont_know?: boolean, confidence: Confidence, latency_ms}` | `{progress: DiagnosticProgress}` — deliberately no right/wrong feedback |
+| POST | `/api/diagnostic/{run_id}/answer` | `{item_id, text?: string, choice_index?: number, graph?: GraphAnswer, dont_know?: boolean, confidence: Confidence, latency_ms}` | `{progress: DiagnosticProgress}` — deliberately no right/wrong feedback |
 | POST | `/api/diagnostic/{run_id}/finish` | | `{progress: DiagnosticProgress, check_test_id: number \| null}` — writes mastery estimates to the graph (the run's concepts only); `check_test_id` is a sealed "diagnostic check" quiz over a sample of cleared nodes. It only measures how accurate the placement was: its result changes nothing about what is taught |
 
 ## Stage 2 — plan, daily session, queues
@@ -491,27 +505,34 @@ interface PlanForecast {
   on_track: boolean | null;                    // against exam_date; null without one
 }
 
-type BlockType = "forecast" | "recall" | "concept" | "apprentice" | "self_explain"
+type BlockType = "forecast" | "recall" | "read" | "concept" | "apprentice" | "self_explain"
                | "practice" | "mission" | "oral" | "close";
 interface BlockItem {                          // one retrieval inside a recall / practice block
   item_id: number; node_id: number; node_name: string;
-  kind: "numeric" | "choice" | "free"; role: "variant" | "recall";
+  kind: "numeric" | "choice" | "free" | "graph"; role: "variant" | "recall";
   repeat: boolean;                             // true only when no unseen surface was in stock
   reason: "due" | "shaky" | "overconfident" | "prove" | "new" | "contrast" | "not due";
   done: boolean;
+  dropped?: boolean;                           // left unanswered: its concept was marked as not known
 }
 interface Block {
   type: BlockType; title: string;              // generic ("New concept", "Flawed Apprentice"): never names the concept
   est_minutes: number; done: boolean;
   items?: BlockItem[];                         // recall, practice
+  unit_id?: number;                            // read: the reader unit (GET /api/reader/units/{id}); see "The Reader"
+  unit_title?: string;                         // read: the section's title in the book
+  node_ids?: number[];                         // read: the concepts this unit introduces that are new to the learner
+  node_names?: string[];                       // ... and their names, in the same order
   node_id?: number;                            // concept, apprentice, self_explain, mission, oral
   node_name?: string;                          // ... and its name; for mission and apprentice show it only afterwards
-  chapter_id?: number;                         // concept
-  reading?: boolean;                           // concept: no verified scenario exists; learn it from the
+  chapter_id?: number;                         // read, concept
+  reading?: boolean;                           // concept (sessions composed before the Reader; no longer
+                                               // composed): no verified scenario exists; learn it from the
                                                // node's description and citations, then practise
   episode_id?: number;                         // apprentice
   item_id?: number;                            // self_explain (the scenario item), oral
   mission_id?: number;                         // mission
+  dropped?: boolean;                           // mission, oral: skipped, its concept was marked as not known
 }
 interface DailySession {
   id: number; book_id: number;
@@ -559,7 +580,9 @@ interface Today {
 | POST | `/api/daily-sessions/{id}/blocks/{index}/done` | `{seconds: number, item_id?: number}` | `DailySession` — with `item_id`: one item of a recall / practice block (the block completes with its last item); without: the whole block. `seconds` is credited to the node's and chapter's study time. A `concept` block marks its node studied |
 | POST | `/api/daily-sessions/{id}/end` | `{active_seconds: number, want_to_return?: 1..5, note?: string, tomorrow_forecast?: number}` | `DailySession` with `summary`; may start a background `prepare` job |
 | GET | `/api/concepts/{node_id}/self-explain` | | `{item_id, title, setup_md, question_md, exact: number, unit: string \| null, your_prediction: number \| null, tempting: {value: number, why_md: string} \| null}` — what is being explained: the scenario at its default values, what the learner predicted (null if they predicted at other slider values), the true value, and the tempting answer; 403 before a prediction exists |
-| POST | `/api/concepts/{node_id}/self-explain` | `{session_id, text: string, seconds: number}` | `{attempt_id, pending: boolean, score: number \| null, points: RubricMark[], wrong_claims: string[], feedback_md: string, model_answer_md: string}` — the control arm's activity (`self_explain` block); 403 before a prediction on the node's scenario |
+| POST | `/api/concepts/{node_id}/self-explain` | `{session_id, text: string, seconds: number}` | `{attempt_id, pending: boolean, score: number \| null, points: RubricMark[], wrong_claims: string[], feedback_md: string, model_answer_md: "", citations: Citation[]}` (the answer is checked against the book's passage, in `citations`) — the control arm's activity (`self_explain` block); 403 before a prediction on the node's scenario |
+| POST | `/api/concepts/{node_id}/mark-unknown` | | `{node: GraphNode, daily_session: DailySession \| null}` — the learner's correction of the placement quiz: "I do not know this". Allowed (`can_mark_unknown`) only for a concept the quiz placed, that no lesson has taught, and that is still treated as possibly known (it has a review schedule, or was placed at 0.5 or above); 409 otherwise. The concept goes back to "nothing known" (p 0.10, no memory, no review due), logged as a learner event with source `unknown` so a replay gives the same state; answers already given stay in the log. It is then taught as a new concept once its prerequisites are learned, stays out of reviews and the small queues until that lesson, and a later placement quiz leaves it alone. In the active daily session its unanswered questions, and a mission or oral block on it, are marked `done` and `dropped`; `daily_session` is that session afterwards (null when none is active) |
+| DELETE | `/api/concepts/{node_id}/mark-unknown` | | `{node: GraphNode, daily_session: DailySession \| null}` — takes the mark back, while no lesson has taught the concept since (`marked_unknown`); 409 otherwise. The `unknown` event is deleted and the concept's state replayed from the rest of its log, so the quiz's estimate, its review schedule and any answers given before or after the mark count again, and the concept can be marked again. In the active daily session what the mark dropped comes back (`dropped` removed, `done` false), except a question already answered in that session |
 | GET | `/api/books/{id}/micro` | | `{items: ItemView[]}` — up to three one-tap questions on the nodes most at risk; answer with `context: "micro"` |
 | GET | `/api/books/{id}/presleep` | | `{items: (ItemView & {repeat: boolean})[]}` — the day's hardest five; answer with `context: "presleep"` |
 | POST | `/api/books/{id}/prepare` | | `{job_id: number \| null}` — write upcoming material now (ignores the daily budget) |
@@ -581,9 +604,10 @@ interface Settings {
 
 How a client walks a `DailySession`: blocks in order. `forecast` → POST forecast. `recall` /
 `practice` → for each item: GET item, POST answer (`context: "review"`, or `"practice"` when
-`reason` is `"new"`), POST block done with `item_id`. `concept` → the Stage 0 flow (scenario,
-predict, explain, instruction, bridge) with the daily `session_id`, then POST block done (do not
-call `/concepts/{id}/complete`); its practice problems arrive in the following `practice` block.
+`reason` is `"new"`), POST block done with `item_id`. `read` → GET the reader unit, answer its questions as they come (see "The Reader"), then POST
+block done; practice on its concepts arrives in the following `practice` block. `concept` (only
+in sessions composed before the Reader) → the Stage 0 flow (scenario, predict, instruction) with
+the daily `session_id`, then POST block done (do not call `/concepts/{id}/complete`).
 `self_explain` → GET then POST self-explain, then block done. `apprentice`, `mission` → see
 below. `oral` → GET item, POST answer with `context: "review"` and `spoken` (true for a speech
 transcript), spot-check, then block done without `item_id`. `close` → POST end.
@@ -799,6 +823,164 @@ not give the answer away: draw the curves and regions, but hide the marked point
 reveal their result). Afterwards the sliders redraw the scene live; `POST /api/items/{id}/exact`
 still gives the exact answer for any slider setting.
 
+When the answer is a coordinate of a marked point (`answer_from.point`), the learner may predict
+by marking the drawing instead of typing: the sandbox's withheld frame carries
+`mark: {coord: "x" | "y"} | null` (which axis the answer is read on, nothing else), the page lets
+the learner tap or drag a guide to a position on that axis, and the value marked is sent as the
+prediction's `text` like a typed number. The server sees no difference.
+
+## Figures and graph questions
+
+Any item may carry a `figure`: a drawing of the diagram the textbook itself draws for the
+situation (a supply-and-demand cross, cost curves, a density, the graph of the book's equation).
+The author writes it as `figure_js` (`function figure(params)`, the scene contract without
+`answer` / `answer_from`); the verifier runs it in the sandbox and stores the normalised result,
+so the client receives data, never code, and draws it with the same canvas code as a scene.
+
+```ts
+interface Figure {
+  x: { label: string; min: number; max: number };
+  y: { label: string; min: number; max: number };
+  curves: { id: string; label: string; points: [number, number][]; style: "solid" | "dashed"; group: string | null }[];
+  points: { id: string; label: string; x: number; y: number }[];
+  regions: { id: string; label: string; polygon: [number, number][] }[];
+}
+
+// kind "graph": the learner answers on the figure.
+interface GraphSpec {
+  mode: "regions"      // tap every shaded region that applies (one or more are right)
+      | "point"        // tap the one marked point that answers the question
+      | "curve"        // tap the one curve that answers the question
+      | "shift"        // pick the curve that moves and which way
+      | "place";       // tap anywhere on the plot to put a point where the answer is
+  directions: ["left", "right"] | ["up", "down"] | null;   // shift only: the two ways offered
+}
+interface GraphAnswer {
+  marks?: string[];                             // regions / point / curve: the ids tapped
+  curve?: string; direction?: "left" | "right" | "up" | "down";   // shift
+  x?: number; y?: number;                       // place: in the figure's own units
+}
+interface GraphReveal {
+  correct: GraphAnswer;                         // the right marks; for "place", where the point belongs
+  figure_after: Figure | null;                  // shift: the figure with the curve moved (the old curve
+                                                // dashed); place: the figure with the point marked; else null
+}
+```
+
+Answering: `AnswerBody.graph` (and `graph` in a sealed-test answer, a placement answer and an
+offline `answer` event) carries a `GraphAnswer`. Grading (`grading.py::graph_correct`, ported as
+`lib/grading.ts::graphCorrect`): `regions` is right when the set of ids equals the key's set;
+`point` and `curve` when the one id matches; `shift` when curve and direction both match; `place`
+when the point is within 6 % of the plot of the target, each axis scaled by its range:
+`hypot((x - tx) / (x.max - x.min), (y - ty) / (y.max - y.min)) <= 0.06`. A graph answer with
+nothing marked is `422` in study and wrong in a test or the placement quiz.
+
+Marks in a served figure carry neutral labels (letters) where a label would name the answer, and
+the key is never in an `ItemView`: the target of a `place` question is not in the served figure
+at all, and the moved curve of a `shift` question is only in `figure_after`. `GraphReveal` comes
+back only with the graded answer (never for a sealed item), in an offline bundle only inside
+`sealed`, and in the audit view.
+
+## The Reader (new material is read in the book's own text)
+
+A chapter is cut into **units** of one sitting (a numbered section, split at its subsections when
+long). A unit is a list of **blocks**: one paragraph, heading, equation, table or figure of the
+book each, exactly as printed. Nothing a model wrote is shown as reading: the model only labels
+blocks (`role`) and places **stops** between them. A daily session's `read` block is one unit;
+finishing the block (`POST /daily-sessions/{id}/blocks/{i}/done`) marks it read, which marks its
+concepts as studied.
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/chapters/{chapter_id}/reader` | – | `ReaderContents` (writes the units on first use; no model call) |
+| GET | `/api/reader/units/{unit_id}` | – | `ReaderUnit` |
+| GET | `/api/reader/units/{unit_id}/figures/{block}` | – | PNG: the book's own drawing for a figure block with `image: true`, cut from its PDF page (404 otherwise) |
+| POST | `/api/reader/items/{item_id}/answer` | `ReaderAnswerBody` | `{ result: ReaderResult; learner: LearnerNote \| null; unit: ReaderUnit \| null }` (404 unless the item is a reader question) |
+| POST | `/api/reader/units/{unit_id}/done` | `{ seconds }` | `ReaderUnit` (reading outside a daily session) |
+
+```ts
+interface ReaderUnitSummary {
+  id: number; chapter_id: number; ord: number; title: string;
+  page_start: number | null; page_end: number | null; n_words: number;
+  status: "text" | "ready";                    // text: the plain book text, not yet laid out (no stops)
+  read_at: string | null; n_stops: number; est_minutes: number;
+}
+interface ReaderContents {
+  chapter_id: number; book_id: number; title: string;
+  units: (ReaderUnitSummary & {
+    node_ids: number[];
+    passed_over: boolean;                      // every concept in it is already known, so daily sessions skip it; it can still be read
+  })[];
+}
+type ReaderBlock =
+  | { i: number; type: "hidden"; stop_id: number }      // held back by a predict stop until it is answered: no text
+  | { i: number; type: "heading" | "para" | "math" | "table" | "quote" | "list" | "figure";
+      md: string;                              // the book's text (Markdown + LaTeX); a heading's md has no leading #
+      page: number | null; level: number | null;   // level: headings only (1 chapter, 2 section, 3 subsection)
+      role: "body" | "cut" | "aside" | "described";  // cut: filler, shown folded; aside: footnote or boxed application,
+                                               // shown folded; described: the transcriber's description of the figure
+                                               // just above, whose drawing is shown: do not render it
+      label: string | null;                    // figure: "Figure 3.4"
+      image: boolean };                        // figure: the drawing can be fetched; otherwise show md (its description)
+interface ReaderResult {
+  attempt_id: number; correct: boolean; unknown: boolean;
+  value: number | null; choice_index: number | null;       // what the learner gave (display index)
+  exact: number | null; correct_index: number | null;
+  solution_md: string;                         // bare working; empty for a predict stop (the revealed blocks are the solution)
+  note_md: string | null;                      // one sentence on THIS wrong answer, only when it is a mistake the author
+                                               // foresaw; null otherwise (never a guess at what the learner thought)
+  graph?: GraphReveal;
+}
+type ReaderStop =
+  | { id: number; kind: "recall" | "predict"; after_block: number;
+      reveal_to: number | null;                // predict: blocks after_block+1..reveal_to are "hidden" until answered
+      node_id: number | null; item: ItemView; result: ReaderResult | null }
+  | { id: number; kind: "ladder"; after_block: number; reveal_to: null; node_id: number | null;
+      from_block: number;                      // the book's worked example is blocks from_block..after_block
+      rungs: { title: string; setup_md: string; steps: LadderStep[] }[] }
+  | { id: null; kind: "try"; after_block: number; reveal_to: null; node_id: number; node_name: string;
+      item_id: number;                         // the concept's verified scenario: GET /api/concepts/{node_id}/scenario
+      done: boolean };                         // a prediction has been committed for it
+interface LadderStep {
+  name: string;                                // the step's name, which does not give its result away
+  state: "shown" | "ask" | "done" | "locked";  // shown: worked for the learner; ask: answer it now;
+                                               // done: answered; locked: comes after an unanswered step
+  work_md: string | null;                      // the step worked out: shown and done only
+  item: ItemView | null;                       // ask and done
+  result: ReaderResult | null;                 // done
+}
+interface ReaderUnit extends ReaderUnitSummary {
+  book_id: number; chapter_title: string;
+  paged: boolean;                              // a PDF: `page` numbers are real pages
+  blocks: ReaderBlock[];
+  stops: ReaderStop[];                         // sorted by after_block; show each right after that block
+  concepts: { node_id: number; name: string; after_block: number }[];  // where each concept has been introduced
+  prev_unit_id: number | null; next_unit_id: number | null;
+}
+interface ReaderAnswerBody {
+  session_id?: number; text?: string; choice_index?: number; graph?: GraphAnswer;
+  confidence?: Confidence; latency_ms?: number;
+  unknown?: boolean;                           // "I have no idea": an answer, counted wrong, with no note
+}
+```
+
+The kinds of stop:
+
+- `recall`: a question on what the blocks so far established.
+- `predict`: asked just before the book states a result it has set up; the blocks that state it
+  are withheld until the question is answered, then shown as the solution.
+- `ladder`: after a worked example of the book, read in full, a faded sequence: problems of the
+  same structure in which more of the working is left to the learner each time (the last step,
+  then about half, then every step). The steps not asked for are shown worked. Each asked step is
+  its own verified question; its working, and the next step's question, appear once it is answered.
+- `try`: the concept's verified simulation, offered at the end of the subsection that introduces
+  it (after the reading, never before). It uses the scenario endpoints of Stage 0
+  (`/concepts/{id}/scenario`, `/items/{id}/predict`, `/items/{id}/exact`); no model-written
+  explanation follows it.
+
+Answers to reader questions are recorded with learner-event source `read` (they move the mastery
+estimate, not the memory model: an answer given with the text in front of you is not a retrieval).
+
 ## Stage 4 — oral examiner
 
 An `oral` block's item is `ItemView` with `kind: "free"`, `free: {seconds: 90, spoken: true}`.
@@ -884,15 +1066,24 @@ interface OfflineBundle {
     scenarios: Record<string, { view: ScenarioView; sealed: string }>;   // by node id
     missions: Record<string, { view: Mission; sealed: string }>;         // by mission id
     nodes: Record<string, { name: string; description: string; citations: Citation[] }>;
+    units: Record<string, { view: ReaderUnit; sealed: string }>;         // by unit id, for "read" blocks
   }[];
 }
 // `sealed` is base64(JSON). It exists so the phone can grade without the server; it is encoded,
 // not encrypted. Decode it only after the learner has committed the corresponding attempt.
-//   item:     { kind, solution_md, citations, exact?, integer?, correct_index?, points? }
+//   item:     { kind, solution_md, citations, exact?, integer?, correct_index?, points?, graph?,
+//               mistakes?: {option, value, why_md}[] }   (numeric, choice; option is a DISPLAY index)
+//             (graph: GraphReveal, for kind "graph")
 //   scenario: { exact, answer: {kind, unit, integer}, naive: {value, why_md} | null,
 //               explanation_md, worked_example_md, citations }    (exact is at the DEFAULT slider values)
 //   mission:  { cases: Record<itemId, {exact, integer, correct_tool_index, solution_md}>, pair_type,
 //               boundary_model_answer_md, boundary_points }
+//   unit:     { blocks: Record<blockIndex, ReaderBlock>,       // the blocks a predict stop holds back
+//               answers: Record<itemId, { kind, exact, integer, correct_index, solution_md,
+//                                         mistakes: {option, value, why_md}[], graph: GraphReveal | null }>,
+//               ladders: Record<stopId, { work_md: string; item: ItemView | null }[][]> }  // per problem, per step
+//             (correct_index and mistakes[].option are DISPLAY indices; reveal a held block, a step's
+//              work_md or a later step's item only once the question before it has been answered)
 
 interface OfflineSessionLog {
   started_at: string; ended_at?: string;       // ISO; started_at identifies the session (re-sending is a no-op)
@@ -902,15 +1093,16 @@ interface OfflineSessionLog {
   active_seconds: number; want_to_return?: number;
 }
 interface OfflineEvent {
-  type: "forecast" | "predict" | "explain" | "answer" | "self_explain" | "mission_case" | "mission_boundary" | "block_done";
+  type: "forecast" | "predict" | "explain" | "answer" | "read_answer" | "self_explain" | "mission_case" | "mission_boundary" | "block_done";
   ts: string;                                  // when it happened on the phone
   item_id?: number; node_id?: number; mission_id?: number;
   block?: number;                              // block_done: index into blocks
-  text?: string; choice_index?: number; tool_index?: number;
+  text?: string; choice_index?: number; tool_index?: number; graph?: GraphAnswer;
   confidence?: Confidence; latency_ms?: number; seconds?: number;
   score?: number;                              // forecast
   params?: Record<string, number>;             // predict
   context?: string; spoken?: boolean;          // answer
+  unknown?: boolean;                           // answer, read_answer: "I have no idea"
 }
 ```
 

@@ -9,6 +9,8 @@ Every possible activity is scored by its expected gain in verified mastery per m
           0.5 <= p < learned, and a node whose mastery came from the placement quiz alone counts
           as learned only from the quiz's "known" (0.90, model.PLACED_LEARNED), so one it placed
           at 0.80-0.90 is checked with the pair too instead of being skipped.
+          A concept the learner marked as not known (model.mark_unknown) is learned like any
+          frontier node, and stays out of reviews and the small queues until its lesson.
   review  a studied node: the gain is how much a successful retrieval now lifts recall a week
           out, which is nothing for a fresh memory and a lot for one about to be lost. Topics
           the learner has been overconfident on are pulled forward.
@@ -135,6 +137,14 @@ def review_minutes(db: DB) -> float:
 # ------------------------------------------------------------------ candidates
 
 
+def awaiting_lesson(db: DB, book_id: int, states: dict[int, lm.State_]) -> set[int]:
+    """Concepts the learner marked as not known and has not been taught since. They are owed a
+    lesson, not reviews: a stray answer (an offline session composed earlier, a queue left open)
+    gives one a memory again, and that must not put it back in the review rotation untaught.
+    Enough right answers to count as learned lift the mark."""
+    return {nid for nid in lm.marked_unknown(db, book_id) if nid in states and not states[nid].learned}
+
+
 @dataclass
 class Candidate:
     kind: str  # learn | prove | review
@@ -164,11 +174,12 @@ def candidates(
     g = g or load_graph(db, book_id)
     states = states or lm.states_for_book(db, book_id)
     stock = unseen_items(db, book_id, ("variant", "recall"))
-    # A node is ready to learn once its material has been written. If its scenario could not be
-    # verified it is still learnable, from the book's own passages plus practice (see director).
-    has_scenario = {r["node_id"] for r in db.all("SELECT DISTINCT node_id FROM items WHERE book_id = ? AND role = 'prediction'", [book_id])}
+    # A node is ready to learn once its chapter can be read in the app: new material is met in
+    # the book's own text (learner/reading.py), which needs only the chapter's pages.
+    readable = {r["id"] for r in db.all("SELECT n.id FROM nodes n WHERE n.book_id = ? AND EXISTS (SELECT 1 FROM chunks c WHERE c.chapter_id = n.chapter_id)", [book_id])}
     c_min, r_min = concept_minutes(db, book_id), review_minutes(db)
     s0 = lm.first_stability()
+    owed = awaiting_lesson(db, book_id, states)
     out: list[Candidate] = []
     for nid in g.order:
         if nid in g.excluded:
@@ -176,7 +187,7 @@ def candidates(
         n, st = g.nodes[nid], states[nid]
         w = 1.0 if path is None or nid in path else OFF_PATH_WEIGHT
         n_unseen = sum(len(v) for v in stock.get(nid, {}).values())
-        if st.stability is not None and st.last_review_at is not None:
+        if st.stability is not None and st.last_review_at is not None and nid not in owed:
             recall = st.recall(when) or 0.0
             elapsed = (when - st.last_review_at).total_seconds() / 86400
             s_good, _, _ = lm.review(st.stability, st.difficulty, st.last_review_at, Rating.Good, when, s.target_retention)
@@ -204,7 +215,7 @@ def candidates(
             out.append(Candidate("prove", nid, gain / (2 * r_min), gain, 2 * r_min, None, True, "borderline", ready=True))
             continue
         gain = w * (0.9 - st.p) * (lm.retrievability(s0, HORIZON_DAYS) or 0.8)
-        out.append(Candidate("learn", nid, gain / c_min, gain, c_min, None, False, "frontier", ready=nid in has_scenario))
+        out.append(Candidate("learn", nid, gain / c_min, gain, c_min, None, False, "frontier", ready=nid in readable))
     out.sort(key=lambda c: -c.score)
     return out
 
@@ -253,8 +264,9 @@ def micro_queue(db: DB, book_id: int, when: datetime | None = None, limit: int =
     states = lm.states_for_book(db, book_id)
     pool = unseen_items(db, book_id, ("micro",))
     g = load_graph(db, book_id)
+    owed = awaiting_lesson(db, book_id, states)
     ranked = sorted(
-        (nid for nid in pool if nid in states and nid not in g.excluded and states[nid].stability is not None),
+        (nid for nid in pool if nid in states and nid not in g.excluded and nid not in owed and states[nid].stability is not None),
         key=lambda nid: states[nid].recall(when) or 0.0,
     )
     return [pool[nid]["micro"][0] for nid in ranked[:limit]]
@@ -276,8 +288,9 @@ def presleep_queue(db: DB, book_id: int, day_start: datetime, when: datetime | N
     out: list[tuple[Any, bool]] = []
     seen_nodes: set[int] = set()
     used: set[int] = set(_presleep_done(db, book_id, day_start))
+    owed = awaiting_lesson(db, book_id, states)
     for r in rows:
-        if r["node_id"] in seen_nodes or r["node_id"] not in states:
+        if r["node_id"] in seen_nodes or r["node_id"] not in states or r["node_id"] in owed:
             continue
         seen_nodes.add(r["node_id"])
         item, repeat = pick_item(db, r["node_id"], states[r["node_id"]], when, pool.get(r["node_id"]), used, ("variant",))
@@ -320,8 +333,13 @@ def stock_needs(db: DB, book_id: int, when: datetime | None = None) -> dict[str,
         if n_unseen < s.review_stock and (st.due_at is None or st.due_at <= soon or not st.learned):
             review.append(nid)
     cands = candidates(db, book_id, when, plan_path_or_none(db, book_id, g), g, states)
-    study = [c.node_id for c in cands if c.kind == "learn" and not c.ready][:6]
-    return {"review": review, "study": study}
+    # Upcoming concepts with no practice problems yet, and ones whose reading is not laid out.
+    from ..pipeline import reader
+
+    has_material = {r["node_id"] for r in db.all("SELECT DISTINCT node_id FROM items WHERE book_id = ? AND role IN ('prediction', 'variant')", [book_id])}
+    upcoming = [c.node_id for c in cands if c.kind == "learn"]
+    study = [nid for nid in upcoming if nid not in has_material][:6]
+    return {"review": review, "study": study, "read": reader.needs_layout(db, upcoming[:6])}
 
 
 def plan_path_or_none(db: DB, book_id: int, g: Graph | None = None) -> set[int] | None:

@@ -243,10 +243,33 @@ const { open } = require("./lib.cjs");
       check("pending: own score is the grade", /50% is the grade/.test(await text('[data-testid="spot-check-done"]')), await text('[data-testid="spot-check-done"]'));
       await clickText("Next question");
     });
-    await answer(5504, numeric("8/52"));
-    await answer(5505, numeric("2/3"));
+    // 5504's concept was placed by the placement quiz and never taught: it can be marked as not
+    // known instead of answered, which skips the question.
+    await answer(5504, async () => {
+      check("mark unknown: offered before the answer", (await count('.item-answer [data-testid="mark-unknown"]')) === 1);
+      await page.click('[data-testid="mark-unknown"]');
+      await page.waitForSelector('[role="dialog"]');
+      const dialog = await text('[role="dialog"]');
+      check("mark unknown: says what it does, without naming the concept", /placement quiz/.test(dialog) && /taught as a new concept/.test(dialog) && /You can undo this/.test(dialog) && !/Addition rule/.test(dialog), dialog);
+      await shot("mark-unknown");
+      await page.click('[data-testid="mark-unknown-confirm"]');
+    });
+    await answer(5505, async () => {
+      // The undo is offered on the spot; taken, the concept stands as before and can be marked again.
+      await page.waitForSelector('[data-testid="unknown-undo"]');
+      await shot("mark-unknown-undo");
+      await page.click('[data-testid="unmark-unknown"]');
+      await page.waitForSelector('[data-testid="unknown-undone"]');
+      const back = await page.evaluate(() => window.__crucibleMock.node(18));
+      check("mark unknown: undone, the concept has its review schedule again", back.node.learner.due_at !== null && back.can_mark_unknown === true && back.marked_unknown === false, JSON.stringify(back.node.learner));
+      await page.evaluate(() => window.__crucibleMock.markUnknown(18));
+      check("mark unknown: not offered on a concept that was taught", (await count('[data-testid="mark-unknown"]')) === 0);
+      await numeric("2/3")();
+    });
     await page.waitForSelector('[data-testid="queue-done"]');
-    check("pre-sleep: tally", /of 4 questions right/.test(await text('[data-testid="queue-done"]')), await text('[data-testid="queue-done"]'));
+    check("pre-sleep: tally leaves out the question that was not answered", /of 3 questions right/.test(await text('[data-testid="queue-done"]')), await text('[data-testid="queue-done"]'));
+    const marked = await page.evaluate(() => window.__crucibleMock.node(18));
+    check("mark unknown: the concept is back to not seen, with no review due", marked.node.learner.p_mastery === 0.1 && marked.node.learner.due_at === null && marked.can_mark_unknown === false, JSON.stringify(marked.node.learner));
     await shot("presleep-done");
   });
 
@@ -402,6 +425,25 @@ const { open } = require("./lib.cjs");
     check("map: the folded numbers, in plain words", /Recall chance now/.test(panel) && /Next review/.test(panel) && /Applied in a new setting/.test(panel) && !/Transfer|stability|lapse/i.test(panel), panel.slice(0, 160));
     await page.waitForTimeout(300);
     await shot("map-node-learner", false);
+    check("map: a studied concept cannot be marked as not known", (await count('[data-testid="node-panel"] [data-testid="mark-unknown"]')) === 0);
+    // A concept only the placement quiz has spoken for: the panel says so and offers the correction.
+    const placed = await page.evaluate(() => window.__crucibleMock.node(26));
+    await page.fill("input[type=search]", placed.node.name);
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('[data-testid="placed-note"]');
+    check("map: a placed concept says where its standing comes from", /placement quiz alone/.test(await text('[data-testid="placed-note"]')));
+    await shot("map-node-placed", false);
+    await page.click('[data-testid="node-panel"] [data-testid="mark-unknown"]');
+    await page.click('[data-testid="mark-unknown-confirm"]');
+    await page.waitForSelector('[data-testid="marked-note"]');
+    check("map: marked as not known, the offer gives way to an undo", (await count('[data-testid="placed-note"]')) === 0 && (await page.evaluate(() => window.__crucibleMock.node(26))).node.learner.p_mastery === 0.1);
+    await shot("map-node-marked", false);
+    await page.click('[data-testid="node-panel"] [data-testid="unmark-unknown"]');
+    await page.waitForSelector('[data-testid="placed-note"]');
+    check("map: the undo puts the placement back", (await page.evaluate(() => window.__crucibleMock.node(26))).node.learner.p_mastery === 0.55);
+    await page.click('[data-testid="node-panel"] [data-testid="mark-unknown"]');
+    await page.click('[data-testid="mark-unknown-confirm"]');
+    await page.waitForSelector('[data-testid="marked-note"]');
   });
 
   // ---------------------------------------------------------------- a brand-new book
@@ -436,8 +478,9 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector('[data-testid="forecast-block"]');
     await page.fill(".percent-num", "60");
     await clickText("Lock in forecast");
-    await page.waitForSelector('[data-testid="reading-concept"]');
-    await clickText("I've read it");
+    // A new book's first sitting: the book's text alone, not laid out with questions yet.
+    await page.waitForSelector('[data-testid="reader-unit"] [data-testid="reader-plain"]');
+    await page.locator('[data-testid="reader-end"] button:has-text("Finished reading")').click();
     await page.waitForSelector('[data-testid="close-block"]');
     await page.locator('[data-testid="close-block"] button:has-text("End session")').click();
     await page.waitForSelector('[data-testid="session-summary"]');
@@ -499,18 +542,15 @@ const { open } = require("./lib.cjs");
     await clickText("Check");
     await page.waitForSelector('[data-testid="free-grade"]');
     await clickText("Finish reviews");
-    await page.waitForSelector(".item-title");
-    await page.fill(".input-answer", "1/11");
-    await page.keyboard.press("Enter");
-    await page.keyboard.press("1");
-    await page.keyboard.press("Enter");
-    await page.waitForSelector('.sim[data-sim-status="done"]', { timeout: 40000 });
-    check("concept: a hit skips the explain step", /Hit/.test(await text('[data-testid="verdict"]')));
-    await clickText("See why it works");
-    await page.waitForSelector("[data-scaffold]");
-    // Three recall answers right and a hit: the worked example is offered only on request.
-    check("concept: worked example optional after a run of right answers", (await page.getAttribute("[data-scaffold]", "data-scaffold")) === "none" && /optional/.test(await text("[data-scaffold]")));
-    await clickText("Continue");
+    // The section of the book, passed through quickly: "I have no idea" twice, the problems and the simulation skipped.
+    await page.waitForSelector('[data-testid="reader-unit"]');
+    for (const kind of ["recall", "predict"]) {
+      await page.locator(`[data-testid="reader-stop"][data-kind="${kind}"] [data-testid="reader-no-idea"]`).click();
+      await page.waitForSelector(`[data-testid="reader-stop"][data-kind="${kind}"][data-dealt="1"]`);
+    }
+    await page.locator('[data-testid="reader-ladder-skip"]').click();
+    await page.locator('[data-testid="reader-try-skip"]').click();
+    await page.locator('[data-testid="reader-end"] button:has-text("Finished reading")').click();
     await page.waitForSelector('[data-testid="apprentice"]');
     await page.click('[data-step="3"]');
     await page.fill(".composer textarea", "The conclusion does not follow from what came before");
@@ -532,7 +572,7 @@ const { open } = require("./lib.cjs");
     check("apprentice: accepting a flawed solution ends it and reveals the errors", /2 planted errors/.test(reveal) && /Your score: 0%/.test(reveal), reveal.slice(0, 100));
     await shot("session-apprentice-missed");
     await clickText("Continue");
-    await page.waitForSelector('[data-testid="reading-concept"]');
+    await page.waitForSelector('[data-testid="reader-unit"][data-unit="602"]');
   });
 
   // ---------------------------------------------------------------- Today's outline follows the options
@@ -541,12 +581,13 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector('[data-testid="outline"]', { state: "attached" });
     // The outline is folded away under "What this session contains".
     await page.waitForSelector('[data-testid="outline"]');
-    check("outline: composed for the plan's minutes at first", (await page.getAttribute('[data-testid="outline"]', "data-preview-minutes")) === "45" && /about 45 min/.test(await text('[data-testid="outline"] .outline-total')), await text('[data-testid="outline"] .outline-total'));
+    // Composed for the plan's 45 minutes; the parts add up to about that (the sitting's own length decides the exact figure).
+    check("outline: composed for the plan's minutes at first", (await page.getAttribute('[data-testid="outline"]', "data-preview-minutes")) === "45" && /about 4\d min/.test(await text('[data-testid="outline"] .outline-total')), await text('[data-testid="outline"] .outline-total'));
     await shot("today-outline");
     const first = await text('[data-testid="outline"]');
     await page.click('.frontier-card[data-node="43"]');
     await page.waitForTimeout(900);
-    check("outline: still a full session after another concept is picked", /New concept/.test(await text('[data-testid="outline"]')) && first.length > 0, await text('[data-testid="outline"]'));
+    check("outline: still a full session after another concept is picked", /Read the book/.test(await text('[data-testid="outline"]')) && first.length > 0, await text('[data-testid="outline"]'));
   });
 
   // ---------------------------------------------------------------- cumulative exam

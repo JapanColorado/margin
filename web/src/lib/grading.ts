@@ -4,10 +4,11 @@
 //   parseNumber      crucible/util.py  parse_number
 //   isCorrect        crucible/grading.py  is_correct
 //   predictionVerdict  the rule stated in docs/api.md under "Offline grading rules"
+//   graphCorrect     crucible/grading.py  graph_correct (docs/api.md, "Figures and graph questions")
 //
 // Online, the page never grades: these run only against a decoded offline bundle, after the
 // attempt has been committed.
-import type { Verdict } from "../api/types";
+import type { Figure, GraphAnswer, GraphSpec, Verdict } from "../api/types";
 
 export class NumberParseError extends Error {}
 
@@ -205,4 +206,54 @@ export function predictionVerdict(value: number, exact: number, tolerance: { abs
   if (err <= Math.max(tolerance.abs, tolerance.rel * Math.abs(exact)) + 1e-12) return "hit";
   const nearAbs = kind === "probability" ? 0.07 : 0;
   return err <= Math.max(nearAbs, 0.15 * Math.abs(exact)) ? "near" : "miss";
+}
+
+/** How far from the target a placed point may be, as a share of the plot (each axis scaled by its range). */
+export const PLACE_TOLERANCE = 0.06;
+
+/**
+ * Has the learner marked enough to hand a graph answer in? Something tapped for regions, one
+ * mark for a point or a curve, a curve and a direction for a shift, both coordinates for a place.
+ */
+export function graphMarked(spec: GraphSpec, a: GraphAnswer | null | undefined): boolean {
+  if (!a) return false;
+  switch (spec.mode) {
+    case "regions":
+      return (a.marks?.length ?? 0) > 0;
+    case "point":
+    case "curve":
+      return a.marks?.length === 1;
+    case "shift":
+      return !!a.curve && !!a.direction;
+    case "place":
+      return Number.isFinite(a.x) && Number.isFinite(a.y);
+  }
+}
+
+/**
+ * The server's rule: regions right when the set of ids equals the key's; point and curve when
+ * the one id matches; shift when curve and direction both match; place when the point is within
+ * 6% of the plot of the target, each axis scaled by its range. Nothing marked is wrong.
+ */
+export function graphCorrect(spec: GraphSpec, figure: Pick<Figure, "x" | "y">, key: GraphAnswer, a: GraphAnswer | null | undefined): boolean {
+  if (!graphMarked(spec, a)) return false;
+  const ans = a as GraphAnswer;
+  switch (spec.mode) {
+    case "regions": {
+      const got = new Set(ans.marks);
+      const want = new Set(key.marks ?? []);
+      return got.size === want.size && [...want].every((id) => got.has(id));
+    }
+    case "point":
+    case "curve":
+      return (ans.marks as string[])[0] === key.marks?.[0];
+    case "shift":
+      return ans.curve === key.curve && ans.direction === key.direction;
+    case "place": {
+      if (!Number.isFinite(key.x) || !Number.isFinite(key.y)) return false;
+      const dx = ((ans.x as number) - (key.x as number)) / (figure.x.max - figure.x.min);
+      const dy = ((ans.y as number) - (key.y as number)) / (figure.y.max - figure.y.min);
+      return Math.hypot(dx, dy) <= PLACE_TOLERANCE + 1e-12;
+    }
+  }
 }

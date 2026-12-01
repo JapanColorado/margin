@@ -1,0 +1,374 @@
+/* The Reader (src/reader/): the book's own text, a section at a time, with the app's cards set
+   between its paragraphs. The book's text is set like a page (a book face, a reading measure,
+   page numbers at the margin) straight on the paper background; everything the app adds is a
+   card of its own with a named tag, so the author's words and the app's are never confused. */
+
+.reader {
+  /* A book face for the book's words only; system faces, so it works offline. */
+  --font-book: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Times New Roman", serif;
+  --reader-measure: 68ch;
+}
+
+/* ---------- the section's head ---------- */
+
+.reader-head {
+  margin-bottom: 18px;
+}
+.reader-chapter {
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.reader-title {
+  margin: 0 0 6px;
+}
+.reader-block-head b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* ---------- the book's text ---------- */
+
+.reader-flow {
+  max-width: 100%;
+}
+.reader-block {
+  max-width: var(--reader-measure);
+  overflow-wrap: break-word;
+}
+.reader-block .prose {
+  font-family: var(--font-book);
+  font-size: 1.14rem;
+  line-height: 1.72;
+}
+.reader-block .prose p {
+  margin: 0 0 0.85em;
+}
+.reader-block + .reader-block {
+  margin-top: 0.2em;
+}
+.reader-math .prose {
+  text-align: center;
+}
+.reader-list .prose ol,
+.reader-list .prose ul {
+  margin-bottom: 0.85em;
+}
+.reader-table .prose table {
+  font-family: var(--font-book);
+  font-size: 0.98rem;
+}
+.reader-table .prose th,
+.reader-table .prose td {
+  padding: 4px 10px;
+}
+
+/* Headings of the book: section, subsection. */
+.reader-h {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  color: var(--text);
+  margin: 1.3em 0 0.5em;
+}
+.reader-h .prose-inline {
+  font: inherit;
+}
+.reader-h2 {
+  font-size: 1.3rem;
+}
+.reader-h3 {
+  font-size: 1.1rem;
+}
+.reader-h4 {
+  font-size: 1rem;
+}
+
+/* Where a new page of the book begins. */
+.reader-page {
+  max-width: var(--reader-measure);
+  margin: 14px 0 8px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--border-strong);
+  text-align: right;
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.reader-flow > .reader-page:first-child {
+  margin-top: 0;
+}
+
+/* The passage a prediction held back: the book's own answer, now shown. */
+.reader-block.is-answer {
+  box-shadow: inset 3px 0 0 var(--border-strong);
+  padding-left: 14px;
+}
+
+/* Filler and asides: one quiet line, opened on request. */
+.reader-fold .more-details {
+  margin: 4px 0 10px;
+}
+.reader-fold .more-details > summary {
+  width: auto;
+  max-width: 100%;
+  box-sizing: border-box;
+  min-height: 32px;
+  line-height: 1.45;
+}
+.reader-fold-kind {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-weight: 650;
+  margin-right: 8px;
+}
+.reader-fold-words {
+  font-family: var(--font-book);
+  font-style: italic;
+}
+.reader-fold .more-details-body {
+  opacity: 0.92;
+}
+
+/* Figures: the book's drawing, or the book's description of it. */
+.reader-figure {
+  max-width: var(--reader-measure);
+  margin: 12px 0 16px;
+}
+.reader-figure img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  border-radius: var(--radius-s);
+  /* Drawings cut from a page are black on white: keep them so in the dark scheme too. */
+  background: #ffffff;
+}
+.reader-figure figcaption {
+  font-size: 0.84rem;
+  color: var(--muted);
+  margin-top: 6px;
+  font-weight: 600;
+}
+.reader-figure.is-described {
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+}
+.reader-figure.is-described figcaption {
+  margin: 0 0 4px;
+}
+.reader-figure.is-described figcaption .muted {
+  font-weight: 400;
+}
+.reader-figure.is-described .prose {
+  font-size: 1rem;
+}
+
+/* ---------- the app's cards between the paragraphs ---------- */
+
+.reader-stop {
+  --stop: var(--part-review);
+  --stop-soft: var(--part-review-soft);
+  background: var(--surface);
+  border-radius: var(--radius-l);
+  border-left: 4px solid var(--stop);
+  padding: 14px 18px 16px;
+  margin: 22px 0;
+  font-family: var(--font-ui);
+}
+.reader-stop-predict {
+  --stop: var(--accent);
+  --stop-soft: var(--accent-soft);
+}
+.reader-stop-ladder {
+  --stop: var(--part-apply);
+  --stop-soft: var(--part-apply-soft);
+}
+.reader-stop-try {
+  --stop: var(--part-aloud);
+  --stop-soft: var(--part-aloud-soft);
+}
+.reader-stop-head {
+  display: flex;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.reader-stop-tag {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 700;
+  color: var(--stop);
+  background: var(--stop-soft);
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+.reader-stop-lead {
+  margin: 0 0 10px;
+  color: var(--muted);
+}
+.reader-stop .item-question {
+  margin-top: 6px;
+  border-left-color: var(--stop);
+  background: var(--stop-soft);
+}
+.reader-answer {
+  margin-top: 12px;
+}
+.reader-answer .confidence {
+  margin-top: 12px;
+}
+.reader-result .result-line {
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+.reader-result .result-line.is-open {
+  color: var(--muted);
+}
+.reader-result .block {
+  margin-top: 12px;
+}
+.reader-note .prose {
+  font-size: 1rem;
+}
+.reader-follows {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-style: italic;
+}
+
+/* Problems worked in the book's steps. */
+.reader-rung {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+}
+.reader-rung:first-of-type {
+  border-top: 0;
+  padding-top: 0;
+}
+.reader-rung-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-bottom: 6px;
+}
+.reader-steps {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+}
+.reader-step {
+  border-left: 2px solid var(--border);
+  padding: 2px 0 2px 12px;
+  margin: 10px 0;
+}
+.reader-step.is-ask {
+  border-left-color: var(--stop);
+}
+.reader-step.is-done {
+  border-left-color: color-mix(in srgb, var(--stop) 45%, var(--border));
+}
+.reader-step.is-locked {
+  color: var(--muted);
+}
+.reader-step-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.reader-step-name .muted {
+  font-weight: 400;
+}
+.reader-step .reader-question {
+  margin-top: 6px;
+}
+
+.reader-try-body p {
+  margin: 0;
+}
+
+/* ---------- the end of the section ---------- */
+
+.reader-end {
+  margin: 28px 0 10px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+.reader-next {
+  margin-top: 18px;
+}
+.reader-next h2 {
+  margin: 0 0 6px;
+}
+
+/* ---------- a chapter's sections ---------- */
+
+.reader-contents {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.reader-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  min-height: 56px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+}
+.reader-entry:hover {
+  text-decoration: none;
+  background: var(--surface-2);
+}
+.reader-entry-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.reader-entry-title {
+  font-weight: 650;
+}
+.reader-contents .is-passed .reader-entry-title {
+  color: var(--muted);
+}
+
+/* ---------- phones ---------- */
+
+@media (max-width: 640px) {
+  .reader-block .prose {
+    font-size: 1.06rem;
+    line-height: 1.66;
+  }
+  .reader-stop {
+    padding: 12px 12px 14px;
+    margin: 18px 0;
+    border-left-width: 3px;
+  }
+  /* The fold's line is a tap target like any other. */
+  .reader-fold .more-details > summary {
+    min-height: 40px;
+  }
+  .reader-step {
+    padding-left: 10px;
+  }
+}

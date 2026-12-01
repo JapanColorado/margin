@@ -3,11 +3,14 @@
 // grades (rubric marks, the second look) and the quiet note on what an answer did to the
 // learner model.
 import { ReactNode, useRef, useState } from "react";
-import { AnswerContext, AnswerResult, api, Confidence, FreeGrade, ItemView, LearnerDelta, LearnerView, RubricMark } from "../api";
+import { AnswerContext, AnswerResult, api, Confidence, FreeGrade, GraphAnswer, ItemView, LearnerDelta, LearnerView, MarkUnknownResult, RubricMark } from "../api";
+import { graphMarked } from "../lib/grading";
 import { errText, fmtDue, fmtNum, fmtPct } from "../lib/format";
 import { useKey } from "../lib/hooks";
 import { useOfflineMode } from "../lib/mode";
-import { AnswerInput, Badge, ChoiceList, Citations, ConfidenceTap, ItemPrompt, PercentInput } from "./controls";
+import { setLastMarked } from "../lib/unknown";
+import { AnswerInput, Badge, BookPassage, ChoiceList, ConfidenceTap, ItemPrompt, MarkUnknownButton, PercentInput } from "./controls";
+import { GraphField } from "./FigureView";
 import { Hint, Term } from "./help";
 import { Markdown } from "./Markdown";
 import { TranscriptSource, typedSource } from "./transcript";
@@ -247,7 +250,18 @@ function KeyPoints({ points, wrongClaims, first }: { points: RubricMark[]; wrong
 }
 
 /** The score, the feedback and the model answer; the marks against each key point; then the second look. */
-export function FreeGradeView({ grade, modelLabel = "Model answer", onChecked }: { grade: FreeGrade; modelLabel?: string; onChecked?: (score: number) => void }) {
+export function FreeGradeView({
+  grade,
+  modelLabel = "Model answer",
+  passage,
+  onChecked,
+}: {
+  grade: FreeGrade;
+  modelLabel?: string;
+  /** Shown where the model answer goes: the book's passage, for what is checked against the book. */
+  passage?: ReactNode;
+  onChecked?: (score: number) => void;
+}) {
   // In a session run from an offline bundle the real grade comes when it is synced.
   const offline = useOfflineMode();
   const passed = grade.score !== null && grade.score >= PASS_MARK;
@@ -272,6 +286,7 @@ export function FreeGradeView({ grade, modelLabel = "Model answer", onChecked }:
           </div>
         </div>
       )}
+      {passage}
       <KeyPoints points={grade.points} wrongClaims={grade.wrong_claims} />
       <SpotCheck attemptId={grade.attempt_id} pending={grade.pending} onDone={onChecked} />
     </div>
@@ -306,14 +321,20 @@ interface ItemAnswerProps {
   onNext: (res: AnswerResult) => void | Promise<void>;
   /** Where a free-text answer comes from. */
   source?: TranscriptSource;
+  /**
+   * The learner marked the item's concept as not known (offered only when the item allows it,
+   * before or after the answer): the caller moves on without this question.
+   */
+  onUnknown?: (r: MarkUnknownResult) => void;
 }
 
-export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName, nextLabel, onNext, source = typedSource }: ItemAnswerProps) {
+export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName, nextLabel, onNext, source = typedSource, onUnknown }: ItemAnswerProps) {
   const offline = useOfflineMode();
   const [text, setText] = useState("");
   // Whether the text in the field is a speech transcript (a speech source says so as it goes).
   const [spoken, setSpoken] = useState(false);
   const [choice, setChoice] = useState<number | null>(null);
+  const [graph, setGraph] = useState<GraphAnswer | null>(null);
   const [confidence, setConfidence] = useState<Confidence | null>(null);
   const [res, setRes] = useState<AnswerResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -321,18 +342,42 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
   const [nudge, setNudge] = useState(false);
   const [selfScored, setSelfScored] = useState(false);
   const [moving, setMoving] = useState(false);
+  // "I have no idea": an answer, counted wrong, with nothing to grade.
+  const [gaveUp, setGaveUp] = useState(false);
   const shownAt = useRef(performance.now());
   const kind = item.kind;
   // A micro answer states no confidence: none is asked for and none is sent.
   const askConfidence = context !== "micro";
-  const answered = kind === "choice" ? choice !== null : text.trim().length > 0;
+  const answered = kind === "choice" ? choice !== null : kind === "graph" ? !!item.graph && graphMarked(item.graph, graph) : text.trim().length > 0;
   // A pending free-text answer has no grade until the learner gives one.
   const mustScore = !!res?.pending && !selfScored;
+  // Needs the server, like reporting an item: an offline session does not offer it.
+  const unknown = onUnknown && item.can_mark_unknown && item.node_id !== null && !offline ? <MarkUnknownButton nodeId={item.node_id} onMarked={onUnknown} inSession={sessionId !== undefined} /> : null;
 
-  const check = async () => {
+  const check = async (unknown = false) => {
     if (busy || res) return;
+    if (unknown) {
+      setBusy(true);
+      setError(null);
+      setLastMarked(null);
+      try {
+        const r = await api.answer(item.item_id, {
+          ...(sessionId !== undefined ? { session_id: sessionId } : {}),
+          unknown: true,
+          latency_ms: Math.round(performance.now() - shownAt.current),
+          context,
+        });
+        setGaveUp(true);
+        setRes(r);
+      } catch (e) {
+        setError(errText(e));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     if (!answered) {
-      setError(kind === "choice" ? "Pick an option first." : kind === "free" ? "Write an answer first." : "Enter an answer first.");
+      setError(kind === "choice" ? "Pick an option first." : kind === "free" ? "Write an answer first." : kind === "graph" ? "Mark your answer on the drawing first." : "Enter an answer first.");
       return;
     }
     if (askConfidence && confidence === null) {
@@ -343,10 +388,11 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
     }
     setBusy(true);
     setError(null);
+    setLastMarked(null); // moving on: the undo offered on this screen for an earlier mark goes
     try {
       const r = await api.answer(item.item_id, {
         ...(sessionId !== undefined ? { session_id: sessionId } : {}),
-        ...(kind === "choice" ? { choice_index: choice as number } : { text: text.trim() }),
+        ...(kind === "choice" ? { choice_index: choice as number } : kind === "graph" ? { graph: graph as GraphAnswer } : { text: text.trim() }),
         ...(askConfidence && confidence !== null ? { confidence } : {}),
         latency_ms: Math.round(performance.now() - shownAt.current),
         context,
@@ -379,7 +425,7 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
       if (res) void next();
       else void check();
     },
-    [res, text, choice, confidence, busy, mustScore, moving],
+    [res, text, choice, graph, confidence, busy, mustScore, moving],
   );
 
   const Input = source.Input;
@@ -391,6 +437,17 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
       <div className="commit">
         {kind === "choice" ? (
           <ChoiceList options={item.options_md ?? []} value={choice} onChange={(c) => !res && setChoice(c)} disabled={!!res || busy} correctIndex={res ? res.correct_index : null} />
+        ) : kind === "graph" ? (
+          <GraphField
+            item={item}
+            value={graph}
+            onChange={(g) => {
+              setGraph(g);
+              setError(null);
+            }}
+            disabled={!!res || busy}
+            reveal={res ? (res.graph ?? null) : null}
+          />
         ) : kind === "free" ? (
           <Input
             value={text}
@@ -442,6 +499,12 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
                 A model is marking your answer against the key points. This takes a few seconds.
               </span>
             )}
+            {!busy && (
+              <button type="button" className="btn btn-ghost" data-testid="no-idea" onClick={() => void check(true)}>
+                I have no idea
+              </button>
+            )}
+            {!busy && unknown}
           </div>
         ) : (
           <>
@@ -449,23 +512,29 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
               <FreeGradeView grade={gradeOfAnswer(res)} onChecked={() => setSelfScored(true)} />
             ) : (
               <>
-                <div className={`result-line ${res.correct ? "is-right" : "is-wrong"}`} data-testid="answer-result">
-                  {res.correct ? "Correct" : "Not quite"}
+                <div className={`result-line ${res.correct ? "is-right" : gaveUp ? "is-open" : "is-wrong"}`} data-testid="answer-result">
+                  {res.correct ? "Correct" : gaveUp ? "No answer given" : "Not quite"}
                   {kind === "numeric" && (
                     <span className="muted">
-                      you answered {fmtNum(res.value, 5)} · exact {fmtNum(res.exact, 5)}
+                      {gaveUp || res.value === null ? "" : `you answered ${fmtNum(res.value, 5)} · `}exact {fmtNum(res.exact, 5)}
                     </span>
                   )}
                 </div>
+                {res.note_md && (
+                  <div className="block" style={{ marginTop: 0 }} data-testid="answer-note">
+                    <div className="block-label">About this answer</div>
+                    <Markdown>{res.note_md}</Markdown>
+                  </div>
+                )}
                 {res.solution_md && (
-                  <div className="block" style={{ marginTop: 0 }}>
-                    <div className="block-label">Solution</div>
+                  <div className="block" style={{ marginTop: res.note_md ? undefined : 0 }}>
+                    <div className="block-label">Working</div>
                     <Markdown>{res.solution_md}</Markdown>
                   </div>
                 )}
               </>
             )}
-            <Citations citations={res.citations} bookId={bookId} />
+            <BookPassage citations={res.citations} bookId={bookId} />
             <LearnerNote delta={res.learner} name={conceptName} />
             {!res.learner && conceptName && <div className="learner-note">{conceptName}</div>}
             {error && <div className="field-error">{error}</div>}
@@ -474,6 +543,7 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
                 {nextLabel}
               </button>
               {mustScore && <span className="muted small">Score your answer first.</span>}
+              {unknown}
             </div>
           </>
         )}

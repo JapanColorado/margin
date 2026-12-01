@@ -453,8 +453,8 @@ function StartStep({ book, aboutSaved, plan, busy, onFinish }: { book: Book; abo
 
       <h2>Your first session</h2>
       <p>
-        Today puts it together for you{p ? `, sized to your ${p.daily_minutes} minutes` : ""}. It opens with a <Term k="score_forecast" />: a guess at the share of questions you will get right. Then comes a new
-        concept, which starts with a question to <Term k="predict" /> before a simulation shows what really happens, followed by the explanation, a few practice questions and a short wrap-up.
+        Today puts it together for you{p ? `, sized to your ${p.daily_minutes} minutes` : ""}. It opens with a <Term k="score_forecast" />: a guess at the share of questions you will get right. Then you <Term k="read_book">read the next section of the book</Term>, in the author's own
+        words, answering questions as you go, followed by a few practice questions and a short wrap-up.
         From the next day on, <Term k="review">reviews</Term> of what you have learned come first.
       </p>
       <div className="actions welcome-go">

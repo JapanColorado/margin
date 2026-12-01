@@ -65,11 +65,15 @@ def histories(db: DB) -> dict[int, list[tuple[datetime, int, int | None]]]:
     seeded: set[int] = set()
     rows = db.all(
         """SELECT e.node_id, e.ts, e.source, e.correct, e.rating, e.repeat, e.latency_ms, e.p_after FROM learner_events e
-           JOIN nodes n ON n.id = e.node_id WHERE e.source IN ('diagnostic', 'practice', 'review', 'recall', 'presleep', 'micro', 'mission', 'oral')
+           JOIN nodes n ON n.id = e.node_id WHERE e.source IN ('diagnostic', 'unknown', 'practice', 'review', 'recall', 'presleep', 'micro', 'mission', 'oral')
            ORDER BY e.ts, e.id"""
     )
     for r in rows:
         nid = r["node_id"]
+        if r["source"] == "unknown":  # marked as not known: its memory starts again with the next review
+            seeded.discard(nid)
+            out.pop(nid, None)
+            continue
         if nid in seeded:
             continue
         if r["source"] == "diagnostic":

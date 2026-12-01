@@ -214,9 +214,10 @@ on smooth functions, fine grids refined around the optimum).
 
 Form C, for situations with no chance in them that are really a PICTURE with moving parts: two \
 curves crossing and one of them shifting, a budget line against a curve it touches, a quantity \
-evolving in time. Use it when the answer is a feature of a diagram the textbook itself would \
-draw (an intersection, an area, a point on a path); use Form B when the point is only how one \
-number responds to one parameter. Define `function scene(params) { ... }` returning an object:
+evolving in time. Use it whenever the textbook draws a diagram for this situation, or would: the \
+answer is then a feature of that diagram (an intersection, an area, a point on a path). Form B \
+is only for a relationship the book gives no diagram for, where the point is how one number \
+responds to one parameter. Define `function scene(params) { ... }` returning an object:
 - `answer`: the answer, one finite number.
 - `x`, `y`: `{label}` for each axis, optionally with `min` and `max` (fix them when the picture \
 should not rescale as a slider moves).
@@ -233,6 +234,77 @@ setting: `answer` against `exact_py`; that the answer really is where `answer_fr
 each marked point lies on the curves it names; and each marked point against closed-form \
 coordinates, so `exact_py` must ALSO define `def exact_points(params):` returning \
 `{point id: (x, y)}` for every marked point. The drawing must change when a slider moves.
+Two helpers save writing loops: `SimCore.plot(f, x0, x1, n)` returns the points of y = f(x) \
+(n + 1 of them), and `SimCore.between(a, b, x0, x1)` returns the polygon between two curves from \
+x0 to x1, each given as a function of x or as a list of points.
+
+## Drawings are the textbook's drawings (read carefully; invented diagrams are rejected)
+
+Whenever you draw anything (a Form C scene, a Form B response curve, or a `figure_js` figure, \
+below), draw what the textbook draws for that idea, not a diagram or a model of your own:
+- the same quantities on the same axes, the way round the book has them (if the book puts price \
+on the vertical axis and quantity on the horizontal, so do you), with the book's axis names;
+- the book's curves, called what the book calls them (demand, supply, marginal cost, the \
+density, the budget line ...), with the shape the book gives them. Where the book writes an \
+equation or a functional form for a curve, use that form, in the book's notation, and choose \
+only the numbers. Do not invent a functional form the chapter does not use when it has one;
+- the book's own regions and points where it marks them (a surplus triangle, an equilibrium).
+A checker with the chapter in front of it compares every drawing with the book and rejects one \
+that the book would not recognise. Say where the drawing comes from in `diagram`:
+- `{"source": "book", "chunk": N, "quote": "..."}` when the chapter draws or describes this \
+diagram, or states the equation you are plotting: cite the chunk and quote, verbatim and in at \
+most 30 words, the figure caption, the description of the figure, or the equation.
+- `{"source": "own", "chunk": null, "quote": null}` only when the chapter has no figure, \
+description of a figure or equation for the situation at all. The checker rejects "own" when \
+the book does have one.
+Set `diagram` to null when the item draws nothing (Form A, or no `sim_js`, and no `figure_js`).
+
+## Figures with questions, and questions answered on a figure
+
+Any problem may carry `figure_js`: JavaScript defining `function figure(params) { ... }` that \
+returns the drawing the learner sees with the question: the same object as a Form C scene \
+without `answer` and `answer_from` (`x`, `y`, `curves`, optional `points`, optional `regions`; \
+up to 8 curves, 12 points, 8 regions). Give a problem a figure whenever the textbook would put \
+a diagram beside it: a question about a market shows the supply-and-demand diagram. Otherwise \
+set `figure_js` to null. The learner sees the figure before answering, so:
+- it shows no numbers beyond the axes: the app prints no coordinates and no areas;
+- label a marked point or a region with a neutral letter ("A", "B", "C") whenever its proper \
+name would answer the question; curves keep the book's names unless naming them is the question;
+- it must not contain the answer in any other way either (no point sitting at the value asked for \
+in a numeric question unless reading it off the diagram is the task).
+`figure(params)` is called with an empty `params` (see the one exception under "shift").
+
+A "graph" problem is answered ON the figure instead of with a number or an option. Use one when \
+the skill is reading or reasoning with the book's diagram: which area is the consumer surplus, \
+which point is the new equilibrium, which curve moves and which way, where the optimum lies. \
+`graph` says how it is answered:
+- `{"mode": "regions", "marks": [region ids]}`: the learner taps every shaded region that \
+applies. One or more are right, and the figure must have at least one region that is not: draw \
+every region the diagram naturally divides into (four to six is usual), not just the answer \
+and a decoy. Regions must not overlap.
+- `{"mode": "point", "marks": [point id]}`: the learner taps the one marked point that answers \
+the question, among at least three.
+- `{"mode": "curve", "marks": [curve id]}`: the learner taps the one curve that answers the \
+question; label the curves neutrally if their names would give it away.
+- `{"mode": "shift", "curve": curve id, "direction": "left" | "right" | "up" | "down"}`: the \
+learner picks which curve moves after the change the question describes, and which way. \
+`figure(params)` is called twice: with `params.shifted` equal to 0 it draws the diagram before \
+the change (what the learner sees), with `params.shifted` equal to 1 the diagram after it, with \
+the same curve ids. Exactly one curve may differ between the two, and it must lie wholly on \
+the stated side of its old position (a parallel or one-sided shift, not a rotation through the \
+old curve). Use "left"/"right" where the book speaks of a curve shifting left or right (an \
+increase in demand shifts demand right), "up"/"down" where it speaks of that.
+- `{"mode": "place", "target": point id}`: the learner taps the plot to put a point where the \
+answer is (the new equilibrium, the profit-maximising output on its curve). `figure_js` \
+includes that point among `points`; the app removes it from what the learner sees and counts a \
+tap within 6% of the plot of it as right, so the position must be determined by the question, \
+well inside the axes, and clearly apart from the other places a mistaken learner would tap. \
+`exact_py` must define `def exact_points(params):` returning `{point id: (x, y)}` for it, \
+computed in closed form.
+Unused keys of `graph` are null. For a graph problem `answer`, `sim_js`, `options_md` and \
+`correct_index` are null, and `exact_py` is null except for "place". The independent solver \
+answers from the question text and a listing of the figure's curves, points and regions, so the \
+question must determine the marks for a reader who sees only those.
 
 If no form fits (a pure count such as "how many ways ...", or a calculation with nothing \
 to play out or cross-check), set `sim_js` to null. A prediction scenario always needs Form A, B or C.
@@ -250,11 +322,23 @@ number that must be given exactly (a count).
 
 ANSWER_SCHEMA = _obj({"kind": {"type": "string", "enum": ["probability", "number"]}, "unit": NSTR, "integer": BOOL})
 
+DIAGRAM_SCHEMA = _obj({"source": {"type": "string", "enum": ["book", "own"]}, "chunk": {"type": ["integer", "null"]}, "quote": NSTR})
+
+GRAPH_SCHEMA = _obj(
+    {
+        "mode": {"type": "string", "enum": ["regions", "point", "curve", "shift", "place"]},
+        "marks": {"anyOf": [_arr(STR), {"type": "null"}]},
+        "curve": NSTR,
+        "direction": {"anyOf": [{"type": "string", "enum": ["left", "right", "up", "down"]}, {"type": "null"}]},
+        "target": NSTR,
+    }
+)
+
 PARAM_SCHEMA = _obj({"name": STR, "label": STR, "min": NUM, "max": NUM, "step": NUM, "default": NUM, "integer": BOOL})
 
 PROBLEM_SCHEMA = _obj(
     {
-        "kind": {"type": "string", "enum": ["numeric", "choice"]},
+        "kind": {"type": "string", "enum": ["numeric", "choice", "graph"]},
         "title": STR,
         "setup_md": STR,
         "question_md": STR,
@@ -265,23 +349,39 @@ PROBLEM_SCHEMA = _obj(
         "options_md": {"anyOf": [_arr(STR), {"type": "null"}]},
         "correct_index": {"type": ["integer", "null"]},
         "solution_md": STR,
+        "mistakes": _arr(_obj({"option": {"type": ["integer", "null"]}, "value": {"type": ["number", "null"]}, "why_md": STR})),
         "calculator": {"type": "string", "enum": ["none", "arithmetic", "full"]},
+        "figure_js": NSTR,
+        "graph": {"anyOf": [GRAPH_SCHEMA, {"type": "null"}]},
+        "diagram": {"anyOf": [DIAGRAM_SCHEMA, {"type": "null"}]},
     }
 )
 
 PROBLEM_FIELDS = """\
 Fields of a problem
 - `kind`: "numeric" (answer is one number; give `answer`, `exact_py`, `sim_js` or null; \
-`options_md` and `correct_index` null) or "choice" (give `options_md` with 4 options and \
-`correct_index`, zero-based; `answer`, `exact_py`, `sim_js` null).
+`options_md` and `correct_index` null), "choice" (give `options_md` with 4 options and \
+`correct_index`, zero-based; `answer`, `exact_py`, `sim_js` null) or "graph" (answered on the \
+figure: give `figure_js` and `graph`, as described above). `graph` is null for the other kinds.
+- `figure_js`: the figure shown with the problem, or null. `diagram`: where the problem's \
+drawing comes from, or null when it draws nothing. Where the chapter's subject is taught \
+through diagrams, a fair share of the problems should be graph problems or carry a figure.
 - A problem has no parameters and no sliders. `exact(params)`, `trial(params, rng)` and \
 `model(params)` are always called with an EMPTY `params`, so write every number of the problem \
 as a literal in the code; never read anything from `params`.
 - `title`: 3-6 words, must not name the method or give away the answer.
 - `setup_md`: the situation. `question_md`: the single question asked.
 - `estimand`: "mean" unless the answer is a variance.
-- `solution_md`: a worked solution a learner sees after answering: the reasoning in the \
-textbook's notation, ending in the answer. For a choice item, also say why each wrong option is wrong.
+- `solution_md`: the bare working a learner sees after answering, in the textbook's notation: \
+the steps as equations or one short line each, ending in the answer, in at most 80 words. No \
+commentary, no praise, and no guess at what the learner did or thought: the book's own passage \
+is shown beside it and does the explaining. For a graph item, name the right marks by their \
+labels and give the one reason each is right.
+- `mistakes`: the specific wrong answers a learner is likely to give, each with `why_md`, one \
+sentence saying what that answer gets wrong. For a choice problem give one entry per wrong \
+option (`option` is its zero-based index, `value` null); for a numeric problem give up to three \
+wrong values (`value`, with `option` null); for a graph problem give an empty list. A learner \
+sees a `why_md` only if they gave exactly that answer.
 - `calculator`: what the learner may use while answering. The app has a calculator that \
 evaluates expressions exactly, keeps variables and functions, and can also differentiate, \
 integrate and solve an equation for one unknown. Carrying out arithmetic or routine algebra and \
@@ -325,6 +425,8 @@ effect on the answer is the point of the scenario; the response curve is drawn a
 such a scenario needs at least one parameter. For a `trial` (Form A) or a `scene` (Form C) set \
 it to null. A `scene` also needs at least one parameter: the learner moves it and watches the \
 drawing respond.
+- `diagram`: where the scenario's drawing comes from (see "Drawings are the textbook's \
+drawings"); null for a Form A simulation. A scenario has no `figure_js`: its scene is its figure.
 - `naive`: the tempting wrong answer. `naive_py` defines `def naive(params):` returning it, and \
 `why_md` describes, in one or two sentences addressed to the learner ("If you ..."), the line of \
 reasoning that produces it and what it overlooks. If there is no single tempting wrong answer, \
@@ -352,6 +454,7 @@ CONCEPT_SCHEMA = _obj(
                 "exact_py": STR,
                 "sim_js": STR,
                 "sweep_param": NSTR,
+                "diagram": {"anyOf": [DIAGRAM_SCHEMA, {"type": "null"}]},
                 "naive": {"anyOf": [_obj({"naive_py": STR, "why_md": STR}), {"type": "null"}]},
             }
         ),
@@ -408,9 +511,11 @@ the learner never sees them during study, only in a delayed test, and never sees
 
 Keep each item faithful to the exercise: the same situation, the same numbers, the same \
 question. Make the statement self-contained. Prefer a numeric item; use a choice item only when \
-the exercise has no numeric answer but does have one clearly correct conclusion. If an exercise \
-cannot be made into either (it asks for a proof, an essay, a diagram, or an open discussion), \
-set `convertible` to false and `problem` to null.
+the exercise has no numeric answer but does have one clearly correct conclusion, and a graph \
+item when the exercise asks the learner to read, mark or draw on a diagram (which area, which \
+point, which curve shifts, where a point goes). If an exercise cannot be made into any of these \
+(it asks for a proof, an essay, a free-hand sketch, or an open discussion), set `convertible` \
+to false and `problem` to null.
 
 Exercises:
 {exercises}
@@ -486,6 +591,10 @@ the answer (use fractions.Fraction or exact arithmetic where you can; allowed im
 fractions, itertools, functools, collections, statistics, sympy, numpy, scipy). Let the code do \
 the arithmetic; put your modelling of the problem into it. Set `choice_index` to null.
 For a multiple-choice problem, return `choice_index` (zero-based) and set `solve_py` to null.
+For a problem answered on its figure (it ends with "Answer by ..."), set `solve_py` and \
+`choice_index` to null and answer as that line says, in `marks` (ids from the figure listing), \
+`direction` or `xy`. Leave `marks`, `direction` and `xy` null for the other kinds of problem.
+A problem may come with a listing of its figure: that is the diagram the learner sees; use it.
 If a problem is ambiguous or cannot be answered from its text, set `ambiguous` to true and say \
 why in `note`; otherwise `ambiguous` is false and `note` is a one-line summary of your method.
 
@@ -495,10 +604,50 @@ why in `note`; otherwise `ambiguous` is false and `note` is a one-line summary o
 SOLVER_SCHEMA = _obj(
     {
         "answers": _arr(
-            _obj({"id": INT, "solve_py": NSTR, "choice_index": {"type": ["integer", "null"]}, "ambiguous": BOOL, "note": STR})
+            _obj(
+                {
+                    "id": INT, "solve_py": NSTR, "choice_index": {"type": ["integer", "null"]},
+                    "marks": {"anyOf": [_arr(STR), {"type": "null"}]}, "direction": NSTR, "xy": {"anyOf": [_arr(NUM), {"type": "null"}]},
+                    "ambiguous": BOOL, "note": STR,
+                }
+            )
         )
     }
 )
+
+# ------------------------------------------------------------------ drawings against the book
+
+DIAGRAM_TASK = """\
+## Drawings to check
+
+You are checking drawings made for a learning tool against the textbook chapter above. The \
+author was told to draw what the textbook draws for each idea, not diagrams or models of their \
+own. For each drawing below you get the question it belongs to, what it shows (axes, curves, \
+marked points, shaded regions, as the learner sees them), and where the author says it comes \
+from: a passage of the chapter (quoted, with its chunk), or "own" (the author claims the \
+chapter has no figure, description of a figure, or equation for this situation).
+
+For each drawing decide:
+- `faithful`. For a drawing said to come from the book: true if a reader of the chapter would \
+recognise it as the chapter's diagram (or the graph of the chapter's equation): the same \
+quantities on the same axes the same way round, the chapter's curves under the chapter's names \
+with the shapes or functional forms the chapter gives them. Different numbers, a different \
+story around the same diagram, extra lettered regions or points, and a second position of a \
+curve that shifts are all fine. For a drawing said to be the author's own: true only if the \
+chapter really has no figure, figure description or equation for this situation; false if it \
+does and the author should have drawn that. A "response curve" (the answer plotted against one \
+parameter) is faithful only if the chapter itself presents that relationship, or has no diagram \
+of its own for the situation.
+- `reveals_answer`: true if what the learner sees in the figure before answering hands over the \
+answer: a label that names the very mark asked for, or a marked point sitting at the value \
+asked for when reading it off is not the task. A scenario's scene is exempt (the app hides its \
+answer): always false for those.
+- `reason`: one or two sentences; when you reject, say what the chapter's diagram is and where.
+
+{drawings}
+"""
+
+DIAGRAM_SCHEMA_OUT = _obj({"verdicts": _arr(_obj({"id": INT, "faithful": BOOL, "reveals_answer": BOOL, "reason": STR}))})
 
 # ------------------------------------------------------------------ structure (no bookmarks)
 
@@ -977,5 +1126,137 @@ Components:
 
 Return one entry per component, with `node` set to its key.
 
+{code_rules}
+{problem_fields}"""
+
+# ------------------------------------------------------------------ the Reader (pipeline/reader.py)
+
+READER_PROBLEM_SCHEMA = PROBLEM_SCHEMA
+
+READER_SCHEMA = _obj(
+    {
+        "cut": _arr(INT),
+        "asides": _arr(INT),
+        "stops": _arr(
+            _obj(
+                {
+                    "kind": {"type": "string", "enum": ["recall", "predict"]},
+                    "after_block": INT,
+                    "reveal_to": {"type": ["integer", "null"]},
+                    "concept": NSTR,
+                    "problem": READER_PROBLEM_SCHEMA,
+                }
+            )
+        ),
+        "examples": _arr(_obj({"from_block": INT, "to_block": INT, "concept": NSTR})),
+    }
+)
+
+READER_PROBLEM_RULES = """\
+Rules for a question asked during the reading (they take precedence over the fields below)
+- The learner has the text in front of them: `setup_md` holds only what the question needs \
+beyond what they have read, and may be empty. Do not restate the passage.
+- `solution_md` of at most 60 words.
+"""
+
+READER_TASK = """\
+Lay out one section of this chapter for reading in the app. The learner reads the book's own \
+text there, block by block, exactly as printed. You do not rewrite, summarise or add to the \
+text, and nothing you write is shown as reading. Your job is to say which blocks can be \
+skipped, to place stops where the learner must do something before reading on, and to point \
+out the book's worked examples.
+
+Section: {title}
+
+Its blocks, numbered (each is one paragraph, heading, equation, table or figure of the book):
+
+{blocks}
+
+Knowledge components this section introduces (a `concept` is one of these keys, or null):
+{concepts}
+
+Return:
+
+- `cut`: the numbers of blocks that are filler: anecdotes, previews of what a later section \
+will do, restatements of what an earlier block already said, and applications that add no new \
+idea. Never cut a definition, a rule, an equation, a figure, a step of a derivation or of a \
+worked example, or anything a later block leans on. When in doubt, keep the block. A cut block \
+is folded away, not deleted.
+
+- `asides`: the numbers of blocks worth having but off the main line (footnotes, margin notes, \
+boxed applications). They are shown folded.
+
+- `stops`: between {min_stops} and {max_stops} stops, spread through the section, none of them \
+inside a worked example. Each has:
+  - `kind`:
+    - "recall": a question on what the blocks read so far have established. It asks the learner \
+to use the idea (apply the definition or the rule to a small case, tell it apart from what it \
+is confused with), not to repeat a sentence. `reveal_to` is null.
+    - "predict": placed just before the book states a result that the blocks so far have set up \
+(the next step of a derivation, which way a curve moves, what a quantity comes out as). The \
+question asks the learner to predict that result. Use it only where what has been read really \
+is enough to reason the result out; never ask for a guess at something not yet introduced.
+  - `after_block`: the learner has read up to and including this block, and nothing after it.
+  - `reveal_to`: for "predict", the last block of the passage that gives the result. Blocks \
+`after_block`+1 to `reveal_to` stay hidden until the learner has answered, so there are at \
+least one and at most {max_reveal} of them, they contain no section heading, and no other stop \
+falls among them.
+  - `problem`: the question. It must be answerable from the blocks up to `after_block` alone: \
+the verifier's solver is given exactly those blocks. For "predict" the answer is the one the \
+book gives in the hidden blocks (use the book's own setting and numbers), and `solution_md` is \
+empty: the hidden blocks are the solution.
+
+- `examples`: every worked example of the book in this section (a problem posed and solved \
+step by step, often headed "Solved Problem" or "Example"): `from_block` is the first block of \
+its statement, `to_block` the last block of its solution. The learner reads it in full; \
+practice problems modelled on it are written separately. An empty list if there is none.
+
+{reader_rules}
+{code_rules}
+{problem_fields}"""
+
+LADDER_STEP_SCHEMA = _obj({"work_md": STR, "ask": {"anyOf": [READER_PROBLEM_SCHEMA, {"type": "null"}]}})
+
+LADDER_SCHEMA = _obj({"n_steps": INT, "step_names": _arr(STR), "rungs": _arr(_obj({"title": STR, "setup_md": STR, "steps": _arr(LADDER_STEP_SCHEMA)}))})
+
+LADDER_TASK = """\
+Write a faded sequence of practice problems for one worked example of the book. The learner \
+has just read the example in full (it is reproduced below). They now get {n_rungs} new problems \
+of the same structure, solved by the same steps, in which more and more of the working is left \
+to them: in the first only the last step, then about the last half of the steps, and in the \
+last one every step.
+
+The book's worked example:
+
+{example}
+
+Knowledge component it exercises: {concept}
+
+Return:
+
+- `n_steps`: the number of solution steps the book's example takes, between 2 and 6. A step is \
+something that yields a result a learner could be asked for (an expression set up, a condition \
+derived, a quantity solved for). Keep the steps the book takes separately as separate steps: \
+most worked examples have 3 to 5, and only a one-line example has 2.
+- `step_names`: a name of at most 6 words for each step, in order, that does not give its \
+result away ("Set marginal revenue equal to marginal cost").
+- `rungs`: exactly {n_rungs} problems, each with:
+  - `title`: 3-6 words, naming the setting, not the method.
+  - `setup_md`: the complete problem as posed: a new setting and new numbers each time, the \
+same structure and the same solution steps as the book's example. Each problem stands on its \
+own.
+  - `steps`: exactly `n_steps` steps, in the same order as the book's. Each has:
+    - `work_md`: this step worked out for THIS problem, in the book's notation, as it would \
+appear in a worked example: at most 60 words, ending in the step's result.
+    - `ask`: the step as a question to the learner, or null. Problem k (counting from 1) asks \
+only its last steps: problem 1 its last step, problem {n_rungs} every step, the ones between \
+about half. A step that is shown worked has `ask` null. `question_md` asks for this step's \
+result given the problem and the results of the steps before it; `setup_md` is empty (the \
+learner sees the problem and the earlier steps' working above the question); `solution_md` is \
+empty (`work_md` is shown once the step is answered); `title` is the step's name. Prefer \
+"numeric" with `exact_py` whose code computes the step's result from the problem's numbers \
+written as literals; use "choice" only when the step's result is not a number.
+
+{reader_rules}
 {code_rules}
 {problem_fields}"""

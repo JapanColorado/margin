@@ -117,12 +117,17 @@ class SceneResult:
     error: str | None = None
 
 
-async def run_scene(code: str, param_sets: list[dict], *, timeout: float = 30.0) -> list[SceneResult]:
+async def run_figure(code: str, param_sets: list[dict], *, timeout: float = 30.0) -> list[SceneResult]:
+    """Evaluate a `figure(params)` at each parameter set; `scene` is the validated, normalised drawing."""
+    return await run_scene(code, param_sets, timeout=timeout, mode="figure")
+
+
+async def run_scene(code: str, param_sets: list[dict], *, timeout: float = 30.0, mode: str = "scene") -> list[SceneResult]:
     """Evaluate a `scene(params)` at each parameter set; returns the validated, normalised scene."""
     node = node_path()
     if not node:
         return [SceneResult(False, error="node is not installed; simulations cannot be verified") for _ in param_sets]
-    payload = {"mode": "scene", "code": code, "runs": [{"params": p, "timeoutMs": 5000} for p in param_sets]}
+    payload = {"mode": mode, "code": code, "runs": [{"params": p, "timeoutMs": 5000} for p in param_sets]}
     cmd = [node, "--max-old-space-size=256", *_permission_flags(), str(HERE / "node_runner.js")]
     try:
         out = await run_child(cmd, payload, timeout=timeout, mem_bytes=0)

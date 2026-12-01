@@ -1,8 +1,10 @@
 # Crucible
 
-**Turn a textbook into verified practice.** Crucible reads a PDF or EPUB, compiles it into
-simulations you predict against, a flawed fellow student you have to argue with, and disguised
-real-world situations in which you must recognise the idea. It then schedules a daily session
+**Read a textbook actively, then practise it on verified problems.** Crucible reads a PDF or
+EPUB and gives you the book's own text a section at a time, with questions, predictions and
+faded worked problems between its paragraphs. Around that it builds simulations, a flawed
+fellow student you have to argue with, and disguised real-world situations in which you must
+recognise the idea. It then schedules a daily session
 around what you are ready to learn and what you are about to forget.
 
 It runs on your own machine, for one learner, on your own Claude plan or API key.
@@ -13,9 +15,12 @@ It runs on your own machine, for one learner, on your own Claude plan or API key
 
 ## Why it is different
 
-- **You commit before you are told.** Every new concept opens with a prediction and a
-  confidence, then a simulation shows what happens. No answer or explanation is served until
-  your attempt is recorded; the server enforces it.
+- **The book teaches; the app makes you work.** New material is the author's own text, never a
+  model's summary of it. The model only decides where you must stop and do something: answer
+  from what you just read, predict the result the book is about to state, or finish problems
+  modelled on the book's worked example with less and less done for you.
+- **You commit before you are told.** No answer, hidden passage or working is served until
+  your attempt is recorded ("I have no idea" counts); the server enforces it.
 - **Nothing reaches you unverified.** Every numeric question is solved three independent ways
   (exact code, a simulation, and a second model working blind from the question text alone) and
   is used only when all three agree.
@@ -40,12 +45,12 @@ unproven until measured: [`docs/design.md`](docs/design.md) gives the reasoning.
 
 1. **Add a book.** Crucible splits it into chapters and draws a concept map: about 15 concepts
    a chapter, with what each one needs first. You can correct the map.
-2. **Prepare a chapter.** A model writes a scenario with a simulation, short instruction that
-   cites the book's pages, and practice problems for each concept. The Verifier rejects
-   whatever it cannot confirm.
+2. **Prepare a chapter.** The chapter is laid out for reading, and a model writes the
+   questions asked along the way, a scenario with a simulation, and practice problems for each
+   concept. The Verifier rejects whatever it cannot confirm.
 3. **Get placed (optional).** A short adaptive quiz finds what you already know, so it is skipped.
-4. **Study each day.** A session of about 45 minutes: warm recall, a new concept or two
-   (predict, run, explain, learn), an argument with the Flawed Apprentice, practice mixed with
+4. **Study each day.** A session of about 45 minutes: warm recall, the next section of the
+   book read with its questions, an argument with the Flawed Apprentice, practice mixed with
    reviews, a transfer mission set in your own interests, and an explanation said aloud.
 5. **Between sessions.** Quick one-tap questions, the day's hardest five before sleep, and
    tomorrow's material written in the background within a daily budget.

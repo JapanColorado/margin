@@ -84,6 +84,18 @@ scheduler, plan, Director composing daily sessions) → `api/` (FastAPI routers)
   sandbox, (2) author-written JavaScript simulation (`trial` / `model` / `scene` forms), and
   (3) a blind solver on a different model; scene and quantum disputes go to an adjudicator.
   Free-text items are checked against a rubric that must quote the book.
+  Any problem may carry a figure (`figure_js`, run by the verifier and stored as data), and a
+  `graph` item is answered on it (`pipeline/figure.py` ties the key to the geometry; the solver
+  gets the figure in words). Every drawing must be the book's own diagram (`check_diagrams`).
+  A graph item's key (`graph_key`, `figure_after`) is never in an `ItemView`; grading is
+  `grading.py::graph_correct`, ported as `lib/grading.ts::graphCorrect`: keep the two in step.
+- **The Reader (`pipeline/reader.py`, `learner/reading.py`, `api/reader.py`)** is how new
+  material is taught: the book's own text, in units of one sitting, with stops (recall,
+  predict, faded sequences after worked examples) between its blocks. The model that lays a unit
+  out only labels block numbers and writes questions; it never emits a sentence of the reading,
+  and `clean_layout` holds it to that. Do not add a path by which model-written prose is shown
+  as teaching text. A session's `read` block replaced the old `concept` block; simulations are
+  offered after the passage that introduces their concept.
 - **`sandbox/`** runs model-written code: Python via `py_child.py`, JS via `node_runner.js`, both
   launched by `launch.py` (bubblewrap when available, plus resource limits; `CRUCIBLE_NO_BWRAP`
   disables bwrap). **`sandbox/sim_core.js` is shared with the browser**: `web/` imports that very
@@ -106,7 +118,9 @@ scheduler, plan, Director composing daily sessions) → `api/` (FastAPI routers)
 These are rules of the product, enforced in the API and asserted in tests. Do not weaken them:
 
 - No exact value, explanation or solution is returned before an attempt for that item is committed
-  (403 otherwise).
+  (403 otherwise). In the Reader the same holds for the blocks a predict stop keeps back and
+  for a faded problem's working: they are left out of the unit's view until answered ("I have no
+  idea" is an answer).
 - Sealed items are served only inside their test, never with solutions, and sealed results are
   measurement only: they never feed back into teaching or scheduling (only the transfer flags).
 - A review is a fresh surface (new verified problem), not a repeat, until stock runs out.

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { AnswerResult, api, ApiError, ChapterDetail, Confidence, ItemView } from "../api";
+import { AnswerResult, api, ApiError, ChapterDetail, Confidence, GraphAnswer, ItemView } from "../api";
+import { GraphField } from "../components/FigureView";
+import { graphMarked } from "../lib/grading";
 import { CONCEPT_STEPS, ConceptCore, ConceptPhase, ElapsedClock, Step, StepsBar } from "../components/concept";
-import { AnswerInput, ChoiceList, Citations, ConfidenceTap, ErrorNote, ItemPrompt, ReportButton, Spinner } from "../components/controls";
+import { AnswerInput, BookPassage, ChoiceList, ConfidenceTap, ErrorNote, ItemPrompt, ReportButton, Spinner } from "../components/controls";
 import { ScreenIntro, Term } from "../components/help";
 import { Markdown } from "../components/Markdown";
 import { errText, fmtDuration, fmtNum } from "../lib/format";
@@ -193,8 +195,8 @@ function ConceptFlow({ nodeId, sessionId, chapter, position, total, conceptName,
 
       <ScreenIntro id="study" title="Studying a chapter" help="predict">
         <p>
-          Each concept goes in steps: you <Term k="predict">predict</Term> the answer to a question, see what really happens, try to account for any gap, and then
-          read how the idea works. A few practice questions follow.
+          Each concept goes in steps: you <Term k="predict">predict</Term> the answer to a question, see what really happens, then read the book's own passage on it and
+          explore the simulation. A few practice questions follow. To read a chapter straight through, use Read the chapter on its page.
         </p>
         <p>A wrong prediction is useful, not a failure. Leaving partway loses only the concept you are on; End session keeps what you finished.</p>
       </ScreenIntro>
@@ -293,6 +295,7 @@ function VariantCard({
 }) {
   const [text, setText] = useState("");
   const [choice, setChoice] = useState<number | null>(null);
+  const [graph, setGraph] = useState<GraphAnswer | null>(null);
   const [confidence, setConfidence] = useState<Confidence | null>(null);
   const [res, setRes] = useState<AnswerResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -300,12 +303,13 @@ function VariantCard({
   const [nudge, setNudge] = useState(false);
   const shownAt = useRef(performance.now());
   const isChoice = item.kind === "choice";
-  const answered = isChoice ? choice !== null : text.trim().length > 0;
+  const isGraph = item.kind === "graph";
+  const answered = isChoice ? choice !== null : isGraph ? !!item.graph && graphMarked(item.graph, graph) : text.trim().length > 0;
 
   const check = async () => {
     if (busy || res) return;
     if (!answered) {
-      setError(isChoice ? "Pick an option first." : "Enter an answer first.");
+      setError(isChoice ? "Pick an option first." : isGraph ? "Mark your answer on the drawing first." : "Enter an answer first.");
       return;
     }
     if (confidence === null) {
@@ -318,7 +322,7 @@ function VariantCard({
     try {
       const r = await api.answer(item.item_id, {
         session_id: sessionId,
-        ...(isChoice ? { choice_index: choice as number } : { text: text.trim() }),
+        ...(isChoice ? { choice_index: choice as number } : isGraph ? { graph: graph as GraphAnswer } : { text: text.trim() }),
         confidence,
         latency_ms: Math.round(performance.now() - shownAt.current),
       });
@@ -336,7 +340,7 @@ function VariantCard({
       if (res) onNext(res.correct);
       else void check();
     },
-    [res, text, choice, confidence, busy],
+    [res, text, choice, graph, confidence, busy],
   );
 
   return (
@@ -352,6 +356,17 @@ function VariantCard({
       <div className="commit">
         {isChoice ? (
           <ChoiceList options={item.options_md ?? []} value={choice} onChange={(c) => !res && setChoice(c)} disabled={!!res || busy} correctIndex={res ? res.correct_index : null} />
+        ) : isGraph ? (
+          <GraphField
+            item={item}
+            value={graph}
+            onChange={(g) => {
+              setGraph(g);
+              setError(null);
+            }}
+            disabled={!!res || busy}
+            reveal={res ? (res.graph ?? null) : null}
+          />
         ) : (
           <AnswerInput
             spec={item.answer}
@@ -366,7 +381,7 @@ function VariantCard({
             autoFocus
           />
         )}
-        {isChoice && error && <div className="field-error">{error}</div>}
+        {(isChoice || isGraph) && error && <div className="field-error">{error}</div>}
         <ConfidenceTap
           value={confidence}
           onChange={(c) => {
@@ -388,17 +403,25 @@ function VariantCard({
           <>
             <div className={`result-line ${res.correct ? "is-right" : "is-wrong"}`} data-testid="answer-result">
               {res.correct ? "Correct" : "Not quite"}
-              {!isChoice && (
+              {!isChoice && !isGraph && (
                 <span className="muted">
                   you answered {fmtNum(res.value, 5)} · exact {fmtNum(res.exact, 5)}
                 </span>
               )}
             </div>
-            <div className="block" style={{ marginTop: 0 }}>
-              <div className="block-label">Solution</div>
-              <Markdown>{res.solution_md}</Markdown>
-            </div>
-            <Citations citations={res.citations} bookId={bookId} />
+            {res.note_md && (
+              <div className="block" style={{ marginTop: 0 }} data-testid="answer-note">
+                <div className="block-label">About this answer</div>
+                <Markdown>{res.note_md}</Markdown>
+              </div>
+            )}
+            {res.solution_md && (
+              <div className="block" style={{ marginTop: res.note_md ? undefined : 0 }}>
+                <div className="block-label">Working</div>
+                <Markdown>{res.solution_md}</Markdown>
+              </div>
+            )}
+            <BookPassage citations={res.citations} bookId={bookId} />
             <div className="actions">
               <button className="btn btn-primary btn-large" onClick={() => onNext(res.correct)} autoFocus>
                 {n === total ? "Finish concept" : "Next question"}

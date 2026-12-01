@@ -177,14 +177,14 @@ async def test_chapter_build_verifies_repairs_and_seals(env, pdf_path):
     prereq = graphops.prerequisite_pairs(db, book_id)
     assert len(prereq) == 2 and graphops.find_cycle(prereq) is None
 
-    # Every concept has a verified scenario with grounded instruction and three verified variants.
+    # Every concept has a verified scenario (no model-written instruction any more) and three verified variants.
     for n in nodes:
         pred = db.one("SELECT * FROM items WHERE node_id = ? AND role = 'prediction'", [n["id"]])
         assert pred["status"] == "verified" and abs(pred["exact"] - 1 / 11) < 1e-12
         p = json.loads(pred["payload"])
-        assert p["explanation_md"] and p["citations"] and p["naive"]["value"] == 1 / 6 and p["outcome"] == "bernoulli"
+        assert not p["explanation_md"] and p["naive"]["value"] == 1 / 6 and p["outcome"] == "bernoulli"
         names = [c["name"] for c in json.loads(pred["verification"])["checks"]]
-        assert names == ["exact", "simulation", "independent_solver", "citations", "explanation_length"]
+        assert names == ["exact", "simulation", "independent_solver"]
         assert db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'variant' AND status = 'verified'", [n["id"]]) == 3
 
     # The first concept's first draft had a wrong answer; the verifier caught it and a repair fixed it.
@@ -232,7 +232,7 @@ async def test_wrong_item_that_cannot_be_repaired_is_rejected(env, pdf_path):
         await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch["id"]], baseline=False))
     finally:
         conftest.Scripted.__call__ = real
-    rejected = db.all("SELECT * FROM items WHERE status = 'rejected'")
+    rejected = db.all("SELECT * FROM items WHERE status = 'rejected' AND role != 'reader'")  # (the scripted solver also trips on one reader question in this chapter)
     assert len(rejected) == 1 and rejected[0]["role"] == "variant"
     assert "disagree" in json.dumps(json.loads(rejected[0]["verification"]))
     # The rest of that concept still shipped.

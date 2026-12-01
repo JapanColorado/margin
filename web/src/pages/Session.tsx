@@ -4,7 +4,7 @@ import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, ApiError, Block, DailySession, SessionSummary } from "../api";
 import { ElapsedClock } from "../components/concept";
-import { ErrorNote, PercentInput, Spinner, Stat } from "../components/controls";
+import { ErrorNote, PercentInput, Spinner, Stat, UnknownUndoNote } from "../components/controls";
 import { ScreenIntro, Term } from "../components/help";
 import { PlanForecastLine, scoreVsForecast } from "../components/summary";
 import { rememberBook } from "../lib/book";
@@ -15,6 +15,7 @@ import { ApprenticeBlock } from "../session/Apprentice";
 import { ConceptBlock, OralBlock, RetrievalBlock, SelfExplainBlock } from "../session/blocks";
 import { BLOCK_LABEL, BLOCK_NAME, BLOCK_PART, BlockProps, BlockWhy, PartIcon, useBlockDone } from "../session/common";
 import { MissionBlock } from "../session/Mission";
+import { ReadBlock } from "../reader/ReadBlock";
 import "../styles/learn.css";
 import "../styles/session.css";
 
@@ -141,6 +142,8 @@ export function SessionView({ dailyId, summary }: { dailyId: number; summary?: (
     <div className="study session" data-part={BLOCK_PART[block?.type ?? "close"]} style={{ margin: "0 auto" }}>
       <SessionBar session={session} current={current} read={clock.read} ending={ending} onEnd={() => setEnding(true)} />
       <SessionIntro />
+      {/* The session that comes back has the concept's questions again, so the page returns to them. */}
+      <UnknownUndoNote onUndone={(r) => r.daily_session && setSession(r.daily_session)} />
       {block === undefined || block.type === "close" ? (
         <CloseBlock
           session={session}
@@ -156,6 +159,8 @@ export function SessionView({ dailyId, summary }: { dailyId: number; summary?: (
         <ForecastBlock key={current} {...props} />
       ) : block.type === "recall" || block.type === "practice" ? (
         <RetrievalBlock key={current} {...props} />
+      ) : block.type === "read" ? (
+        <ReadBlock key={current} {...props} />
       ) : block.type === "concept" ? (
         <ConceptBlock key={current} {...props} />
       ) : block.type === "apprentice" ? (

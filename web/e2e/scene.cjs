@@ -78,7 +78,32 @@ const tap = () => {
       frames.length >= 1 && frames.every((f) => f.withheld && f.scene.answer === null && f.scene.derived.from_picture === null && !f.scene.points.some((p) => p.id === "after" || p.id === "keep") && f.scene.regions.length === 0),
       JSON.stringify(frames.map((f) => ({ withheld: f.withheld, answer: f.scene.answer, points: f.scene.points.map((p) => p.id) }))),
     );
+    check("the withheld frames say only which axis the answer is read on", frames.every((f) => f.mark && f.mark.coord === "y" && Object.keys(f.mark).length === 1), JSON.stringify(frames.map((f) => f.mark)));
     await shot("scene-1-predict");
+  });
+
+  // ---------------------------------------------------------------- predict by marking the drawing
+  await step("predict: marking the drawing fills the prediction box", async () => {
+    check("the drawing can be marked on the price axis", (await page.getAttribute(scene, "data-scene-mark")) === "y" && /Tap or drag on the drawing to mark your prediction of Price \(dollars\)/.test(await text('[data-testid="scene-mark-hint"]')));
+    check("the text alternative says so, still without the answer", /mark your prediction/.test(await aria()) && !/\b48\b/.test(await aria()));
+    const el = page.locator('[data-testid="scene-canvas"]');
+    await el.evaluate((e) => e.scrollIntoView({ block: "center" }));
+    const plot = JSON.parse(await el.getAttribute("data-plot"));
+    const box = await el.boundingBox();
+    const at = (y) => [box.x + plot.l + plot.w * 0.3, box.y + plot.t + (1 - (y - plot.y0) / (plot.y1 - plot.y0)) * plot.h];
+    await page.mouse.click(...at(60));
+    check("a tap puts its value in the box", (await page.inputValue(".input-answer")) === "60", await page.inputValue(".input-answer"));
+    await page.mouse.move(...at(60));
+    await page.mouse.down();
+    await page.mouse.move(...at(56), { steps: 3 });
+    await page.mouse.move(...at(52), { steps: 3 });
+    await page.mouse.up();
+    check("a drag moves it", (await page.inputValue(".input-answer")) === "52", await page.inputValue(".input-answer"));
+    check("marking reveals nothing: the number is still held back", (await estimate()) === "?" && !/Buyers pay/.test(await summary()) && !/\b48\b/.test(await text(scene)));
+    const frames = await page.evaluate(() => window.__sceneFrames);
+    check("no frame with the answer was asked for while marking", frames.every((f) => f.withheld && f.scene.answer === null));
+    await shot("scene-1b-marked");
+    await page.fill(".input-answer", "");
   });
 
   // ---------------------------------------------------------------- reveal
@@ -103,12 +128,10 @@ const tap = () => {
   // ---------------------------------------------------------------- explore
   await step("explore: the sliders redraw it", async () => {
     await page.keyboard.press("Enter");
-    await page.waitForSelector("textarea");
-    await page.fill("textarea", "I added the whole tax to the old price, as if buyers bought just as much.");
-    await page.keyboard.press("Control+Enter");
     await page.waitForSelector(`${scene}[data-scene-mode="explore"][data-sim-status="done"]`);
-    await page.waitForSelector("[data-scaffold]");
+    await page.waitForSelector('[data-testid="book-passage"]');
     check("misconception shown", (await count(".callout-misconception")) === 1);
+    check("no explain step, no model-written explanation", (await count("textarea")) === 0 && (await count("[data-scaffold]")) === 0);
     check("explore starts with everything shown", (await estimate()) === "48" && /Buyers pay/.test(await summary()));
     check("no ghost while nothing has moved", !/where the drawing started/.test(await text(".scene-legend")));
     const before = await evals();
@@ -138,6 +161,7 @@ const tap = () => {
     const sum = await summary();
     check("region answer: the region is drawn, its size is not stated", /Revenue/.test(sum) && /not shown yet/.test(sum) && !/\b30\b/.test(await text(scene)), sum);
     check("region answer: says so", /size of a shaded area/.test(await text('[data-testid="scene-status"]')));
+    check("region answer: nothing to mark on an axis", (await page.getAttribute(scene, "data-scene-mark")) === "" && (await count('[data-testid="scene-mark-hint"]')) === 0);
     await commit("30", 2);
     await page.waitForSelector(`${scene}[data-scene-settled="1"]`, { timeout: 10000 });
     check("region answer: area shown after the reveal", (await estimate()) === "30" && /30/.test(await summary()) && /area of “Revenue”/.test(await text(".scene-what")));
@@ -154,8 +178,8 @@ const tap = () => {
     check("recovers when the slider moves back", /48/.test(await summary()));
   });
 
-  // ---------------------------------------------------------------- as a concept block of a daily session
-  await step("session: a scene as the concept block", async () => {
+  // ---------------------------------------------------------------- inside a daily session's reading
+  await step("session: a scene offered after the book's passage", async () => {
     await page.goto(BASE + "/books/1/today");
     await page.waitForSelector('[data-testid="today-counts"]');
     await page.click('.frontier-card[data-node="49"]');
@@ -179,20 +203,24 @@ const tap = () => {
     await page.locator('button:has-text("Check")').click();
     await page.waitForSelector('[data-testid="free-grade"]');
     await page.locator('button:has-text("Finish reviews")').click();
+    await page.waitForSelector('[data-testid="reader-unit"]');
     await page.waitForSelector(`${scene}[data-sim-status="done"]`);
-    check("session: block titled generically, concept not named before the prediction", /New concept/.test(await text(".session-where")) && !/tax wedge/i.test(await text(".session-bar")) && (await count(".block-head .block-detail:has-text('tax wedge')")) === 0);
+    check("session: the book's section, then the simulation", /Read the book/.test(await text(".session-where")) && (await count('[data-testid="reader-stop"][data-kind="try"] [data-testid="try-scenario"]')) === 1);
+    check("session: no finish before the simulation is dealt with", (await count('[data-testid="reader-end"]')) === 0);
     check("session: answer withheld in the block", (await page.getAttribute(scene, "data-scene-withheld")) === "1" && !/Buyers pay/.test(await summary()));
     await shot("scene-5-session-predict");
     await commit("48", 3);
     await page.waitForSelector(`${scene}[data-scene-settled="1"]`, { timeout: 10000 });
     check("session: a hit", /Hit/.test(await text('[data-testid="verdict"]')));
-    check("session: the concept is named once the prediction is in", /The tax wedge/.test(await text(".block-head")), await text(".block-head"));
     await shot("scene-6-session-reveal");
-    await page.locator('button:has-text("See why it works")').click();
+    await page.locator('button:has-text("Explore it")').click();
     await page.waitForSelector(`${scene}[data-scene-mode="explore"][data-sim-status="done"]`);
-    await page.locator('button:has-text("Continue")').click();
-    await page.waitForSelector('[data-testid="reading-concept"]');
-    check("session: moves on after the scene", (await count(".strip li.is-done")) === 3, `${await count(".strip li.is-done")} blocks done`);
+    check("session: the passage is not repeated after the reading", (await count('[data-testid="try-scenario"] [data-testid="book-passage"]')) === 0);
+    await page.locator('button:has-text("Back to the reading")').click();
+    await page.waitForSelector('[data-testid="reader-try-done"]');
+    await page.locator('[data-testid="reader-end"] button:has-text("Finished reading")').click();
+    await page.waitForFunction(() => !document.querySelector('[data-testid="reader-unit"]'));
+    check("session: moves on after the reading", (await count(".strip li.is-done")) === 3, `${await count(".strip li.is-done")} blocks done`);
   });
 
   // ---------------------------------------------------------------- audit: the whole drawing at once

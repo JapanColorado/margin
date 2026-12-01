@@ -39,16 +39,13 @@ require("fs").mkdirSync(OUT, { recursive: true });
   console.log("verdict:", (await page.textContent('[data-testid="verdict"]')).replace(/\s+/g, " "));
   await shot("study-2-collide-done");
 
+  console.log("confident-miss line:", await page.locator("text=You were certain, and it came out differently").count());
   await page.keyboard.press("Enter"); // focused Continue button
-  await page.waitForSelector("textarea");
-  console.log("confident-miss note:", await page.locator("text=Errors made with high confidence").count());
-  await page.fill("textarea", "Maybe the host's choice tells me something about the door he avoided.");
-  await shot("study-3-explain");
-  await page.keyboard.press("Control+Enter");
 
-  await page.waitForSelector("text=Explanation");
-  await page.waitForSelector('[data-testid="bridge"]', { timeout: 8000 });
+  // After the prediction: the note on the tempting answer, the book's own passage, the exploration. Nothing model-written.
+  await page.waitForSelector('[data-testid="book-passage"]');
   console.log("misconception shown:", await page.locator(".callout-misconception").count());
+  console.log("no explanation, no worked example:", (await page.locator("text=Explanation").count()) === 0 && (await page.locator("[data-scaffold]").count()) === 0 && (await page.locator("textarea").count()) === 0);
   await shot("study-4-learn");
 
   // citation popover

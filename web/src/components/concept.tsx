@@ -1,13 +1,16 @@
-// The Predict → See what happens → Explain → Learn flow for one concept, shared by the per-chapter study
-// page (which adds its own practice problems) and the daily session's concept block (whose
-// practice arrives in a later block).
+// The Predict → See what happens → the book flow for one concept's verified scenario, shared by
+// the per-chapter study page (which adds its own practice problems), the daily session's concept
+// block (sessions composed before the Reader), and the Reader's "Try it" card (mode "try": the
+// learner has just read the book's passage, so it is not shown again). After the prediction
+// nothing model-written is shown: the result, a note when the prediction is the tempting answer
+// the author foresaw, the book's own passage, and the simulation to explore.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, Confidence, Instruction, Param, PredictResult, Scaffold, ScenarioView } from "../api";
+import { api, Confidence, Instruction, Param, PredictResult, ScenarioView } from "../api";
 import { errText, fmtClock, fmtNum } from "../lib/format";
 import { useAsync, useKey, useNow } from "../lib/hooks";
 import { defaultsOf, fillParams, fmtParam, sameParams } from "../lib/params";
 import { pickSweepParam, simDrawable, simKindOf } from "../lib/sim";
-import { AnswerInput, Citations, ConfidenceTap, ErrorNote, ItemPrompt, Spinner } from "./controls";
+import { AnswerInput, BookPassage, ConfidenceTap, ErrorNote, ItemPrompt, Spinner } from "./controls";
 import { CurveView } from "./CurveView";
 import { Hint } from "./help";
 import { Markdown } from "./Markdown";
@@ -18,7 +21,7 @@ import { useOfflineMode } from "../lib/mode";
 import "../styles/learn.css";
 
 // "collide" is the step the learner sees as "See what happens" (short: "Result").
-export type ConceptPhase = "predict" | "collide" | "explain" | "learn";
+export type ConceptPhase = "predict" | "collide" | "learn";
 
 export interface Step<K extends string> {
   key: K;
@@ -30,8 +33,7 @@ export interface Step<K extends string> {
 export const CONCEPT_STEPS: Step<ConceptPhase>[] = [
   { key: "predict", label: "Predict" },
   { key: "collide", label: "Result", long: "See what happens" },
-  { key: "explain", label: "Explain" },
-  { key: "learn", label: "Learn" },
+  { key: "learn", label: "Book", long: "From the book" },
 ];
 
 /** The row of step labels above a concept; `current` may be a step the caller added (e.g. "practise"). */
@@ -59,7 +61,9 @@ interface CoreProps {
   scenario: ScenarioView;
   sessionId: number;
   bookId: number | null;
-  /** Label of the button that leaves the Learn step. */
+  /** "try": inside the Reader, right after the book's passage: the passage is not repeated. */
+  mode?: "study" | "try";
+  /** Label of the button that leaves the last step. */
   continueLabel: string;
   /** The caller is saving after "continue" was pressed. */
   busy?: boolean;
@@ -68,13 +72,14 @@ interface CoreProps {
   onContinue: () => void;
 }
 
-/** One scenario, from the committed prediction to the end of the instruction. */
-export function ConceptCore({ scenario: sc, sessionId, bookId, continueLabel, busy, error, onPhase, onContinue }: CoreProps) {
+/** One scenario, from the committed prediction to the book's passage and the exploration. */
+export function ConceptCore({ scenario: sc, sessionId, bookId, mode = "study", continueLabel, busy, error, onPhase, onContinue }: CoreProps) {
   const [phase, setPhaseState] = useState<ConceptPhase>("predict");
   const [values, setValues] = useState<Record<string, number>>(() => defaultsOf(sc.params));
   const [result, setResult] = useState<PredictResult | null>(null);
   const [simDone, setSimDone] = useState(false);
-  const [attemptText, setAttemptText] = useState("");
+  // The prediction as typed, or as marked on a scene's drawing (which writes it into the box).
+  const [predText, setPredText] = useState("");
   const setPhase = (p: ConceptPhase) => {
     setPhaseState(p);
     onPhase?.(p);
@@ -84,14 +89,24 @@ export function ConceptCore({ scenario: sc, sessionId, bookId, continueLabel, bu
   const kind = simKindOf(sc.sim);
 
   return (
-    <div className="card">
-      <ItemPrompt item={prompt} />
+    <div className={mode === "try" ? "concept-core is-try" : "card"}>
+      <ItemPrompt item={prompt} showTitle={mode !== "try"} />
       {sc.params.length > 0 && phase !== "learn" && <ParamSliders params={sc.params} values={values} disabled />}
 
       {/* A scene is part of the question: it is on show before the prediction, with the answer
           held back, and the same drawing then reveals it. */}
       {kind === "scene" && (phase === "predict" || phase === "collide") && (
-        <SceneView sim={sc.sim} params={sc.params} values={values} mode={phase === "predict" ? "predict" : "reveal"} prediction={result?.value ?? null} exact={result?.exact ?? null} onDone={() => setSimDone(true)} />
+        <SceneView
+          sim={sc.sim}
+          params={sc.params}
+          values={values}
+          mode={phase === "predict" ? "predict" : "reveal"}
+          prediction={result?.value ?? null}
+          exact={result?.exact ?? null}
+          onDone={() => setSimDone(true)}
+          onMark={(v) => setPredText(fmtNum(v, 6))}
+          marked={markedValue(predText)}
+        />
       )}
 
       {phase === "predict" && (
@@ -99,6 +114,9 @@ export function ConceptCore({ scenario: sc, sessionId, bookId, continueLabel, bu
           scenario={sc}
           sessionId={sessionId}
           values={values}
+          text={predText}
+          setText={setPredText}
+          autoFocus={mode !== "try"}
           onCommitted={(r) => {
             setResult(r);
             setPhase("collide");
@@ -127,23 +145,8 @@ export function ConceptCore({ scenario: sc, sessionId, bookId, continueLabel, bu
           ) : (
             <SimView sim={sc.sim} params={values} runKey="collide" prediction={result.value} exact={result.exact} onDone={() => setSimDone(true)} />
           )}
-          {(simDone || !drawable) && (
-            <CollideResult
-              result={result}
-              onContinue={() => setPhase(result.verdict === "hit" ? "learn" : "explain")}
-            />
-          )}
+          {(simDone || !drawable) && <CollideResult result={result} label={mode === "try" ? "Explore it" : "See the book's passage"} onContinue={() => setPhase("learn")} />}
         </>
-      )}
-
-      {phase === "explain" && result && (
-        <ExplainForm
-          result={result}
-          onDone={(text) => {
-            setAttemptText(text);
-            setPhase("learn");
-          }}
-        />
       )}
 
       {phase === "learn" && result && (
@@ -151,8 +154,8 @@ export function ConceptCore({ scenario: sc, sessionId, bookId, continueLabel, bu
           scenario={sc}
           sessionId={sessionId}
           result={result}
-          attemptText={attemptText}
           bookId={bookId}
+          passage={mode !== "try"}
           values={values}
           setValues={setValues}
           continueLabel={continueLabel}
@@ -163,6 +166,13 @@ export function ConceptCore({ scenario: sc, sessionId, bookId, continueLabel, bu
       )}
     </div>
   );
+}
+
+/** A typed prediction as a plain number, for the guide on a scene's drawing; null when it is not one. */
+function markedValue(text: string): number | null {
+  const t = text.trim();
+  if (!/^-?(\d+\.?\d*|\.\d+)$/.test(t)) return null;
+  return Number(t);
 }
 
 /** The value of the parameter a model scenario sweeps, or null if it has no parameters. */
@@ -231,14 +241,21 @@ function PredictForm({
   scenario,
   sessionId,
   values,
+  text,
+  setText,
+  autoFocus = true,
   onCommitted,
 }: {
   scenario: ScenarioView;
   sessionId: number;
   values: Record<string, number>;
+  /** Held by the caller: a scene's drawing can fill it too. */
+  text: string;
+  setText: (t: string) => void;
+  /** Not inside the Reader: there the card sits below the text the learner is reading. */
+  autoFocus?: boolean;
   onCommitted: (r: PredictResult) => void;
 }) {
-  const [text, setText] = useState("");
   const [confidence, setConfidence] = useState<Confidence | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -289,7 +306,7 @@ function PredictForm({
         onEnter={() => void commit()}
         error={error}
         disabled={busy}
-        autoFocus
+        autoFocus={autoFocus}
       />
       <ConfidenceTap
         value={confidence}
@@ -313,7 +330,7 @@ function PredictForm({
 
 const VERDICT_WORD = { hit: "Hit", near: "Near", miss: "Miss" } as const;
 
-function CollideResult({ result, onContinue }: { result: PredictResult; onContinue: () => void }) {
+function CollideResult({ result, label, onContinue }: { result: PredictResult; label: string; onContinue: () => void }) {
   useKey((e) => e.key === "Enter" && onContinue(), [onContinue]);
   return (
     <>
@@ -323,94 +340,18 @@ function CollideResult({ result, onContinue }: { result: PredictResult; onContin
           You predicted <b>{fmtNum(result.value, 5)}</b>. The exact value is <b>{fmtNum(result.exact, 5)}</b>.
         </div>
         <div className="muted small">Off by {fmtNum(result.abs_error, 3)}.</div>
+        {result.confident_miss && <div className="muted small">You were certain, and it came out differently.</div>}
       </div>
       <div className="actions">
         <button className="btn btn-primary btn-large" onClick={onContinue} autoFocus>
-          {result.verdict === "hit" ? "See why it works" : "Explain the gap"}
+          {label}
         </button>
       </div>
     </>
   );
 }
 
-// ---------- 3. Explain ----------
-
-const EXPLAIN_SECONDS = 180;
-const EXPLAIN_MIN_WAIT = 20;
-
-function ExplainForm({ result, onDone }: { result: PredictResult; onDone: (text: string) => void }) {
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const startedAt = useRef(performance.now());
-  useNow(true);
-  const elapsed = (performance.now() - startedAt.current) / 1000;
-  const left = Math.max(0, EXPLAIN_SECONDS - elapsed);
-  const canContinue = text.trim().length > 0 || elapsed >= EXPLAIN_MIN_WAIT;
-
-  const submit = async () => {
-    if (!canContinue || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await api.explain(result.attempt_id, { text: text.trim(), seconds: Math.round(elapsed) });
-      onDone(text.trim());
-    } catch (e) {
-      setError(errText(e));
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="commit">
-      <div className="row row-between">
-        <div className="block-label" style={{ margin: 0 }}>
-          What could explain it?
-        </div>
-        <span className="countdown" aria-label="Time remaining">
-          {left > 0 ? fmtClock(left) : "Time is up. Finish when ready."}
-        </span>
-      </div>
-      <p className="muted" style={{ marginTop: 8 }}>
-        You predicted {fmtNum(result.value, 5)} and the answer is {fmtNum(result.exact, 5)}. What would have to be true for that to be the answer? A rough or wrong idea is fine: the
-        explanation that follows starts from it.
-      </p>
-      {result.confident_miss && (
-        <div className="note note-info">
-          <span>You were certain and it came out differently. Errors made with high confidence are the ones best corrected by what comes next.</span>
-        </div>
-      )}
-      <textarea
-        className="input"
-        rows={6}
-        autoFocus
-        value={text}
-        placeholder="Maybe it works like this…"
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void submit();
-        }}
-      />
-      {error && <div className="field-error">{error}</div>}
-      <div className="actions">
-        <button className="btn btn-primary btn-large" disabled={!canContinue || busy} onClick={() => void submit()}>
-          Continue to the explanation
-        </button>
-        <span className="muted small">
-          {canContinue ? (
-            <>
-              <kbd>Ctrl</kbd> + <kbd>Enter</kbd>
-            </>
-          ) : (
-            `Write something, or wait ${Math.ceil(EXPLAIN_MIN_WAIT - elapsed)}s to move on without it.`
-          )}
-        </span>
-      </div>
-    </div>
-  );
-}
-
-// ---------- 4. Learn ----------
+// ---------- 3. The book, and exploring ----------
 
 const EXACT_NEEDS_SERVER = "The exact check for this setting needs the server, which cannot be reached. The number shown is the simulation's own.";
 
@@ -418,8 +359,8 @@ function LearnPanel({
   scenario,
   sessionId,
   result,
-  attemptText,
   bookId,
+  passage,
   values,
   setValues,
   continueLabel,
@@ -430,8 +371,9 @@ function LearnPanel({
   scenario: ScenarioView;
   sessionId: number;
   result: PredictResult;
-  attemptText: string;
   bookId: number | null;
+  /** Show the book's passage (not inside the Reader, where it was just read). */
+  passage: boolean;
   values: Record<string, number>;
   setValues: (v: Record<string, number>) => void;
   continueLabel: string;
@@ -439,20 +381,9 @@ function LearnPanel({
   error?: string | null;
   onContinue: () => void;
 }) {
+  // The misconception note and the book's passage. Nothing in it is model-written prose any
+  // more (explanation_md is empty, worked_example_md null); those fields are ignored.
   const inst = useAsync<Instruction>(() => api.instruction(scenario.item_id, sessionId), [scenario.item_id, sessionId]);
-  const [bridge, setBridge] = useState<string | null>(null);
-  const bridged = useRef(false);
-
-  // The live bridge ties the instruction to this learner's attempt. It is optional: if the
-  // model is unavailable the pre-verified explanation stands on its own.
-  useEffect(() => {
-    if (bridged.current) return;
-    bridged.current = true;
-    api.bridge(scenario.item_id, { attempt_id: result.attempt_id }).then(
-      (b) => b?.bridge_md && setBridge(b.bridge_md),
-      () => undefined,
-    );
-  }, [scenario.item_id, result.attempt_id]);
 
   // --- exploration: sliders unlock here ---
   const defaults = useMemo(() => defaultsOf(scenario.params), [scenario.params]);
@@ -514,41 +445,22 @@ function LearnPanel({
 
   return (
     <div className="commit">
-      {attemptText && (
-        <div className="block" style={{ marginTop: 0 }}>
-          <div className="block-label">Your attempt</div>
-          <div className="your-attempt">{attemptText}</div>
-        </div>
-      )}
-
       {inst.loading && !inst.data ? (
-        <Spinner label="Loading the explanation…" />
+        <Spinner label="Loading the book's passage…" />
       ) : inst.error || !inst.data ? (
-        <ErrorNote error={inst.error} onRetry={inst.reload} />
+        // In the Reader the passage was just read: without it the exploration still stands.
+        passage ? <ErrorNote error={inst.error} onRetry={inst.reload} /> : null
       ) : (
         <>
-          {bridge && (
-            <div className="block">
-              <div className="block-label">About your attempt</div>
-              <div className="callout callout-bridge" data-testid="bridge">
-                <Markdown>{bridge}</Markdown>
-              </div>
-            </div>
-          )}
           {inst.data.misconception_md && (
-            <div className="block">
-              <div className="block-label">A common mistake</div>
+            <div className="block" style={{ marginTop: 0 }} data-testid="misconception">
+              <div className="block-label">About this answer</div>
               <div className="callout callout-misconception">
                 <Markdown>{inst.data.misconception_md}</Markdown>
               </div>
             </div>
           )}
-          <div className="block">
-            <div className="block-label">Explanation</div>
-            <Markdown>{inst.data.explanation_md}</Markdown>
-          </div>
-          {inst.data.worked_example_md && <WorkedExample md={inst.data.worked_example_md} scaffold={inst.data.scaffold ?? "full"} />}
-          <Citations citations={inst.data.citations} bookId={bookId} />
+          {passage && <BookPassage citations={inst.data.citations} bookId={bookId} />}
         </>
       )}
 
@@ -621,37 +533,10 @@ function LearnPanel({
 
       {error && <div className="field-error">{error}</div>}
       <div className="actions">
-        <button className="btn btn-primary btn-large" disabled={!inst.data || busy} onClick={onContinue}>
+        <button className="btn btn-primary btn-large" disabled={(passage && !inst.data) || busy} onClick={onContinue}>
           {continueLabel}
         </button>
       </div>
-    </div>
-  );
-}
-
-/**
- * The worked example fades as the learner's recent solve rate rises (expertise reversal):
- * shown in full, collapsed behind "try it first", or offered only on request.
- */
-function WorkedExample({ md, scaffold }: { md: string; scaffold: Scaffold }) {
-  const [open, setOpen] = useState(scaffold === "full");
-  return (
-    <div className="block" data-scaffold={scaffold}>
-      <div className="block-label">Worked example{scaffold === "none" ? " (optional)" : ""}</div>
-      {open ? (
-        <div className="callout">
-          <Markdown>{md}</Markdown>
-        </div>
-      ) : (
-        <div className="callout scaffold-closed">
-          <span>
-            {scaffold === "faded" ? "You have been solving these, so try it yourself first." : "You have been getting these right, so you probably do not need one."}
-          </span>
-          <button type="button" className="btn btn-small" onClick={() => setOpen(true)}>
-            Show the worked example
-          </button>
-        </div>
-      )}
     </div>
   );
 }

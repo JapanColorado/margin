@@ -331,14 +331,14 @@ async def build_cumulative_exam(b, book_id: int, n_items: int = 12) -> int | Non
     item_ids: list[int] = []
 
     async def chapter_items(cid: int, ids: list[int]) -> None:
-        _ch, _bk, system, _ct = b.chapter_context(cid)
+        _ch, _bk, system, chunk_text = b.chapter_context(cid)
         nodes = [db.one("SELECT * FROM nodes WHERE id = ?", [i]) for i in ids]
         by_key = {n["key"]: n for n in nodes}
         listing = "\n".join(f"- {n['key']}: {n['name']}. {n['description']}\n  existing problems:\n{b._surfaces(n['id'])}" for n in nodes)
         task = prompts.CUMULATIVE_ITEMS_TASK.format(nodes=listing, code_rules=prompts.CODE_RULES, problem_fields=prompts.PROBLEM_FIELDS)
         out = await b.llm.structured("smith", system, task, prompts.NODE_ITEMS_SCHEMA, job_id=b.job_id, salt=f"exam{n_exams}")
         got = [(by_key[it["node"]], it["problem"]) for it in out.get("items", []) if it.get("node") in by_key]
-        checked = await verify.verify_problems(b.llm, [p for _, p in got], solver_model=s.models["solver"], job_id=b.job_id)
+        checked = await verify.verify_problems(b.llm, [p for _, p in got], solver_model=s.models["solver"], job_id=b.job_id, system=system, chunks_by_id=chunk_text)
         with db.tx() as con:
             for (node, p), (rep, facts) in zip(got, checked):
                 iid = _insert_item(con, node, "sealed_test", p.get("kind", "numeric"), "far_transfer", 1, rep.ok, _problem_payload(p, facts), facts.get("exact"), facts.get("correct_index"), rep.as_json(), difficulty=1.0)

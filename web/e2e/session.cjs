@@ -39,9 +39,10 @@ const { open } = require("./lib.cjs");
   // ---------------------------------------------------------------- forecast
   await step("forecast", async () => {
     await page.waitForSelector('[data-testid="forecast-block"]');
-    check("strip has one segment per block", (await count(".strip li")) === 10, `${await count(".strip li")} segments`);
+    // A long session reads on into the chapter's next sitting when there is one laid out (6.2 after 6.1; none after the waiting-time section).
+    check("strip has one segment per block", (await count(".strip li")) === (clean ? 9 : 10), `${await count(".strip li")} segments`);
     check("first visit: how a session works", (await count('[data-testid="screen-intro"][data-intro="session"]')) === 1 && /leave at any time/.test(await text('[data-testid="screen-intro"]')));
-    check("bar: part N of M", /part 1 of 10/.test(await where()), await where());
+    check("bar: part N of M", new RegExp(`part 1 of ${clean ? 9 : 10}`).test(await where()), await where());
     await page.click(".session-where .hint");
     check("bar: the ? says why this part is here", /guess the share of questions/.test(await text(".help-pop")), await text(".help-pop"));
     await page.keyboard.press("Escape");
@@ -92,6 +93,9 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector('[data-testid="answer-result"]');
     check("choice: graded wrong", /Not quite/.test(await text('[data-testid="answer-result"]')));
     check("choice: right option marked", (await count(".choice.is-right")) === 1 && (await count(".choice.is-wrong")) === 1);
+    check("choice: a note on this foreseen mistake", /no memory of the last five spins/.test(await text('[data-testid="answer-note"]')) && /About this answer/.test(await text('[data-testid="answer-note"]')));
+    check("choice: the working, under its own name", (await count('.item-answer .block-label:has-text("Working")')) === 1 && (await count('.item-answer .block-label:has-text("Solution")')) === 0);
+    check("choice: the book's passage quoted in full", /A fair process has no memory/.test(await text('[data-testid="book-passage"] .book-quote')) && (await count('[data-testid="book-passage"] .cite')) === 1);
     await shot("session-03-recall-choice");
     await clickText("Next question");
   });
@@ -118,39 +122,43 @@ const { open } = require("./lib.cjs");
     await clickText("Finish reviews");
   });
 
-  // ---------------------------------------------------------------- a new concept
-  await step("concept: predict, collide, explain, learn", async () => {
-    await page.waitForSelector(".item-title");
-    const title = await text(".item-title");
-    check("concept: scenario loaded", title === (clean ? "Waiting for a particular face" : "At least one six"), title);
-    check("concept: name hidden before the attempt", !new RegExp(clean ? "Expected waiting time" : "Conditional probability").test(await text(".block-head")));
-    check("concept: four steps, no practise step", (await count(".steps li")) === 4 && !/Practise/.test(await text(".steps")));
-    await shot("session-05-concept-predict");
-    await page.fill(".input-answer", clean ? "3.5" : "1/6");
-    await page.keyboard.press("Enter");
-    await page.keyboard.press("3");
-    await page.keyboard.press("Enter");
-    await page.waitForSelector('.sim[data-sim-status="done"]', { timeout: 40000 });
-    check("concept: verdict is a miss", /Miss/.test(await text('[data-testid="verdict"]')), await text('[data-testid="verdict"]'));
-    await shot("session-06-concept-collide");
-    await clickText("Explain the gap");
-    await page.waitForSelector(".card textarea");
-    await page.fill(".card textarea", clean ? "Maybe the long waits pull the average up above the middle face." : "Maybe knowing only that one of them is a six leaves more cases than I counted.");
-    await page.keyboard.press("Control+Enter");
-    await page.waitForSelector("text=Explanation");
-    await page.waitForSelector('[data-testid="bridge"]', { timeout: 8000 });
-    check("concept: name shown once revealed", new RegExp(clean ? "Expected waiting time" : "Conditional probability").test(await text(".block-head")), await text(".block-head"));
+  // ---------------------------------------------------------------- the book, read in the session
+  const tryIt = async (prediction, verdictWord) => {
+    const t = '[data-testid="reader-stop"][data-kind="try"]';
+    await page.waitForSelector(`${t} .input-answer`);
+    await page.fill(`${t} .input-answer`, prediction);
+    await page.locator(`${t} .conf-btn`).nth(2).click();
+    await page.locator(`${t} button:has-text("Lock in and see")`).click();
+    await page.waitForSelector(`${t} .sim[data-sim-status="done"]`, { timeout: 40000 });
+    check(`try: verdict is ${verdictWord}`, new RegExp(verdictWord).test(await text(`${t} [data-testid="verdict"]`)), await text(`${t} [data-testid="verdict"]`));
+    await shot("session-06-try");
+    await page.locator(`${t} button:has-text("Explore it")`).click();
+    await page.locator(`${t} button:has-text("Back to the reading")`).click();
+    await page.waitForSelector('[data-testid="reader-try-done"]');
+  };
+
+  await step("read: the next section of the book", async () => {
+    await page.waitForSelector('[data-testid="reader-unit"]');
+    check("read: named in the bar", /Read the book/.test(await where()), await where());
+    check("read: the section's title in the block head", new RegExp(clean ? "Expected waiting time" : "6\\.1 Conditional probability").test(await text('[data-testid="read-block-head"]')), await text('[data-testid="read-block-head"]'));
+    check("read: no model-written explanation, no bridge", (await count('[data-testid="bridge"], [data-scaffold]')) === 0);
+    await shot("session-05-read");
     if (!clean) {
-      // Two of the three recall answers were graded right, so the worked example is folded away.
-      check("concept: worked example faded", (await page.getAttribute("[data-scaffold]", "data-scaffold")) === "faded");
-      check("concept: faded example is closed", (await count(".scaffold-closed")) === 1);
-      await shot("session-07-concept-learn");
-      await clickText("Show the worked example");
-      check("concept: example opens on request", (await count(".scaffold-closed")) === 0 && /two coins/.test(await text("[data-scaffold]")));
-    } else {
-      await shot("session-07-concept-learn");
+      const q = (kind) => `[data-testid="reader-stop"][data-kind="${kind}"]`;
+      await page.locator(`${q("recall")} .choice`).nth(0).click();
+      await page.locator(`${q("recall")} .conf-btn`).nth(1).click();
+      await page.locator(`${q("recall")} button:has-text("Check")`).click();
+      await page.waitForSelector(`${q("recall")} [data-testid="reader-result"]`);
+      check("read: question right", /Right/.test(await text(`${q("recall")} [data-testid="reader-result"]`)));
+      await page.fill(`${q("predict")} .input-answer`, "1/3");
+      await page.locator(`${q("predict")} .conf-btn`).nth(1).click();
+      await page.locator(`${q("predict")} button:has-text("Check")`).click();
+      await page.waitForSelector(".reader-block.is-answer");
+      await page.locator(`${q("ladder")} [data-testid="reader-ladder-skip"]`).click();
+      await page.waitForSelector('[data-testid="reader-ladder-skipped"]');
     }
-    await clickText("Continue");
+    await tryIt(clean ? "3.5" : "1/6", "Miss");
+    await page.locator('[data-testid="reader-end"] button:has-text("Finished reading")').click();
   });
 
   // ---------------------------------------------------------------- leave and resume
@@ -233,17 +241,20 @@ const { open } = require("./lib.cjs");
     });
   }
 
-  // ---------------------------------------------------------------- a concept with no scenario
-  await step("concept: reading", async () => {
-    await page.waitForSelector('[data-testid="reading-concept"]');
-    check("reading: names the concept", (await text('[data-testid="reading-concept"] h2')) === "Order of conditioning");
-    await page.click('[data-testid="reading-concept"] .cite');
-    await page.waitForSelector(".cite-page");
-    await shot("session-13-reading-citation", false);
-    await page.keyboard.press("Escape");
-    await shot("session-13-reading");
-    await clickText("I've read it");
-  });
+  // ---------------------------------------------------------------- the next sitting, in a long session
+  if (!clean) {
+    await step("read: a second section", async () => {
+      await page.waitForSelector('[data-testid="reader-unit"][data-unit="602"]');
+      const q = '[data-testid="reader-stop"][data-kind="recall"]';
+      await page.fill(`${q} .input-answer`, "0.25");
+      await page.locator(`${q} .conf-btn`).nth(0).click();
+      await page.locator(`${q} button:has-text("Check")`).click();
+      await page.waitForSelector(`${q} [data-testid="reader-note"]`);
+      check("read: a foreseen mistake gets its note", /only the 26 red cards are in play/.test(await text(`${q} [data-testid="reader-note"]`)));
+      await shot("session-13-read-second");
+      await page.locator('[data-testid="reader-end"] button:has-text("Finished reading")').click();
+    });
+  }
 
   // ---------------------------------------------------------------- self-explanation
   await step("self-explain", async () => {
@@ -278,6 +289,14 @@ const { open } = require("./lib.cjs");
       if (i === 0) {
         check("practice: a concept learned today is named up front", new RegExp(clean ? "Expected waiting time" : "Conditional probability").test(await text(".item-head")), await text(".item-head"));
         await shot("session-16-practice");
+      }
+      if (i === plan.length - 1) {
+        // "I have no idea" is an answer: counted wrong, nothing to grade, no note.
+        await page.locator('[data-testid="no-idea"]').click();
+        await page.waitForSelector('[data-testid="answer-result"]');
+        check("practice: I have no idea", /No answer given/.test(await text('[data-testid="answer-result"]')) && (await count('[data-testid="answer-note"]')) === 0, await text('[data-testid="answer-result"]'));
+        await page.locator('.item-answer button:has-text("Finish practice")').click();
+        continue;
       }
       await page.fill(".input-answer", answer);
       await page.keyboard.press("Enter");

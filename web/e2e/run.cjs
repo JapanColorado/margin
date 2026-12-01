@@ -69,6 +69,14 @@ function waitFor(url, tries = 60) {
       // A book from upload to study: map, first chapter, placement quiz, a later chapter's top-up.
       ["placement.cjs", "light", "phone"],
       ["placement.cjs", "dark", "desktop"],
+      // Graph questions: every way of answering on a figure, the reveal, a test, the placement quiz.
+      ["graph.cjs", "light", "phone"],
+      ["graph.cjs", "dark", "desktop"],
+      ["graph.cjs", "dark", "phone"],
+      ["graph.cjs", "light", "desktop"],
+      // The Reader: a session's read block, a chapter's sections, a section on its own page.
+      ["reader.cjs", "light", "phone"],
+      ["reader.cjs", "dark", "desktop"],
     ];
     // `npm run e2e -- session` runs only the scripts whose name contains "session".
     const only = process.argv[2];

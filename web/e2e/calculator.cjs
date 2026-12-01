@@ -110,6 +110,26 @@ const { open } = require("./lib.cjs");
     await page.click(`${calc} button:has-text("Close")`);
   });
 
+  await step("a formula in the question goes to the calculator in one click", async () => {
+    const item = page.locator(".test-item").nth(1);
+    await page.waitForFunction(() => document.querySelectorAll(".test-item")[1].querySelectorAll('[data-testid="calc-import"]').length === 2);
+    check("only formulas the calculator can read get a button", (await count('.test-item [data-testid="calc-import"]')) === 2, `${await count('.test-item [data-testid="calc-import"]')} buttons`);
+    check("the button says what it does", (await item.locator('[data-testid="calc-import"]').nth(0).getAttribute("aria-label")) === "Use a in the calculator");
+    await item.locator('[data-testid="calc-import"]').nth(0).click();
+    await page.waitForFunction((sel) => document.querySelectorAll(sel).length === 1, `${calc} [data-testid="calc-out"]`);
+    check("it opens the calculator with the value defined", /= 0\.4\b/.test(await lastOut()) && (await page.locator(calc).getAttribute("data-level")) === "full", await lastOut());
+    await page.fill(`${calc} .calc-input`, "1 - ");
+    const b = item.locator('[data-testid="calc-import"]').nth(1);
+    await b.evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - 140));
+    await b.click();
+    await page.waitForFunction((sel) => document.querySelectorAll(sel).length === 2, `${calc} [data-testid="calc-out"]`);
+    check("a second one is added, and what was being typed stays", /= 0\.5\b/.test(await lastOut()) && (await page.inputValue(`${calc} .calc-input`)) === "1 - ", await lastOut());
+    await enter("a b");
+    check("both are variables", /= 0\.2\b/.test(await lastOut()), await lastOut());
+    await shot("calculator-4-import", false);
+    await page.click(`${calc} button:has-text("Close")`);
+  });
+
   await step("the answer box reads functions", async () => {
     const inputs = page.locator(".test-item .input-answer");
     await inputs.nth(0).fill("comb(6, 2)/6^2");

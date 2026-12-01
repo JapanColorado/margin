@@ -35,6 +35,7 @@ from fsrs import Card, Rating, Scheduler, State
 
 from ..config import get_settings
 from ..db import DB, current_db
+from ..grading import graph_n_options
 from ..util import jload, parse_iso
 from ..util import now as _now
 
@@ -70,6 +71,7 @@ PREDICT_LIK = {"hit": (0.50, 0.04), "near": (0.20, 0.12), "miss": (0.30, 0.84)}
 # Chance that an episode with feedback teaches the component to someone who lacked it.
 TRANSIT = {
     "predict": 0.25,  # the prediction is followed by the collision and the instruction
+    "read": 0.15,  # a question answered while reading the book's own text (a stop of the Reader)
     "practice": 0.12,
     "review": 0.08,
     "recall": 0.08,
@@ -85,6 +87,8 @@ MEMORY_SOURCES = {"practice", "review", "recall", "presleep", "micro", "mission"
 # Sources whose correct answers count toward "two distinct surfaces, 24 h apart".
 SURFACE_SOURCES = {"practice", "review", "recall", "presleep", "mission", "oral"}
 MEASUREMENT_ONLY = {"sealed"}
+# The learner's own word that the placement quiz was wrong about a concept (`mark_unknown`).
+UNKNOWN = "unknown"
 
 IMPLICIT_BASE = 0.5  # share of a review credited to a direct prerequisite, times edge confidence
 IMPLICIT_DEPTH = 2
@@ -226,15 +230,17 @@ def item_difficulty(item: Any | None) -> float:
 
 
 def n_options(item: Any | None) -> int:
-    if item is None or item["kind"] != "choice":
+    if item is None or item["kind"] not in ("choice", "graph"):
         return 0
+    if item["kind"] == "graph":  # answered on a figure: a guesser picks among its marks
+        return graph_n_options(jload(item["payload"], {}))
     return len(jload(item["payload"], {}).get("options_md") or []) or 4
 
 
 def emission(kind: str, n_opts: int, difficulty: float, correct: bool, confidence: int | None) -> tuple[float, float]:
     """(P(answer | has the component), P(answer | lacks it)) for a graded item."""
     slip = min(0.40, max(0.03, SLIP * math.exp(0.5 * difficulty)))
-    if kind == "choice":
+    if kind in ("choice", "graph"):
         guess = 1.0 / max(2, n_opts or 4)
     elif kind == "free":
         guess = GUESS_FREE
@@ -417,6 +423,14 @@ def _apply(st: State_, ev: dict, target: float, earlier_surface) -> None:
             st.due_at = when + timedelta(days=interval_days(CLEARED_STABILITY_DAYS, target))
         return
 
+    if source == UNKNOWN:
+        # The learner says they do not have this one: back to a node nothing is known about, with
+        # no memory, so the scheduler teaches it as a new concept instead of reviewing it.
+        st.placed = False
+        st.p = PRIOR_DEFAULT
+        st.stability = st.difficulty = st.last_review_at = st.due_at = None
+        return
+
     if source not in MEASUREMENT_ONLY:
         st.placed = False  # study evidence: the placement quiz is no longer all there is
     if source == "implicit":
@@ -464,7 +478,7 @@ def _apply(st: State_, ev: dict, target: float, earlier_surface) -> None:
             st.calib_conf += cp
             st.calib_hit += 1.0 if ok else 0.0
 
-        if st.first_studied_at is None and source in ("predict", "practice"):
+        if st.first_studied_at is None and source in ("predict", "practice", "read"):
             st.first_studied_at = iso
 
     # --- transfer
@@ -527,7 +541,7 @@ def record(
     # `kind` overrides the item's own kind when the task was not "answer this item" (arguing
     # with the apprentice about a numeric problem is graded like free text).
     kind = kind or (item["kind"] if item is not None else "free")
-    n_opts, diff = (n_options(item) if kind == "choice" else 0), item_difficulty(item)
+    n_opts, diff = (n_options(item) if kind in ("choice", "graph") else 0), item_difficulty(item)
 
     p_before, s_before = st.p, st.stability
     recall_before = st.recall(when)
@@ -657,6 +671,7 @@ def apply_diagnostic(db: DB, book_id: int, marginals: dict[int, float], when: da
     """Take over the diagnostic's estimates for nodes the learner has not studied. A node it
     cleared enters the review rotation with a provisional memory, so the claim gets checked."""
     when = when or _now()
+    # A concept the learner marked as not known counts as studied here: their word outranks the quiz.
     studied = {r["node_id"] for r in db.all("SELECT DISTINCT node_id FROM learner_events WHERE book_id = ? AND source NOT IN ('diagnostic', 'prior', 'sealed')", [book_id])}
     target = get_settings().target_retention
     for nid, p in marginals.items():
@@ -670,6 +685,64 @@ def apply_diagnostic(db: DB, book_id: int, marginals: dict[int, float], when: da
             "learner_events", node_id=nid, book_id=book_id, ts=when.isoformat(timespec="seconds"), source="diagnostic", correct=None,
             p_before=round(p_before, 5), p_after=round(st.p, 5),
         )
+
+
+def _one_or_book(book_id: int | None, node_id: int | None) -> tuple[str, list]:
+    return ("n.id = ?", [node_id]) if node_id is not None else ("n.book_id = ?", [book_id])
+
+
+def can_mark_unknown(db: DB, *, book_id: int | None = None, node_id: int | None = None) -> set[int]:
+    """Concepts (of a book, or the one given) the learner may mark as not known: the placement
+    quiz placed them, no lesson has taught them, and they are still treated as possibly known
+    (in the review rotation, or placed at 0.5 or above), so they are reviewed or checked rather
+    than taught. One that was marked already is not offered again."""
+    where, args = _one_or_book(book_id, node_id)
+    rows = db.all(
+        f"""SELECT n.id FROM nodes n JOIN learner_state s ON s.node_id = n.id
+            WHERE {where} AND n.status = 'active' AND n.studied_at IS NULL AND s.first_studied_at IS NULL
+              AND (s.stability IS NOT NULL OR s.p_mastery >= 0.5)
+              AND EXISTS (SELECT 1 FROM learner_events e WHERE e.node_id = n.id AND e.source = 'diagnostic')
+              AND NOT EXISTS (SELECT 1 FROM learner_events e WHERE e.node_id = n.id AND e.source = '{UNKNOWN}')""",
+        args,
+    )
+    return {r["id"] for r in rows}
+
+
+def marked_unknown(db: DB, book_id: int) -> set[int]:
+    """Concepts the learner marked as not known that no lesson has taught yet. A later placement
+    quiz leaves them alone (`apply_diagnostic`), so the mark stands until the lesson, or until
+    the learner takes it back (`unmark_unknown`), which is possible for exactly these."""
+    rows = db.all(
+        f"""SELECT DISTINCT n.id FROM nodes n JOIN learner_events e ON e.node_id = n.id
+            WHERE n.book_id = ? AND n.status = 'active' AND n.studied_at IS NULL AND e.source = '{UNKNOWN}'""",
+        [book_id],
+    )
+    return {r["id"] for r in rows}
+
+
+def mark_unknown(db: DB, node_id: int, *, session_id: int | None = None, when: datetime | None = None) -> State_:
+    """The learner's correction of the placement quiz: forget its estimate and the provisional
+    memory that came with it. Logged as an event, so a replay (`rebuild_node`) arrives at the
+    same state. Answers already given stay in the log; they no longer shape the state, unless
+    the mark is taken back (`unmark_unknown`)."""
+    when = when or _now()
+    st = get_state(db, node_id)
+    p_before, s_before = st.p, st.stability
+    _apply(st, {"when": when, "source": UNKNOWN, "ok": False}, get_settings().target_retention, lambda *_: False)
+    _save(db, st, when, "study")
+    db.insert(
+        "learner_events", node_id=node_id, book_id=st.book_id, session_id=session_id, ts=when.isoformat(timespec="seconds"), source=UNKNOWN, correct=None,
+        p_before=round(p_before, 5), p_after=round(st.p, 5), s_before=s_before, s_after=None,
+    )
+    return st
+
+
+def unmark_unknown(db: DB, node_id: int) -> State_:
+    """Take the mark back: the event is removed and the state replayed from what remains, so the
+    placement quiz's estimate, its provisional memory and any answers given since all count
+    again, exactly as if the mark had never been made."""
+    db.run("DELETE FROM learner_events WHERE node_id = ? AND source = ?", [node_id, UNKNOWN])
+    return rebuild_node(db, node_id)
 
 
 # ------------------------------------------------------------------ views

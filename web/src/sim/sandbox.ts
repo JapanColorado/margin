@@ -87,6 +87,11 @@ export interface SceneFrame {
   withheld: boolean;
   /** How many marked points and regions were removed to keep the answer out of the drawing. */
   hidden: { points: number; regions: number };
+  /**
+   * Withheld frames only: when the answer is a marked point's coordinate, the axis it is read
+   * on (so the learner may predict by marking the drawing); null otherwise. Nothing else.
+   */
+  mark?: { coord: "x" | "y" } | null;
 }
 
 export interface SceneRequest {

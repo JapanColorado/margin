@@ -1,0 +1,745 @@
+"""The Reader: a chapter as the book wrote it, cut into sittings, with stops to answer.
+
+A chapter's page Markdown becomes numbered **blocks** (one paragraph, heading, equation, table
+or figure of the book each), grouped into **units** of one sitting. The text shown to the
+learner is those blocks and nothing else: the model that lays a unit out only *labels* blocks
+(filler to fold away, asides) and places **stops** between them. It never emits a sentence of
+the reading, so the text is the author's by construction.
+
+A stop is a verified problem (role `reader`) placed after a block:
+
+  recall   on what the blocks just read established
+  predict  before the book states a result it has set up; the blocks that state it stay hidden
+           until the learner has answered
+  ladder   after a worked example of the book, read in full: new problems of the same structure
+           in which more and more of the working is left to the learner (backward fading: the
+           last step, then about half the steps, then all of them). Every step asked for is a
+           verified problem of its own.
+
+Each concept of the chapter is anchored to the block that introduces it (from its citations);
+its verified simulation, if it has one, is offered there, after the reading and never before.
+
+Steps are idempotent: units exist or not, and a unit is laid out (`status = 'ready'`) or not.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from ..ingest import pdf as pdf_mod
+from ..ingest import transcribe as tr
+from ..ingest.chunk import _EXERCISE_HEAD, _HEADING, _blocks
+from ..util import jdump, jload, markdown_problem, now_iso
+from . import prompts, verify
+
+TARGET_WORDS = 1800  # a sitting of reading: about ten minutes before its stops
+MAX_WORDS = 2600
+MIN_WORDS = 300
+MAX_CUT_SHARE = 0.4  # more than this marked as filler means the editor misread its job
+MAX_REVEAL = 14  # blocks a stop may keep hidden
+N_RUNGS = 3  # problems in a faded sequence
+MAX_STEPS = 6
+MAX_LADDERS = 2  # per unit
+READING_WPM = 180.0
+STOP_MINUTES = 1.0
+TRY_MINUTES = 3.0
+
+_FIGURE = re.compile(r"^\[(Figure|Fig\.)\s*([0-9A-Z]+(?:[.\-][0-9]+)*)\s*[:.]?\s*", re.I)
+_NOTE = re.compile(r"^>\s*(\*\*)?(Note|Footnote)\b", re.I)
+
+
+# ---------------------------------------------------------------------- text -> blocks -> units
+
+
+def block_type(md: str) -> str:
+    s = md.lstrip()
+    if _HEADING.match(s.splitlines()[0]):
+        return "heading"
+    if _FIGURE.match(s):
+        return "figure"
+    if s.startswith("$$"):
+        return "math"
+    if s.startswith("|"):
+        return "table"
+    if s.startswith(">"):
+        return "quote"
+    if re.match(r"^([-*+]|\d+[.)])\s", s):
+        return "list"
+    return "para"
+
+
+def split_blocks(pages: list[tuple[int, str]]) -> list[dict]:
+    """[(page_no, markdown)] of one chapter -> blocks {type, md, page, level?}, without the
+    end-of-chapter exercises (they belong to the unseen tests)."""
+    out: list[dict] = []
+    exercise_level = 0
+    for ps, _pe, text in _blocks(pages):
+        lines = text.splitlines()
+        m = _HEADING.match(lines[0])
+        parts = [(lines[0], True)] + ([("\n".join(lines[1:]), False)] if "\n".join(lines[1:]).strip() else []) if m else [(text, False)]
+        for md, is_head in parts:
+            if is_head:
+                level = len(m.group(1))
+                bare = re.sub(r"^[\d.\s]+", "", m.group(2).strip())
+                if _EXERCISE_HEAD.match(bare):
+                    exercise_level = level
+                elif exercise_level and level < min(exercise_level, 2):
+                    exercise_level = 0  # exercise sets have numbered sub-headings of their own: only a new chapter-level heading ends them
+                if not exercise_level:
+                    out.append({"type": "heading", "md": m.group(2).strip(), "page": ps, "level": level})
+            elif not exercise_level:
+                b = {"type": block_type(md), "md": md.strip("\n"), "page": ps}
+                if b["type"] == "quote" and _NOTE.match(md.lstrip()):
+                    b["role"] = "aside"
+                out.append(b)
+    return out
+
+
+def words(b: dict) -> int:
+    return 0 if b.get("role") == "described" else len(b["md"].split())
+
+
+@dataclass
+class UnitDraft:
+    title: str
+    blocks: list[dict] = field(default_factory=list)
+
+    @property
+    def n_words(self) -> int:
+        return sum(words(b) for b in self.blocks)
+
+
+def make_units(blocks: list[dict], chapter_title: str) -> list[UnitDraft]:
+    """Group blocks into sittings: a numbered section each, split at its subsections when it
+    is long and joined to its neighbour when it is a few lines."""
+    # 1. Sections: a new one at every heading of level 1 or 2.
+    sections: list[list[dict]] = []
+    for b in blocks:
+        if not sections or (b["type"] == "heading" and b["level"] <= 2):
+            sections.append([])
+        sections[-1].append(b)
+
+    def title_of(bs: list[dict], parent: str | None = None) -> str:
+        head = next((b for b in bs[:1] if b["type"] == "heading"), None)
+        if head is None:
+            return parent or chapter_title
+        return f"{parent}: {head['md']}" if parent and head["level"] > 2 else head["md"]
+
+    # 2. Long sections are split at subsection headings, and a subsection that is itself too
+    #    long between paragraphs.
+    def pack(segments: list[list[dict]], limit: float) -> list[list[dict]]:
+        parts: list[list[dict]] = []
+        cur: list[dict] = []
+        size = 0
+        for seg in segments:
+            w = sum(words(b) for b in seg)
+            if cur and size >= MIN_WORDS and size + w > limit:
+                parts.append(cur)
+                cur, size = [], 0
+            cur = cur + seg
+            size += w
+        if cur:
+            parts.append(cur)
+        return parts
+
+    units: list[UnitDraft] = []
+    for sec in sections:
+        if sum(words(b) for b in sec) <= MAX_WORDS:
+            units.append(UnitDraft(title_of(sec), sec))
+            continue
+        parent = title_of(sec)
+        subs: list[list[dict]] = []
+        for b in sec:
+            if not subs or b["type"] == "heading":
+                subs.append([])
+            subs[-1].append(b)
+        seen: dict[str, int] = {}
+        for part in pack(subs, TARGET_WORDS * 1.2):
+            pieces = [part] if sum(words(b) for b in part) <= MAX_WORDS else pack([[b] for b in part], TARGET_WORDS)
+            for piece in pieces:
+                title = title_of(piece, parent)
+                seen[title] = seen.get(title, 0) + 1
+                units.append(UnitDraft(title if seen[title] == 1 else f"{title} (part {seen[title]})", piece))
+
+    # 3. A unit of a few lines joins the next one (the last joins the one before).
+    merged: list[UnitDraft] = []
+    carry: UnitDraft | None = None
+    for u in units:
+        if carry is not None:
+            u = UnitDraft(carry.title if carry.blocks[0]["type"] == "heading" else u.title, carry.blocks + u.blocks)
+            carry = None
+        if u.n_words < MIN_WORDS:
+            carry = u
+        else:
+            merged.append(u)
+    if carry is not None:
+        if merged:
+            merged[-1].blocks += carry.blocks
+        else:
+            merged.append(carry)
+    titles: dict[str, int] = {}
+    for u in merged:
+        titles[u.title] = titles.get(u.title, 0) + 1
+        if titles[u.title] > 1:
+            u.title = f"{u.title} (part {titles[u.title]})"
+        for i, b in enumerate(u.blocks):
+            b["i"] = i
+    return [u for u in merged if u.blocks]
+
+
+# ---------------------------------------------------------------------- figures
+
+
+def locate_figure(page, label: str) -> list[float] | None:
+    """Where on a PDF page the figure with this label ("Figure 3.4") is drawn: the caption
+    together with the nearest drawing or image. Returns [x0, y0, x1, y1] in page points."""
+    import pymupdf
+
+    pat = re.compile(r"^\s*" + re.escape(label).replace(r"\ ", r"\s+") + r"(?![\d.])", re.I)
+    caps = [pymupdf.Rect(b[:4]) for b in page.get_text("blocks") if pat.match(b[4] or "")]
+    if not caps:
+        return None
+    cap = caps[0]
+    area = page.rect.width * page.rect.height
+    rects = []
+    try:
+        rects += [pymupdf.Rect(r) for r in page.cluster_drawings()]
+    except Exception:  # an odd drawing must not cost the figure its caption
+        pass
+    for img in page.get_images(full=True):
+        try:
+            rects.append(pymupdf.Rect(page.get_image_bbox(img)))
+        except Exception:
+            continue
+    best, best_gap = None, 80.0
+    for r in rects:
+        if r.width < 40 or r.height < 40 or r.width * r.height > 0.9 * area:
+            continue
+        gap = r.y0 - cap.y1 if r.y0 >= cap.y0 - 4 else cap.y0 - r.y1
+        if r.contains(cap):
+            gap = 0.0
+        if -4 <= gap < best_gap:
+            best, best_gap = r, gap
+    if best is None:
+        return None
+    clip = (best | cap) + (-6, -6, 6, 6)
+    clip &= page.rect
+    return [round(v, 1) for v in clip]
+
+
+def _shingles(text: str) -> set[str]:
+    """Runs of three words, mathematics and markup aside: enough to tell whose words a passage is."""
+    text = re.sub(r"\$\$.*?\$\$|\$[^$]*\$", " ", (text or "").replace("-\n", ""), flags=re.S)
+    ws = re.findall(r"[a-z]{2,}", text.lower())
+    return {" ".join(ws[i : i + 3]) for i in range(len(ws) - 2)}
+
+
+def _share(part: set[str], whole: set[str]) -> float:
+    return len(part & whole) / len(part) if part else 0.0
+
+
+def attach_figures(source_path: str, blocks: list[dict]) -> None:
+    """Give every figure block of a PDF its place on the page, so the app can show the book's
+    own drawing. A figure that cannot be found keeps its description as text."""
+    figs = [b for b in blocks if b["type"] == "figure"]
+    if not figs or not Path(source_path).exists():
+        return
+    with pdf_mod.open_pdf(source_path) as doc:
+        for b in figs:
+            m = _FIGURE.match(b["md"].lstrip())
+            label = f"Figure {m.group(2)}"
+            b["label"] = label
+            for pno in (b["page"], b["page"] + 1, b["page"] - 1):
+                if 1 <= pno <= doc.page_count:
+                    clip = locate_figure(doc[pno - 1], label)
+                    if clip:
+                        b["figure"] = {"page": pno, "clip": clip}
+                        break
+        mark_described(doc, blocks)
+
+
+def mark_described(doc, blocks: list[dict]) -> int:
+    """The transcription follows a figure with a description of it in words. Next to the drawing
+    itself that is redundant, and it is the transcriber's prose, not the book's. So when the
+    drawing was found, the paragraphs after it that are not on the page (the description), or
+    that lie inside the drawing's own box (the caption text, already in the picture), get the
+    role `described`: kept in place, so block numbers never move, and not shown."""
+    import pymupdf
+
+    n = 0
+    for at, b in enumerate(blocks):
+        if b["type"] != "figure" or "figure" not in b:
+            continue
+        pno = b["figure"]["page"]
+        on_page = set().union(*(_shingles(doc[q - 1].get_text("text")) for q in (pno - 1, pno, pno + 1) if 1 <= q <= doc.page_count))
+        in_box = _shingles(doc[pno - 1].get_text("text", clip=pymupdf.Rect(b["figure"]["clip"])))
+        for nxt in blocks[at + 1 : at + 5]:
+            sh = _shingles(nxt["md"])
+            if nxt["type"] not in ("para", "list") or len(sh) < 4 or not (_share(sh, on_page) < 0.5 or _share(sh, in_box) > 0.6):
+                break
+            if nxt.get("role") != "described":
+                nxt["role"] = "described"
+                n += 1
+    return n
+
+
+def mark_described_in_units(db, chapter_id: int) -> None:
+    """Units written before figure descriptions were hidden: mark them once, in place."""
+    key = f"reader:described:{chapter_id}"
+    if db.kv_get(key):
+        return
+    book = db.one("SELECT b.* FROM books b JOIN chapters c ON c.book_id = b.id WHERE c.id = ?", [chapter_id])
+    if book["format"] != "pdf" or not Path(book["source_path"]).exists():
+        return
+    with pdf_mod.open_pdf(book["source_path"]) as doc:
+        for u in db.all("SELECT id, blocks FROM reader_units WHERE chapter_id = ?", [chapter_id]):
+            blocks = jload(u["blocks"], [])
+            if mark_described(doc, blocks):
+                db.run("UPDATE reader_units SET blocks = ? WHERE id = ?", [jdump(blocks), u["id"]])
+    db.kv_set(key, 1)
+
+
+def render_clip_png(path: str | Path, page_no: int, clip: list[float], zoom: float = 2.2) -> bytes:
+    import pymupdf
+
+    with pdf_mod.open_pdf(path) as doc:
+        if not 1 <= page_no <= doc.page_count:
+            raise IndexError(page_no)
+        pix = doc[page_no - 1].get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=pymupdf.Rect(clip), alpha=False)
+        return pix.tobytes("png")
+
+
+# ---------------------------------------------------------------------- concepts -> blocks
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", (s or "").lower())
+
+
+def anchor_nodes(db, chapter_id: int, units: list[tuple[int, list[dict]]]) -> dict[int, tuple[int, int]]:
+    """{node_id: (unit_id, block index)}: the block after which a concept has been introduced,
+    found from its citations (the quote in the text, else the cited page)."""
+    out: dict[int, tuple[int, int]] = {}
+    if not units:
+        return out
+    normed = [(uid, [_norm(b["md"]) for b in bs], bs) for uid, bs in units]
+    nodes = db.all("SELECT id FROM nodes WHERE chapter_id = ? AND status = 'active' ORDER BY ord", [chapter_id])
+    last = (units[0][0], 0)
+    for n in nodes:
+        cites = db.all(
+            "SELECT nc.quote, c.page_start, c.page_end FROM node_citations nc JOIN chunks c ON c.id = nc.chunk_id WHERE nc.node_id = ? ORDER BY c.ord", [n["id"]]
+        )
+        hits: list[tuple[int, int, int]] = []  # (unit position, unit id, block)
+        for c in cites:
+            q = _norm(c["quote"])
+            found = None
+            for pos, (uid, texts, _bs) in enumerate(normed):
+                for i, t in enumerate(texts):
+                    if q and (q in t or (len(q) > 50 and q[:50] in t)):
+                        found = (pos, uid, i)
+                        break
+                if found:
+                    break
+            if found is None:
+                for pos, (uid, _t, bs) in enumerate(normed):
+                    on_page = [b["i"] for b in bs if c["page_start"] is not None and c["page_start"] <= b["page"] <= (c["page_end"] or c["page_start"])]
+                    if on_page:
+                        found = (pos, uid, on_page[-1])
+                        break
+            if found:
+                hits.append(found)
+        if hits:
+            pos, uid, _ = min(hits)
+            last = (uid, max(i for p, _u, i in hits if p == pos))
+        # A concept whose citation cannot be placed sits with the concept before it.
+        out[n["id"]] = last
+    return out
+
+
+# ---------------------------------------------------------------------- building units
+
+
+def chapter_pages(db, ch) -> list[tuple[int, str]]:
+    rows = db.all("SELECT page_no, markdown FROM pages WHERE book_id = ? AND page_no BETWEEN ? AND ? ORDER BY page_no", [ch["book_id"], ch["page_start"], ch["page_end"]])
+    return [(r["page_no"], r["markdown"] or "") for r in rows]
+
+
+def write_units(db, chapter_id: int) -> int:
+    """(Re)write a chapter's units from its page Markdown. No model call. Units the learner has
+    read, or that are already laid out, are never rewritten: returns 0 then."""
+    ch = db.one("SELECT * FROM chapters WHERE id = ?", [chapter_id])
+    book = db.one("SELECT * FROM books WHERE id = ?", [ch["book_id"]])
+    if db.val("SELECT COUNT(*) FROM reader_units WHERE chapter_id = ? AND (status = 'ready' OR read_at IS NOT NULL)", [chapter_id], 0):
+        return 0
+    blocks = split_blocks(chapter_pages(db, ch))
+    if book["format"] == "pdf":
+        attach_figures(book["source_path"], blocks)
+    units = make_units(blocks, ch["title"])
+    with db.tx() as con:
+        con.execute("DELETE FROM reader_units WHERE chapter_id = ?", [chapter_id])
+        ids = []
+        for ord_, u in enumerate(units):
+            cur = con.execute(
+                "INSERT INTO reader_units (book_id, chapter_id, ord, title, page_start, page_end, n_words, blocks, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'text', ?)",
+                [book["id"], chapter_id, ord_, u.title, u.blocks[0]["page"], u.blocks[-1]["page"], u.n_words, jdump(u.blocks), now_iso()],
+            )
+            ids.append(cur.lastrowid)
+    anchors = anchor_nodes(db, chapter_id, list(zip(ids, [u.blocks for u in units])))
+    with db.tx() as con:
+        for nid, (uid, i) in anchors.items():
+            con.execute("INSERT OR REPLACE INTO reader_anchors (node_id, unit_id, after_block) VALUES (?, ?, ?)", [nid, uid, i])
+    return len(units)
+
+
+def ensure_units(db, chapter_id: int) -> bool:
+    """Units for a chapter whose pages have Markdown, written on the spot if there are none
+    (and anchors for concepts added since). True when the chapter can be read."""
+    if db.val("SELECT COUNT(*) FROM reader_units WHERE chapter_id = ?", [chapter_id], 0) == 0:
+        if db.val("SELECT COUNT(*) FROM chunks WHERE chapter_id = ?", [chapter_id], 0) == 0:
+            return False
+        return write_units(db, chapter_id) > 0
+    mark_described_in_units(db, chapter_id)
+    missing = db.val(
+        "SELECT COUNT(*) FROM nodes n WHERE n.chapter_id = ? AND n.status = 'active' AND NOT EXISTS (SELECT 1 FROM reader_anchors a WHERE a.node_id = n.id)", [chapter_id], 0
+    )
+    if missing:
+        rows = db.all("SELECT id, blocks FROM reader_units WHERE chapter_id = ? ORDER BY ord", [chapter_id])
+        anchors = anchor_nodes(db, chapter_id, [(r["id"], jload(r["blocks"], [])) for r in rows])
+        with db.tx() as con:
+            for nid, (uid, i) in anchors.items():
+                con.execute("INSERT OR IGNORE INTO reader_anchors (node_id, unit_id, after_block) VALUES (?, ?, ?)", [nid, uid, i])
+    return True
+
+
+async def retranscribe_local_pages(b, chapter_id: int) -> int:
+    """Pages that were only cleaned locally read badly (no typeset mathematics, footnote marks
+    glued to words, captions cut in two): have the model transcribe them before the chapter is
+    laid out for reading. The chapter's chunks, and so every citation, stay as they are."""
+    ch = b.db.one("SELECT * FROM chapters WHERE id = ?", [chapter_id])
+    book = b.db.one("SELECT * FROM books WHERE id = ?", [ch["book_id"]])
+    if book["format"] != "pdf" or b.s.transcribe == "none" or not Path(book["source_path"]).exists():
+        return 0
+    pages = [
+        r["page_no"]
+        for r in b.db.all("SELECT page_no FROM pages WHERE book_id = ? AND page_no BETWEEN ? AND ? AND source = 'local' ORDER BY page_no", [book["id"], ch["page_start"], ch["page_end"]])
+    ]
+    batches: list[list[int]] = []
+    for p in pages:
+        if batches and len(batches[-1]) < tr.BATCH and batches[-1][-1] == p - 1:
+            batches[-1].append(p)
+        else:
+            batches.append([p])
+    done = 0
+
+    async def do(batch: list[int]) -> None:
+        nonlocal done
+        try:
+            got = await tr.transcribe_pages(b.llm, book["source_path"], batch, job_id=b.job_id)
+        except ValueError as e:
+            b.ctx.log(f"pages {batch}: transcription for the reader came back malformed ({e}); keeping the local text")
+            return
+        for p in batch:
+            if got.get(p):
+                b._save_page(book["id"], p, got[p], "model")
+                done += 1
+
+    await asyncio.gather(*(do(x) for x in batches))
+    return done
+
+
+# ---------------------------------------------------------------------- laying a unit out
+
+
+def render_blocks(blocks: list[dict]) -> str:
+    return "\n\n".join(f"[[block {b['i']} | {b['type']}]]\n{('#' * b['level'] + ' ') if b['type'] == 'heading' else ''}{b['md']}" for b in blocks if b.get("role") != "described")
+
+
+def stop_budget(n_words: int) -> tuple[int, int]:
+    return max(1, min(4, n_words // 600)), max(2, min(8, n_words // 280))
+
+
+def fade_plan(n_steps: int) -> list[int]:
+    """How many of its last steps each problem of a faded sequence leaves to the learner."""
+    return sorted({1, max(1, (n_steps + 1) // 2), n_steps})[:N_RUNGS]
+
+
+def clean_layout(out: dict, blocks: list[dict], protected: set[int]) -> tuple[set[int], set[int], list[dict], list[dict], list[str]]:
+    """Hold the editor's labels and stops to the rules. Returns (cut, asides, stops, examples, notes).
+    `protected` are blocks that may not be cut (they hold a concept's citation)."""
+    n = len(blocks)
+    notes: list[str] = []
+    typ = {b["i"]: b["type"] for b in blocks}
+    keepable = {"para", "quote", "list", "table"}
+    cut = {i for i in out.get("cut") or [] if isinstance(i, int) and 0 <= i < n and typ[i] in keepable and i not in protected}
+    asides = {i for i in out.get("asides") or [] if isinstance(i, int) and 0 <= i < n and typ[i] in keepable} - cut
+    total = sum(words(b) for b in blocks) or 1
+    if sum(words(blocks[i]) for i in cut) > MAX_CUT_SHARE * total:
+        notes.append(f"the editor marked more than {int(MAX_CUT_SHARE * 100)}% of the text as filler; nothing was cut")
+        cut = set()
+    examples: list[dict] = []
+    for e in sorted(out.get("examples") or [], key=lambda e: e.get("from_block") if isinstance(e.get("from_block"), int) else 0):
+        lo, hi = e.get("from_block"), e.get("to_block")
+        if not (isinstance(lo, int) and isinstance(hi, int) and 0 <= lo <= hi < n) or (examples and lo <= examples[-1]["to_block"]):
+            notes.append(f"a worked example was dropped: blocks {lo} to {hi} are not a passage of this section")
+            continue
+        examples.append({"from_block": lo, "to_block": hi, "concept": e.get("concept")})
+        cut -= set(range(lo, hi + 1))
+        asides -= set(range(lo, hi + 1))  # a worked example is read in full, never folded
+    examples = examples[:MAX_LADDERS]
+    stops: list[dict] = []
+    taken: list[tuple[int, int]] = []
+    for s in sorted(out.get("stops") or [], key=lambda s: (s.get("after_block") if isinstance(s.get("after_block"), int) else 0)):
+        kind, a, r = s.get("kind"), s.get("after_block"), s.get("reveal_to")
+        if kind not in ("recall", "predict") or not isinstance(a, int) or not 0 <= a < n:
+            notes.append(f"a stop was dropped: no such block ({a})")
+            continue
+        if kind == "recall":
+            r = None
+        else:
+            if not isinstance(r, int) or not a < r < n or r - a > MAX_REVEAL:
+                notes.append(f"the {kind} stop after block {a} was dropped: it must hide between 1 and {MAX_REVEAL} blocks that follow it")
+                continue
+            if any(typ[i] == "heading" and blocks[i]["level"] <= 2 for i in range(a + 1, r + 1)):
+                notes.append(f"the {kind} stop after block {a} was dropped: it hides a section heading")
+                continue
+        if any(e["from_block"] <= a < e["to_block"] or (r is not None and a < e["from_block"] <= r) for e in examples):
+            notes.append(f"the {kind} stop after block {a} was dropped: it falls inside a worked example")
+            continue
+        if any(lo <= a < hi for lo, hi in taken) or (r is not None and any(a < lo <= r for lo, _hi in taken)):
+            notes.append(f"the {kind} stop after block {a} was dropped: it falls inside what another stop hides")
+            continue
+        if r is not None:
+            taken.append((a + 1, r))
+            cut -= set(range(a + 1, r + 1))
+            asides -= set(range(a + 1, r + 1))
+        stops.append({"kind": kind, "after_block": a, "reveal_to": r, "concept": s.get("concept"), "problem": s.get("problem") or {}})
+    return cut, asides, stops, examples, notes
+
+
+def clean_mistakes(p: dict, facts: dict) -> list[dict]:
+    """The wrong answers the author expects, each with why it is wrong. Shown only to a learner
+    who gave exactly that answer."""
+    out = []
+    for m in p.get("mistakes") or []:
+        why = (m.get("why_md") or "").strip()
+        if not why or markdown_problem(why):
+            continue
+        if p.get("kind") == "choice":
+            k = m.get("option")
+            if isinstance(k, int) and 0 <= k < len(p.get("options_md") or []) and k != facts.get("correct_index"):
+                out.append({"option": k, "why_md": why})
+        elif p.get("kind") == "numeric":
+            v = m.get("value")
+            exact = facts.get("exact")
+            if isinstance(v, (int, float)) and exact is not None and not verify.answers_match(float(v), float(exact)):
+                out.append({"value": float(v), "why_md": why})
+    return out
+
+
+async def layout_unit(b, unit_id: int, system: str, chunk_text: dict[int, str]) -> dict:
+    """Have the editor label one unit's blocks and place its stops; verify every stop's
+    problem; store what passed. Idempotent: a unit that is `ready` is left alone."""
+    from .build import _insert_item, _problem_payload
+
+    u = b.db.one("SELECT * FROM reader_units WHERE id = ?", [unit_id])
+    if u is None or u["status"] == "ready":
+        return {"skipped": True}
+    blocks = jload(u["blocks"], [])
+    anchored = b.db.all("SELECT n.*, a.after_block FROM reader_anchors a JOIN nodes n ON n.id = a.node_id WHERE a.unit_id = ? AND n.status = 'active' ORDER BY a.after_block, n.ord", [unit_id])
+    by_key = {n["key"]: n for n in anchored}
+    lo, hi = stop_budget(u["n_words"] or 0)
+    task = prompts.READER_TASK.format(
+        title=u["title"],
+        blocks=render_blocks(blocks),
+        concepts="\n".join(f"- {n['key']}: {n['name']} ({n['kind']}). {n['description']}" for n in anchored) or "none",
+        min_stops=lo,
+        max_stops=hi,
+        max_reveal=MAX_REVEAL,
+        reader_rules=prompts.READER_PROBLEM_RULES,
+        code_rules=prompts.CODE_RULES,
+        problem_fields=prompts.PROBLEM_FIELDS,
+    )
+    out = await b.llm.structured("smith", system, task, prompts.READER_SCHEMA, job_id=b.job_id)
+    protected = {n["after_block"] for n in anchored}
+    cut, asides, stops, examples, notes = clean_layout(out, blocks, protected)
+    ladders = [lad for lad in await asyncio.gather(*(write_ladder(b, blocks, e, by_key.get(e.get("concept") or ""), system, chunk_text) for e in examples)) if lad]
+
+    # Verify the problems: the author's code locally, then a blind solver who has read exactly
+    # what the learner has read when the stop comes (and, for a hidden passage, nothing of it).
+    problems = [dict(s["problem"]) for s in stops]
+    locals_ = list(await asyncio.gather(*(verify.verify_local(p) for p in problems)))
+
+    def as_read(s: dict, p: dict) -> dict:
+        passage = "\n\n".join(x["md"] for x in blocks[: s["after_block"] + 1] if x["i"] not in cut and x.get("role") != "described")
+        return {**p, "setup_md": f"The learner has just read this passage of the textbook:\n\n{passage}\n\n---\n\n{p.get('setup_md') or ''}"}
+
+    passing = [i for i, (rep, _) in enumerate(locals_) if rep.ok]
+    solver_model = b.s.models["solver"]
+    solved = await verify.blind_solve(b.llm, [as_read(stops[i], problems[i]) for i in passing], job_id=b.job_id, facts=[locals_[i][1] for i in passing])
+    for i, sv in zip(passing, solved):
+        rep, facts = locals_[i]
+        verify.judge_solver(problems[i], facts.get("exact"), sv, rep, solver_model, facts)
+    await verify.check_diagrams(b.llm, system, [(p, rep, facts) for p, (rep, facts) in zip(problems, locals_)], chunk_text, model=solver_model, job_id=b.job_id)
+
+    for blk in blocks:
+        if blk["i"] in cut:
+            blk["role"] = "cut"
+        elif blk["i"] in asides:
+            blk["role"] = "aside"
+    ch = b.db.one("SELECT * FROM chapters WHERE id = ?", [u["chapter_id"]])
+    n_ok = 0
+    with b.db.tx() as con:
+        con.execute("DELETE FROM reader_stops WHERE unit_id = ?", [unit_id])
+        for k, (s, p, (rep, facts)) in enumerate(zip(stops, problems, locals_)):
+            node = by_key.get(s.get("concept") or "")
+            payload = {**_problem_payload(p, facts), "mistakes": clean_mistakes(p, facts), "stop": s["kind"]}
+            if s["kind"] == "predict":
+                payload["solution_md"] = ""  # the book's own hidden blocks are the solution
+            item_id = _insert_item(con, node, "reader", p.get("kind", "numeric"), "generated", 0, rep.ok, payload, facts.get("exact"), facts.get("correct_index"), rep.as_json(), chapter=ch, difficulty=-0.5)
+            if rep.ok:
+                n_ok += 1
+                con.execute(
+                    "INSERT INTO reader_stops (unit_id, ord, kind, after_block, reveal_to, item_id, node_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    [unit_id, k, s["kind"], s["after_block"], s["reveal_to"], item_id, node["id"] if node is not None else None],
+                )
+        for k, lad in enumerate(ladders):
+            node = lad["node"]
+            rungs = []
+            for rung in lad["rungs"]:
+                steps = []
+                for st in rung["steps"]:
+                    item_id = None
+                    if st["ask"] is not None:
+                        p, (rep, facts) = st["ask"]
+                        payload = {**_problem_payload(p, facts), "mistakes": clean_mistakes(p, facts), "stop": "ladder", "solution_md": st["work_md"]}
+                        item_id = _insert_item(con, node, "reader", p.get("kind", "numeric"), "generated", 0, True, payload, facts.get("exact"), facts.get("correct_index"), rep.as_json(), chapter=ch, difficulty=0.0)
+                    steps.append({"work_md": st["work_md"], "item_id": item_id})
+                rungs.append({"title": rung["title"], "setup_md": rung["setup_md"], "steps": steps})
+            con.execute(
+                "INSERT INTO reader_stops (unit_id, ord, kind, after_block, reveal_to, item_id, node_id, payload) VALUES (?, ?, 'ladder', ?, NULL, NULL, ?, ?)",
+                [unit_id, len(stops) + k, lad["after_block"], node["id"] if node is not None else None, jdump({"from_block": lad["from_block"], "step_names": lad["step_names"], "rungs": rungs})],
+            )
+        con.execute("UPDATE reader_units SET blocks = ?, status = 'ready' WHERE id = ?", [jdump(blocks), unit_id])
+    for note in notes:
+        b.ctx.log(f"{u['title']}: {note}")
+    return {"stops": n_ok, "rejected": len(stops) - n_ok, "cut": len(cut), "ladders": len(ladders)}
+
+
+async def write_ladder(b, blocks: list[dict], example: dict, node, system: str, chunk_text: dict[int, str]) -> dict | None:
+    """A faded sequence of problems modelled on one worked example of the book. Every step a
+    problem asks for is verified like any other problem, by a solver who sees the problem and
+    the working of the steps before it; a problem with a step that fails is left out."""
+    text = "\n\n".join(x["md"] for x in blocks[example["from_block"] : example["to_block"] + 1])
+    task = prompts.LADDER_TASK.format(
+        n_rungs=N_RUNGS,
+        example=text,
+        concept=f"{node['name']}. {node['description']}" if node is not None else "not one of the listed components",
+        reader_rules=prompts.READER_PROBLEM_RULES,
+        code_rules=prompts.CODE_RULES,
+        problem_fields=prompts.PROBLEM_FIELDS,
+    )
+    try:
+        out = await b.llm.structured("smith", system, task, prompts.LADDER_SCHEMA, job_id=b.job_id)
+    except ValueError as e:
+        b.ctx.log(f"a faded sequence came back malformed ({e}); the example is shown without one")
+        return None
+    n = out.get("n_steps")
+    if not isinstance(n, int) or not 1 <= n <= MAX_STEPS:
+        return None
+    names = [str(x) for x in (out.get("step_names") or [])][:n]
+    names += [f"Step {i + 1}" for i in range(len(names), n)]
+    plan = fade_plan(n)
+    drafts = [r for r in out.get("rungs") or [] if len(r.get("steps") or []) == n]
+    # With fewer problems than planned, keep the gentlest fades; the last problem written is
+    # the one meant to be solved whole.
+    if len(drafts) > len(plan):
+        drafts = drafts[: len(plan) - 1] + [drafts[-1]]
+    asks: list[tuple[int, int, dict, dict]] = []  # (rung, step, problem, problem as the solver sees it)
+    for r, (rung, hidden) in enumerate(zip(drafts, plan)):
+        for j in range(n - hidden, n):
+            p = rung["steps"][j].get("ask")
+            if not p:
+                asks.append((r, j, {}, {}))
+                continue
+            p = {**p, "title": names[j]}
+            shown = "\n\n".join(f"**{names[i]}.** {rung['steps'][i].get('work_md') or ''}" for i in range(j))
+            asks.append((r, j, p, {**p, "setup_md": rung.get("setup_md", "") + (f"\n\nWorking so far:\n\n{shown}" if shown else "")}))
+    real = [a for a in asks if a[2]]
+    locals_ = list(await asyncio.gather(*(verify.verify_local(a[2]) for a in real)))
+    passing = [i for i, (rep, _) in enumerate(locals_) if rep.ok]
+    solver_model = b.s.models["solver"]
+    solved = await verify.blind_solve(b.llm, [real[i][3] for i in passing], job_id=b.job_id, facts=[locals_[i][1] for i in passing])
+    for i, sv in zip(passing, solved):
+        rep, facts = locals_[i]
+        verify.judge_solver(real[i][2], facts.get("exact"), sv, rep, solver_model, facts)
+    await verify.check_diagrams(b.llm, system, [(a[2], rep, facts) for a, (rep, facts) in zip(real, locals_)], chunk_text, model=solver_model, job_id=b.job_id)
+    checked = {(a[0], a[1]): (a[2], res) for a, res in zip(real, locals_)}
+    rungs = []
+    for r, (rung, hidden) in enumerate(zip(drafts, plan)):
+        asked = range(n - hidden, n)
+        bad = [names[j] for j in asked if (r, j) not in checked or not checked[(r, j)][1][0].ok]
+        if bad or markdown_problem(rung.get("setup_md")) or any(markdown_problem(st.get("work_md")) for st in rung["steps"]):
+            b.ctx.log(f"faded problem {r + 1} was left out: " + (f"step(s) not verified: {', '.join(bad)}" if bad else "its text does not render"))
+            continue
+        rungs.append({"title": rung.get("title") or "", "setup_md": rung.get("setup_md") or "", "steps": [{"work_md": st.get("work_md") or "", "ask": checked[(r, j)] if j in asked else None} for j, st in enumerate(rung["steps"])]})
+    if not rungs:
+        return None
+    return {"after_block": example["to_block"], "from_block": example["from_block"], "step_names": names, "rungs": rungs, "node": node}
+
+
+async def build_reader(b, chapter_id: int) -> dict:
+    """Make one chapter readable in the app: better page text where it was poor, units, and
+    each unit laid out with verified stops. Safe to run again."""
+    ch = b.db.one("SELECT * FROM chapters WHERE id = ?", [chapter_id])
+    if b.db.val("SELECT COUNT(*) FROM chunks WHERE chapter_id = ?", [chapter_id], 0) == 0:
+        return {"units": 0}
+    fresh = b.db.val("SELECT COUNT(*) FROM reader_units WHERE chapter_id = ? AND (status = 'ready' OR read_at IS NOT NULL)", [chapter_id], 0) == 0
+    if fresh:
+        n = await retranscribe_local_pages(b, chapter_id)
+        if n:
+            b.ctx.log(f"{ch['title']}: {n} page(s) transcribed again for reading")
+        write_units(b.db, chapter_id)
+    ensure_units(b.db, chapter_id)
+    todo = [r["id"] for r in b.db.all("SELECT id FROM reader_units WHERE chapter_id = ? AND status = 'text' AND read_at IS NULL ORDER BY ord", [chapter_id])]
+    if not todo:
+        return {"units": 0}
+    _ch, _book, system, chunk_text = b.chapter_context(chapter_id)
+    b.ctx.stage(f"laying out the reading: {ch['title']}", len(todo))
+    totals = {"units": 0, "stops": 0}
+
+    async def one(uid: int) -> None:
+        try:
+            r = await layout_unit(b, uid, system, chunk_text)
+            if not r.get("skipped"):
+                totals["units"] += 1
+                totals["stops"] += r["stops"]
+        except (ValueError, KeyError, TypeError) as e:  # a malformed layout leaves the unit readable as plain text
+            b.ctx.log(f"unit {uid}: layout failed ({type(e).__name__}: {e}); it stays plain text until the next run")
+        finally:
+            b.ctx.tick(1)
+
+    await one(todo[0])  # the first call warms the prompt cache for the rest
+    await asyncio.gather(*(one(uid) for uid in todo[1:]))
+    b.ctx.log(f"{ch['title']}: {totals['units']} reading unit(s) laid out, {totals['stops']} stop(s) verified")
+    return totals
+
+
+def unit_minutes(n_words: int, n_stops: int, n_try: int) -> float:
+    return round(n_words / READING_WPM + n_stops * STOP_MINUTES + n_try * TRY_MINUTES, 1)
+
+
+def needs_layout(db, node_ids: list[int]) -> list[int]:
+    """Of these concepts, the ones whose chapter has no unit yet or whose unit is still plain text."""
+    out = []
+    for nid in node_ids:
+        row = db.one("SELECT u.status, u.read_at FROM reader_anchors a JOIN reader_units u ON u.id = a.unit_id WHERE a.node_id = ?", [nid])
+        if row is None or (row["status"] == "text" and row["read_at"] is None):
+            out.append(nid)
+    return out
+
+
+__all__: list[Any] = ["build_reader", "ensure_units", "write_units", "layout_unit", "unit_minutes", "needs_layout", "render_clip_png"]

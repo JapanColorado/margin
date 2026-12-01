@@ -43,14 +43,16 @@ export type ItemRole =
   | "micro"
   | "oral"
   | "mission"
-  | "apprentice";
+  | "apprentice"
+  // The Reader: a stop's question or a faded problem's step
+  | "reader";
 
 export interface ItemView {
   item_id: number;
   node_id: number | null;
   role: ItemRole;
-  /** "free": free text, graded by a model against a rubric. */
-  kind: "numeric" | "choice" | "free";
+  /** "free": free text, graded by a model against a rubric; "graph": answered on the figure. */
+  kind: "numeric" | "choice" | "free" | "graph";
   title: string | null;
   setup_md: string; // may be "" (recall prompts, one-tap questions)
   question_md: string;
@@ -59,13 +61,72 @@ export interface ItemView {
   /** Free items: suggested speaking time (oral: 90) and whether the answer is meant to be spoken. */
   free: { seconds: number | null; spoken: boolean } | null;
   /**
+   * A drawing shown with the question (any kind); always set for "graph". Missing (older
+   * bundles, fixtures) means none.
+   */
+  figure?: Figure | null;
+  /** Graph items: how the learner answers on the figure. Missing means none. */
+  graph?: GraphSpec | null;
+  /**
    * What the calculator may do while this item is answered: "arithmetic" leaves out derivatives,
    * integrals and equation solving. Missing (older bundles, fixtures) means "full".
    */
   calculator?: CalculatorLevel;
+  /**
+   * The item's concept was placed by the placement quiz and never taught, so the learner may say
+   * the quiz was wrong (Api.markUnknown). Set by the item, quick-question and bedtime endpoints;
+   * absent in offline bundles.
+   */
+  can_mark_unknown?: boolean;
 }
 
 export type CalculatorLevel = "none" | "arithmetic" | "full";
+
+// ---- figures and graph questions ----
+
+/**
+ * A drawing of the diagram the textbook draws for the situation, as data (the verifier ran the
+ * author's `figure(params)` and stored the normalised result). Drawn with the scene canvas code.
+ */
+export interface Figure {
+  x: { label: string; min: number; max: number };
+  y: { label: string; min: number; max: number };
+  curves: { id: string; label: string; points: [number, number][]; style: "solid" | "dashed"; group: string | null }[];
+  points: { id: string; label: string; x: number; y: number }[];
+  regions: { id: string; label: string; polygon: [number, number][] }[];
+}
+
+export type GraphMode =
+  | "regions" // tap every shaded region that applies (one or more are right)
+  | "point" // tap the one marked point that answers the question
+  | "curve" // tap the one curve that answers the question
+  | "shift" // pick the curve that moves and which way
+  | "place"; // tap anywhere on the plot to put a point where the answer is
+
+export type GraphDirection = "left" | "right" | "up" | "down";
+
+/** Kind "graph": how the learner answers on the figure. */
+export interface GraphSpec {
+  mode: GraphMode;
+  /** shift only: the two ways offered. */
+  directions: ["left", "right"] | ["up", "down"] | null;
+}
+
+export interface GraphAnswer {
+  marks?: string[]; // regions / point / curve: the ids tapped
+  curve?: string; // shift
+  direction?: GraphDirection; // shift
+  x?: number; // place: in the figure's own units
+  y?: number;
+}
+
+/** Comes back only with the graded answer (never for a sealed item), inside an offline bundle's `sealed`, and in the audit view. */
+export interface GraphReveal {
+  /** The right marks; for "place", where the point belongs. */
+  correct: GraphAnswer;
+  /** shift: the figure with the curve moved (the old curve dashed); place: the figure with the point marked; else null. */
+  figure_after: Figure | null;
+}
 
 export interface SimSpec {
   js: string;
@@ -371,6 +432,8 @@ export interface AnswerResult {
   value: number | null;
   exact: number | null;
   correct_index: number | null;
+  /** Graph items: the right marks, and the figure to show now. */
+  graph?: GraphReveal | null;
   solution_md: string; // free items: the model answer
   citations: Citation[];
   learner: LearnerDelta | null; // null if pending
@@ -381,6 +444,11 @@ export interface AnswerResult {
   feedback_md?: string;
   /** The grader was unreachable: show the model answer and let the learner score themselves. */
   pending?: boolean;
+  /**
+   * Numeric, choice and graph items: one sentence on THIS wrong answer, only when it is a mistake
+   * the author foresaw; null otherwise (never a guess at what the learner thought).
+   */
+  note_md?: string | null;
 }
 
 export type AnswerContext = "practice" | "review" | "prove" | "micro" | "presleep";
@@ -390,11 +458,14 @@ export interface AnswerBody {
   session_id?: number;
   text?: string;
   choice_index?: number;
+  graph?: GraphAnswer;
   /** Omitted for `context: "micro"`: a micro answer states no confidence (the server ignores one). */
   confidence?: Confidence;
   latency_ms: number;
   context?: AnswerContext;
   spoken?: boolean;
+  /** "I have no idea": an answer, counted wrong; nothing is graded and no note is given. */
+  unknown?: boolean;
 }
 
 export interface SpotCheckBody {
@@ -425,6 +496,7 @@ export interface TestAnswer {
   item_id: number;
   text?: string;
   choice_index?: number;
+  graph?: GraphAnswer;
   confidence: Confidence;
   latency_ms: number;
 }
@@ -471,12 +543,17 @@ export interface AuditItem {
   item_id: number;
   book_id?: number;
   role: string;
-  kind: "numeric" | "choice";
+  kind: "numeric" | "choice" | "graph";
   concept: string | null;
   chapter_title: string;
   title: string | null;
   setup_md: string;
   question_md: string;
+  /** Absent on older servers. */
+  figure?: Figure | null;
+  graph?: GraphSpec | null;
+  /** Graph items only: the key, with the figure to show afterwards. */
+  graph_key?: GraphReveal | null;
   answer: AnswerSpec | null;
   options_md: string[] | null;
   exact: number | null;
@@ -484,6 +561,8 @@ export interface AuditItem {
   params: Param[];
   exact_py: string | null;
   sim_js: string | null;
+  /** The author's figure code (`function figure(params)`); null without a figure. Absent on older servers. */
+  figure_js?: string | null;
   /** How to run `sim_js`. Absent on older servers; see simSpec() in pages/Audit.tsx. */
   sim?: Partial<Omit<SimSpec, "js">>;
   explanation_md: string | null;
@@ -561,6 +640,10 @@ export interface Graph {
 
 export interface NodeDetail {
   node: GraphNode;
+  /** Placed by the placement quiz, never taught, and still treated as possibly known: see Api.markUnknown. */
+  can_mark_unknown?: boolean;
+  /** Marked as not known and not taught since: the mark can still be taken back (Api.unmarkUnknown). */
+  marked_unknown?: boolean;
   citations: Citation[];
   edges_in: GraphEdge[];
   edges_out: GraphEdge[];
@@ -615,6 +698,7 @@ export interface DiagnosticAnswerBody {
   item_id: number;
   text?: string;
   choice_index?: number;
+  graph?: GraphAnswer;
   dont_know?: boolean;
   confidence: Confidence;
   latency_ms: number;
@@ -656,7 +740,8 @@ export interface PlanBody {
   exam_date?: string | null;
 }
 
-export type BlockType = "forecast" | "recall" | "concept" | "apprentice" | "self_explain" | "practice" | "mission" | "oral" | "close";
+/** "concept" only in sessions composed before the Reader: new material now comes as "read". */
+export type BlockType = "forecast" | "recall" | "read" | "concept" | "apprentice" | "self_explain" | "practice" | "mission" | "oral" | "close";
 
 export type BlockReason = "due" | "shaky" | "overconfident" | "prove" | "new" | "contrast" | "not due";
 
@@ -665,11 +750,19 @@ export interface BlockItem {
   item_id: number;
   node_id: number;
   node_name: string;
-  kind: "numeric" | "choice" | "free";
+  kind: "numeric" | "choice" | "free" | "graph";
   role: "variant" | "recall";
   repeat: boolean; // true only when no unseen surface was in stock
   reason: BlockReason;
   done: boolean;
+  /** Left unanswered: its concept was marked as not known during the session. */
+  dropped?: boolean;
+}
+
+/** What marking a concept as not known, or taking the mark back, returns: the concept as it now stands, and today's session after the change. */
+export interface MarkUnknownResult {
+  node: GraphNode;
+  daily_session: DailySession | null;
 }
 
 export interface Block {
@@ -679,15 +772,25 @@ export interface Block {
   est_minutes: number;
   done: boolean;
   items?: BlockItem[]; // recall, practice
+  /** read: the reader unit (GET /api/reader/units/{id}). */
+  unit_id?: number;
+  /** read: the section's title in the book. */
+  unit_title?: string;
+  /** read: the concepts this unit introduces that are new to the learner ... */
+  node_ids?: number[];
+  /** ... and their names, in the same order. */
+  node_names?: string[];
   node_id?: number; // concept, apprentice, self_explain, mission, oral
   /** ... and its name; for mission and apprentice show it only afterwards. */
   node_name?: string;
-  chapter_id?: number; // concept
+  chapter_id?: number; // read, concept
   /** concept: no verified scenario exists; learn it from the node's description and citations. */
   reading?: boolean;
   episode_id?: number; // apprentice
   item_id?: number; // self_explain (the scenario item), oral
   mission_id?: number; // mission
+  /** mission, oral: skipped because its concept was marked as not known during the session. */
+  dropped?: boolean;
 }
 
 export interface SessionSummary {
@@ -780,8 +883,8 @@ export interface FreeGrade {
   model_answer_md: string;
 }
 
-/** POST /api/concepts/{node_id}/self-explain */
-export type SelfExplainResult = FreeGrade;
+/** POST /api/concepts/{node_id}/self-explain: checked against the book (model_answer_md is ""; the passage is `citations`). */
+export type SelfExplainResult = FreeGrade & { citations: Citation[] };
 
 /**
  * GET /api/concepts/{node_id}/self-explain: what is being explained. The scenario at its default
@@ -1152,11 +1255,12 @@ export interface OfflineBundle {
     scenarios: Record<string, { view: ScenarioView; sealed: string }>; // by node id
     missions: Record<string, { view: Mission; sealed: string }>; // by mission id
     nodes: Record<string, { name: string; description: string; citations: Citation[] }>;
+    units: Record<string, OfflineReaderUnit>; // by unit id, for "read" blocks
   }[];
 }
 
 export interface OfflineEvent {
-  type: "forecast" | "predict" | "explain" | "answer" | "self_explain" | "mission_case" | "mission_boundary" | "block_done";
+  type: "forecast" | "predict" | "explain" | "answer" | "read_answer" | "self_explain" | "mission_case" | "mission_boundary" | "block_done";
   ts: string; // when it happened on the phone
   item_id?: number;
   node_id?: number;
@@ -1165,6 +1269,7 @@ export interface OfflineEvent {
   text?: string;
   choice_index?: number;
   tool_index?: number;
+  graph?: GraphAnswer;
   confidence?: Confidence;
   latency_ms?: number;
   seconds?: number;
@@ -1172,6 +1277,7 @@ export interface OfflineEvent {
   params?: Record<string, number>; // predict
   context?: string; // answer
   spoken?: boolean; // answer
+  unknown?: boolean; // answer, read_answer: "I have no idea"
 }
 
 export interface OfflineSessionLog {
@@ -1314,11 +1420,19 @@ export interface Api {
   exact(itemId: number, body: { session_id: number; params: Record<string, number> }): Promise<{ exact: number }>;
   explain(attemptId: number, body: { text: string; seconds: number }): Promise<{ ok: true }>;
   instruction(itemId: number, sessionId: number): Promise<Instruction>;
-  bridge(itemId: number, body: { attempt_id: number }): Promise<{ bridge_md: string }>;
   variants(nodeId: number): Promise<ItemView[]>;
   /** Any unsealed item with role variant, recall, micro or oral. */
   item(itemId: number): Promise<ItemView>;
   answer(itemId: number, body: AnswerBody): Promise<AnswerResult>;
+
+  // the Reader
+  readerContents(chapterId: number): Promise<ReaderContents>;
+  readerUnit(unitId: number): Promise<ReaderUnit>;
+  /** Builds a URL, no request: the book's own drawing for a figure block with `image: true`. */
+  readerFigureUrl(unitId: number, block: number): string;
+  readerAnswer(itemId: number, body: ReaderAnswerBody): Promise<ReaderAnswerResponse>;
+  /** Marks the unit read when it is read outside a daily session. */
+  readerDone(unitId: number, seconds: number): Promise<ReaderUnit>;
   spotCheck(attemptId: number, body: SpotCheckBody): Promise<SpotCheckResult>;
   completeConcept(nodeId: number, body: { session_id: number; seconds: number }): Promise<{ ok: true }>;
   endSession(
@@ -1344,6 +1458,17 @@ export interface Api {
 
   graph(bookId: number): Promise<Graph>;
   node(id: number): Promise<NodeDetail>;
+  /**
+   * The placement quiz was wrong about this concept: drop its estimate and review schedule, so it
+   * is taught as a new concept, and take it out of what is left of today's session. 409 unless
+   * the quiz placed it and no lesson has taught it.
+   */
+  markUnknown(nodeId: number): Promise<MarkUnknownResult>;
+  /**
+   * Take that mark back, while no lesson has taught the concept since (409 otherwise): it stands
+   * as before the mark, and what the mark dropped from the session in progress returns.
+   */
+  unmarkUnknown(nodeId: number): Promise<MarkUnknownResult>;
   patchNode(id: number, body: { name?: string; description?: string; kind?: NodeKind }): Promise<GraphNode>;
   deleteNode(id: number): Promise<{ ok: true }>;
   mergeNode(id: number, intoId: number): Promise<GraphNode>;
@@ -1444,4 +1569,199 @@ export class ApiError extends Error {
     this.status = status;
     this.detail = detail;
   }
+}
+
+// ---- the Reader (new material is read in the book's own text) ----
+
+export interface ReaderUnitSummary {
+  id: number;
+  chapter_id: number;
+  ord: number;
+  title: string;
+  page_start: number | null;
+  page_end: number | null;
+  n_words: number;
+  /** text: the plain book text, not yet laid out (no stops). */
+  status: "text" | "ready";
+  read_at: string | null;
+  n_stops: number;
+  est_minutes: number;
+}
+
+export interface ReaderContentsUnit extends ReaderUnitSummary {
+  node_ids: number[];
+  /** Every concept in it is already known, so daily sessions skip it; it can still be read. */
+  passed_over: boolean;
+}
+
+export interface ReaderContents {
+  chapter_id: number;
+  book_id: number;
+  title: string;
+  units: ReaderContentsUnit[];
+}
+
+/** Held back by a predict stop until it is answered: no text. */
+export interface ReaderHiddenBlock {
+  i: number;
+  type: "hidden";
+  stop_id: number;
+}
+
+export type ReaderTextType = "heading" | "para" | "math" | "table" | "quote" | "list" | "figure";
+
+export interface ReaderTextBlock {
+  i: number;
+  type: ReaderTextType;
+  /** The book's text (Markdown + LaTeX); a heading's md has no leading #. */
+  md: string;
+  page: number | null;
+  /** Headings only: 1 chapter, 2 section, 3 subsection. */
+  level: number | null;
+  /** cut: filler, shown folded; aside: footnote or boxed application, shown folded. */
+  role: "body" | "cut" | "aside" | "described";
+  /** Figures: "Figure 3.4". */
+  label: string | null;
+  /** Figures: the drawing can be fetched; otherwise show md (its description). */
+  image: boolean;
+}
+
+export type ReaderBlock = ReaderHiddenBlock | ReaderTextBlock;
+
+export interface ReaderResult {
+  attempt_id: number;
+  correct: boolean;
+  unknown: boolean;
+  /** What the learner gave (display index for a choice). */
+  value: number | null;
+  choice_index: number | null;
+  exact: number | null;
+  correct_index: number | null;
+  /** Bare working; empty for a predict stop (the revealed blocks are the solution). */
+  solution_md: string;
+  /**
+   * One sentence on THIS wrong answer, only when it is a mistake the author foresaw; null
+   * otherwise (never a guess at what the learner thought).
+   */
+  note_md: string | null;
+  graph?: GraphReveal;
+}
+
+export interface LadderStep {
+  /** The step's name, which does not give its result away. */
+  name: string;
+  /** shown: worked for the learner; ask: answer it now; done: answered; locked: comes after an unanswered step. */
+  state: "shown" | "ask" | "done" | "locked";
+  /** The step worked out: shown and done only. */
+  work_md: string | null;
+  /** ask and done. */
+  item: ItemView | null;
+  /** done. */
+  result: ReaderResult | null;
+}
+
+export interface LadderRung {
+  title: string;
+  setup_md: string;
+  steps: LadderStep[];
+}
+
+export interface ReaderQuestionStop {
+  id: number;
+  kind: "recall" | "predict";
+  after_block: number;
+  /** predict: blocks after_block+1..reveal_to are "hidden" until answered. */
+  reveal_to: number | null;
+  node_id: number | null;
+  item: ItemView;
+  result: ReaderResult | null;
+}
+
+export interface ReaderLadderStop {
+  id: number;
+  kind: "ladder";
+  after_block: number;
+  reveal_to: null;
+  node_id: number | null;
+  /** The book's worked example is blocks from_block..after_block. */
+  from_block: number;
+  rungs: LadderRung[];
+}
+
+export interface ReaderTryStop {
+  id: null;
+  kind: "try";
+  after_block: number;
+  reveal_to: null;
+  node_id: number;
+  node_name: string;
+  /** The concept's verified scenario: GET /api/concepts/{node_id}/scenario. */
+  item_id: number;
+  /** A prediction has been committed for it. */
+  done: boolean;
+}
+
+export type ReaderStop = ReaderQuestionStop | ReaderLadderStop | ReaderTryStop;
+
+export interface ReaderUnit extends ReaderUnitSummary {
+  book_id: number;
+  chapter_title: string;
+  /** A PDF: `page` numbers are real pages. */
+  paged: boolean;
+  blocks: ReaderBlock[];
+  /** Sorted by after_block; show each right after that block. */
+  stops: ReaderStop[];
+  /** Where each concept has been introduced. */
+  concepts: { node_id: number; name: string; after_block: number }[];
+  prev_unit_id: number | null;
+  next_unit_id: number | null;
+}
+
+export interface ReaderAnswerBody {
+  session_id?: number;
+  text?: string;
+  choice_index?: number;
+  graph?: GraphAnswer;
+  confidence?: Confidence;
+  latency_ms?: number;
+  /** "I have no idea": an answer, counted wrong, with no note. */
+  unknown?: boolean;
+}
+
+export interface ReaderAnswerResponse {
+  result: ReaderResult;
+  learner: LearnerDelta | null;
+  /** The unit as it now reads, with what the answer unlocked. */
+  unit: ReaderUnit;
+}
+
+// ---- inside an offline bundle: OfflineBundle.sessions[].units[unitId] ----
+
+/** One question's key, decoded from a unit's `sealed` blob (choice indices are display indices). */
+export interface ReaderAnswerKey {
+  kind: ItemView["kind"];
+  exact: number | null;
+  integer: boolean;
+  correct_index: number | null;
+  solution_md: string;
+  mistakes: { option: number | null; value: number | null; why_md: string }[];
+  graph: GraphReveal | null;
+}
+
+/**
+ * A unit's `sealed` blob, decoded. Reveal a held block, a step's work_md or a later step's item
+ * only once the question before it has been answered.
+ */
+export interface ReaderUnitKey {
+  /** The blocks a predict stop holds back, by block index. */
+  blocks: Record<string, ReaderTextBlock>;
+  /** By item id. */
+  answers: Record<string, ReaderAnswerKey>;
+  /** By ladder stop id: per problem, per step. */
+  ladders: Record<string, { work_md: string | null; item: ItemView | null }[][]>;
+}
+
+export interface OfflineReaderUnit {
+  view: ReaderUnit;
+  sealed: string;
 }

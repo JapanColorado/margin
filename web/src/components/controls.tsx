@@ -1,10 +1,12 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { api, AnswerSpec, Citation, Confidence, ItemView } from "../api";
+import { api, AnswerSpec, Citation, Confidence, ItemView, MarkUnknownResult } from "../api";
 import { errText } from "../lib/format";
 import { useKey } from "../lib/hooks";
 import { useSettings } from "../lib/settings";
-import { useAnswerSite, useButtonBesideAnswer, useCalculatorAnswer, useCalculatorSite } from "../calc/store";
+import { setLastMarked, useLastMarked } from "../lib/unknown";
+import { CalculatorSiteContext, useAnswerSite, useButtonBesideAnswer, useCalculatorAnswer, useCalculatorSite } from "../calc/store";
 import { CalculatorButton } from "./Calculator";
+import { FigureView } from "./FigureView";
 import { Markdown } from "./Markdown";
 import "../styles/calculator.css";
 
@@ -315,14 +317,15 @@ export function ChoiceList({
 /**
  * An item's text, with the calculator's button under it when the item allows one
  * (`item.calculator`; missing means the full calculator). `calculator={false}` leaves the button
- * out where nobody is answering (the question check).
+ * out where nobody is answering (the question check). An item's figure is drawn under the setup
+ * text, except on a graph item: there the figure is the answer field (`GraphField` in answer.tsx).
  */
 export function ItemPrompt({
   item,
   showTitle = true,
   calculator = true,
 }: {
-  item: Pick<ItemView, "title" | "setup_md" | "question_md"> & Partial<Pick<ItemView, "calculator">>;
+  item: Pick<ItemView, "title" | "setup_md" | "question_md"> & Partial<Pick<ItemView, "calculator" | "kind" | "figure">>;
   showTitle?: boolean;
   calculator?: boolean;
 }) {
@@ -333,10 +336,13 @@ export function ItemPrompt({
   return (
     <div className="item-prompt" ref={ref} data-calculator={level}>
       {showTitle && item.title && <h2 className="item-title">{item.title}</h2>}
-      <Markdown>{item.setup_md}</Markdown>
-      <div className="item-question">
-        <Markdown>{item.question_md}</Markdown>
-      </div>
+      <CalculatorSiteContext.Provider value={level === "none" ? null : ref}>
+        <Markdown>{item.setup_md}</Markdown>
+        {item.figure && item.kind !== "graph" && <FigureView figure={item.figure} />}
+        <div className="item-question">
+          <Markdown>{item.question_md}</Markdown>
+        </div>
+      </CalculatorSiteContext.Provider>
       {level !== "none" && !beside && (
         <div className="calc-open-row">
           <CalculatorButton site={ref} />
@@ -348,12 +354,12 @@ export function ItemPrompt({
 
 // ---------- citations ----------
 
-export function Citations({ citations, bookId }: { citations: Citation[]; bookId: number | null }) {
+export function Citations({ citations, bookId, label = "From the textbook" }: { citations: Citation[]; bookId: number | null; label?: string }) {
   const [open, setOpen] = useState<Citation | null>(null);
   if (!citations?.length) return null;
   return (
     <div className="citations">
-      <span className="citations-label">From the textbook</span>
+      <span className="citations-label">{label}</span>
       {citations.map((c, i) => (
         <button key={`${c.chunk_id}-${i}`} type="button" className="cite" onClick={() => setOpen(c)} title={c.quote}>
           {c.page !== null ? `p. ${c.page}` : "source"}
@@ -361,6 +367,23 @@ export function Citations({ citations, bookId }: { citations: Citation[]; bookId
         </button>
       ))}
       {open && <CitationModal citation={open} bookId={bookId} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+/**
+ * The book's own words beside an answer: the first passage quoted in full (not behind a tap),
+ * and every source as a chip that opens its page.
+ */
+export function BookPassage({ citations, bookId, label = "From the book" }: { citations: Citation[] | null | undefined; bookId: number | null; label?: string }) {
+  if (!citations?.length) return null;
+  return (
+    <div className="block book-passage" data-testid="book-passage">
+      <div className="block-label">{label}</div>
+      <blockquote className="book-quote">
+        <Markdown>{citations[0].quote}</Markdown>
+      </blockquote>
+      <Citations citations={citations} bookId={bookId} label={citations.length > 1 ? "The pages" : "The page"} />
     </div>
   );
 }
@@ -464,5 +487,115 @@ export function ReportButton({ itemId, onReported }: { itemId: number; onReporte
         </Modal>
       )}
     </>
+  );
+}
+
+/**
+ * "The placement quiz was wrong: I do not know this." Offered where a concept the quiz placed,
+ * and no lesson has taught, is in front of the learner: on a review question, and on the concept
+ * in the map. It asks before acting, and it never names the concept: before an answer the name
+ * could give the method away. `announce` hands the concept to the screen's UnknownUndoNote, for
+ * an undo on the spot; the map shows the undo on the concept itself instead.
+ */
+export function MarkUnknownButton({ nodeId, onMarked, inSession = false, announce = true }: { nodeId: number; onMarked: (r: MarkUnknownResult) => void; inSession?: boolean; announce?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const send = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api.markUnknown(nodeId);
+      setOpen(false);
+      if (announce) setLastMarked(nodeId);
+      onMarked(r);
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button type="button" className="btn btn-ghost btn-small" data-testid="mark-unknown" onClick={() => setOpen(true)}>
+        Mark as not known
+      </button>
+      {open && (
+        <Modal title="Mark this concept as not known" onClose={() => setOpen(false)}>
+          <p>The placement quiz judged that you may already know this concept, so you get questions on it without ever having been taught it.</p>
+          <p className="muted">
+            Mark it as not known and it is taught as a new concept in a coming session, once what it builds on is in place.
+            {inSession ? " Its remaining questions leave today's session." : ""} You can undo this until it has been taught: straight away, or later on the concept in the map.
+          </p>
+          {error && <div className="field-error">{error}</div>}
+          <div className="actions">
+            <button className="btn" onClick={() => setOpen(false)} autoFocus>
+              Cancel
+            </button>
+            <button className="btn btn-primary" disabled={busy} data-testid="mark-unknown-confirm" onClick={() => void send()}>
+              Mark as not known
+            </button>
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+/** Takes a "not known" mark back. The server refuses once the concept has been taught. */
+export function UnmarkUnknownButton({ nodeId, onUndone }: { nodeId: number; onUndone: (r: MarkUnknownResult) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const undo = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      onUndone(await api.unmarkUnknown(nodeId));
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button type="button" className="btn btn-small" disabled={busy} data-testid="unmark-unknown" onClick={() => void undo()}>
+        Undo
+      </button>
+      {error && <span className="field-error">{error}</span>}
+    </>
+  );
+}
+
+/**
+ * Right after a concept was marked as not known on this screen: what that did, and an undo. It
+ * goes away when the learner answers the next question or leaves the screen.
+ */
+export function UnknownUndoNote({ onUndone }: { onUndone?: (r: MarkUnknownResult) => void }) {
+  const nodeId = useLastMarked();
+  const [undone, setUndone] = useState(false);
+  useEffect(() => () => setLastMarked(null), []);
+  useEffect(() => {
+    if (nodeId !== null) setUndone(false);
+  }, [nodeId]);
+  if (nodeId === null) {
+    return undone ? (
+      <div className="note note-info" role="status" data-testid="unknown-undone">
+        <span>The mark is taken back. The concept stands as the placement quiz left it.</span>
+      </div>
+    ) : null;
+  }
+  return (
+    <div className="note note-info" role="status" data-testid="unknown-undo">
+      <span>Marked as not known. It will be taught as a new concept.</span>
+      <UnmarkUnknownButton
+        nodeId={nodeId}
+        onUndone={(r) => {
+          setLastMarked(null);
+          setUndone(true);
+          onUndone?.(r);
+        }}
+      />
+    </div>
   );
 }

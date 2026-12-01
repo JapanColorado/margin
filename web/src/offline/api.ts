@@ -7,13 +7,39 @@
 //   - grades numeric and choice answers, and predictions, by the server's rules (lib/grading.ts)
 //   - cannot grade free text: it answers `pending`, with the model answer and the rubric
 //     points, and the learner's own score is kept as provisional until the sync
+//   - reads a "read" block's sitting from the bundle, and grades and reveals its questions by
+//     the server's rules (reader/engine.ts)
 //   - records every event in the contract's OfflineEvent form, written to IndexedDB before
 //     the call answers, so a closed tab loses nothing
 //
 // The bundle's `sealed` blobs hold the answers (encoded, not encrypted). A blob is decoded only
 // after the attempt it belongs to has been committed to the log; nothing here reads one earlier.
-import { Api, ApiError, AnswerResult, Block, BoundaryResult, Citation, DailySession, Instruction, Mission, MissionCaseResult, NodeDetail, OfflineBundle, OfflineEvent, PredictResult, RubricMark, SelfExplainContext, Settings } from "../api/types";
-import { isCorrect, NumberParseError, parseAnswer, predictionVerdict } from "../lib/grading";
+import {
+  Api,
+  ApiError,
+  AnswerResult,
+  Block,
+  GraphReveal,
+  BoundaryResult,
+  Citation,
+  DailySession,
+  Instruction,
+  ItemView,
+  Mission,
+  MissionCaseResult,
+  NodeDetail,
+  OfflineBundle,
+  OfflineEvent,
+  PredictResult,
+  ReaderAnswerResponse,
+  ReaderUnit,
+  ReaderUnitKey,
+  RubricMark,
+  SelfExplainContext,
+  Settings,
+} from "../api/types";
+import { graphCorrect, graphMarked, isCorrect, NumberParseError, parseAnswer, predictionVerdict } from "../lib/grading";
+import { askable, fullFromBundle, gradeReaderAnswer, resultsOfView, viewOf } from "../reader/engine";
 import { defaultsOf, fillParams, sameParams } from "../lib/params";
 import { FreeNote, OfflineSessionState } from "./store";
 
@@ -31,13 +57,16 @@ interface ItemKey {
   integer?: boolean;
   correct_index?: number | null;
   points?: string[];
+  /** Graph items: the right marks, and the figure to show afterwards. */
+  graph?: GraphReveal;
+  /** Numeric and choice items: wrong answers the author foresaw (option: a display index). */
+  mistakes?: { option: number | null; value: number | null; why_md: string }[];
 }
 interface ScenarioKey {
   exact: number;
   answer: { kind?: "probability" | "number"; unit?: string | null; integer?: boolean };
   naive: { value: number; why_md: string | null } | null;
-  explanation_md: string;
-  worked_example_md: string | null;
+  // explanation_md and worked_example_md travel too; nothing model-written is shown after a prediction.
   citations: Citation[];
 }
 interface MissionKey {
@@ -117,7 +146,7 @@ export function createOfflineApi(state: OfflineSessionState, persist: () => Prom
     const sc = scenarioByNode(nodeId);
     if (state.predicted[String(sc.view.item_id)]) return true;
     const at = state.blocks.findIndex((b) => b.type === "self_explain" && b.node_id === nodeId);
-    return !state.blocks.some((b, i) => b.type === "concept" && b.node_id === nodeId && !b.reading && (at === -1 || i < at));
+    return !state.blocks.some((b, i) => ((b.type === "concept" && b.node_id === nodeId && !b.reading) || (b.type === "read" && b.node_ids?.includes(nodeId))) && (at === -1 || i < at));
   }
 
   const missionData = (id: number) => data.missions[String(id)] ?? fail(404, "This mission is not in the offline bundle.");
@@ -130,6 +159,43 @@ export function createOfflineApi(state: OfflineSessionState, persist: () => Prom
     const key = both ? unseal<MissionKey>(m.sealed) : null;
     const block = state.blocks.find((b) => b.type === "mission" && b.mission_id === id);
     return { ...m.view, cases, boundary: { question_md: m.view.boundary.question_md, result: mine.boundary }, pair_type: key ? key.pair_type : null, node_id: both ? (block?.node_id ?? null) : null, done: both && mine.boundary !== null };
+  }
+
+  /** The note on a wrong answer, only for a mistake the author foresaw (the server's rule). */
+  function noteOf(v: ItemView, key: ItemKey, correct: boolean, value: number | null, choice: number | undefined): string | null {
+    if (correct) return null;
+    for (const m of key.mistakes ?? []) {
+      if (v.kind === "choice" && choice !== undefined && m.option === choice) return m.why_md;
+      if (v.kind === "numeric" && value !== null && m.value !== null && isCorrect(value, m.value, !!key.integer)) return m.why_md;
+    }
+    return null;
+  }
+
+  const unitData = (id: number) => data.units?.[String(id)] ?? fail(404, "This section of the book is not in the offline bundle.");
+  /**
+   * The sitting as it reads now. Until one of its questions has been answered on this device,
+   * the bundle's view stands as it is; after that, the key is read to show what the answers
+   * opened (a held-back passage, a step's working, the next step's question), and nothing more.
+   */
+  function unitNow(unitId: number): ReaderUnit {
+    const u = unitData(unitId);
+    const mine = state.reader ?? {};
+    const tryDone = (itemId: number) => !!state.predicted[String(itemId)];
+    // The first answer in a sitting is always to a question its bundled view already shows.
+    const answeredHere = Object.keys(mine).some((id) => askable(u.view, Number(id)));
+    if (!answeredHere) return { ...structuredClone(u.view), stops: u.view.stops.map((s) => (s.kind === "try" ? { ...s, done: s.done || tryDone(s.item_id) } : s)) };
+    const key = unseal<ReaderUnitKey>(u.sealed);
+    const results = resultsOfView(u.view);
+    for (const [id, r] of Object.entries(mine)) if (id in key.answers) results.set(Number(id), r);
+    return viewOf(fullFromBundle(u.view, key), results, (itemId) => tryDone(itemId) || u.view.stops.some((s) => s.kind === "try" && s.item_id === itemId && s.done));
+  }
+  /** A question of the sitting that may be answered now (a stop's, or the step being asked). */
+  function questionIn(view: ReaderUnit, itemId: number): ItemView | null {
+    for (const s of view.stops) {
+      if ((s.kind === "recall" || s.kind === "predict") && s.item.item_id === itemId) return s.result ? null : s.item;
+      if (s.kind === "ladder") for (const r of s.rungs) for (const st of r.steps) if (st.state === "ask" && st.item?.item_id === itemId) return st.item;
+    }
+    return null;
   }
 
   const api: Partial<Api> = {
@@ -170,32 +236,91 @@ export function createOfflineApi(state: OfflineSessionState, persist: () => Prom
       const entry = data.items[String(itemId)] ?? fail(404, "This question is not in the offline bundle.");
       const v = entry.view;
       // What can be refused is refused before anything is logged: an unreadable number is not an attempt.
-      const value = v.kind === "numeric" ? number(body.text, v.answer?.kind) : null;
-      if (v.kind === "choice" && body.choice_index === undefined) fail(422, "Choose an option.");
-      if (v.kind === "free" && !(body.text ?? "").trim()) fail(422, "Write an answer first.");
+      // "I have no idea" is an answer too: counted wrong, nothing to grade, no note.
+      const unknown = !!body.unknown;
+      const value = v.kind === "numeric" && !unknown ? number(body.text, v.answer?.kind) : null;
+      if (!unknown && v.kind === "choice" && body.choice_index === undefined) fail(422, "Choose an option.");
+      if (!unknown && v.kind === "free" && !(body.text ?? "").trim()) fail(422, "Write an answer first.");
+      if (!unknown && v.kind === "graph" && !(v.graph && graphMarked(v.graph, body.graph))) fail(422, "Mark your answer on the graph.");
       const index = await commit(
         {
           type: "answer",
           item_id: itemId,
           ...(body.text !== undefined ? { text: body.text } : {}),
           ...(body.choice_index !== undefined ? { choice_index: body.choice_index } : {}),
+          ...(body.graph !== undefined ? { graph: body.graph } : {}),
           ...(body.confidence !== undefined ? { confidence: body.confidence } : {}),
           latency_ms: body.latency_ms,
           context: body.context ?? "practice",
           ...(v.kind === "free" ? { spoken: !!body.spoken } : {}),
+          ...(unknown ? { unknown: true } : {}),
         },
-        v.kind === "free" ? { kind: "answer", label: excerpt(v.question_md), self_score: null } : undefined,
+        v.kind === "free" && !unknown ? { kind: "answer", label: excerpt(v.question_md), self_score: null } : undefined,
       );
       const key = unseal<ItemKey>(entry.sealed); // the attempt is committed: the answer may be read
       const base = { attempt_id: attemptOf(index), solution_md: key.solution_md, citations: key.citations ?? [], learner: null };
       if (v.kind === "free") {
+        if (unknown) {
+          state.tally.graded++;
+          await persist();
+          return { ...base, correct: false, value: null, exact: null, correct_index: null, score: 0, points: (key.points ?? []).map((point_md) => ({ point_md, met: false, note: "" })), wrong_claims: [], feedback_md: "", pending: false };
+        }
         return { ...base, correct: null, value: null, exact: null, correct_index: null, score: null, points: open(key.points ?? []), wrong_claims: [], feedback_md: "", pending: true };
       }
-      const correct = v.kind === "choice" ? body.choice_index === key.correct_index : isCorrect(value as number, key.exact as number, !!key.integer);
+      const correct =
+        unknown
+          ? false
+          : v.kind === "choice"
+          ? body.choice_index === key.correct_index
+          : v.kind === "graph"
+            ? !!key.graph && !!v.graph && !!v.figure && graphCorrect(v.graph, v.figure, key.graph.correct, body.graph)
+            : isCorrect(value as number, key.exact as number, !!key.integer);
       state.tally.graded++;
       if (correct) state.tally.correct++;
       await persist();
-      return { ...base, correct, value, exact: v.kind === "numeric" ? (key.exact ?? null) : null, correct_index: v.kind === "choice" ? (key.correct_index ?? null) : null };
+      return {
+        ...base,
+        correct,
+        value,
+        exact: v.kind === "numeric" ? (key.exact ?? null) : null,
+        correct_index: v.kind === "choice" ? (key.correct_index ?? null) : null,
+        ...(v.kind === "graph" ? { graph: key.graph ?? null } : {}),
+        note_md: unknown ? null : noteOf(v, key, correct, value, body.choice_index),
+      };
+    },
+
+    // ---------- reading the book ----------
+    readerUnit: async (unitId) => unitNow(unitId),
+    readerAnswer: async (itemId, body): Promise<ReaderAnswerResponse> => {
+      const found = Object.keys(data.units ?? {})
+        .map(Number)
+        .map((id) => ({ id, view: unitNow(id) }))
+        .find((u) => askable(u.view, itemId)) ?? fail(404, "This question is not in the offline bundle.");
+      const item = questionIn(found.view, itemId) ?? fail(409, "Answer the step before this one first.");
+      // What can be refused is refused before anything is logged.
+      if (!body.unknown) {
+        if (item.kind === "numeric") number(body.text, item.answer?.kind);
+        if (item.kind === "choice" && body.choice_index === undefined) fail(422, "Choose an option.");
+        if (item.kind === "graph" && !(item.graph && graphMarked(item.graph, body.graph))) fail(422, "Mark your answer on the graph.");
+      }
+      const index = await commit({
+        type: "read_answer",
+        item_id: itemId,
+        ...(body.unknown ? { unknown: true } : {}),
+        ...(body.text !== undefined ? { text: body.text } : {}),
+        ...(body.choice_index !== undefined ? { choice_index: body.choice_index } : {}),
+        ...(body.graph !== undefined ? { graph: body.graph } : {}),
+        ...(body.confidence !== undefined ? { confidence: body.confidence } : {}),
+        latency_ms: body.latency_ms ?? 0,
+      });
+      const key = unseal<ReaderUnitKey>(unitData(found.id).sealed); // the answer is committed
+      const ansKey = key.answers[String(itemId)] ?? fail(404, "This question has no key in the offline bundle.");
+      const result = gradeReaderAnswer(item, ansKey, body, attemptOf(index));
+      (state.reader ??= {})[String(itemId)] = result;
+      state.tally.graded++;
+      if (result.correct) state.tally.correct++;
+      await persist();
+      return { result, learner: null, unit: unitNow(found.id) };
     },
     /** The learner's own score for a free-text answer: provisional, kept on the device. */
     spotCheck: async (attemptId, body) => {
@@ -246,9 +371,9 @@ export function createOfflineApi(state: OfflineSessionState, persist: () => Prom
       const tempted = !!key.naive && p.verdict !== "hit" && Math.abs(p.value - key.naive.value) <= Math.max(tol.abs, tol.rel * Math.abs(key.naive.value), 1e-9);
       // How much of the worked example to show depends on the recent solve rate, which only
       // the server knows: offline it is simply shown.
-      return { explanation_md: key.explanation_md, worked_example_md: key.worked_example_md, misconception_md: tempted ? (key.naive?.why_md ?? null) : null, citations: key.citations ?? [], scaffold: "full" };
+      // As online: no model-written explanation, only the note on the tempting answer and the book's passage.
+      return { explanation_md: "", worked_example_md: null, misconception_md: tempted ? (key.naive?.why_md ?? null) : null, citations: key.citations ?? [], scaffold: "none" };
     },
-    bridge: async () => fail(503, "The bridge is written by a model and is not available offline."),
 
     // ---------- self-explanation ----------
     selfExplainContext: async (nodeId): Promise<SelfExplainContext> => {
@@ -275,7 +400,7 @@ export function createOfflineApi(state: OfflineSessionState, persist: () => Prom
       const node = data.nodes[String(nodeId)];
       // The same two key points the server grades against.
       const points = [...(key.naive?.why_md ? [`Identifies the mistaken reasoning and what it overlooks: ${key.naive.why_md}`] : []), ...(node ? [`States the idea correctly: ${node.description}`] : [])];
-      return { attempt_id: attemptOf(index), pending: true, score: null, points: open(points), wrong_claims: [], feedback_md: "", model_answer_md: key.explanation_md };
+      return { attempt_id: attemptOf(index), pending: true, score: null, points: open(points), wrong_claims: [], feedback_md: "", model_answer_md: "", citations: node?.citations ?? key.citations ?? [] };
     },
 
     // ---------- transfer mission ----------

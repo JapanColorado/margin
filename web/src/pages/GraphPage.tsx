@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, EdgeType, Graph, GraphEdge, GraphNode, LearnerView, MasteryState, NodeDetail, NodeKind, ReviewNext, ReviewStats, ReviewVerdict, Weather } from "../api";
-import { Badge, Citations, ErrorNote, Meter, Modal, Spinner, Stat } from "../components/controls";
+import { Badge, Citations, ErrorNote, MarkUnknownButton, Meter, Modal, Spinner, Stat, UnmarkUnknownButton } from "../components/controls";
 import { ChapterInfo, chaptersOf, GraphCanvas, GraphColorMode, GraphView, RECALL_ORDER, recallOf, STATUS_ORDER } from "../components/GraphCanvas";
 import { Hint, MoreDetails, ScreenIntro, Term } from "../components/help";
 import { rememberBook } from "../lib/book";
@@ -540,7 +540,11 @@ function NodePanel({
 
   if (detail.loading && !detail.data) return <Spinner />;
   if (detail.error || !detail.data) return <ErrorNote error={detail.error} onRetry={detail.reload} />;
-  const { node, citations, edges_in, edges_out } = detail.data;
+  const { node, citations, edges_in, edges_out, can_mark_unknown, marked_unknown } = detail.data;
+  const refresh = () => {
+    detail.reload();
+    onChanged();
+  };
   const edges = [...edges_in, ...edges_out];
   const names = (list: GraphEdge[], end: "src" | "dst") =>
     list.map((e) => {
@@ -622,6 +626,20 @@ function NodePanel({
           {node.n_items} checked {node.n_items === 1 ? "question" : "questions"} in stock
           {node.studied_at ? ` · studied ${fmtDate(node.studied_at)}` : ""}
         </p>
+        {can_mark_unknown && (
+          <div className="row" style={{ marginTop: 6 }} data-testid="placed-note">
+            <span className="muted small">
+              This standing comes from the <Term k="placement" /> alone.
+            </span>
+            <MarkUnknownButton nodeId={node.id} onMarked={refresh} announce={false} />
+          </div>
+        )}
+        {marked_unknown && (
+          <div className="row" style={{ marginTop: 6 }} data-testid="marked-note">
+            <span className="muted small">You marked this as not known, so it will be taught as a new concept.</span>
+            <UnmarkUnknownButton nodeId={node.id} onUndone={refresh} />
+          </div>
+        )}
       </div>
 
       {/* An editing mode of its own (buttons, every link with its controls, a form to add one), rarely needed: it stays folded. */}

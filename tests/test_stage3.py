@@ -167,7 +167,7 @@ async def test_prepare_writes_stage3_material_and_the_director_uses_it(graph_boo
     assert ("smith", "apprentice") in script.calls
     comp = director.compose(db, book_id, minutes=45)
     types = [b["type"] for b in comp["blocks"]]
-    assert "apprentice" in types and types.index("apprentice") == types.index("concept") + 1
+    assert "apprentice" in types and types.index("apprentice") == max(i for i, t in enumerate(types) if t == "read") + 1  # after the reading
     assert next(b for b in comp["blocks"] if b["type"] == "apprentice")["node_id"] == first.node_id
 
     # Once the node is learned, the next prepare run writes it a mission, and sessions include it.

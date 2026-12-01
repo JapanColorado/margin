@@ -111,7 +111,7 @@ export const GLOSSARY = {
   session: {
     name: "session",
     group: "A session",
-    short: "One sitting of study, sized to the minutes you chose. It mixes reviews of older concepts with one or two new ones.",
+    short: "One sitting of study, sized to the minutes you chose. It mixes reviews of older concepts with the next section of your book.",
   },
   review: {
     name: "review",
@@ -128,10 +128,16 @@ export const GLOSSARY = {
     group: "A session",
     short: "A new concept whose prerequisites you have already learned and whose material is prepared.",
   },
+  read_book: {
+    name: "read the book",
+    group: "A session",
+    short: "New material is the next section of your book, in the author's own words. Questions sit between the paragraphs, and the text goes on once you answer.",
+    more: "Crucible writes none of the text. It folds away passages the section can do without, asks a question on what you have just read, asks for a guess just before the book gives a result, and sets problems in the steps of the book's worked examples, with less done for you each time.",
+  },
   predict: {
     name: "predict first",
     group: "A session",
-    short: "Before a new concept is explained, you guess the answer to a concrete question. Being surprised by the result is what makes the explanation stick.",
+    short: "Before the book gives a result, you guess it. Being surprised by the answer is what makes the passage that follows stick.",
   },
   score_forecast: {
     name: "score forecast",

@@ -5,6 +5,7 @@
 //
 // With "mode": "model" the code defines `function model(params)` instead and each run returns {ok, value}.
 // With "mode": "scene" it defines `function scene(params)` and each run returns {ok, scene}.
+// With "mode": "figure" it defines `function figure(params)` and each run returns {ok, scene} (the drawing).
 //
 // The trial code executes inside a vm context that contains SimCore and nothing else: no
 // require, no process, no filesystem, no network. Each run has a wall-clock timeout.
@@ -29,6 +30,24 @@ function main(input) {
         context.__job = JSON.stringify({ code: job.code, params: run.params });
         const out = vm.runInContext(
           "(function () { const j = JSON.parse(__job); return JSON.stringify(SimCore.evaluateScene(SimCore.compileScene(j.code), j.params)); })()",
+          context,
+          { timeout: run.timeoutMs || 5000 }
+        );
+        results.push({ ok: true, scene: JSON.parse(out) });
+      } catch (e) {
+        results.push({ ok: false, error: String((e && e.message) || e).slice(0, 400) });
+      }
+    }
+    process.stdout.write(JSON.stringify({ ok: true, results: results }));
+    return;
+  }
+  if (job.mode === "figure") {
+    // Figure contract: evaluate figure(params) once per parameter set; returns the normalised drawing.
+    for (const run of job.runs) {
+      try {
+        context.__job = JSON.stringify({ code: job.code, params: run.params });
+        const out = vm.runInContext(
+          "(function () { const j = JSON.parse(__job); return JSON.stringify(SimCore.evaluateFigure(SimCore.compileFigure(j.code), j.params)); })()",
           context,
           { timeout: run.timeoutMs || 5000 }
         );

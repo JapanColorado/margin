@@ -3,7 +3,32 @@ import type { Param, SimSpec } from "../api";
 import { fmtNum } from "../lib/format";
 import { defaultsOf, sameParams } from "../lib/params";
 import { DrawnScene, SceneFrame, SimSandbox } from "../sim/sandbox";
-import { FONT, niceTicks, Theme, useCanvas } from "./chart";
+import { FONT, Theme, useCanvas } from "./chart";
+import {
+  clipToPlot,
+  colourIn,
+  curveColours,
+  drawAxes,
+  drawCurves,
+  drawDot,
+  drawFrame,
+  drawLabel,
+  drawLeader,
+  drawRegions,
+  ease,
+  fmt,
+  makeLabeller,
+  Plot,
+  plotAttr,
+  pointerOn,
+  polygonArea,
+  regionMiddle,
+  seriesVar,
+  snapToAxis,
+  summarise,
+  TEXT_H,
+  tracePath,
+} from "./drawing";
 
 // The third simulation form. A "scene" scenario is a picture with several moving parts: its
 // code returns curves, marked points and shaded regions, and the answer is a feature of that
@@ -17,6 +42,11 @@ import { FONT, niceTicks, Theme, useCanvas } from "./chart";
 //   explore  everything shown; the drawing follows the sliders (re-evaluated at most once per
 //            animation frame), over a faint ghost of the drawing at the starting values
 //   plain    everything shown at once, no ghost (the audit page)
+//
+// When the answer is a marked point's coordinate, the withheld frame says which axis it is read
+// on (`mark`, nothing else). With `onMark`, the learner can then tap or drag on the drawing in
+// predict mode to set a guide on that axis; the value marked goes to the caller, which puts it
+// in the prediction box (the typed path stays). `marked` is the value to draw the guide at.
 
 export type SceneMode = "predict" | "reveal" | "explore" | "plain";
 
@@ -33,6 +63,10 @@ interface Props {
   /** Said under the drawing when `exact` cannot be had (an offline session). */
   exactNote?: string | null;
   onDone?: () => void;
+  /** Predict mode: the learner marked a value on the drawing (rounded to the axis). */
+  onMark?: (v: number) => void;
+  /** Predict mode: the prediction as it stands (marked or typed), drawn as a guide; null for none. */
+  marked?: number | null;
 }
 
 type Status = "starting" | "done" | "error";
@@ -40,10 +74,7 @@ type Status = "starting" | "done" | "error";
 const REVEAL_MS = 1100;
 const TIMEOUT_MS = 6000;
 
-const fmt = (v: number) => fmtNum(v, 4);
-const ease = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : 1 - Math.pow(1 - t, 3));
-
-export function SceneView({ sim, params, values, mode, prediction = null, exact = null, exactNote = null, onDone }: Props) {
+export function SceneView({ sim, params, values, mode, prediction = null, exact = null, exactNote = null, onDone, onMark, marked = null }: Props) {
   const [frame, setFrame] = useState<SceneFrame | null>(null);
   const [ghost, setGhost] = useState<DrawnScene | null>(null);
   const [status, setStatus] = useState<Status>("starting");
@@ -190,9 +221,15 @@ export function SceneView({ sim, params, values, mode, prediction = null, exact 
   const showPrediction = settled && prediction !== null;
   const ghostDiffers = mode === "explore" && ghost !== null && scene !== null && !sameParams(values, defaults);
   const colours = useMemo(() => (scene ? curveColours(scene) : new Map<string, number>()), [scene]);
+  // Prediction by marking the drawing: only before the prediction, only when the sandbox says
+  // the answer is read on an axis, and only when the caller takes the value.
+  const markAxis = mode === "predict" && withheld && onMark ? (frame?.mark?.coord ?? null) : null;
+  const guide = useMemo(() => (markAxis && marked !== null && Number.isFinite(marked) ? { axis: markAxis, value: marked } : null), [markAxis, marked]);
+  const markAxisLabel = markAxis && scene ? (markAxis === "x" ? scene.x.label : scene.y.label) : "";
+  const markHow = markAxis ? `Tap or drag on the drawing to mark your prediction of ${markAxisLabel}; the value goes into the box below.` : "";
 
   return (
-    <div className="sim sim-scene" data-sim-status={status} data-sim-kind="scene" data-scene-mode={mode} data-scene-withheld={withheld ? "1" : "0"} data-scene-settled={settled ? "1" : "0"} data-evals={evals}>
+    <div className="sim sim-scene" data-sim-status={status} data-sim-kind="scene" data-scene-mode={mode} data-scene-withheld={withheld ? "1" : "0"} data-scene-settled={settled ? "1" : "0"} data-scene-mark={markAxis ?? ""} data-evals={evals}>
       <div className="sim-head">
         <div className="sim-readout">
           <span className="sim-readout-label">Drawing</span>
@@ -224,8 +261,16 @@ export function SceneView({ sim, params, values, mode, prediction = null, exact 
             showAnswer={!withheld}
             prediction={showPrediction || (mode === "reveal" && full && prediction !== null) ? prediction : null}
             colours={colours}
-            label={summarise(listed, withheld)}
+            label={[summarise(listed, { coords: true, heldBack: withheld }), markHow].filter(Boolean).join(" ")}
+            guide={guide}
+            markAxis={markAxis}
+            onMark={onMark}
           />
+          {markAxis && (
+            <p className="field-hint scene-mark-hint" data-testid="scene-mark-hint">
+              {markHow}
+            </p>
+          )}
           <div className="sim-legend scene-legend">
             {scene.curves.map((c) => (
               <span key={c.id} data-curve={c.id}>
@@ -267,20 +312,6 @@ export function SceneView({ sim, params, values, mode, prediction = null, exact 
 
 // ---------- words ----------
 
-const seriesVar = (i: number) => (i < 4 ? `var(--scene-${i + 1})` : "var(--text)");
-
-/** Curves that share a `group` share a hue (their dash style tells them apart). */
-function curveColours(scene: DrawnScene): Map<string, number> {
-  const byKey = new Map<string, number>();
-  const out = new Map<string, number>();
-  for (const c of scene.curves) {
-    const key = c.group ?? `#${c.id}`;
-    if (!byKey.has(key)) byKey.set(key, byKey.size);
-    out.set(c.id, byKey.get(key) as number);
-  }
-  return out;
-}
-
 function answerPoint(scene: DrawnScene) {
   const af = scene.answer_from;
   return af && "point" in af ? (scene.points.find((p) => p.id === af.point) ?? null) : null;
@@ -306,32 +337,6 @@ function heldBackSentence(f: SceneFrame): string {
   if (af && "region" in af) return "The answer is the size of a shaded area. It is not printed until you commit.";
   if (af && "curve" in af) return "The answer is a height on one of the curves. It is not marked until you commit.";
   return "The answer is not shown until you commit.";
-}
-
-/** One sentence per kind of mark: the text alternative of the canvas. */
-function summarise(scene: DrawnScene, withheld: boolean): string {
-  const curves = scene.curves.map((c) => `${c.label}${c.style === "dashed" ? " (dashed)" : ""}`).join("; ");
-  const points = scene.points.map((p) => `${p.label} at ${scene.x.label} ${fmt(p.x)}, ${scene.y.label} ${fmt(p.y)}`).join("; ");
-  const regions = scene.regions.map((r) => r.label).join("; ");
-  return [
-    `A drawing with ${scene.x.label} from ${fmt(scene.x.min)} to ${fmt(scene.x.max)} across and ${scene.y.label} from ${fmt(scene.y.min)} to ${fmt(scene.y.max)} up.`,
-    `Curves: ${curves}.`,
-    points ? `Marked points: ${points}.` : "",
-    regions ? `Shaded areas: ${regions}.` : "",
-    withheld ? "The answer is held back until the prediction is committed." : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-}
-
-function polygonArea(poly: [number, number][]): number {
-  let s2 = 0;
-  for (let i = 0; i < poly.length; i++) {
-    const a = poly[i];
-    const b = poly[(i + 1) % poly.length];
-    s2 += a[0] * b[1] - b[0] * a[1];
-  }
-  return Math.abs(s2) / 2;
 }
 
 /** The marked points and shaded areas in words and numbers, under the drawing. */
@@ -400,13 +405,11 @@ function SceneKey({ scene, withheld }: { scene: DrawnScene; withheld: boolean })
 
 // ---------- the canvas ----------
 
-interface Box {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
+/** The learner's own mark of a prediction, on the axis the answer is read on. */
+interface Guide {
+  axis: "x" | "y";
+  value: number;
 }
-const overlap = (a: Box, b: Box) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
 
 function SceneCanvas({
   scene,
@@ -417,6 +420,9 @@ function SceneCanvas({
   prediction,
   colours,
   label,
+  guide,
+  markAxis,
+  onMark,
 }: {
   scene: DrawnScene;
   ghost: DrawnScene | null;
@@ -428,12 +434,50 @@ function SceneCanvas({
   prediction: number | null;
   colours: Map<string, number>;
   label: string;
+  guide: Guide | null;
+  /** Set when the prediction may be marked on the drawing: the axis it is read on. */
+  markAxis: "x" | "y" | null;
+  onMark?: (v: number) => void;
 }) {
+  const plot = useRef<Plot | null>(null);
   const ref = useCanvas(
-    (ctx, w, h, theme) => drawScene(ctx, w, h, theme, { scene, ghost, reveal, fresh, showAnswer, prediction, colours }),
-    [scene, ghost, reveal, fresh, showAnswer, prediction, colours],
+    (ctx, w, h, theme) => {
+      plot.current = drawScene(ctx, w, h, theme, { scene, ghost, reveal, fresh, showAnswer, prediction, colours, guide });
+      // Where the plot is, for a test (or a tool) that taps a value: not React's to manage.
+      ctx.canvas.dataset.plot = plotAttr(plot.current, scene);
+    },
+    [scene, ghost, reveal, fresh, showAnswer, prediction, colours, guide],
   );
-  return <canvas ref={ref} className="chart chart-scene" role="img" aria-label={label} data-testid="scene-canvas" />;
+  const dragging = useRef(false);
+  const markAt = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const P = plot.current;
+    if (!P || !markAxis || !onMark) return;
+    const at = pointerOn(e.currentTarget, e);
+    const axis = markAxis === "x" ? scene.x : scene.y;
+    onMark(snapToAxis(markAxis === "x" ? P.fromX(at.x) : P.fromY(at.y), axis));
+  };
+  const interactive = !!markAxis && !!onMark;
+  return (
+    <canvas
+      ref={ref}
+      className={`chart chart-scene${interactive ? " is-markable" : ""}`}
+      role="img"
+      aria-label={label}
+      data-testid="scene-canvas"
+      onPointerDown={
+        interactive
+          ? (e) => {
+              dragging.current = true;
+              e.currentTarget.setPointerCapture?.(e.pointerId);
+              markAt(e);
+            }
+          : undefined
+      }
+      onPointerMove={interactive ? (e) => dragging.current && markAt(e) : undefined}
+      onPointerUp={interactive ? () => (dragging.current = false) : undefined}
+      onPointerCancel={interactive ? () => (dragging.current = false) : undefined}
+    />
+  );
 }
 
 interface DrawArgs {
@@ -444,91 +488,24 @@ interface DrawArgs {
   showAnswer: boolean;
   prediction: number | null;
   colours: Map<string, number>;
+  guide: Guide | null;
 }
 
-function drawScene(ctx: CanvasRenderingContext2D, w: number, h: number, theme: Theme, a: DrawArgs) {
+function drawScene(ctx: CanvasRenderingContext2D, w: number, h: number, theme: Theme, a: DrawArgs): Plot {
   const { scene, ghost, fresh } = a;
-  const narrow = w < 420;
-  ctx.font = FONT;
-  const yTicks = niceTicks(scene.y.min, scene.y.max, narrow ? 4 : 5);
-  const xTicks = niceTicks(scene.x.min, scene.x.max, narrow ? 4 : 6);
-  const widest = Math.max(...yTicks.map((t) => ctx.measureText(fmtNum(t, 3)).width), 12);
-  const m = { l: Math.ceil(widest) + 14, r: 16, t: 26, b: 44 };
-  const pw = Math.max(10, w - m.l - m.r);
-  const ph = Math.max(10, h - m.t - m.b);
-  const X = (v: number) => m.l + ((v - scene.x.min) / (scene.x.max - scene.x.min)) * pw;
-  const Y = (v: number) => m.t + (1 - (v - scene.y.min) / (scene.y.max - scene.y.min)) * ph;
-  const colourOf = (id: string) => {
-    const i = a.colours.get(id) ?? 0;
-    return i < theme.series.length ? theme.series[i] : theme.text;
-  };
+  const P = drawAxes(ctx, w, h, theme, scene);
+  const { X, Y, m, pw, ph } = P;
+  const colourOf = (id: string) => colourIn(theme, a.colours, id);
   // How far a mark that was held back has faded in (1 for everything else).
   const alphaOf = (kind: "points" | "regions", id: string) => (fresh && !fresh[kind].has(id) ? ease(a.reveal) : 1);
 
-  // ---- grid, ticks, axis names
-  ctx.lineWidth = 1;
-  ctx.textAlign = "right";
-  ctx.textBaseline = "middle";
-  for (const t of yTicks) {
-    const y = Math.round(Y(t)) + 0.5;
-    ctx.strokeStyle = theme.grid;
-    ctx.beginPath();
-    ctx.moveTo(m.l, y);
-    ctx.lineTo(m.l + pw, y);
-    ctx.stroke();
-    ctx.fillStyle = theme.muted;
-    ctx.fillText(fmtNum(t, 3), m.l - 8, y);
-  }
-  ctx.textAlign = "center";
-  ctx.textBaseline = "top";
-  for (const t of xTicks) {
-    const x = Math.round(X(t)) + 0.5;
-    ctx.strokeStyle = theme.grid;
-    ctx.beginPath();
-    ctx.moveTo(x, m.t + ph);
-    ctx.lineTo(x, m.t + ph + 4);
-    ctx.stroke();
-    ctx.fillStyle = theme.muted;
-    ctx.fillText(fmtNum(t, 3), x, m.t + ph + 7);
-  }
-  const clipText = (s: string, max: number) => {
-    if (ctx.measureText(s).width <= max) return s;
-    let out = s;
-    while (out.length > 4 && ctx.measureText(out + "…").width > max) out = out.slice(0, -1);
-    return out + "…";
-  };
-  ctx.fillStyle = theme.muted;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "top";
-  ctx.fillText(clipText(scene.y.label, w - 8), 4, 5);
-  ctx.textAlign = "center";
-  ctx.fillText(clipText(scene.x.label, pw), m.l + pw / 2, m.t + ph + 24);
-
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(m.l, m.t, pw, ph);
-  ctx.clip();
-
-  const trace = (pts: [number, number][]) => {
-    ctx.beginPath();
-    pts.forEach((p, i) => (i === 0 ? ctx.moveTo(X(p[0]), Y(p[1])) : ctx.lineTo(X(p[0]), Y(p[1]))));
-  };
+  clipToPlot(ctx, P);
 
   // ---- shaded regions (under everything else)
-  for (const r of scene.regions) {
+  drawRegions(ctx, P, scene.regions, (r) => {
     const al = alphaOf("regions", r.id);
-    if (al <= 0) continue;
-    ctx.globalAlpha = al;
-    trace(r.polygon);
-    ctx.closePath();
-    ctx.fillStyle = theme.band;
-    ctx.fill();
-    ctx.strokeStyle = theme.accent;
-    ctx.globalAlpha = al * 0.55;
-    ctx.lineWidth = 1;
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
+    return { alpha: al, fill: theme.band, stroke: theme.accent, strokeAlpha: 0.55, lineWidth: 1 };
+  });
 
   // ---- the ghost: where the curves were at the starting values
   if (ghost) {
@@ -539,7 +516,7 @@ function drawScene(ctx: CanvasRenderingContext2D, w: number, h: number, theme: T
     for (const c of ghost.curves) {
       if (now.get(c.id) === JSON.stringify(c.points)) continue; // it has not moved
       ctx.setLineDash(c.style === "dashed" ? [5, 5] : []);
-      trace(c.points);
+      tracePath(ctx, P, c.points);
       ctx.stroke();
     }
     ctx.setLineDash([]);
@@ -547,16 +524,7 @@ function drawScene(ctx: CanvasRenderingContext2D, w: number, h: number, theme: T
   }
 
   // ---- curves
-  ctx.lineJoin = "round";
-  ctx.lineCap = "round";
-  ctx.lineWidth = 2;
-  for (const c of scene.curves) {
-    ctx.strokeStyle = colourOf(c.id);
-    ctx.setLineDash(c.style === "dashed" ? [7, 6] : []);
-    trace(c.points);
-    ctx.stroke();
-  }
-  ctx.setLineDash([]);
+  drawCurves(ctx, P, scene.curves, colourOf);
 
   // ---- the answer and the prediction
   const af = scene.answer_from;
@@ -584,194 +552,87 @@ function drawScene(ctx: CanvasRenderingContext2D, w: number, h: number, theme: T
     ctx.setLineDash([]);
     ctx.globalAlpha = 1;
   }
-  // The learner's prediction: a dashed line across the plot at the predicted coordinate. It
-  // comes in during the second half of the reveal, after the truth has appeared.
-  const predAlpha = a.prediction !== null && at ? ease((a.reveal - 0.45) / 0.55) : 0;
-  let predLine: { horizontal: boolean; px: number } | null = null;
-  if (a.prediction !== null && at && predAlpha > 0) {
-    const horizontal = at.axis === "y";
+  // A dashed line across the plot at a value on one axis: the learner's prediction (it comes
+  // in during the second half of the reveal, after the truth has appeared), or, before the
+  // prediction is committed, the mark the learner is placing.
+  const across = (value: number, horizontal: boolean, alpha: number) => {
     const lo = horizontal ? scene.y.min : scene.x.min;
     const hi = horizontal ? scene.y.max : scene.x.max;
-    if (a.prediction >= lo && a.prediction <= hi) {
-      const px = Math.round(horizontal ? Y(a.prediction) : X(a.prediction)) + 0.5;
-      predLine = { horizontal, px };
-      ctx.globalAlpha = predAlpha;
-      ctx.strokeStyle = theme.prediction;
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([6, 4]);
-      ctx.beginPath();
-      if (horizontal) {
-        ctx.moveTo(m.l, px);
-        ctx.lineTo(m.l + pw, px);
-      } else {
-        ctx.moveTo(px, m.t);
-        ctx.lineTo(px, m.t + ph);
-      }
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.globalAlpha = 1;
+    if (!(value >= lo && value <= hi) || alpha <= 0) return null;
+    const px = Math.round(horizontal ? Y(value) : X(value)) + 0.5;
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = theme.prediction;
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    if (horizontal) {
+      ctx.moveTo(m.l, px);
+      ctx.lineTo(m.l + pw, px);
+    } else {
+      ctx.moveTo(px, m.t);
+      ctx.lineTo(px, m.t + ph);
     }
-  }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+    return { horizontal, px };
+  };
+  const predAlpha = a.prediction !== null && at ? ease((a.reveal - 0.45) / 0.55) : 0;
+  let predLine: { horizontal: boolean; px: number } | null = null;
+  if (a.prediction !== null && at && predAlpha > 0) predLine = across(a.prediction, at.axis === "y", predAlpha);
+  const guideLine = a.guide ? across(a.guide.value, a.guide.axis === "y", 1) : null;
   ctx.restore();
 
   // ---- marked points and their labels (not clipped: a label may sit on the frame)
-  const placed: Box[] = [];
-  const dots: Box[] = scene.points.map((p) => ({ x: X(p.x) - 6, y: Y(p.y) - 6, w: 12, h: 12 }));
-  const inside: Box = { x: m.l + 2, y: m.t + 2, w: pw - 4, h: ph - 4 };
-  const textH = 14;
-  // Points along every curve, a few pixels apart: a label should not sit on a line.
-  const ink: [number, number][] = [];
-  for (const c of scene.curves) {
-    for (let i = 0; i + 1 < c.points.length; i++) {
-      const [x0, y0, x1, y1] = [X(c.points[i][0]), Y(c.points[i][1]), X(c.points[i + 1][0]), Y(c.points[i + 1][1])];
-      const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 7));
-      for (let k = 0; k <= n; k++) ink.push([x0 + ((x1 - x0) * k) / n, y0 + ((y1 - y0) * k) / n]);
-    }
-  }
-  const onInk = (b: Box) => ink.reduce((n, q) => n + (q[0] >= b.x && q[0] <= b.x + b.w && q[1] >= b.y && q[1] <= b.y + b.h ? 1 : 0), 0);
-  const gap = (b: Box, px: number, py: number) => Math.hypot(Math.max(b.x - px, 0, px - b.x - b.w), Math.max(b.y - py, 0, py - b.y - b.h));
-  const place = (cx: number, cy: number, tw: number, skipDot: number): { box: Box; leader: boolean } => {
-    let best: { box: Box; leader: boolean; cost: number } | null = null;
-    for (const [dist, leader] of [
-      [9, false],
-      [24, true],
-      [40, true],
-    ] as const) {
-      for (const [dx, dy] of [
-        [1, -1],
-        [1, 1],
-        [-1, -1],
-        [-1, 1],
-        [1, 0],
-        [-1, 0],
-        [0, -1],
-        [0, 1],
-      ]) {
-        const bx = dx > 0 ? cx + dist : dx < 0 ? cx - dist - tw : cx - tw / 2;
-        const by = dy > 0 ? cy + dist * 0.6 : dy < 0 ? cy - dist * 0.6 - textH : cy - textH / 2;
-        const box = { x: bx - 2, y: by - 1, w: tw + 4, h: textH + 2 };
-        let cost = 0;
-        // outside the plot
-        cost += (box.w * box.h - overlap(box, inside)) * 4;
-        for (const o of placed) cost += overlap(box, o) * 3;
-        const ownGap = gap(box, cx, cy);
-        dots.forEach((d, i) => {
-          if (i === skipDot) return;
-          cost += overlap(box, d) * 3;
-          // a label that sits nearer to another point than to its own reads as that point's
-          if (gap(box, d.x + d.w / 2, d.y + d.h / 2) < ownGap + 6) cost += 80;
-        });
-        cost += onInk(box) * 9;
-        if (predLine) cost += overlap(box, predLine.horizontal ? { x: m.l, y: predLine.px - 2, w: pw, h: 4 } : { x: predLine.px - 2, y: m.t, w: 4, h: ph });
-        cost += dist * 0.2; // nearer is better, all else equal
-        if (!best || cost < best.cost) best = { box, leader, cost };
-      }
-      if (best && best.cost < 14) break;
-    }
-    return best as { box: Box; leader: boolean };
-  };
-
+  const lineBox = (l: { horizontal: boolean; px: number }) => (l.horizontal ? { x: m.l, y: l.px - 2, w: pw, h: 4 } : { x: l.px - 2, y: m.t, w: 4, h: ph });
+  const lab = makeLabeller(P, scene, [predLine, guideLine].filter((l): l is { horizontal: boolean; px: number } => !!l).map(lineBox));
   // The answer's own label is placed first, so it gets the best spot.
   const order = scene.points.map((p, i) => ({ p, i })).sort((u, v) => Number(v.p.id === ap?.id) - Number(u.p.id === ap?.id));
-  ctx.textAlign = "left";
-  ctx.textBaseline = "top";
   for (const { p, i } of order) {
     const al = alphaOf("points", p.id);
     if (al <= 0) continue;
     const isAnswer = ap?.id === p.id;
     const cx = X(p.x);
     const cy = Y(p.y);
-    ctx.globalAlpha = al;
     ctx.font = isAnswer ? `600 ${FONT}` : FONT;
     const tw = ctx.measureText(p.label).width;
-    const spot = place(cx, cy, tw, i);
-    placed.push(spot.box);
-    if (spot.leader) {
-      ctx.strokeStyle = theme.muted;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(Math.max(spot.box.x, Math.min(cx, spot.box.x + spot.box.w)), Math.max(spot.box.y, Math.min(cy, spot.box.y + spot.box.h)));
-      ctx.stroke();
-    }
-    // a soft backing so the label reads over curves and shading
-    ctx.fillStyle = theme.surface;
-    ctx.globalAlpha = al * 0.82;
-    ctx.fillRect(spot.box.x, spot.box.y, spot.box.w, spot.box.h);
-    ctx.globalAlpha = al;
-    ctx.fillStyle = theme.text;
-    ctx.fillText(p.label, spot.box.x + 2, spot.box.y + 1);
-    // the dot, ringed in the surface colour so it stays distinct where curves cross
-    ctx.fillStyle = theme.surface;
-    ctx.beginPath();
-    ctx.arc(cx, cy, (isAnswer ? 5.5 : 4.5) + 2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = isAnswer ? theme.exact : theme.text;
-    ctx.beginPath();
-    ctx.arc(cx, cy, isAnswer ? 5.5 : 4.5, 0, Math.PI * 2);
-    ctx.fill();
+    const spot = lab.point(cx, cy, tw, i);
+    if (spot.leader) drawLeader(ctx, theme, cx, cy, spot.box, al);
+    drawLabel(ctx, theme, spot.box, p.label, al);
+    drawDot(ctx, theme, cx, cy, isAnswer ? 5.5 : 4.5, isAnswer ? theme.exact : theme.text, al);
   }
   ctx.font = FONT;
   ctx.globalAlpha = 1;
 
   // A curve-height answer has no marked point of its own: draw its dot.
   if (at && !ap && answerAlpha > 0) {
-    ctx.globalAlpha = answerAlpha;
-    ctx.fillStyle = theme.surface;
-    ctx.beginPath();
-    ctx.arc(X(at.x), Y(at.y), 7.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = theme.exact;
-    ctx.beginPath();
-    ctx.arc(X(at.x), Y(at.y), 5.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    dots.push({ x: X(at.x) - 7, y: Y(at.y) - 7, w: 14, h: 14 });
+    drawDot(ctx, theme, X(at.x), Y(at.y), 5.5, theme.exact, answerAlpha);
+    lab.dots.push({ x: X(at.x) - 7, y: Y(at.y) - 7, w: 14, h: 14 });
   }
 
   // ---- region labels, at the middle of each region, moved off anything already placed
-  ctx.textAlign = "left";
-  ctx.textBaseline = "top";
   for (const r of scene.regions) {
     const al = alphaOf("regions", r.id);
     if (al <= 0) continue;
     const isAnswer = a.showAnswer && !!af && "region" in af && af.region === r.id;
     const text = isAnswer && scene.answer !== null && a.reveal >= 1 ? `${r.label}: ${fmt(polygonArea(r.polygon))}` : r.label;
-    const cx = r.polygon.reduce((s, q) => s + X(q[0]), 0) / r.polygon.length;
-    const cy = r.polygon.reduce((s, q) => s + Y(q[1]), 0) / r.polygon.length;
-    const tw = ctx.measureText(text).width;
-    let best: { box: Box; cost: number } | null = null;
-    for (const dy of [0, -16, 16, -32, 32]) {
-      for (const dx of [0, -tw / 2 - 6, tw / 2 + 6]) {
-        const box = { x: cx - tw / 2 - 3 + dx, y: cy - textH / 2 - 1 + dy, w: tw + 6, h: textH + 2 };
-        let cost = (box.w * box.h - overlap(box, inside)) * 4 + Math.abs(dy) * 0.3 + Math.abs(dx) * 0.1 + onInk(box) * 3;
-        for (const o of placed) cost += overlap(box, o) * 3;
-        for (const d of dots) cost += overlap(box, d) * 3;
-        if (!best || cost < best.cost) best = { box, cost };
-      }
-    }
-    const box = (best as { box: Box }).box;
-    placed.push(box);
-    ctx.globalAlpha = al * 0.82;
-    ctx.fillStyle = theme.surface;
-    ctx.fillRect(box.x, box.y, box.w, box.h);
-    ctx.globalAlpha = al;
-    ctx.fillStyle = theme.text;
-    ctx.fillText(text, box.x + 3, box.y + 1);
+    const mid = regionMiddle(P, r.polygon);
+    const box = lab.region(mid.x, mid.y, ctx.measureText(text).width);
+    drawLabel(ctx, theme, box, text, al, 3);
   }
   ctx.globalAlpha = 1;
 
-  // ---- the two numbers on the guides: the truth at the axis it is read on, the prediction
-  // at the far end of its line, so that a near miss does not stack them on each other
+  // ---- the numbers on the guides: the truth at the axis it is read on, the prediction at the
+  // far end of its line, so that a near miss does not stack them on each other
   const tag = (text: string, x: number, y: number, alignRight: boolean, alpha: number) => {
     if (alpha <= 0) return;
     ctx.font = `600 ${FONT}`;
     const tw = ctx.measureText(text).width;
     const bx = Math.min(Math.max(alignRight ? x - tw - 6 : x, m.l + 1), m.l + pw - tw - 7);
-    const by = Math.min(Math.max(y, m.t + 1), m.t + ph - textH - 3);
+    const by = Math.min(Math.max(y, m.t + 1), m.t + ph - TEXT_H - 3);
     ctx.globalAlpha = alpha * 0.88;
     ctx.fillStyle = theme.surface;
-    ctx.fillRect(bx, by, tw + 6, textH + 2);
+    ctx.fillRect(bx, by, tw + 6, TEXT_H + 2);
     ctx.globalAlpha = alpha;
     ctx.fillStyle = theme.text;
     ctx.textAlign = "left";
@@ -782,16 +643,18 @@ function drawScene(ctx: CanvasRenderingContext2D, w: number, h: number, theme: T
   };
   if (at && answerAlpha > 0) {
     const v = at.axis === "y" ? at.y : at.x;
-    if (at.axis === "y") tag(fmt(v), m.l + 3, Y(at.y) - textH - 5, false, answerAlpha);
-    else tag(fmt(v), X(at.x) + 5, m.t + ph - textH - 5, false, answerAlpha);
+    if (at.axis === "y") tag(fmt(v), m.l + 3, Y(at.y) - TEXT_H - 5, false, answerAlpha);
+    else tag(fmt(v), X(at.x) + 5, m.t + ph - TEXT_H - 5, false, answerAlpha);
   }
-  if (predLine && a.prediction !== null) {
-    if (predLine.horizontal) tag(fmt(a.prediction), m.l + pw - 3, predLine.px - textH - 5, true, predAlpha);
-    else tag(fmt(a.prediction), predLine.px + 5, m.t + 3, false, predAlpha);
+  for (const [line, value, alpha] of [
+    [predLine, a.prediction, predAlpha],
+    [guideLine, a.guide?.value ?? null, 1],
+  ] as const) {
+    if (!line || value === null) continue;
+    if (line.horizontal) tag(fmt(value), m.l + pw - 3, line.px - TEXT_H - 5, true, alpha);
+    else tag(fmt(value), line.px + 5, m.t + 3, false, alpha);
   }
 
-  // ---- frame
-  ctx.strokeStyle = theme.grid;
-  ctx.lineWidth = 1;
-  ctx.strokeRect(m.l + 0.5, m.t + 0.5, pw, ph);
+  drawFrame(ctx, P, theme);
+  return P;
 }

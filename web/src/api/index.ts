@@ -38,7 +38,7 @@ export const serverApi: Api = new Proxy({} as Api, {
 const notOffline = () => Promise.reject(new ApiError(0, "This needs the server, and the device is offline."));
 
 // Methods that answer at once (no request), and the two the token prompt itself uses.
-const PLAIN = new Set(["pageImageUrl", "auth", "authState"]);
+const PLAIN = new Set(["pageImageUrl", "readerFigureUrl", "auth", "authState"]);
 
 function wrap(target: Record<string, unknown>, prop: string): unknown {
   const fn = target[prop];
@@ -67,7 +67,7 @@ export const api: Api = new Proxy({} as Api, {
       const own = (override as Record<string, unknown>)[prop];
       if (own !== undefined) return own;
       // Building an image URL needs no request: the server's own answer stands.
-      return prop === "pageImageUrl" ? (impl as unknown as Record<string, unknown>)[prop] : notOffline;
+      return prop === "pageImageUrl" || prop === "readerFigureUrl" ? (impl as unknown as Record<string, unknown>)[prop] : notOffline;
     }
     return wrap(impl as unknown as Record<string, unknown>, prop);
   },

@@ -1,9 +1,9 @@
 // The review, practice, concept, self-explanation and oral blocks of a daily session.
 import { useEffect, useRef, useState } from "react";
-import { api, ApiError, BlockItem, FreeGrade } from "../api";
+import { api, ApiError, BlockItem, SelfExplainResult } from "../api";
 import { FreeGradeView, ItemAnswer } from "../components/answer";
 import { CONCEPT_STEPS, ConceptCore, ConceptPhase, StepsBar } from "../components/concept";
-import { Citations, ErrorNote, ItemPrompt, ReportButton, Spinner } from "../components/controls";
+import { BookPassage, Citations, ErrorNote, ItemPrompt, ReportButton, Spinner } from "../components/controls";
 import { Hint } from "../components/help";
 import { Markdown } from "../components/Markdown";
 import { speechSource } from "../components/transcript";
@@ -66,6 +66,8 @@ function RetrievalItem({ session, block, index, onSession, entry, position, tota
       conceptName={entry.node_name}
       nextLabel={position === total ? (block.type === "recall" ? "Finish reviews" : "Finish practice") : "Next question"}
       onNext={finish}
+      // The server has already taken the concept's questions out of the session it returns.
+      onUnknown={(r) => (r.daily_session ? onSession(r.daily_session) : void finish().catch(() => undefined))}
     />
   );
 }
@@ -145,7 +147,7 @@ export function SelfExplainBlock(props: BlockProps) {
   // then, what was true, and the tempting answer. Nothing here relies on memory.
   const context = useAsync(() => api.selfExplainContext(nodeId), [nodeId]);
   const [text, setText] = useState("");
-  const [grade, setGrade] = useState<FreeGrade | null>(null);
+  const [grade, setGrade] = useState<SelfExplainResult | null>(null);
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -251,7 +253,7 @@ export function SelfExplainBlock(props: BlockProps) {
                   </div>
                 </div>
               )}
-              <FreeGradeView grade={grade} modelLabel="The prepared explanation" onChecked={() => setChecked(true)} />
+              <FreeGradeView grade={grade} passage={<BookPassage citations={grade.citations} bookId={session.book_id} />} onChecked={() => setChecked(true)} />
               {saveError && <div className="field-error">{saveError}</div>}
               <div className="actions">
                 <button className="btn btn-primary btn-large" disabled={mustScore || saving} onClick={finish}>

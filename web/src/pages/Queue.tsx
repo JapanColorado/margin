@@ -6,7 +6,8 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AnswerResult, api, ItemView } from "../api";
 import { ItemAnswer, LearnerNote } from "../components/answer";
-import { ErrorNote, Spinner } from "../components/controls";
+import { ErrorNote, MarkUnknownButton, Spinner, UnknownUndoNote } from "../components/controls";
+import { setLastMarked } from "../lib/unknown";
 import { Hint, ScreenIntro, Term } from "../components/help";
 import { Markdown } from "../components/Markdown";
 import { rememberBook } from "../lib/book";
@@ -71,6 +72,7 @@ export function QueuePage({ kind }: { kind: Kind }) {
         <p>{copy.intro}</p>
       </ScreenIntro>
 
+      <UnknownUndoNote />
       {queue.loading && !queue.data ? (
         <Spinner />
       ) : queue.error ? (
@@ -106,6 +108,7 @@ export function QueuePage({ kind }: { kind: Kind }) {
               record(correct);
               setAt((i) => i + 1);
             }}
+            onUnknown={() => setAt((i) => i + 1)}
           />
         </>
       ) : (
@@ -133,6 +136,7 @@ export function QueuePage({ kind }: { kind: Kind }) {
               record(res.correct);
               setAt((i) => i + 1);
             }}
+            onUnknown={() => setAt((i) => i + 1)}
           />
         </>
       )}
@@ -145,7 +149,7 @@ export function QueuePage({ kind }: { kind: Kind }) {
  * confidence (none is asked, none is sent), so the whole thing is one tap and a glance.
  * Anything that is not multiple choice falls back to the ordinary answer card, also without one.
  */
-function MicroCard({ item, last, onNext }: { item: ItemView; last: boolean; onNext: (correct: boolean | null) => void }) {
+function MicroCard({ item, last, onNext, onUnknown }: { item: ItemView; last: boolean; onNext: (correct: boolean | null) => void; onUnknown: () => void }) {
   const [picked, setPicked] = useState<number | null>(null);
   const [res, setRes] = useState<AnswerResult | null>(null);
   const [busy, setBusy] = useState(false);
@@ -154,6 +158,7 @@ function MicroCard({ item, last, onNext }: { item: ItemView; last: boolean; onNe
 
   const tap = async (i: number) => {
     if (busy || res) return;
+    setLastMarked(null);
     setPicked(i);
     setBusy(true);
     setError(null);
@@ -177,8 +182,9 @@ function MicroCard({ item, last, onNext }: { item: ItemView; last: boolean; onNe
   );
 
   if (item.kind !== "choice" || !item.options_md) {
-    return <ItemAnswer item={item} context="micro" bookId={null} nextLabel={last ? "Finish" : "Next"} onNext={(r) => onNext(r.correct)} />;
+    return <ItemAnswer item={item} context="micro" bookId={null} nextLabel={last ? "Finish" : "Next"} onNext={(r) => onNext(r.correct)} onUnknown={onUnknown} />;
   }
+  const unknown = item.can_mark_unknown && item.node_id !== null ? <MarkUnknownButton nodeId={item.node_id} onMarked={onUnknown} /> : null;
 
   return (
     <div className="card micro" data-item-id={item.item_id}>
@@ -202,6 +208,7 @@ function MicroCard({ item, last, onNext }: { item: ItemView; last: boolean; onNe
         })}
       </div>
       {error && <div className="field-error">{error}</div>}
+      {!res && !busy && unknown && <div className="actions">{unknown}</div>}
       {res && (
         <>
           <div className={`result-line ${res.correct ? "is-right" : "is-wrong"}`} data-testid="answer-result">
@@ -217,6 +224,7 @@ function MicroCard({ item, last, onNext }: { item: ItemView; last: boolean; onNe
             <button className="btn btn-primary btn-large micro-next" onClick={() => onNext(res.correct)} autoFocus>
               {last ? "Finish" : "Next"}
             </button>
+            {unknown}
           </div>
         </>
       )}

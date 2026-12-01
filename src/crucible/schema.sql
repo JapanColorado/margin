@@ -118,7 +118,7 @@ CREATE TABLE IF NOT EXISTS items (
   chapter_id INTEGER NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
   node_id INTEGER REFERENCES nodes(id) ON DELETE SET NULL,
   role TEXT NOT NULL,                -- prediction | variant | diagnostic | sealed_test | sealed_check
-  kind TEXT NOT NULL,                -- numeric | choice
+  kind TEXT NOT NULL,                -- numeric | choice | free | graph (answered on its figure)
   source TEXT NOT NULL DEFAULT 'generated', -- generated | textbook_exercise | far_transfer
   sealed INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'verified',  -- verified | rejected | retired
@@ -306,7 +306,8 @@ CREATE TABLE IF NOT EXISTS learner_events (
   session_id INTEGER,
   ts TEXT NOT NULL,
   source TEXT NOT NULL,              -- predict | practice | review | recall | micro | presleep | mission |
-                                     -- apprentice | oral | capstone | sealed | diagnostic | implicit | prior
+                                     -- apprentice | oral | capstone | sealed | diagnostic | implicit | prior |
+                                     -- unknown (the learner marked a placed concept as not known)
   correct REAL,                      -- 0..1
   credit REAL NOT NULL DEFAULT 1,    -- < 1 for implicit repetition
   confidence INTEGER,
@@ -314,7 +315,7 @@ CREATE TABLE IF NOT EXISTS learner_events (
   error_type TEXT,
   -- what the model needs to replay this event exactly (learner.model.rebuild_node)
   verdict TEXT,                      -- hit | near | miss, for predictions
-  kind TEXT,                         -- numeric | choice | free
+  kind TEXT,                         -- numeric | choice | free | graph
   n_opts INTEGER,
   diff REAL,
   rating INTEGER,                    -- the FSRS rating this answer was given
@@ -525,3 +526,44 @@ CREATE TABLE IF NOT EXISTS experiment_units (
   condition TEXT,                    -- NULL until the experiment is registered (randomised then)
   UNIQUE (experiment_id, chapter_id)
 );
+
+-- The Reader (pipeline/reader.py): a chapter as the book wrote it, in sittings.
+CREATE TABLE IF NOT EXISTS reader_units (
+  id INTEGER PRIMARY KEY,
+  book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+  chapter_id INTEGER NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+  ord INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  page_start INTEGER,
+  page_end INTEGER,
+  n_words INTEGER NOT NULL DEFAULT 0,
+  blocks TEXT NOT NULL,              -- JSON [{i, type, md, page, level?, role?: cut | aside, label?, figure?: {page, clip}}]: the book's text
+  status TEXT NOT NULL DEFAULT 'text', -- text (the plain text) | ready (laid out, with its stops)
+  read_at TEXT,
+  read_seconds REAL NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  UNIQUE (chapter_id, ord)
+);
+
+-- What the learner does between blocks. recall / predict: one verified item (role 'reader');
+-- ladder: a faded sequence after a worked example, its problems and their items in payload.
+CREATE TABLE IF NOT EXISTS reader_stops (
+  id INTEGER PRIMARY KEY,
+  unit_id INTEGER NOT NULL REFERENCES reader_units(id) ON DELETE CASCADE,
+  ord INTEGER NOT NULL,
+  kind TEXT NOT NULL,                -- recall | predict | ladder
+  after_block INTEGER NOT NULL,
+  reveal_to INTEGER,                 -- predict: blocks after_block+1 .. reveal_to are withheld until it is answered
+  item_id INTEGER REFERENCES items(id) ON DELETE CASCADE,
+  node_id INTEGER REFERENCES nodes(id) ON DELETE SET NULL,
+  payload TEXT                       -- ladder: JSON {from_block, step_names, rungs: [{title, setup_md, steps: [{work_md, item_id | null}]}]}
+);
+CREATE INDEX IF NOT EXISTS reader_stops_unit ON reader_stops(unit_id, ord);
+
+-- The block of a unit after which a concept has been introduced.
+CREATE TABLE IF NOT EXISTS reader_anchors (
+  node_id INTEGER PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,
+  unit_id INTEGER NOT NULL REFERENCES reader_units(id) ON DELETE CASCADE,
+  after_block INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS reader_anchors_unit ON reader_anchors(unit_id);
