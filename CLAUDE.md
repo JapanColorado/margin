@@ -72,7 +72,7 @@ scheduler, plan, Director composing daily sessions) → `api/` (FastAPI routers)
 
 - **`llm.py` is the only place that calls Claude**, through the Claude Agent SDK. Calls are
   tool-less, JSON-schema structured, cached by a hash of the full input, and metered into
-  `llm_calls`. Models are chosen by *role* (`smith`, `solver`, `tutor`, `grader`, `examiner`,
+  `llm_calls`. Models are chosen by *role* (`smith`, `solver`, `grader`, `examiner`,
   `apprentice`, `transcribe`, …) configured under `[models]` / `[effort]`. Auth mode
   `subscription` (default) deliberately drops `ANTHROPIC_API_KEY` from the environment.
 - **Jobs (`jobs.py`, `pipeline/build.py::run_job`)** are asyncio tasks in whichever process starts

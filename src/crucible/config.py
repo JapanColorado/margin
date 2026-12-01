@@ -26,7 +26,6 @@ DEFAULT_MODELS = {
     "cartographer": "claude-sonnet-5-5",  # knowledge components + edges
     "smith": "claude-sonnet-5-5",  # scenarios, sims, items
     "solver": "claude-opus-5-5",  # independent blind solve (must differ from smith's model)
-    "tutor": "claude-sonnet-5-5",  # in-session bridge text
     "grader": "claude-haiku-5-5",  # short free-text answers against a rubric
     "examiner": "claude-sonnet-5-5",  # oral explanations, capstones, arguments put to the apprentice
     "apprentice": "claude-sonnet-5-5",  # the Flawed Apprentice's in-character replies
@@ -40,7 +39,6 @@ DEFAULT_EFFORT = {
     "cartographer": "high",
     "smith": "high",
     "solver": "medium",
-    "tutor": "low",
     "grader": "low",
     "examiner": "medium",
     "apprentice": "low",

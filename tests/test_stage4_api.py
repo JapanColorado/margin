@@ -195,7 +195,7 @@ async def test_offline_bundle_and_sync(graph_book):
     sc = s1["scenarios"][str(tries[0]["node_id"])]
     assert "exact" not in json.dumps(sc["view"]) and "function trial" in sc["view"]["sim"]["js"]
     hidden = unseal(sc["sealed"])
-    assert hidden["exact"] == pytest.approx(1 / 11) and hidden["explanation_md"] == ""
+    assert hidden["exact"] == pytest.approx(1 / 11) and "explanation_md" not in hidden and hidden["naive"]["value"] == pytest.approx(1 / 6) and hidden["citations"]
     first = practice["items"][0]
     ans = unseal(s1["items"][str(first["item_id"])]["sealed"])
     assert ans["kind"] == "numeric" and ans["exact"] is not None and "exact" not in json.dumps(s1["items"][str(first["item_id"])]["view"])
@@ -214,7 +214,6 @@ async def test_offline_bundle_and_sync(graph_book):
     events = [
         {"type": "forecast", "ts": ts(0), "score": 0.7},
         {"type": "predict", "ts": ts(1), "item_id": sc_item, "text": "1/6", "confidence": 3, "latency_ms": 20000},
-        {"type": "explain", "ts": ts(2), "item_id": sc_item, "text": "I treated the other die as a fresh roll.", "seconds": 40},
         {"type": "read_answer", "ts": ts(3), "item_id": predict["item"]["item_id"], "text": "0.5", "confidence": 2, "latency_ms": 9000},
         {"type": "read_answer", "ts": ts(4), "item_id": ladder["rungs"][0]["steps"][-1]["item"]["item_id"], "unknown": True},
         {"type": "block_done", "ts": ts(6), "block": s1["blocks"].index(concept), "seconds": 300},
@@ -234,7 +233,6 @@ async def test_offline_bundle_and_sync(graph_book):
     st = lm.get_state(db, node)
     assert st.learned and st.last_review_at < util.now() - timedelta(days=1.9), "evidence carries the time it happened, not the time it was synced"
     assert db.val("SELECT ts FROM attempts WHERE item_id = ? AND phase = 'predict'", [sc_item]) == ts(1)
-    assert db.val("SELECT explain_text FROM attempts WHERE item_id = ? AND phase = 'predict'", [sc_item]).startswith("I treated")
     assert db.val("SELECT studied_at FROM nodes WHERE id = ?", [node]) is not None
     ds = db.one("SELECT * FROM daily_sessions")
     assert ds["status"] == "done" and ds["started_at"] == ts(0) and ds["ended_at"] == ts(25)

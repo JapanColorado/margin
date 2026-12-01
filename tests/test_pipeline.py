@@ -182,7 +182,7 @@ async def test_chapter_build_verifies_repairs_and_seals(env, pdf_path):
         pred = db.one("SELECT * FROM items WHERE node_id = ? AND role = 'prediction'", [n["id"]])
         assert pred["status"] == "verified" and abs(pred["exact"] - 1 / 11) < 1e-12
         p = json.loads(pred["payload"])
-        assert not p["explanation_md"] and p["naive"]["value"] == 1 / 6 and p["outcome"] == "bernoulli"
+        assert "explanation_md" not in p and p["naive"]["value"] == 1 / 6 and p["outcome"] == "bernoulli"
         names = [c["name"] for c in json.loads(pred["verification"])["checks"]]
         assert names == ["exact", "simulation", "independent_solver"]
         assert db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'variant' AND status = 'verified'", [n["id"]]) == 3

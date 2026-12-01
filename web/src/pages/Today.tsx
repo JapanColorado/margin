@@ -225,7 +225,7 @@ function PrepareTile({ today: t, onChanged }: { today: Today; onChanged: () => v
     }
   };
   const n = t.counts.waiting_for_material;
-  const needed = t.stock.review_needed + t.stock.study_needed;
+  const needed = t.stock.review_needed + t.stock.study_needed + t.stock.read_needed;
   return (
     <li>
       <button type="button" className="entry" disabled={busy || (!running && !(needed > 0 || n > 0))} onClick={() => setAsk(true)} data-testid="material-card">
@@ -240,7 +240,7 @@ function PrepareTile({ today: t, onChanged }: { today: Today; onChanged: () => v
                 : note
                   ? note
                   : needed > 0
-                    ? `Write what is still needed: ${plural(t.stock.study_needed, "concept")} to study, ${plural(t.stock.review_needed, "review question")}.`
+                    ? `Write what is still needed: ${stillNeeded(t)}.`
                     : n > 0
                       ? `Write the questions for the next ${plural(n, "concept")}.`
                       : "Nothing needs preparing right now."}
@@ -254,7 +254,7 @@ function PrepareTile({ today: t, onChanged }: { today: Today; onChanged: () => v
             <div data-testid="prepare-confirm">
               <p style={{ marginTop: 0 }}>
                 {needed > 0
-                  ? `This writes and checks what is still needed: ${plural(t.stock.study_needed, "concept")} to study and ${plural(t.stock.review_needed, "review question")}.`
+                  ? `This writes and checks what is still needed: ${stillNeeded(t)}.`
                   : `This writes and checks the questions for the next ${plural(n, "concept")}.`}
               </p>
               <p className="muted">
@@ -448,7 +448,6 @@ const BLOCK_TERM: Partial<Record<BlockType, TermKey>> = {
   forecast: "score_forecast",
   recall: "review",
   read: "read_book",
-  concept: "concept",
   apprentice: "spot_mistake",
   self_explain: "explain",
   mission: "apply",
@@ -505,8 +504,8 @@ function StartForm({ today: t, onRefused }: { today: Today; onRefused: (detail: 
     <>
       {t.frontier.length > 1 && (
         <div className="block" style={{ marginTop: 8 }}>
-          <div className="block-label">What to learn next</div>
-          <div className="frontier" role="radiogroup" aria-label="What to learn next">
+          <div className="block-label">What to read next</div>
+          <div className="frontier" role="radiogroup" aria-label="What to read next">
             {t.frontier.map((f, i) => (
               <FrontierCard key={f.node_id} option={f} suggested={i === 0} on={prefer === f.node_id} onPick={() => setPrefer(f.node_id)} />
             ))}
@@ -561,11 +560,12 @@ function StartForm({ today: t, onRefused }: { today: Today; onRefused: (detail: 
 function FrontierCard({ option: f, suggested, on, onPick }: { option: FrontierOption; suggested: boolean; on: boolean; onPick: () => void }) {
   return (
     <button type="button" role="radio" aria-checked={on} className={`frontier-card${on ? " is-on" : ""}`} onClick={onPick} data-node={f.node_id}>
-      <span className="frontier-name">{f.name}</span>
-      <span className="frontier-desc">{f.description}</span>
+      {/* What will be read: the section of the book; the concept is what it introduces. */}
+      <span className="frontier-name">{f.unit_title ?? f.name}</span>
+      {f.unit_title && <span className="frontier-desc">Introduces {f.name.toLowerCase()}</span>}
       <span className="frontier-meta">
         {f.chapter_number !== null ? `Ch. ${f.chapter_number} · ` : ""}
-        {f.chapter_title} · about {fmtMinutes(f.minutes)}
+        {f.chapter_title} · about {fmtMinutes(f.minutes)} of reading
         {suggested ? " · suggested" : ""}
       </span>
     </button>
@@ -573,6 +573,15 @@ function FrontierCard({ option: f, suggested, on, onPick }: { option: FrontierOp
 }
 
 // ---------- material that has to be prepared first ----------
+
+/** "2 concepts to study, 5 review questions, the questions for your next sections (3 concepts)": only what is needed. */
+function stillNeeded(t: Today): string {
+  const parts: string[] = [];
+  if (t.stock.study_needed > 0) parts.push(`${plural(t.stock.study_needed, "concept")} to study`);
+  if (t.stock.review_needed > 0) parts.push(`${plural(t.stock.review_needed, "review question")}`);
+  if (t.stock.read_needed > 0) parts.push(`the questions for your next sections of the book (${plural(t.stock.read_needed, "concept")} to come)`);
+  return parts.join(", ");
+}
 
 function MaterialCard({ today: t, blocking, refused, onChanged }: { today: Today; blocking: boolean; refused?: string | null; onChanged: () => void }) {
   const [jobId, setJobId] = useState<number | null>(t.stock.job_id);
@@ -609,7 +618,7 @@ function MaterialCard({ today: t, blocking, refused, onChanged }: { today: Today
 
   const waiting = t.counts.learnable === 0 && t.counts.waiting_for_material > 0;
   const n = t.counts.waiting_for_material;
-  const needed = t.stock.review_needed + t.stock.study_needed;
+  const needed = t.stock.review_needed + t.stock.study_needed + t.stock.read_needed;
   // In the session card's place it is the page's main card; below the fold, one of the small ones.
   const Heading = blocking ? "h2" : "h3";
   return (
@@ -641,7 +650,7 @@ function MaterialCard({ today: t, blocking, refused, onChanged }: { today: Today
         <p className="muted small" style={{ margin: "10px 0 0" }}>
           {t.stock.auto ? "Preparing normally happens by itself after each session, within a daily budget" : "Automatic preparing is switched off in the configuration"}
           {t.stock.spent_today_usd > 0 ? ` (${fmtUsd(t.stock.spent_today_usd)} used today)` : ""}. “Prepare now” starts straight away, ignoring the budget. It takes a few minutes and uses your Claude access.
-          {needed > 0 ? ` Still needed: ${plural(t.stock.study_needed, "concept")} to study, ${plural(t.stock.review_needed, "review question")}.` : ""}
+          {needed > 0 ? ` Still needed: ${stillNeeded(t)}.` : ""}
         </p>
     </div>
   );

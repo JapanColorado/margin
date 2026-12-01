@@ -38,7 +38,6 @@ import {
   delay,
   dueAtOf,
   fail,
-  firstPrediction,
   flagUnknown,
   forgetPlacement,
   restorePlacement,
@@ -52,7 +51,6 @@ import {
   jobs,
   learners,
   newId,
-  predictedEver,
   recallOf,
   scenarios,
   sealedTests,
@@ -65,7 +63,7 @@ import {
   wilson,
 } from "./mock";
 import { bindRedactNames, episodes, missions } from "./mock_stage3";
-import { markUnitRead, readBlocksFor } from "./mock_reader";
+import { markUnitRead, readBlocksFor, unitFor } from "./mock_reader";
 
 // ---------- fixtures: material on the knowledge map's own nodes ----------
 
@@ -100,10 +98,6 @@ addScenario(21, {
     value: () => 1 / 6,
     md: "You answered $\\tfrac16$: one die is known to be a six, so the other is a six with probability $\\tfrac16$. That would be right if you had been told *which* die shows the six. “At least one” is weaker information: it leaves eleven equally likely rolls, and only one of them is the double six.",
   },
-  explanation_md:
-    "Conditioning means discarding the outcomes that did not happen and renormalising what is left.\n\nTwo dice have 36 equally likely rolls. “At least one six” keeps 11 of them: five with a six only on the first die, five with a six only on the second, and the double six. Exactly one of the 11 is the double six:\n\n$$\\Pr(\\text{both six} \\mid \\text{at least one six}) = \\frac{1/36}{11/36} = \\frac{1}{11} \\approx 0.091.$$\n\nHad you been told “the *first* die shows a six”, six rolls would remain and the answer would be $\\tfrac16$. What you condition on has to be exactly what you learned.",
-  worked_example_md:
-    "The same question with two coins and “at least one head”: the outcomes HH, HT and TH remain, each equally likely, so $\\Pr(HH \\mid \\text{at least one head}) = \\tfrac13$, not $\\tfrac12$.",
   solution_md: "",
   citations: [cite(210, 58, "6.1 Conditional probability", "Pr(A | B) = Pr(A & B) / Pr(B): restrict attention to the cases where B is true.")],
 });
@@ -139,10 +133,6 @@ graphs[1].nodes.push({
 graphs[1].citations[SCENE_NODE] = [cite(490, 232, "12.5 A tax in the diagram", "…a specific tax shifts the supply curve up by the amount of the tax…")];
 cloneScenario(108, SCENE_NODE, 10049);
 cloneScenario(101, 3, 10003); // "Informative evidence": studied last week
-predictedEver.add(10003);
-// What was predicted then (the tempting answer), for the self-explanation block to show.
-const PAST_PREDICTIONS: Record<number, { value: number; params: Record<string, number> }> = { 10003: { value: 0.5, params: { doors: 3 } } };
-const defaultsOf = (params: { name: string; default: number }[]) => Object.fromEntries(params.map((p) => [p.name, p.default]));
 
 cloneItem(1101, 5001, 3); // three cards
 cloneItem(1201, 5101, 21); // two dice, sum at least 10
@@ -281,11 +271,21 @@ const PRACTICE: Record<number, { id: number; reason: BlockReason }[]> = {
 };
 const EPISODE_FOR: Record<number, number> = { 21: 7001, 43: 7002 };
 const ORAL_ITEM = 5204;
-const SELF_EXPLAIN = { node: 3, item: 10003 };
-// What the stand-in grader looks for in a self-explanation of each scenario.
-const SELF_EXPLAIN_KEYS: Record<number, [RegExp, RegExp]> = {
-  10003: [/know|not random|never (open|reveal|show)|equally likely|coin flip|1\/2|half|50/i, /evidence|inform|filter|2\/3|two[ -]thirds|produced|constrain|first pick/i],
+// "Explain it yourself": a prompt per concept read earlier in the book, with the key points the
+// stand-in grader looks for. No prediction or scenario is involved.
+const EXPLAIN_PROMPTS: Record<number, { item_id: number; prompt_md: string; seconds: number; points: MockRubric["points"] }> = {
+  3: {
+    item_id: 10903,
+    prompt_md:
+      "In your own words: what makes a piece of evidence informative, as the book explains it? Use the three-door game to show it: why does the host opening a goat door make switching the better choice?",
+    seconds: 300,
+    points: [
+      { point_md: "Evidence is informative because of how it was produced: the host knows where the car is and never opens that door, so his choice is not random.", keys: /know|not random|never (open|reveal|show)|constrain|produced/i },
+      { point_md: "So the first pick keeps its chance of one in three, and the other closed door carries the remaining two thirds.", keys: /2\/3|two[ -]thirds|1\/3|one in three|first pick/i },
+    ],
+  },
 };
+const SELF_EXPLAIN = { node: 3, item: EXPLAIN_PROMPTS[3].item_id };
 const MISSION_ID = 8001;
 const microQueue = [5401, 5402, 5403];
 const presleepQueue: { id: number; repeat: boolean }[] = [
@@ -467,7 +467,9 @@ function frontier(bookId: number): FrontierOption[] {
   return frontierIds(bookId).map((id) => {
     const n = nodeOf(id);
     const ch = book.chapters.find((c) => c.id === n.chapter_id);
-    return { node_id: id, name: n.name, description: n.description, chapter_id: n.chapter_id, chapter_title: ch?.title ?? "", chapter_number: n.chapter_number, minutes: scenarios[id] ? MINUTES_PER_CONCEPT : 4 };
+    // Choosing a concept means reading the section that introduces it; minutes are its reading time.
+    const u = unitFor(id);
+    return { node_id: id, name: n.name, description: n.description, chapter_id: n.chapter_id, chapter_title: ch?.title ?? "", chapter_number: n.chapter_number, unit_id: u?.unit_id ?? null, unit_title: u?.unit_title ?? null, minutes: u?.minutes ?? MINUTES_PER_CONCEPT };
   });
 }
 
@@ -559,6 +561,12 @@ export function offlineSessions(bookId: number, n: number): { minutes: number; p
   return out;
 }
 
+/** What an offline bundle carries for a self_explain block: the prompt (graded on sync). */
+export function explainPromptFor(nodeId: number): { item_id: number; prompt_md: string; seconds: number } | null {
+  const p = EXPLAIN_PROMPTS[nodeId];
+  return p ? { item_id: p.item_id, prompt_md: p.prompt_md, seconds: p.seconds } : null;
+}
+
 /** A session done offline arrives with its own blocks and start time (offline-sync replays into it). */
 export function adoptOffline(bookId: number, log: { started_at: string; minutes: number; blocks: Block[] }): DailySession {
   bookOf(bookId);
@@ -582,8 +590,8 @@ function summarise(d: DailySession): SessionSummary {
     n_correct: k,
     score: n ? k / n : null,
     forecast: d.forecast,
-    // The concepts of the sittings read (and of new-concept blocks, in sessions from before the Reader).
-    n_concepts: d.blocks.reduce((k, b) => k + (b.done ? (b.type === "read" ? (b.node_ids?.length ?? 0) : b.type === "concept" ? 1 : 0) : 0), 0),
+    // The concepts met in the sittings read.
+    n_concepts: d.blocks.reduce((k, b) => k + (b.done && b.type === "read" ? (b.node_ids?.length ?? 0) : 0), 0),
     n_retrievals: log.filter((x) => x.retrieval).length,
     // crossed into "mastered" during the session, and still there at the end of it
     newly_mastered: names(Array.from(masteredIn.get(d.session_id) ?? []).filter((id) => {
@@ -756,7 +764,15 @@ export const mockLearn = {
       frontier: front,
       micro: { n: bookId === 1 ? microQueue.filter((id) => !answered.has(id)).length : 0 },
       presleep: { n: bookId === 1 ? presleepQueue.filter((q) => !answered.has(q.id)).length : 0 },
-      stock: { review_needed: needs.review, study_needed: needs.study, job_id: activePrepare(bookId)?.id ?? null, spent_today_usd: bookId === 1 ? 0.42 : 0, auto: settings.prepare_auto },
+      stock: {
+        review_needed: needs.review,
+        study_needed: needs.study,
+        // Upcoming concepts whose section is still plain text: its questions are written by preparing.
+        read_needed: front.filter((f) => unitFor(f.node_id)?.plain).length,
+        job_id: activePrepare(bookId)?.id ?? null,
+        spent_today_usd: bookId === 1 ? 0.42 : 0,
+        auto: settings.prepare_auto,
+      },
       sealed_available: sealedTests.map(testStatus).filter((t) => t.book_id === bookId && t.status === "available").length,
       week: bookId === 1 ? { sessions: 3 + done.length, minutes: 124 + done.reduce((s, d) => s + d.minutes, 0) } : { sessions: done.length, minutes: done.reduce((s, d) => s + d.minutes, 0) },
       due_forecast: dueForecast(bookId, 7),
@@ -818,10 +834,6 @@ export const mockLearn = {
     } else {
       b.done = true;
       for (const it of b.items ?? []) it.done = true;
-      if (b.type === "concept" && b.node_id !== undefined) {
-        const n = nodeOf(b.node_id);
-        n.studied_at ??= iso();
-      }
       // Finishing a sitting marks it read, and its concepts studied.
       if (b.type === "read" && b.unit_id !== undefined) markUnitRead(b.unit_id);
       if (b.type === "self_explain" && b.node_id !== undefined) exposedSelfExplain.add(b.node_id);
@@ -873,39 +885,19 @@ export const mockLearn = {
   },
 
   selfExplainContext: (nodeId) => {
-    const sc = scenarios[nodeId] ?? fail(404, "Scenario not found");
-    const itemId = sc.scenario.item_id;
-    if (!predictedEver.has(itemId)) fail(403, "Predict first: this explanation comes after the scenario.");
-    const defaults = defaultsOf(sc.scenario.params);
-    const first = firstPrediction.get(itemId) ?? PAST_PREDICTIONS[itemId] ?? null;
-    const atDefaults = first !== null && Object.keys(defaults).every((k) => Math.abs((first.params[k] ?? NaN) - defaults[k]) < 1e-12);
-    const fill = (md: string) => md.replace(/\{\{\s*(\w+)\s*\}\}/g, (whole, name: string) => (name in defaults ? String(defaults[name]) : whole));
-    return delay({
-      item_id: itemId,
-      title: sc.scenario.title,
-      setup_md: fill(sc.scenario.setup_md),
-      question_md: fill(sc.scenario.question_md),
-      exact: (sc.exact as (p: Record<string, number>) => number)(defaults),
-      unit: sc.scenario.answer?.unit ?? null,
-      your_prediction: first !== null && atDefaults ? first.value : null,
-      tempting: sc.misconception ? { value: sc.misconception.value(defaults), why_md: sc.misconception.md } : null,
-    });
+    const p = EXPLAIN_PROMPTS[nodeId] ?? fail(404, "No prompt to explain this concept has been written.");
+    return delay({ item_id: p.item_id, node_name: nodeOf(nodeId).name, prompt_md: p.prompt_md, seconds: p.seconds });
   },
 
   selfExplain: (nodeId, body) => {
-    const sc = scenarios[nodeId] ?? fail(404, "Scenario not found");
+    const p = EXPLAIN_PROMPTS[nodeId] ?? fail(404, "No prompt to explain this concept has been written.");
     if (!sessions.has(body.session_id)) fail(404, "Session not found");
-    if (!predictedEver.has(sc.scenario.item_id)) fail(403, "Predict first: this explanation comes after the scenario.");
-    const node = nodeOf(nodeId);
-    const [k1, k2] = SELF_EXPLAIN_KEYS[sc.scenario.item_id] ?? [/because|wrong|overlook|ignore|assum/i, /\S+(\s+\S+){12,}/];
-    const points: MockRubric["points"] = [{ point_md: `States the idea correctly: ${node.description}`, keys: k2 }];
-    if (sc.misconception) points.unshift({ point_md: `Identifies the mistaken reasoning and what it overlooks: ${sc.misconception.md}`, keys: k1 });
-    const g = gradeFree({ points }, body.text);
+    const g = gradeFree({ points: p.points }, body.text);
     const attempt_id = newId();
     // A self-explanation is logged for the A/B; it does not move the learner model.
     freeAttempts.set(attempt_id, { nodeId: null, source: "practice", score: g.score, modelScore: g.score, pending: g.pending, sessionId: null });
     exposedSelfExplain.add(nodeId);
-    const out: SelfExplainResult = { attempt_id, pending: g.pending, score: g.score, points: g.points, wrong_claims: g.wrong_claims, feedback_md: g.feedback_md, model_answer_md: "", citations: sc.citations };
+    const out: SelfExplainResult = { attempt_id, pending: g.pending, score: g.score, points: g.points, wrong_claims: g.wrong_claims, feedback_md: g.feedback_md, model_answer_md: "", citations: graphs[1].citations[nodeId] ?? [] };
     return delay(out, 1500);
   },
 

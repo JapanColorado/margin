@@ -18,7 +18,9 @@ MAX_FAILED_TRIES = 2
 
 def needs(db: DB, book_id: int, when: datetime | None = None) -> dict[str, list[int]]:
     """Node ids by kind of material: review (fresh problems, recall and oral prompts, one-tap
-    questions), study (a scenario to learn from), apprentice (an episode), mission (a pair)."""
+    questions), study (a simulation and practice problems), read (a chapter's reading to lay
+    out), apprentice (an episode) or explain (a prompt), by the node's arm of the in-app A/B,
+    and mission (a pair)."""
     when = when or _now()
     out = sch.stock_needs(db, book_id, when)
     g = sch.load_graph(db, book_id)
@@ -26,24 +28,29 @@ def needs(db: DB, book_id: int, when: datetime | None = None) -> dict[str, list[
     cands = sch.candidates(db, book_id, when, plan_mod.path_set(db, book_id, g), g, states)
     has_scenario = {r["node_id"] for r in db.all("SELECT DISTINCT node_id FROM items WHERE book_id = ? AND role = 'prediction' AND status = 'verified'", [book_id])}
 
-    # Apprentice episodes: for nodes in the apprentice arm that are about to be, or have just been, studied.
+    # The "argue" material, for nodes that are about to be, or have just been, studied: an
+    # apprentice episode or an explain-it-yourself prompt, by the node's arm. Both arms are
+    # held to the same conditions, so which nodes get exposed does not depend on the arm.
     upcoming = [c.node_id for c in cands if c.kind == "learn"][:3]
     recent = [r["id"] for r in db.all("SELECT id FROM nodes WHERE book_id = ? AND status = 'active' AND studied_at IS NOT NULL ORDER BY studied_at DESC LIMIT 8", [book_id])]
     apprentice: list[int] = []
+    explain: list[int] = []
     for nid in upcoming + recent:
-        if nid in g.excluded or nid not in has_scenario or nid in apprentice:
+        if nid in g.excluded or nid not in has_scenario or nid in apprentice or nid in explain:
             continue
         if db.val("SELECT exposed_at FROM ab_assignments WHERE experiment = 'apprentice' AND node_id = ?", [nid]) is not None:
             continue
-        if sch.ab_arm(db, nid) != "apprentice":
+        if sch.ab_arm(db, nid) == "apprentice":
+            rows = db.all("SELECT status, used_at FROM apprentice_episodes WHERE node_id = ?", [nid])
+            ready = any(r["status"] == "verified" and r["used_at"] is None for r in rows)
+        else:
+            rows = db.all("SELECT i.status, (SELECT MIN(a.ts) FROM attempts a WHERE a.item_id = i.id) AS used_at FROM items i WHERE i.node_id = ? AND i.role = 'explain'", [nid])
+            ready = any(r["status"] == "verified" and r["used_at"] is None for r in rows)
+        if ready or sum(1 for r in rows if r["status"] == "rejected") >= MAX_FAILED_TRIES:
             continue
-        rows = db.all("SELECT status, used_at FROM apprentice_episodes WHERE node_id = ?", [nid])
-        if any(r["status"] == "verified" and r["used_at"] is None for r in rows):
-            continue
-        if sum(1 for r in rows if r["status"] == "rejected") >= MAX_FAILED_TRIES:
-            continue
-        apprentice.append(nid)
+        (apprentice if sch.ab_arm(db, nid) == "apprentice" else explain).append(nid)
     out["apprentice"] = apprentice[:MAX_APPRENTICE]
+    out["explain"] = explain[:MAX_APPRENTICE]
 
     # Missions: one pair per learned node, oldest first.
     with_mission = {r["node_id"] for r in db.all("SELECT DISTINCT node_id FROM missions WHERE book_id = ?", [book_id])}

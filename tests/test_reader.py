@@ -194,3 +194,36 @@ def test_a_figure_shown_as_a_picture_drops_its_description(tmp_path):
     assert "figure" not in blocks[4]  # no drawing found: its description stays as text
     assert reader.words(blocks[1]) == 0
     assert reader.render_clip_png(path, 1, fig["figure"]["clip"])[:4] == b"\x89PNG"
+
+
+async def test_the_control_arm_explains_what_was_read(graph_book, env):
+    """The in-app A/B's control is built on the reading: a prompt per concept, written ahead of
+    time like an apprentice episode, with no prediction needed and no model answer shown."""
+    from crucible.jobs import create_job
+    from crucible.learner import scheduler, stock
+    from crucible.pipeline.build import run_job
+    from crucible.util import now_iso
+
+    client, db, book_id, _ch1, _ch2, script = graph_book
+    await run_job(create_job(db, "prepare", book_id, force=True))
+    first = next(c for c in scheduler.candidates(db, book_id) if c.kind == "learn")
+    db.insert("ab_assignments", experiment="apprentice", node_id=first.node_id, arm="self_explain", assigned_at=now_iso())
+    assert first.node_id in stock.needs(db, book_id)["explain"]
+    await run_job(create_job(db, "prepare", book_id, force=True))
+    assert ("smith", "explain") in script.calls
+    item = db.one("SELECT * FROM items WHERE node_id = ? AND role = 'explain'", [first.node_id])
+    assert item["status"] == "verified" and first.node_id not in stock.needs(db, book_id)["explain"]
+
+    comp = director.compose(db, book_id, minutes=45)
+    block = next(b for b in comp["blocks"] if b["type"] == "self_explain")
+    assert block["node_id"] == first.node_id and block["item_id"] == item["id"]
+    assert db.val("SELECT COUNT(*) FROM attempts WHERE phase = 'predict'") == 0  # no prediction was needed
+
+    ctx = client.get(f"/api/concepts/{first.node_id}/self-explain").json()
+    assert ctx["prompt_md"] and set(ctx) == {"item_id", "node_name", "prompt_md", "seconds"}
+    sid = db.insert("sessions", kind="daily", book_id=book_id, started_at=now_iso())
+    r = client.post(f"/api/concepts/{first.node_id}/self-explain", json={"session_id": sid, "text": "Conditioning multiplies the two probabilities together.", "seconds": 200}).json()
+    assert r["score"] < 0.6 and r["model_answer_md"] == "" and r["citations"] and len(r["points"]) == 2
+    assert db.val("SELECT exposed_at FROM ab_assignments WHERE node_id = ?", [first.node_id]) is not None
+    # Used once: the next session does not offer the same prompt again.
+    assert not any(b["type"] == "self_explain" and b.get("item_id") == item["id"] for b in director.compose(db, book_id, minutes=45)["blocks"])

@@ -1,8 +1,9 @@
 // The Reader against the MOCK build (see run.cjs): a daily session's read block (the book's
 // text up to the first question and no further; a question on what was just read, answered
 // with the mistake the author foresaw; "I have no idea" on a prediction, and the held-back
-// passage appearing; two problems worked step by step; the simulation skipped; finishing), then
-// the chapter's sections and one read on its own page. Screenshots into e2e/shots/. Exits
+// passage appearing; two problems worked step by step; the simulation skipped; finishing), the
+// chapter page's concept list and practising one concept (twice: the second time every problem
+// has been seen), then the chapter's sections and one read on its own page. Screenshots into e2e/shots/. Exits
 // non-zero on a failed check, a layout problem (see lib.cjs) or any browser console error.
 //
 //   VIEW=phone|desktop  SCHEME=light|dark
@@ -150,6 +151,52 @@ const { open } = require("./lib.cjs");
     await shot("reader-07-end");
     await page.locator('[data-testid="reader-end"] button:has-text("Finished reading")').click();
     await page.waitForFunction(() => !document.querySelector('[data-testid="reader-unit"]'));
+  });
+
+  // ---------------------------------------------------------------- the chapter page, and practising one concept
+  await step("chapter: each concept's status, and its one action", async () => {
+    // A client-side move keeps the mock's state (a full load would reset it).
+    await page.evaluate(() => {
+      history.pushState({}, "", "/chapters/6");
+      dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await page.waitForSelector('[data-testid="concept-list"] li[data-node="24"] a');
+    const row = (n) => `[data-testid="concept-list"] li[data-node="${n}"]`;
+    check("chapter: reading the chapter is the main way in", (await count('[data-testid="chapter-read"] a.btn-primary')) === 1);
+    check("chapter: no second way of studying it", (await count('a[href*="/study"], button:has-text("Start studying")')) === 0);
+    check("chapter: the concepts read in the session", (await page.getAttribute(row(21), "data-status")) === "read" && (await page.getAttribute(row(22), "data-status")) === "read");
+    check("chapter: a concept not read yet links to the section that introduces it", (await page.getAttribute(row(23), "data-status")) === "unread" && (await page.getAttribute(`${row(23)} a`, "href")) === "/read/602" && /Read its section/.test(await text(`${row(23)} a`)));
+    check("chapter: the tally", /2 read · 2 not read yet/.test(await text('[data-testid="concept-tally"]')), await text('[data-testid="concept-tally"]'));
+    await shot("reader-08a-chapter");
+    await page.click(`${row(21)} a:has-text("Practise")`);
+    await page.waitForSelector('[data-testid="practise-count"]');
+    check("practise: the concept named, problems counted", /Practise: Conditional probability/.test(await text("h1")) && /2 problems, none answered before/.test(await text('[data-testid="practise-count"]')), await text('[data-testid="practise-count"]'));
+    await page.waitForSelector('.crumbs a:has-text("Conditional Probability")');
+    check("practise: back to the chapter in the crumbs", (await page.getAttribute('.crumbs a:has-text("Conditional Probability")', "href")) === "/chapters/6");
+    await shot("reader-08b-practise");
+    for (const [label, done] of [["Next problem", false], ["Finish", true]]) {
+      await page.locator('[data-testid="no-idea"]').click();
+      await page.waitForSelector('[data-testid="answer-result"]');
+      await page.locator(`.item-answer button:has-text("${label}")`).click();
+      if (!done) await page.waitForFunction(() => !document.querySelector('[data-testid="answer-result"]'));
+    }
+    await page.waitForSelector('[data-testid="practise-done"]');
+    await page.click('[data-testid="practise-done"] a:has-text("Back to the chapter")');
+    await page.waitForSelector(`${row(21)} a:has-text("Practise")`);
+    await page.click(`${row(21)} a:has-text("Practise")`);
+    await page.waitForSelector('[data-testid="practise-seen-note"]');
+    check("practise again: says plainly that every problem has been seen", /answered every one of these problems before/.test(await text('[data-testid="practise-seen-note"]')) && /seen before/.test(await text(".item-head")));
+    await shot("reader-08c-practise-seen");
+  });
+
+  await step("map: a concept leads into its section and its practice", async () => {
+    await page.evaluate(() => {
+      history.pushState({}, "", "/books/1/graph?chapter=6&node=21");
+      dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await page.waitForSelector('[data-testid="node-actions"]');
+    check("map: read its section", (await page.getAttribute('[data-testid="node-actions"] a:has-text("Read its section")', "href")) === "/read/601");
+    check("map: practise, once read", (await page.getAttribute('[data-testid="node-actions"] a:has-text("Practise")', "href")) === "/concepts/21/practise");
   });
 
   // ---------------------------------------------------------------- the chapter's sections

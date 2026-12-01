@@ -27,7 +27,10 @@ async def make_episode(db, s, node_id: int, clean: bool) -> int:
 
 
 def session(client, ch2: int) -> int:
-    return client.post("/api/sessions", json={"kind": "study", "chapter_id": ch2}).json()["session_id"]
+    from crucible.db import get_db
+
+    d = get_db()
+    return d.insert("sessions", kind="daily", book_id=d.val("SELECT book_id FROM chapters WHERE id = ?", [ch2]), started_at="2026-01-01T00:00:00+00:00")
 
 
 async def test_flawed_apprentice_only_yields_to_a_sound_argument(graph_book, env):

@@ -393,7 +393,7 @@ hand over the answer. Use "none" only when even evaluating an expression would g
 away (an estimate, an order-of-magnitude judgement, mental arithmetic as the skill).
 """
 
-# ------------------------------------------------------------------ Smith: concept (prediction + instruction + variants)
+# ------------------------------------------------------------------ Smith: concept (scenario + variants)
 
 CONCEPT_TASK = """\
 Build the practice material for one knowledge component of this chapter.
@@ -405,10 +405,11 @@ Other components in this chapter (for context; do not test them here): {others}
 Your output has two top-level fields: `prediction` and `variants`.
 
 ### `prediction`: a Predict-then-Run scenario
-The learner sees a situation, commits to a numeric prediction and a confidence BEFORE any \
-instruction, then watches a simulation settle on the truth. Design it so that:
-- it is answerable in principle from earlier knowledge plus thought, but the intuitive answer of \
-someone who lacks this component is wrong, and the gap is large enough to notice;
+The learner has just read the book's passage on this component. They see a situation, commit \
+to a numeric prediction and a confidence, then watch a simulation settle on the truth. Design it \
+so that:
+- it is answerable by applying what the passage says, but the intuitive answer of someone who \
+has not taken the component in is wrong, and the gap is large enough to notice;
 - the surface is concrete and plain, in the kind of setting this chapter itself uses (for a \
 probability chapter: dice, cards, urns, tests; for an economics chapter: one specific market, a \
 household's budget, a firm's costs), and it does not name the component or the rule;
@@ -461,31 +462,6 @@ CONCEPT_SCHEMA = _obj(
         "variants": _arr(PROBLEM_SCHEMA),
     }
 )
-
-# Written only after the scenario has passed verification, so it can lean on verified numbers.
-INSTRUCTION_TASK = """\
-Write the compact instruction for one Predict-then-Run scenario. The learner has just committed \
-a prediction for it and watched a simulation settle on the true value; they read this next. The \
-scenario and its answer have been verified independently, so treat the numbers below as facts.
-
-Component being taught: {name} ({kind})
-What it means to have it: {description}
-
-Scenario (at its default parameter values)
-{scenario}
-
-Verified answer: {exact}
-{naive}{shown}
-Produce:
-- `explanation_md`: at most 300 words. Explain why the result came out as it did, using this \
-scenario as the running example, then state the component the way the textbook states it (its \
-rule, its notation). Write for a learner who just got this wrong. No preamble, no praise.
-- `worked_example_md`: the scenario's answer derived step by step at the default values, ending \
-in the verified answer.
-- `citations`: one to three citations of the chapter passages the explanation rests on.
-{feedback}"""
-
-INSTRUCTION_SCHEMA = _obj({"explanation_md": STR, "worked_example_md": STR, "citations": _arr(CITATION)})
 
 REPAIR_TASK = """\
 The verifier rejected part of the practice material you wrote for the component "{name}". \
@@ -666,23 +642,6 @@ its title, and the page (the number before the colon) on which it starts.
 """
 
 STRUCTURE_SCHEMA = _obj({"chapters": _arr(_obj({"number": {"type": ["integer", "null"]}, "title": STR, "start_page": INT}))})
-
-# ------------------------------------------------------------------ tutor bridge (in-session)
-
-BRIDGE_SYSTEM = """\
-You are the tutor inside Crucible, a personal learning tool. The learner has just committed a \
-prediction, watched a simulation contradict or confirm it, and written their own account of why. \
-They are about to read a prepared explanation. Write the short bridge that connects THEIR \
-reasoning to that explanation.
-
-- 2 to 4 sentences, plain and direct, addressed to the learner as "you".
-- Start from what they actually wrote or predicted: name the specific step in their reasoning \
-that holds and the specific step that fails, or, if they were right, what their reasoning got right.
-- Do not restate the full solution; the explanation that follows does that. Do not introduce any \
-fact that is not in the prepared explanation.
-- No praise, no cushioning, no exclamation marks.
-- Markdown with LaTeX ($...$) where needed.
-"""
 
 # ------------------------------------------------------------------ Smith: review stock (Stage 2)
 
@@ -1260,3 +1219,23 @@ written as literals; use "choice" only when the step's result is not a number.
 {reader_rules}
 {code_rules}
 {problem_fields}"""
+
+# ------------------------------------------------------------------ the control arm of the in-app A/B
+
+EXPLAIN_TASK = """\
+Write one explain-it-yourself prompt for a knowledge component of this chapter. The learner \
+has read the book's section on it in the app. In a later part of a session they are asked to \
+explain it in their own words, for about five minutes, with the book closed; the explanation is \
+graded against your points and then shown beside the book's passage. (This is the time-matched \
+alternative to arguing with a flawed fellow student about the same component.)
+
+Component: {name} ({kind})
+What it means to have it: {description}
+
+Return one free-text prompt:
+- `prompt_md`: a task addressed to the learner, about this component as the book presents it: \
+say what it is, why it holds, and where it stops applying or what it is easily confused with. \
+It names the component; it does not pose a new problem or a scenario of your own.
+- 3 to 5 `points`, a `model_answer_md` of at most 150 words.
+
+{free_rules}"""

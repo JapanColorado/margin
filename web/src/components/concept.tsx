@@ -1,18 +1,15 @@
-// The Predict → See what happens → the book flow for one concept's verified scenario, shared by
-// the per-chapter study page (which adds its own practice problems), the daily session's concept
-// block (sessions composed before the Reader), and the Reader's "Try it" card (mode "try": the
-// learner has just read the book's passage, so it is not shown again). After the prediction
-// nothing model-written is shown: the result, a note when the prediction is the tempting answer
-// the author foresaw, the book's own passage, and the simulation to explore.
+// One concept's verified simulation on the Reader's "Try it" card: predict, see what happens,
+// then explore it. The learner has just read the book's passage, so it is not shown again, and
+// nothing model-written follows the prediction: the result, and a note only when the
+// prediction is the tempting answer the author foresaw.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, Confidence, Instruction, Param, PredictResult, ScenarioView } from "../api";
-import { errText, fmtClock, fmtNum } from "../lib/format";
-import { useAsync, useKey, useNow } from "../lib/hooks";
+import { api, Confidence, Param, PredictResult, ScenarioView } from "../api";
+import { errText, fmtNum } from "../lib/format";
+import { useKey } from "../lib/hooks";
 import { defaultsOf, fillParams, fmtParam, sameParams } from "../lib/params";
 import { pickSweepParam, simDrawable, simKindOf } from "../lib/sim";
-import { AnswerInput, BookPassage, ConfidenceTap, ErrorNote, ItemPrompt, Spinner } from "./controls";
+import { AnswerInput, ConfidenceTap, ItemPrompt } from "./controls";
 import { CurveView } from "./CurveView";
-import { Hint } from "./help";
 import { Markdown } from "./Markdown";
 import { SceneView } from "./SceneView";
 import { SimView } from "./SimView";
@@ -20,77 +17,33 @@ import { ApiError } from "../api";
 import { useOfflineMode } from "../lib/mode";
 import "../styles/learn.css";
 
-// "collide" is the step the learner sees as "See what happens" (short: "Result").
-export type ConceptPhase = "predict" | "collide" | "learn";
-
-export interface Step<K extends string> {
-  key: K;
-  label: string;
-  /** A longer name for wide screens. */
-  long?: string;
-}
-
-export const CONCEPT_STEPS: Step<ConceptPhase>[] = [
-  { key: "predict", label: "Predict" },
-  { key: "collide", label: "Result", long: "See what happens" },
-  { key: "learn", label: "Book", long: "From the book" },
-];
-
-/** The row of step labels above a concept; `current` may be a step the caller added (e.g. "practise"). */
-export function StepsBar<K extends string>({ steps, current }: { steps: Step<K>[]; current: K }) {
-  const at = steps.findIndex((s) => s.key === current);
-  return (
-    <ol className="steps" aria-label="Progress through this concept">
-      {steps.map((s, i) => (
-        <li key={s.key} className={i < at ? "is-done" : i === at ? "is-current" : ""} aria-current={i === at ? "step" : undefined}>
-          {s.long ? (
-            <>
-              <span className="step-long">{s.long}</span>
-              <span className="step-short">{s.label}</span>
-            </>
-          ) : (
-            s.label
-          )}
-        </li>
-      ))}
-    </ol>
-  );
-}
+// "collide" is the step the learner sees as "See what happens".
+type Phase = "predict" | "collide" | "learn";
 
 interface CoreProps {
   scenario: ScenarioView;
-  sessionId: number;
-  bookId: number | null;
-  /** "try": inside the Reader, right after the book's passage: the passage is not repeated. */
-  mode?: "study" | "try";
+  /** The daily session's; omitted outside a sitting. */
+  sessionId?: number;
   /** Label of the button that leaves the last step. */
   continueLabel: string;
-  /** The caller is saving after "continue" was pressed. */
-  busy?: boolean;
-  error?: string | null;
-  onPhase?: (phase: ConceptPhase) => void;
   onContinue: () => void;
 }
 
-/** One scenario, from the committed prediction to the book's passage and the exploration. */
-export function ConceptCore({ scenario: sc, sessionId, bookId, mode = "study", continueLabel, busy, error, onPhase, onContinue }: CoreProps) {
-  const [phase, setPhaseState] = useState<ConceptPhase>("predict");
+/** One scenario, from the committed prediction to the exploration. */
+export function ConceptCore({ scenario: sc, sessionId, continueLabel, onContinue }: CoreProps) {
+  const [phase, setPhase] = useState<Phase>("predict");
   const [values, setValues] = useState<Record<string, number>>(() => defaultsOf(sc.params));
   const [result, setResult] = useState<PredictResult | null>(null);
   const [simDone, setSimDone] = useState(false);
   // The prediction as typed, or as marked on a scene's drawing (which writes it into the box).
   const [predText, setPredText] = useState("");
-  const setPhase = (p: ConceptPhase) => {
-    setPhaseState(p);
-    onPhase?.(p);
-  };
   const prompt = { title: sc.title, setup_md: fillParams(sc.setup_md, values), question_md: fillParams(sc.question_md, values) };
   const drawable = simDrawable(sc.sim);
   const kind = simKindOf(sc.sim);
 
   return (
-    <div className={mode === "try" ? "concept-core is-try" : "card"}>
-      <ItemPrompt item={prompt} showTitle={mode !== "try"} />
+    <div className="concept-core">
+      <ItemPrompt item={prompt} />
       {sc.params.length > 0 && phase !== "learn" && <ParamSliders params={sc.params} values={values} disabled />}
 
       {/* A scene is part of the question: it is on show before the prediction, with the answer
@@ -116,7 +69,7 @@ export function ConceptCore({ scenario: sc, sessionId, bookId, mode = "study", c
           values={values}
           text={predText}
           setText={setPredText}
-          autoFocus={mode !== "try"}
+          autoFocus={false}
           onCommitted={(r) => {
             setResult(r);
             setPhase("collide");
@@ -145,7 +98,7 @@ export function ConceptCore({ scenario: sc, sessionId, bookId, mode = "study", c
           ) : (
             <SimView sim={sc.sim} params={values} runKey="collide" prediction={result.value} exact={result.exact} onDone={() => setSimDone(true)} />
           )}
-          {(simDone || !drawable) && <CollideResult result={result} label={mode === "try" ? "Explore it" : "See the book's passage"} onContinue={() => setPhase("learn")} />}
+          {(simDone || !drawable) && <CollideResult result={result} label="Explore it" onContinue={() => setPhase("learn")} />}
         </>
       )}
 
@@ -154,13 +107,9 @@ export function ConceptCore({ scenario: sc, sessionId, bookId, mode = "study", c
           scenario={sc}
           sessionId={sessionId}
           result={result}
-          bookId={bookId}
-          passage={mode !== "try"}
           values={values}
           setValues={setValues}
           continueLabel={continueLabel}
-          busy={busy}
-          error={error}
           onContinue={onContinue}
         />
       )}
@@ -179,19 +128,6 @@ function markedValue(text: string): number | null {
 function sweptValue(sc: ScenarioView, values: Record<string, number>): number | null {
   const p = pickSweepParam(sc.sim, sc.params);
   return p ? (values[p.name] ?? null) : null;
-}
-
-/** A running clock of active time, with a "?" that says what it counts. */
-export function ElapsedClock({ read, explain }: { read: () => number; explain?: string }) {
-  useNow(true);
-  return (
-    <span className="elapsed">
-      <span className="countdown small" aria-label="Active time">
-        {fmtClock(read())}
-      </span>
-      <Hint text={explain ?? "Time spent on this concept. It pauses while the tab is hidden."} label="What does this clock count?" />
-    </span>
-  );
 }
 
 export function ParamSliders({
@@ -247,7 +183,7 @@ function PredictForm({
   onCommitted,
 }: {
   scenario: ScenarioView;
-  sessionId: number;
+  sessionId?: number;
   values: Record<string, number>;
   /** Held by the caller: a scene's drawing can fill it too. */
   text: string;
@@ -295,7 +231,7 @@ function PredictForm({
 
   return (
     <div className="commit">
-      <div className="block-label">Your prediction, before you are told anything</div>
+      <div className="block-label">Your prediction</div>
       <AnswerInput
         spec={scenario.answer}
         value={text}
@@ -359,31 +295,21 @@ function LearnPanel({
   scenario,
   sessionId,
   result,
-  bookId,
-  passage,
   values,
   setValues,
   continueLabel,
-  busy,
-  error,
   onContinue,
 }: {
   scenario: ScenarioView;
-  sessionId: number;
+  sessionId?: number;
   result: PredictResult;
-  bookId: number | null;
-  /** Show the book's passage (not inside the Reader, where it was just read). */
-  passage: boolean;
   values: Record<string, number>;
   setValues: (v: Record<string, number>) => void;
   continueLabel: string;
-  busy?: boolean;
-  error?: string | null;
   onContinue: () => void;
 }) {
-  // The misconception note and the book's passage. Nothing in it is model-written prose any
-  // more (explanation_md is empty, worked_example_md null); those fields are ignored.
-  const inst = useAsync<Instruction>(() => api.instruction(scenario.item_id, sessionId), [scenario.item_id, sessionId]);
+  // What follows a prediction comes with it: the note on the tempting answer, only when the
+  // prediction is it. Nothing model-written; the book's passage was just read.
 
   // --- exploration: sliders unlock here ---
   const defaults = useMemo(() => defaultsOf(scenario.params), [scenario.params]);
@@ -445,23 +371,13 @@ function LearnPanel({
 
   return (
     <div className="commit">
-      {inst.loading && !inst.data ? (
-        <Spinner label="Loading the book's passage…" />
-      ) : inst.error || !inst.data ? (
-        // In the Reader the passage was just read: without it the exploration still stands.
-        passage ? <ErrorNote error={inst.error} onRetry={inst.reload} /> : null
-      ) : (
-        <>
-          {inst.data.misconception_md && (
-            <div className="block" style={{ marginTop: 0 }} data-testid="misconception">
-              <div className="block-label">About this answer</div>
-              <div className="callout callout-misconception">
-                <Markdown>{inst.data.misconception_md}</Markdown>
-              </div>
-            </div>
-          )}
-          {passage && <BookPassage citations={inst.data.citations} bookId={bookId} />}
-        </>
+      {result.misconception_md && (
+        <div className="block" style={{ marginTop: 0 }} data-testid="misconception">
+          <div className="block-label">About this answer</div>
+          <div className="callout callout-misconception">
+            <Markdown>{result.misconception_md}</Markdown>
+          </div>
+        </div>
       )}
 
       {simDrawable(scenario.sim) && (
@@ -531,9 +447,8 @@ function LearnPanel({
         </div>
       )}
 
-      {error && <div className="field-error">{error}</div>}
       <div className="actions">
-        <button className="btn btn-primary btn-large" disabled={(passage && !inst.data) || busy} onClick={onContinue}>
+        <button className="btn btn-primary btn-large" onClick={onContinue}>
           {continueLabel}
         </button>
       </div>

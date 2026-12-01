@@ -20,13 +20,13 @@ import { ProfilePage } from "./pages/Profile";
 import { ProgressPage } from "./pages/Progress";
 import { QueuePage } from "./pages/Queue";
 import { SessionPage } from "./pages/Session";
-import { StudyPage } from "./pages/Study";
 import { SystemPage } from "./pages/System";
 import { TestsPage, TestTakePage } from "./pages/Tests";
 import { BookRedirect, TodayPage } from "./pages/Today";
 import { WelcomePage } from "./pages/Welcome";
 import { ContentsPage } from "./reader/ContentsPage";
 import { ReaderPage } from "./reader/ReaderPage";
+import { PractisePage } from "./pages/Practise";
 
 // The knowledge map pulls in cytoscape + dagre; load it only when the map is opened.
 const GraphPage = lazy(() => import("./pages/GraphPage").then((m) => ({ default: m.GraphPage })));
@@ -144,7 +144,7 @@ export function App() {
           <Route path="/sessions/:dailyId" element={<SessionPage />} />
           <Route path="/books/:id/offline" element={<OfflineSessionPage />} />
           <Route path="/chapters/:id" element={<ChapterPage />} />
-          <Route path="/chapters/:id/study" element={<StudyPage />} />
+          <Route path="/concepts/:nodeId/practise" element={<PractisePage />} />
           <Route path="/chapters/:chapterId/read" element={<ContentsPage />} />
           <Route path="/read/:unitId" element={<ReaderPage />} />
           <Route path="/audit" element={<AuditPage />} />

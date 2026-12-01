@@ -1,6 +1,6 @@
 // Smoke test of a deterministic ("model") scenario against the MOCK build (see run.cjs):
-// predict -> response-curve reveal -> explain -> learn with slider moves -> practise, then the
-// audit view of the same item. Screenshots into e2e/shots/. Exits non-zero on a failed check
+// the Reader's "Try it" card at the end of a sitting: predict -> response-curve reveal ->
+// explore with slider moves -> back to the reading, then the audit view of the same item. Screenshots into e2e/shots/. Exits non-zero on a failed check
 // or any browser console error.
 const { chromium } = require("playwright");
 const path = require("path");
@@ -26,7 +26,8 @@ require("fs").mkdirSync(OUT, { recursive: true });
   const sweeps = async () => Number(await page.getAttribute(".sim-model", "data-sweeps"));
 
   // ---- predict
-  await page.goto(BASE + "/chapters/1/study?node=105");
+  // Sitting 12.6 ends with the simulation of tax incidence, offered after its passage.
+  await page.goto(BASE + "/read/1206");
   await page.waitForSelector(".item-title");
   check("scenario loaded", (await text(".item-title")) === "A tax collected from sellers");
   check("placeholders substituted", !(await text(".item-prompt")).includes("{{"));
@@ -58,11 +59,11 @@ require("fs").mkdirSync(OUT, { recursive: true });
   check("verdict is a miss", /Miss/.test(await text('[data-testid="verdict"]')));
   await shot("model-3-collide-done");
 
-  // ---- the book's passage + explore (no explain step, nothing model-written)
+  // ---- explore (no explain step, nothing model-written; the passage was just read, so not repeated)
   await page.keyboard.press("Enter");
-  await page.waitForSelector('[data-testid="book-passage"]');
+  await page.waitForSelector(".callout-misconception");
   check("misconception shown", (await page.locator(".callout-misconception").count()) === 1);
-  check("no model-written explanation", (await page.locator("text=Explanation").count()) === 0 && (await page.locator("textarea").count()) === 0);
+  check("no model-written explanation, no repeated passage", (await page.locator("text=Explanation").count()) === 0 && (await page.locator("textarea").count()) === 0 && (await page.locator('[data-testid="try-scenario"] [data-testid="book-passage"]').count()) === 0);
   await page.waitForSelector('.sim-model[data-sim-status="done"]');
   const s0 = await sweeps();
   check("explore shows the prediction", /your prediction 3/.test(await text(".sim-legend")));
@@ -85,19 +86,13 @@ require("fs").mkdirSync(OUT, { recursive: true });
   check("still no disagreement", (await page.locator('[data-testid="curve-disagree"]').count()) === 0);
   await shot("model-5-explore-other");
 
-  // ---- practise
-  await page.click('button:has-text("Practise")');
-  await page.waitForSelector("text=Practice 1 of 1");
-  await page.fill(".input-answer", "2");
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("2");
-  await page.keyboard.press("Enter");
-  await page.waitForSelector('[data-testid="answer-result"]');
-  check("practice graded", /Correct/i.test(await text('[data-testid="answer-result"]')));
-  await shot("model-6-practise");
+  // ---- back to the reading: the sitting can be finished
+  await page.click('button:has-text("Back to the reading")');
+  await page.waitForSelector('[data-testid="reader-try-done"]');
+  check("the reading goes on to its end", (await page.locator('[data-testid="reader-end"]').count()) === 1);
 
   // ---- edge case: a gap in the curve (no answer at q = 0), every integer swept
-  await page.goto(BASE + "/chapters/1/study?node=106");
+  await page.goto(BASE + "/read/1207");
   await page.waitForSelector(".item-title");
   await page.fill(".input-answer", "12");
   await page.keyboard.press("Enter");
@@ -111,7 +106,7 @@ require("fs").mkdirSync(OUT, { recursive: true });
   await shot("model-8-gap");
 
   // ---- edge case: a model with no parameters is a single value, with no curve
-  await page.goto(BASE + "/chapters/1/study?node=107");
+  await page.goto(BASE + "/read/1208");
   await page.waitForSelector(".item-title");
   await page.fill(".input-answer", "20");
   await page.keyboard.press("Enter");

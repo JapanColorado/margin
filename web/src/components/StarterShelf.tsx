@@ -1,4 +1,4 @@
-// Starter textbooks: open textbooks whose concept map and checked questions come ready-made, so
+// Starter textbooks: open textbooks whose concept map, simulations and practice questions come ready-made, so
 // they can be studied at once. One card per book, always with its licence and the credit line
 // the licence asks for. Used by the guide (/welcome) and the Library.
 import { useState } from "react";

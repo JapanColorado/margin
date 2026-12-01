@@ -341,6 +341,30 @@ function tryStops(u: MockUnit): FullStop[] {
 
 // ----- every other chapter -----
 
+/** Simulations of the fixtures that are not on the map's nodes (their concept ids are 105-109). */
+const EXTRA_12: { node: number; name: string; md: string }[] = [
+  {
+    node: 105,
+    name: "Tax incidence",
+    md: "Who bears a tax depends on how responsive buyers and sellers are, not on who hands the money over. When buyers cut back sharply as the price rises, sellers keep less of the price and carry most of the tax.",
+  },
+  {
+    node: 106,
+    name: "Spreading a fixed cost",
+    md: "A fixed cost does not change with the quantity produced, so the more units are made, the less of it each one carries. Average fixed cost falls steadily as output grows, but never reaches zero.",
+  },
+  {
+    node: 107,
+    name: "Covering the rent",
+    md: "A firm covers its fixed costs only once the margin on each unit, summed over enough units, reaches them. Below that quantity every sale still leaves part of the rent unpaid.",
+  },
+  {
+    node: 109,
+    name: "Revenue as an area",
+    md: "On a diagram with price up the side and quantity along the bottom, revenue is the area of the rectangle under the price line, out to the quantity sold.",
+  },
+];
+
 /**
  * The real server writes a chapter's units on first use. Here every chapter but the sixth gets
  * one plain sitting per concept, made from the concept's description: the book's own text in a
@@ -371,6 +395,19 @@ function chapterUnits(chapterId: number): MockUnit[] {
     const concepts = [{ node_id: n.id, name: n.name, after_block: 1 }];
     return unit(ch.id * 100 + k + 1, k + 1, title, scenarios[n.id] ? "ready" : "text", blocks, [], concepts, n.state === "cleared", where);
   });
+  // Book 1's chapter 12 also carries the economics simulations of the fixtures (a response
+  // curve, two curves with gaps, a drawn area), each at the end of a sitting of its own.
+  if (book.id === READER_BOOK && ch.id === 12) {
+    for (const [k, x] of EXTRA_12.entries()) {
+      const ord = out.length + 1;
+      const title = `12.${ord} ${x.name}`;
+      const blocks = blocksOf(ch.page_start + 10 + k * 2, [
+        { type: "heading", level: 2, md: title },
+        { type: "para", md: x.md },
+      ]);
+      out.push(unit(ch.id * 100 + ord, ord, title, "ready", blocks, [], [{ node_id: x.node, name: x.name, after_block: 1 }], false, where));
+    }
+  }
   generated.set(chapterId, out);
   return out;
 }
@@ -441,6 +478,19 @@ export function readBlocksFor(nodeId: number, minutes: number): Block[] {
   const next = list[at + 1];
   if (minutes >= 40 && next && next.read_at === null && !next.known && next.full.base.status === "ready") out.push(readBlock(next));
   return out;
+}
+
+/** The sitting that introduces a concept (the first not read yet, else the first): for Today's choices and its stock. */
+export function unitFor(nodeId: number): { unit_id: number; unit_title: string; minutes: number; plain: boolean } | null {
+  const n = Object.values(graphs)
+    .flatMap((g) => g.nodes)
+    .find((x) => x.id === nodeId);
+  if (!n) return null;
+  const list = chapterUnits(n.chapter_id).filter((u) => u.full.base.concepts.some((c) => c.node_id === nodeId));
+  const u = list.find((x) => x.read_at === null) ?? list[0];
+  if (!u) return null;
+  const v = view(u);
+  return { unit_id: v.id, unit_title: v.title, minutes: v.est_minutes, plain: v.status === "text" };
 }
 
 /**

@@ -3,7 +3,7 @@
     crucible doctor                      check the installation and auth mode
     crucible add book.pdf                register a PDF or EPUB and list its chapters
     crucible books                       list books and chapters
-    crucible build chapter 1 6           Stage 0: study material + sealed test for chapter 6 of book 1
+    crucible build chapter 1 6           prepare chapter 6 of book 1: its reading, simulations, practice, sealed test
     crucible build chapter 1 7 --baseline   sealed test only (the textbook-only arm)
     crucible build graph 1               Stage 1: knowledge graph for the whole book
     crucible build diagnostic 1          Stage 1: placement items for every node
@@ -153,7 +153,9 @@ def build_chapter(
     chapters: list[str] = typer.Argument(..., help="Chapter numbers, or #N for the Nth entry of an unnumbered chapter."),
     baseline: bool = typer.Option(False, help="Build only the sealed test: the textbook-only arm of the self-experiment."),
 ) -> None:
-    """Stage 0: concepts, Predict-then-Run scenarios, practice variants and a sealed test."""
+    """Prepare chapters: concepts, the reading laid out with its questions, a simulation and
+    practice problems per concept, and a sealed test. Safe to run again on a prepared chapter:
+    it then only adds what is missing (for instance the reading layout)."""
     _setup()
     from .db import get_db
     from .jobs import create_job
@@ -249,8 +251,9 @@ def starter_export(book_id: int, slug: str) -> None:
 
 @app.command()
 def prepare(book_id: int) -> None:
-    """Write the material the next sessions need (study material, fresh review problems,
-    apprentice episodes, missions). Ignores the daily budget for background preparation."""
+    """Write the material the next sessions need (the next chapter's reading laid out with its
+    questions, simulations and practice, fresh review problems, apprentice episodes, missions).
+    Ignores the daily budget for background preparation."""
     _setup()
     from .db import get_db
     from .jobs import create_job
@@ -270,6 +273,12 @@ def today(book_id: int) -> None:
     cands = scheduler.candidates(db, book_id, g=g)
     f = plan_mod.forecast(db, book_id)
     typer.echo(f"learned {f['n_learned']} of {f['n_path']} on the path, {f['n_mastered']} mastered; forecast: {f['date'] or 'done'} ({f['sessions_left']} session(s) left)")
+    from .learner import reading
+    from .learner import model as lm
+
+    learn = [c.node_id for c in cands if c.kind == "learn" and c.ready]
+    for u in reading.next_units(db, g, lm.states_for_book(db, book_id), learn, path=plan_mod.path_set(db, book_id, g)):
+        typer.echo(f"  read   {u['title'][:60]:<60} about {u['est_minutes']:.0f} min" + ("" if u["status"] == "ready" else "  [plain text: `crucible prepare` writes its questions]"))
     for c in cands[:12]:
         flag = "" if c.ready else "  [needs material: run `crucible prepare`]"
         recall = f" recall {c.recall:.0%}" if c.recall is not None else ""

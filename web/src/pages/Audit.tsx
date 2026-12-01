@@ -238,20 +238,6 @@ function AuditCard({ item, bookId, onSubmitted }: { item: AuditItem; bookId: num
         </div>
       )}
 
-      {item.explanation_md && (
-        <div className="block">
-          <div className="block-label">Explanation</div>
-          <Markdown>{item.explanation_md}</Markdown>
-        </div>
-      )}
-      {item.worked_example_md && (
-        <div className="block">
-          <div className="block-label">Worked example</div>
-          <div className="callout">
-            <Markdown>{item.worked_example_md}</Markdown>
-          </div>
-        </div>
-      )}
       {item.solution_md && (
         <div className="block">
           <div className="block-label">Solution</div>

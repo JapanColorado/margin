@@ -137,7 +137,7 @@ export const GLOSSARY = {
   predict: {
     name: "predict first",
     group: "A session",
-    short: "Before the book gives a result, you guess it. Being surprised by the answer is what makes the passage that follows stick.",
+    short: "You guess a result before you see it: before the book gives it in the reading, or before a simulation runs. Being surprised by the answer is what makes it stick.",
   },
   score_forecast: {
     name: "score forecast",
@@ -157,7 +157,7 @@ export const GLOSSARY = {
   explain: {
     name: "explain it yourself",
     group: "A session",
-    short: "You write, in your own words, why the right answer is right and why the tempting wrong answer is wrong. It is marked against key points from the book.",
+    short: "You explain a concept you have read in the book, in your own words and from memory. It is marked against key points from the book, and the book's passage is shown afterwards.",
   },
   explain_aloud: {
     name: "explain aloud",
@@ -247,7 +247,7 @@ export const GLOSSARY = {
   ab: {
     name: "spot-the-mistake trial",
     group: "Measuring",
-    short: "Half of your new concepts include a spot-the-mistake exercise and half do not, chosen at random, to see whether the exercise helps you.",
+    short: "After you read a new concept it gets one of two follow-ups, chosen at random: spotting the mistakes in a worked solution, or explaining the concept in your own words. Later results show which helps you more.",
   },
   pilot: {
     name: "pilot",

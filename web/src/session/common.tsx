@@ -1,8 +1,9 @@
 // Pieces every block of a daily session shares.
 import { ReactNode, useCallback, useState } from "react";
+import { useNow } from "../lib/hooks";
 import { api, Block, BlockReason, BlockType, DailySession } from "../api";
 import { Hint } from "../components/help";
-import { errText } from "../lib/format";
+import { errText, fmtClock } from "../lib/format";
 import { GLOSSARY, TermKey } from "../lib/glossary";
 
 export interface BlockProps {
@@ -18,7 +19,6 @@ export const BLOCK_LABEL: Record<BlockType, string> = {
   forecast: "Forecast",
   recall: "Review",
   read: "Read",
-  concept: "Concept",
   apprentice: "Mistake",
   self_explain: "Explain",
   practice: "Practice",
@@ -31,7 +31,6 @@ export const BLOCK_NAME: Record<BlockType, string> = {
   forecast: "Score forecast",
   recall: "Review",
   read: "Read the book",
-  concept: "New concept",
   apprentice: "Spot the mistake",
   self_explain: "Explain it yourself",
   practice: "Practice",
@@ -46,7 +45,6 @@ export const BLOCK_PART: Record<BlockType, Part> = {
   forecast: "plain",
   recall: "review",
   read: "concept",
-  concept: "concept",
   apprentice: "mistake",
   self_explain: "concept",
   practice: "apply",
@@ -81,7 +79,6 @@ const BLOCK_WHY: Record<BlockType, TermKey | string | null> = {
   forecast: "score_forecast",
   recall: "review",
   read: "read_book",
-  concept: "predict",
   apprentice: "spot_mistake",
   self_explain: "explain",
   practice: "Fresh questions on what you learned today, so it holds until its first review.",
@@ -142,6 +139,19 @@ export function BlockHead({ detail, right }: { detail?: ReactNode; right?: React
       <div className="muted block-detail">{detail}</div>
       {right && <div className="row">{right}</div>}
     </div>
+  );
+}
+
+/** A running clock of active time, with a "?" that says what it counts (the session bar). */
+export function ElapsedClock({ read, explain }: { read: () => number; explain: string }) {
+  useNow(true);
+  return (
+    <span className="elapsed">
+      <span className="countdown small" aria-label="Active time">
+        {fmtClock(read())}
+      </span>
+      <Hint text={explain} label="What does this clock count?" />
+    </span>
   );
 }
 

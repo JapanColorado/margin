@@ -341,6 +341,8 @@ def node_detail(d: DB, node_id: int) -> dict:
         # Marked as not known and not taught since: the mark can still be taken back.
         "marked_unknown": node_id in lm.marked_unknown(d, n["book_id"]),
         "citations": node_citations(d, node_id),
+        # The section of the book that introduces it (GET /api/reader/units/{id}), when the chapter can be read.
+        "unit_id": d.val("SELECT unit_id FROM reader_anchors WHERE node_id = ?", [node_id]),
         "edges_in": [edge_view(e) for e in d.all("SELECT * FROM edges WHERE dst = ? AND status = 'active'", [node_id])],
         "edges_out": [edge_view(e) for e in d.all("SELECT * FROM edges WHERE src = ? AND status = 'active'", [node_id])],
     }

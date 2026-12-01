@@ -3,8 +3,9 @@
 Every step is idempotent (it checks what is already in the database) and every model call is
 cached, so a job that is cancelled, rate-limited or crashes can simply be run again.
 
-  chapter job (Stage 0):  pages -> chunks -> concepts -> per concept: Predict-then-Run
-                          scenario + instruction + practice variants -> sealed test forms
+  chapter job (Stage 0):  pages -> chunks -> concepts -> per concept: a scenario with a
+                          simulation + practice variants -> sealed test forms -> the chapter
+                          laid out for reading (pipeline/reader.py)
                           -> placement items (not for baseline or experiment chapters)
   graph job (Stage 1):    pages -> chunks -> concepts for every chapter -> cross-chapter
                           reconciliation -> acyclic prerequisite graph
@@ -225,7 +226,8 @@ class Builder:
     # ================================================================== study material (Smith)
 
     async def build_concept(self, node_id: int, system: str, chunk_text: dict[int, str]) -> dict:
-        """Predict-then-Run scenario + instruction + practice variants for one concept."""
+        """A scenario with a simulation (tried after the concept's passage has been read) and
+        practice variants for one concept."""
         node = self.db.one("SELECT * FROM nodes WHERE id = ?", [node_id])
         if self.db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role IN ('prediction', 'variant')", [node_id], 0) > 0:
             return {"skipped": True}
@@ -252,64 +254,11 @@ class Builder:
                     mat, res, repaired = mat2, res2, True
             except Exception as e:  # a failed repair must not lose the parts that passed
                 self.ctx.log(f"{node['name']}: repair attempt failed ({type(e).__name__}: {e})")
-        instruction = None
-        pred_rep, pred_facts = res["prediction"]
+        pred_rep, _ = res["prediction"]
         # No explanation is written for the scenario any more: the concept is taught by the
         # book's own text (pipeline/reader.py) and the simulation is offered after that reading.
-        self._store_material(node, mat, res, repaired, instruction)
+        self._store_material(node, mat, res, repaired)
         return {"prediction_ok": pred_rep.ok, "variants_ok": sum(1 for r, _ in res["variants"] if r.ok), "repaired": repaired}
-
-    async def _write_instruction(self, node, system: str, pred: dict, facts: dict, naive: dict | None, chunk_text: dict[int, str], rep: verify.Report) -> dict | None:
-        """Compact instruction for a verified scenario. Adds its checks to `rep`."""
-        exact = facts["exact"]
-        shown = f"{facts['exact_text']} (= {exact:.6g})" if facts.get("exact_text") and facts["exact_text"] != f"{exact:.6g}" else f"{exact:.6g}"
-        naive_txt = f"The tempting wrong answer is {naive['value']:.6g}: {naive['why_md']}\n" if naive else ""
-        if facts.get("sim_kind") == "model":
-            sp = next((x for x in pred.get("params") or [] if x["name"] == facts.get("sweep_param")), None)
-            saw = (
-                f"What the learner saw: a response curve of the answer as \"{sp['label']}\" runs from {verify.fmt_value(sp['min'])} "
-                f"to {verify.fmt_value(sp['max'])}; over that range the answer goes from {facts['sim_range'][0]:.6g} to {facts['sim_range'][1]:.6g} "
-                "(lowest to highest value). They can move the sliders afterwards.\n"
-                if sp
-                else ""
-            )
-        elif facts.get("sim_kind") == "scene":
-            sc = facts.get("scene") or {}
-            saw = (
-                f"What the learner saw: a diagram ({sc.get('y_label')} against {sc.get('x_label')}) with the curves {', '.join(sc.get('curves') or [])}"
-                + (f" and the marked points {', '.join(sc.get('points') or [])}" if sc.get("points") else "")
-                + (f", shaded: {', '.join(sc.get('regions') or [])}" if sc.get("regions") else "")
-                + ". It redraws as they move the sliders. Refer to these by the names shown.\n"
-            )
-        else:
-            saw = "What the learner saw: a simulation of many random trials whose running average settled on the verified answer.\n"
-        base = dict(
-            name=node["name"], kind=node["kind"], description=node["description"],
-            scenario=verify.solver_view({**pred, "kind": "numeric"}), exact=shown, naive=naive_txt, shown=saw,
-        )
-        feedback = ""
-        out, cites, problem = None, [], "no attempt"
-        for _attempt in range(2):
-            out = await self.llm.structured("smith", system, prompts.INSTRUCTION_TASK.format(feedback=feedback, **base), prompts.INSTRUCTION_SCHEMA, job_id=self.job_id)
-            cites = verify.check_citations(out.get("citations") or [], chunk_text)
-            n_words = len((out.get("explanation_md") or "").split())
-            text_problem = markdown_problem(out.get("explanation_md")) or markdown_problem(out.get("worked_example_md"))
-            if text_problem:
-                problem = f"the text {text_problem}"
-            elif not cites:
-                problem = "none of the quoted passages appears in the chunk it cites"
-            elif not 20 <= n_words <= 420:
-                problem = f"the explanation is {n_words} words (limit 300)"
-            else:
-                rep.add("citations", True, f"{len(cites)} of {len(out.get('citations') or [])} quoted passage(s) found in the cited chunk(s)")
-                rep.add("explanation_length", True, f"{n_words} words (limit 300)")
-                return {"explanation_md": out["explanation_md"], "worked_example_md": out.get("worked_example_md"), "citations": cites}
-            feedback = (
-                f"\nYour previous attempt was rejected: {problem}. Quote passages exactly as they appear in the chunk "
-                "whose id you give, and keep the explanation within the limit.\n"
-            )
-        rep.add("instruction", False, f"no usable instruction after two attempts: {problem}")
-        return None
 
     async def _verify_material(self, mat: dict, system: str | None = None, chunk_text: dict[int, str] | None = None) -> dict:
         pred = {**mat["prediction"], "kind": "numeric", "figure_js": None}
@@ -376,7 +325,7 @@ class Builder:
             "report_lines": lines,
         }
 
-    def _store_material(self, node, mat: dict, res: dict, repaired: bool, instruction: dict | None) -> None:
+    def _store_material(self, node, mat: dict, res: dict, repaired: bool) -> None:
         pred_rep, facts = res["prediction"]
         p = mat["prediction"]
         payload = {
@@ -389,9 +338,6 @@ class Builder:
             "exact_py": p.get("exact_py"),
             "sim_js": p.get("sim_js"),
             "naive": res["naive"],
-            "explanation_md": (instruction or {}).get("explanation_md"),
-            "worked_example_md": (instruction or {}).get("worked_example_md"),
-            "citations": (instruction or {}).get("citations") or [],
             "exact_text": facts.get("exact_text"),
             "outcome": facts.get("outcome", "numeric"),
             "sim_kind": facts.get("sim_kind", "trial"),
@@ -488,6 +434,11 @@ class Builder:
                 forms[k % len(delays)].append(i)
                 k += 1
         with self.db.tx() as con:
+            # Checked again inside the transaction: if the same job was started twice (resumed
+            # while it was still running), the run that finishes second must not add a second
+            # set of forms.
+            if con.execute("SELECT COUNT(*) FROM sealed_tests WHERE chapter_id = ? AND kind = 'chapter'", [chapter_id]).fetchone()[0] > 0:
+                return
             for d, ids in zip(delays, forms):
                 label = f"+{d}d"
                 con.execute(
@@ -626,7 +577,7 @@ class Builder:
                 await grp(groups[0])
                 await asyncio.gather(*(grp(g) for g in groups[1:]))
 
-        for kind, fn in (("apprentice", getattr(self, "build_apprentice", None)), ("mission", getattr(self, "build_mission", None))):
+        for kind, fn in (("apprentice", self.build_apprentice), ("explain", self.build_explain), ("mission", self.build_mission)):
             ids = need.get(kind, [])
             if not ids or fn is None:
                 continue
@@ -653,6 +604,11 @@ class Builder:
         from . import material
 
         return await material.build_mission(self, node_id, system, chunk_text)
+
+    async def build_explain(self, node_id: int, system: str, chunk_text: dict[int, str]) -> bool:
+        from . import material
+
+        return await material.build_explain(self, node_id, system, chunk_text)
 
     async def run_capstone_job(self, chapter_ids: list[int]) -> None:
         from . import material

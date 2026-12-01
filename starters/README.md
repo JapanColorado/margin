@@ -21,8 +21,10 @@ What is built for each (chapters mapped, concepts, chapters ready to study) is i
   bundle contains.
 - `<slug>.json.gz`: the bundle. Gzipped JSON holding the pages that were transcribed (Markdown
   with LaTeX), the chunks citations point at, the knowledge graph (concepts, their quoted
-  citations, prerequisite and contrast links), the verified items (Predict-then-Run scenarios
-  with their simulations, practice variants, placement items), and sealed chapter tests.
+  citations, prerequisite and contrast links), the verified items (scenarios with their
+  simulations, practice variants, placement items), and sealed chapter tests. It does not hold
+  the reading layout: the questions asked inside the reading are written on the importing
+  machine by its first prepare run.
 
 The books' own files are not here. `crucible starter import` fetches each from its publisher.
 
@@ -37,7 +39,7 @@ not built.
 [Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International License](https://creativecommons.org/licenses/by-nc-sa/4.0/).
 Access them for free at [openstax.org](https://openstax.org). Their bundles here are
 adaptations: pages were transcribed by a model into Markdown, split into chunks, and used to
-write concepts, questions, simulations and explanations that quote the book. Changes were made,
+write concepts, questions and simulations that cite the book. Changes were made,
 and OpenStax and Rice University do not endorse them. As the licence requires, **each of these
 four bundles is shared under CC BY-NC-SA 4.0 as well**: it may be copied and adapted for
 non-commercial purposes, with this credit, under the same licence. This applies to the bundle

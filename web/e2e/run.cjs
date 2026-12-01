@@ -31,7 +31,9 @@ function waitFor(url, tries = 60) {
   const build = spawnSync(npx, ["vite", "build", "--outDir", "dist-mock"], { cwd: root, stdio: "inherit", env: { ...process.env, VITE_MOCK: "1" } });
   if (build.status !== 0) process.exit(build.status ?? 1);
 
-  const server = spawn(npx, ["vite", "preview", "--outDir", "dist-mock", "--port", PORT, "--strictPort"], { cwd: root, stdio: "ignore" });
+  // In its own process group: npx starts vite as a child, and killing npx alone leaves the
+  // preview server running on the port.
+  const server = spawn(npx, ["vite", "preview", "--outDir", "dist-mock", "--port", PORT, "--strictPort"], { cwd: root, stdio: "ignore", detached: process.platform !== "win32" });
   let code = 0;
   try {
     await waitFor(BASE + "/");
@@ -39,7 +41,6 @@ function waitFor(url, tries = 60) {
     // The Stage 2-3 scripts take a viewport as well (VIEW=phone|desktop): the daily session is
     // walked on a phone and on a desktop, the other new screens in both schemes and both sizes.
     const runs = [
-      ["study.cjs", "light"],
       ["model.cjs", "light"],
       ["model.cjs", "dark"],
       ["pages.cjs", "light"],
@@ -95,7 +96,12 @@ function waitFor(url, tries = 60) {
     console.error(e.message);
     code = 1;
   } finally {
-    server.kill();
+    try {
+      if (process.platform !== "win32") process.kill(-server.pid);
+      else server.kill();
+    } catch {
+      server.kill();
+    }
   }
   process.exit(code);
 })();

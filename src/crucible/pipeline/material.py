@@ -63,14 +63,14 @@ def misconception_seeds(db, node) -> str:
             lines.append(f"- The tempting wrong line of reasoning on this component: {naive['why_md']}")
     for r in related_nodes(db, node):
         lines.append(f"- It is commonly confused or contrasted with \"{r['name']}\": {r['description']}")
+    # The learner's own wrong predictions on this component's simulation.
     own = db.all(
-        """SELECT a.value, a.exact, a.explain_text FROM attempts a JOIN items i ON i.id = a.item_id
-           WHERE i.node_id = ? AND a.phase = 'predict' AND a.verdict != 'hit' AND a.explain_text IS NOT NULL AND LENGTH(a.explain_text) > 20
-           ORDER BY a.id DESC LIMIT 3""",
+        """SELECT a.value, a.exact FROM attempts a JOIN items i ON i.id = a.item_id
+           WHERE i.node_id = ? AND a.phase = 'predict' AND a.verdict = 'miss' AND a.value IS NOT NULL ORDER BY a.id DESC LIMIT 3""",
         [node["id"]],
     )
     for a in own:
-        lines.append(f"- This learner's own mistake (they predicted {a['value']:.4g}, the truth was {a['exact']:.4g}), in their words: \"{' '.join(a['explain_text'].split())[:300]}\"")
+        lines.append(f"- This learner's own mistake on this component's simulation: they predicted {a['value']:.4g}, the truth was {a['exact']:.4g}.")
     profile = db.all("SELECT text FROM profile_claims WHERE kind = 'confusion' ORDER BY id DESC LIMIT 4")
     for c in profile:
         lines.append(f"- From their history, a recurring confusion (use only if it bears on this component): {c['text']}")
@@ -169,6 +169,23 @@ async def build_apprentice(b, node_id: int, system: str, chunk_text: dict[int, s
 
 TOOL_QUESTION = "Which of these ideas is the right tool for this situation?"
 NONE_OPTION = "None of these"
+
+
+async def build_explain(b, node_id: int, system: str, chunk_text: dict[int, str]) -> bool:
+    """The control arm's material: one prompt to explain the concept in the learner's own words,
+    with a rubric grounded in the book and checked like any free-text prompt."""
+    from .build import _free_payload, _insert_item
+
+    db = b.db
+    node = db.one("SELECT * FROM nodes WHERE id = ?", [node_id])
+    n_prev = db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'explain'", [node_id], 0)
+    task = prompts.EXPLAIN_TASK.format(name=node["name"], kind=node["kind"], description=node["description"], free_rules=prompts.FREE_RULES)
+    out = await b.llm.structured("smith", system, task, prompts.FREE_SCHEMA, job_id=b.job_id, salt=f"try{n_prev}")
+    (rep, facts), = await verify.verify_free(b.llm, [out], chunk_text, job_id=b.job_id)
+    with db.tx() as con:
+        _insert_item(con, node, "explain", "free", "generated", 0, rep.ok, _free_payload(out, facts.get("citations") or [], seconds=300), None, None, rep.as_json(), difficulty=0.0)
+    b.ctx.log(f"{node['name']}: explain-it-yourself prompt " + ("verified" if rep.ok else f"REJECTED: {rep.failures()}"))
+    return rep.ok
 
 
 async def build_mission(b, node_id: int, system: str, chunk_text: dict[int, str]) -> bool:

@@ -23,7 +23,6 @@ import {
   BoundaryResult,
   Citation,
   DailySession,
-  Instruction,
   ItemView,
   Mission,
   MissionCaseResult,
@@ -40,7 +39,7 @@ import {
 } from "../api/types";
 import { graphCorrect, graphMarked, isCorrect, NumberParseError, parseAnswer, predictionVerdict } from "../lib/grading";
 import { askable, fullFromBundle, gradeReaderAnswer, resultsOfView, viewOf } from "../reader/engine";
-import { defaultsOf, fillParams, sameParams } from "../lib/params";
+import { defaultsOf, sameParams } from "../lib/params";
 import { FreeNote, OfflineSessionState } from "./store";
 
 /** The id the offline session goes by on the session page (no server id exists for it). */
@@ -135,19 +134,6 @@ export function createOfflineApi(state: OfflineSessionState, persist: () => Prom
 
   const scenarioByItem = (itemId: number) => Object.values(data.scenarios).find((s) => s.view.item_id === itemId) ?? fail(404, "This scenario is not in the offline bundle.");
   const scenarioByNode = (nodeId: number) => data.scenarios[String(nodeId)] ?? fail(404, "No scenario for this concept in the offline bundle.");
-
-  /**
-   * May the scenario's answer be shown for a self-explanation? Yes if it was predicted in this
-   * session; and yes if this session has no concept block for the node before the
-   * self-explanation, because then the server put the block there on the strength of a
-   * prediction made earlier, online.
-   */
-  function explainable(nodeId: number): boolean {
-    const sc = scenarioByNode(nodeId);
-    if (state.predicted[String(sc.view.item_id)]) return true;
-    const at = state.blocks.findIndex((b) => b.type === "self_explain" && b.node_id === nodeId);
-    return !state.blocks.some((b, i) => ((b.type === "concept" && b.node_id === nodeId && !b.reading) || (b.type === "read" && b.node_ids?.includes(nodeId))) && (at === -1 || i < at));
-  }
 
   const missionData = (id: number) => data.missions[String(id)] ?? fail(404, "This mission is not in the offline bundle.");
   function missionView(id: number): Mission {
@@ -337,7 +323,14 @@ export function createOfflineApi(state: OfflineSessionState, persist: () => Prom
     node: async (id): Promise<NodeDetail> => {
       const n = data.nodes[String(id)] ?? fail(404, "This concept is not in the offline bundle.");
       const block = state.blocks.find((b) => b.node_id === id);
-      return { node: { id, chapter_id: block?.chapter_id ?? 0, chapter_number: null, name: n.name, kind: "concept", description: n.description, p_mastery: null, state: "unknown", n_items: 0, studied_at: null, learner: null }, citations: n.citations ?? [], edges_in: [], edges_out: [] };
+      const read = state.blocks.find((b) => b.type === "read" && b.node_ids?.includes(id));
+      return {
+        node: { id, chapter_id: block?.chapter_id ?? read?.chapter_id ?? 0, chapter_number: null, name: n.name, kind: "concept", description: n.description, p_mastery: null, state: "unknown", n_items: 0, studied_at: null, learner: null },
+        citations: n.citations ?? [],
+        edges_in: [],
+        edges_out: [],
+        unit_id: read?.unit_id ?? null,
+      };
     },
     predict: async (itemId, body): Promise<PredictResult> => {
       const sc = scenarioByItem(itemId);
@@ -349,7 +342,20 @@ export function createOfflineApi(state: OfflineSessionState, persist: () => Prom
       const verdict = predictionVerdict(value, key.exact, sc.view.tolerance, sc.view.answer?.kind);
       state.predicted[String(itemId)] = { value, exact: key.exact, verdict, event: index };
       await persist();
-      return { attempt_id: attemptOf(index), value, exact: key.exact, verdict, abs_error: Math.abs(value - key.exact), confident_miss: verdict === "miss" && body.confidence === 3, learner: null };
+      // The note on the tempting answer only when the prediction is it, as online (the bundle holds the starting values only).
+      const tol = sc.view.tolerance;
+      const tempted = !!key.naive && verdict !== "hit" && Math.abs(value - key.naive.value) <= Math.max(tol.abs, tol.rel * Math.abs(key.naive.value), 1e-9);
+      return {
+        attempt_id: attemptOf(index),
+        value,
+        exact: key.exact,
+        verdict,
+        abs_error: Math.abs(value - key.exact),
+        confident_miss: verdict === "miss" && body.confidence === 3,
+        learner: null,
+        misconception_md: tempted ? (key.naive?.why_md ?? null) : null,
+        citations: key.citations ?? [],
+      };
     },
     exact: async (itemId, body) => {
       const sc = scenarioByItem(itemId);
@@ -357,50 +363,21 @@ export function createOfflineApi(state: OfflineSessionState, persist: () => Prom
       if (sameParams(body.params, defaultsOf(sc.view.params))) return { exact: p.exact };
       return fail(0, "The exact value at other slider settings needs the server.");
     },
-    explain: async (attemptId, body) => {
-      const ev = state.events[eventOf(attemptId)];
-      if (!ev || ev.type !== "predict") fail(404, "Attempt not found");
-      await commit({ type: "explain", item_id: ev.item_id, text: body.text, seconds: body.seconds });
-      return { ok: true as const };
-    },
-    instruction: async (itemId): Promise<Instruction> => {
-      const sc = scenarioByItem(itemId);
-      const p = state.predicted[String(itemId)] ?? fail(403, "Instruction unlocks after you commit a prediction.");
-      const key = unseal<ScenarioKey>(sc.sealed);
-      const tol = sc.view.tolerance;
-      const tempted = !!key.naive && p.verdict !== "hit" && Math.abs(p.value - key.naive.value) <= Math.max(tol.abs, tol.rel * Math.abs(key.naive.value), 1e-9);
-      // How much of the worked example to show depends on the recent solve rate, which only
-      // the server knows: offline it is simply shown.
-      // As online: no model-written explanation, only the note on the tempting answer and the book's passage.
-      return { explanation_md: "", worked_example_md: null, misconception_md: tempted ? (key.naive?.why_md ?? null) : null, citations: key.citations ?? [], scaffold: "none" };
-    },
-
     // ---------- self-explanation ----------
     selfExplainContext: async (nodeId): Promise<SelfExplainContext> => {
-      const sc = scenarioByNode(nodeId);
-      if (!explainable(nodeId)) fail(403, "Predict first: this explanation comes after the scenario.");
-      const key = unseal<ScenarioKey>(sc.sealed);
-      const defaults = defaultsOf(sc.view.params);
-      return {
-        item_id: sc.view.item_id,
-        title: sc.view.title,
-        setup_md: fillParams(sc.view.setup_md, defaults),
-        question_md: fillParams(sc.view.question_md, defaults),
-        exact: key.exact,
-        unit: key.answer?.unit ?? sc.view.answer?.unit ?? null,
-        your_prediction: state.predicted[String(sc.view.item_id)]?.value ?? null,
-        tempting: key.naive ? { value: key.naive.value, why_md: key.naive.why_md ?? "" } : null,
-      };
+      const n = data.nodes[String(nodeId)];
+      const p = n?.explain ?? fail(404, "This prompt is not in the offline bundle.");
+      return { item_id: p.item_id, node_name: n.name, prompt_md: p.prompt_md, seconds: p.seconds };
     },
+    /** Graded when the session is synced; meanwhile the book's passage, and the learner's own provisional score. */
     selfExplain: async (nodeId, body) => {
-      const sc = scenarioByNode(nodeId);
-      if (!explainable(nodeId)) fail(403, "Predict first: this explanation comes after the scenario.");
-      const index = await commit({ type: "self_explain", node_id: nodeId, text: body.text, seconds: body.seconds }, { kind: "self_explain", label: `Explain it yourself: ${sc.view.title ?? excerpt(sc.view.question_md)}`, self_score: null });
-      const key = unseal<ScenarioKey>(sc.sealed);
-      const node = data.nodes[String(nodeId)];
-      // The same two key points the server grades against.
-      const points = [...(key.naive?.why_md ? [`Identifies the mistaken reasoning and what it overlooks: ${key.naive.why_md}`] : []), ...(node ? [`States the idea correctly: ${node.description}`] : [])];
-      return { attempt_id: attemptOf(index), pending: true, score: null, points: open(points), wrong_claims: [], feedback_md: "", model_answer_md: "", citations: node?.citations ?? key.citations ?? [] };
+      const n = data.nodes[String(nodeId)];
+      const p = n?.explain ?? fail(404, "This prompt is not in the offline bundle.");
+      const index = await commit(
+        { type: "self_explain", node_id: nodeId, item_id: body.item_id ?? p.item_id, text: body.text, seconds: body.seconds },
+        { kind: "self_explain", label: `Explain it yourself: ${n.name}`, self_score: null },
+      );
+      return { attempt_id: attemptOf(index), pending: true, score: null, points: [], wrong_claims: [], feedback_md: "", model_answer_md: "", citations: n.citations ?? [] };
     },
 
     // ---------- transfer mission ----------

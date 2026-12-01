@@ -114,7 +114,6 @@ def experiments() -> dict:
         tests = d.all("SELECT * FROM sealed_tests WHERE chapter_id = ? AND kind = 'chapter' ORDER BY delay_days", [c["id"]])
         taken = [t for t in tests if t["taken_at"]]
         latest = taken[-1]["score"] if taken else None  # the longest delay taken so far
-        wtr = d.val("SELECT AVG(want_to_return) FROM sessions WHERE chapter_id = ? AND kind = 'study' AND want_to_return IS NOT NULL", [c["id"]])
         units.append(
             {
                 "chapter_id": c["id"],
@@ -126,7 +125,6 @@ def experiments() -> dict:
                 "minutes_per_concept": round(secs / 60 / n_concepts, 2) if secs > 0 and n_concepts else None,
                 "tests": [{"label": t["label"], "score": t["score"], "taken_at": t["taken_at"]} for t in tests],
                 "efficiency": round(latest / (secs / 3600), 4) if latest is not None and secs > 0 else None,
-                "want_to_return_avg": round(wtr, 2) if wtr is not None else None,
             }
         )
 
@@ -204,7 +202,8 @@ def _audit_item(d, row) -> dict:
         order = option_order(row["id"], len(raw))
         opts = [raw[i] for i in order]
         display_correct = order.index(row["correct_index"]) if row["correct_index"] in order else None
-    cites = citation_views(d, p.get("citations") or [], epub) if p.get("citations") else node_citations(d, row["node_id"])
+    # A free-text prompt's rubric cites its own passages; everything else rests on its concept's.
+    cites = citation_views(d, p.get("citations") or [], epub) if p.get("citations") and row["kind"] == "free" else node_citations(d, row["node_id"])
     return {
         "item_id": row["id"],
         "book_id": row["book_id"],
@@ -227,8 +226,6 @@ def _audit_item(d, row) -> dict:
         "exact_py": p.get("exact_py"),
         "sim_js": p.get("sim_js"),
         "sim": sim_meta(p),
-        "explanation_md": p.get("explanation_md"),
-        "worked_example_md": p.get("worked_example_md"),
         "solution_md": p.get("solution_md"),
         "citations": cites,
         "verification": {"checks": jload(row["verification"], {}).get("checks", [])},

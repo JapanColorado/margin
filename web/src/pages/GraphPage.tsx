@@ -540,7 +540,9 @@ function NodePanel({
 
   if (detail.loading && !detail.data) return <Spinner />;
   if (detail.error || !detail.data) return <ErrorNote error={detail.error} onRetry={detail.reload} />;
-  const { node, citations, edges_in, edges_out, can_mark_unknown, marked_unknown } = detail.data;
+  const { node, citations, edges_in, edges_out, can_mark_unknown, marked_unknown, unit_id } = detail.data;
+  // Practice is offered once the concept has been read (studied) or is known.
+  const canPractise = !!node.studied_at || node.state === "cleared";
   const refresh = () => {
     detail.reload();
     onChanged();
@@ -585,6 +587,20 @@ function NodePanel({
         </div>
         <p style={{ marginBottom: 4 }}>{node.description}</p>
         <Citations citations={citations} bookId={bookId} />
+        {(unit_id !== null || canPractise) && (
+          <div className="actions" data-testid="node-actions">
+            {unit_id !== null && (
+              <Link className="btn btn-small" to={`/read/${unit_id}`}>
+                Read its section
+              </Link>
+            )}
+            {canPractise && (
+              <Link className="btn btn-small" to={`/concepts/${node.id}/practise`}>
+                Practise
+              </Link>
+            )}
+          </div>
+        )}
       </div>
 
       {needs.length > 0 && (

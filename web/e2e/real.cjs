@@ -1,7 +1,9 @@
 // Smoke test against a REAL running server (`crucible serve`) with at least one built chapter.
 //   BASE=http://127.0.0.1:8000 CHAPTER=<chapter id> [NODE=<node id>] OUT=<dir> node e2e/real.cjs
-// Drives one concept end to end (predict -> simulation -> explain -> instruction -> practice)
-// and visits every other screen, failing on any browser console error.
+// Reads one section of the chapter in the Reader (every question answered with "I have no idea",
+// faded problems and simulations skipped, or the first simulation run), practises one concept,
+// and visits every other screen, failing on any browser console error. UNIT=<unit id> picks the
+// section; NODE=<node id> the concept to practise.
 const { chromium } = require("playwright");
 const path = require("path");
 const fs = require("fs");
@@ -22,8 +24,11 @@ fs.mkdirSync(OUT, { recursive: true });
   const api = async (p) => (await ctx.request.get(BASE + p)).json();
 
   const chapter = await api(`/api/chapters/${CHAPTER}`);
-  const concept = chapter.concepts.find((c) => (process.env.NODE ? String(c.node_id) === process.env.NODE : c.ready && !c.studied_at)) || chapter.concepts.find((c) => c.ready);
-  console.log("chapter:", chapter.title, "| concept:", concept.name);
+  const contents = await api(`/api/chapters/${CHAPTER}/reader`);
+  const unit = contents.units.find((u) => (process.env.UNIT ? String(u.id) === process.env.UNIT : u.status === "ready")) || contents.units[0];
+  if (!unit) throw new Error("this chapter has no sections to read");
+  const concept = chapter.concepts.find((c) => (process.env.NODE ? String(c.node_id) === process.env.NODE : c.n_variants > 0)) || chapter.concepts[0];
+  console.log("chapter:", chapter.title, "| section:", unit.title, "| concept to practise:", concept && concept.name);
 
   await page.goto(BASE + "/");
   await page.waitForSelector("text=" + chapter.book_title);
@@ -34,74 +39,52 @@ fs.mkdirSync(OUT, { recursive: true });
   await page.waitForTimeout(800);
   await shot("02-chapter");
 
-  // ---- study one concept
-  await page.goto(`${BASE}/chapters/${CHAPTER}/study?node=${concept.node_id}`);
-  await page.waitForSelector(".item-title");
-  console.log("scenario:", await page.textContent(".item-title"));
-  console.log("placeholders substituted:", !(await page.textContent(".item-prompt")).includes("{{"), "| katex nodes:", await page.locator(".katex").count());
-  await shot("03-predict");
-  await page.fill(".input-answer", "0.5");
-  await page.keyboard.press("Enter"); // no confidence yet: the UI asks for it
-  await page.keyboard.press("3");
-  await page.keyboard.press("Enter");
-  await page.waitForSelector("[data-sim-status]").catch(async (e) => {
-    await shot("03-predict-stuck");
-    throw e;
-  });
-  await page.waitForTimeout(1500);
-  await shot("04-collide-running");
-  await page.waitForSelector('[data-sim-status="done"]', { timeout: 60000 });
-  const isModel = (await page.locator(".sim-model").count()) > 0;
-  console.log("simulation kind:", isModel ? "model (response curve)" : "trial (Monte Carlo)");
-  console.log("sandbox mode:", await page.evaluate(() => window.__simSandboxMode), "| value shown:", await page.textContent('[data-testid="sim-estimate"]'));
-  if (isModel) {
-    console.log("curve:", ((await page.textContent('[data-testid="curve-sentence"]').catch(() => "")) || "").trim());
-    console.log("model/exact disagreement flagged:", (await page.locator('[data-testid="curve-disagree"]').count()) > 0);
+  // ---- read one section in the Reader
+  await page.goto(`${BASE}/read/${unit.id}`);
+  await page.waitForSelector('[data-testid="reader-unit"]', { timeout: 20000 });
+  console.log("katex nodes:", await page.locator(".katex").count(), "| formulas that failed to render:", await page.locator(".katex-error").count(), "| figures:", await page.locator(".reader-figure").count());
+  await shot("03-reader");
+  let ranSim = false;
+  for (let i = 0; i < 60 && !(await page.locator('[data-testid="reader-end"]').count()); i++) {
+    const open = page.locator('[data-testid="reader-stop"][data-dealt="0"]').last();
+    const kind = await open.getAttribute("data-kind");
+    if (kind === "ladder") await open.locator('[data-testid="reader-ladder-skip"]').click();
+    else if (kind === "try" && !ranSim) {
+      ranSim = true;
+      await open.locator(".input-answer").fill("0.5");
+      await open.locator(".conf-btn").nth(2).click();
+      await open.locator('button:has-text("Lock in and see")').click();
+      await open.locator('[data-sim-status="done"]').waitFor({ timeout: 60000 });
+      console.log("simulation verdict:", ((await open.locator('[data-testid="verdict"]').textContent()) || "").replace(/\s+/g, " ").trim());
+      await shot("04-try");
+      await open.locator('button:has-text("Explore it")').click();
+      await open.locator('button:has-text("Back to the reading")').click();
+    } else if (kind === "try") await open.locator('[data-testid="reader-try-skip"]').click();
+    else {
+      await open.locator('[data-testid="reader-no-idea"]').last().click();
+      await page.waitForTimeout(600);
+    }
+    await page.waitForTimeout(300);
   }
-  console.log("verdict:", (await page.textContent('[data-testid="verdict"]')).replace(/\s+/g, " ").trim());
-  await shot("05-collide-done");
-  await page.keyboard.press("Enter");
-  if (await page.locator("textarea").count()) {
-    await page.fill("textarea", "I assumed the two possibilities were equally likely and ignored how the condition changes the count.");
-    await shot("06-explain");
-    await page.keyboard.press("Control+Enter");
-  }
-  await page.waitForSelector("text=Explanation", { timeout: 20000 });
-  const bridged = await page.waitForSelector('[data-testid="bridge"]', { timeout: 45000 }).then(() => true, () => false);
-  console.log("live bridge arrived:", bridged, "| citations:", await page.locator(".cite").count(), "| formulas that failed to render:", await page.locator(".katex-error").count());
-  await shot("07-learn");
+  await shot("05-reader-end");
+  console.log("reached the end of the section:", (await page.locator('[data-testid="reader-end"]').count()) === 1);
   if (await page.locator(".cite").count()) {
     await page.click(".cite");
-    const img = await page.waitForSelector(".cite-page img, img.cite-page", { timeout: 15000 }).then(() => true, () => false);
-    await page.waitForTimeout(800);
+    const img = await page.waitForSelector(".cite-page", { timeout: 15000 }).then(() => true, () => false);
     console.log("citation page image shown:", img);
-    await shot("08-citation");
     await page.keyboard.press("Escape");
   }
-  const slider = page.locator('input[type="range"]').first();
-  if (await slider.count()) {
-    const max = await slider.getAttribute("max");
-    await slider.fill(max);
-    await page.waitForSelector('[data-sim-status="done"]', { timeout: 60000 });
-    await page.waitForTimeout(1500);
-    console.log("after slider -> value shown:", await page.textContent('[data-testid="sim-estimate"]'));
-    await shot("09-explore");
+
+  // ---- practise one concept
+  if (concept) {
+    await page.goto(`${BASE}/concepts/${concept.node_id}/practise`);
+    await page.waitForSelector('[data-testid="practise-count"]', { timeout: 20000 });
+    if (await page.locator('[data-testid="no-idea"]').count()) {
+      await page.locator('[data-testid="no-idea"]').click();
+      await page.waitForSelector('[data-testid="answer-result"]', { timeout: 15000 });
+    }
+    await shot("10-practise");
   }
-  await page.click('button:has-text("Practise")');
-  await page.waitForSelector("text=Practice 1 of");
-  if (await page.locator(".input-answer").count()) {
-    await page.fill(".input-answer", "0.25");
-    await page.keyboard.press("Enter");
-    await page.keyboard.press("2");
-    await page.keyboard.press("Enter");
-  } else {
-    // a multiple-choice practice item: pick the first option, set confidence, submit
-    await page.locator('input[type="radio"], [role="radio"], .option').first().click();
-    await page.keyboard.press("2");
-    await page.keyboard.press("Enter");
-  }
-  await page.waitForSelector('[data-testid="answer-result"]', { timeout: 15000 });
-  await shot("10-practice-feedback");
 
   // ---- every other screen loads on real data
   for (const [name, url, wait] of [

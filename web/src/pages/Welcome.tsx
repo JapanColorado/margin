@@ -274,7 +274,7 @@ function SetupStep() {
         )}
       </div>
       <p>
-        A starter textbook can be studied right away: its concept map and questions are already written and checked. Anything new that Crucible writes, for a book you add or for more of a starter, uses {plan}.
+        A starter textbook can be studied right away: its concept map, simulations, practice problems and unseen tests are already written and checked. The questions inside the reading are written on your machine as each chapter comes up, before you reach it. Anything new that Crucible writes, for a book you add or for more of a starter, uses {plan}.
       </p>
       <p className="muted small">You can carry on whatever the checks say, and come back to them in Settings.</p>
     </>
@@ -301,7 +301,7 @@ function BookStep({ books, chosen, onChoose }: { books: Book[] | null; chosen: B
 
       <section className="section" aria-labelledby="welcome-starters">
         <h2 id="welcome-starters">Starter textbooks</h2>
-        <p className="muted small">Free textbooks that come with their concept map and checked questions, so you can start straight away.</p>
+        <p className="muted small">Free textbooks that come with their concept map, simulations, practice problems and unseen tests, so you can start straight away.</p>
         {starters.loading && !starters.data ? (
           <Spinner />
         ) : starters.error ? (

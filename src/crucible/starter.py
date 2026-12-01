@@ -377,6 +377,20 @@ def _remap_text(s: str | None, maps: dict[str, dict[int, int]]) -> str | None:
     return jdump(_remap_json(json.loads(s), maps))
 
 
+_RETIRED_FIELDS = ("explanation_md", "worked_example_md")
+
+
+def _without_explanations(payload: str | None) -> str | None:
+    """A bundle exported before the Reader carries a model-written explanation and worked
+    example with each scenario. Nothing serves them any more, so they are not imported."""
+    if not payload or not any(f in payload for f in _RETIRED_FIELDS):
+        return payload
+    p = json.loads(payload)
+    if not isinstance(p, dict):
+        return payload
+    return json.dumps({k: v for k, v in p.items() if k not in _RETIRED_FIELDS}, ensure_ascii=False)
+
+
 def insert_bundle(db: DB, bundle: dict, source_path: Path, sha256: str, texts: dict[int, str] | None) -> int:
     """Insert a bundle as a new book, renumbering every row. One transaction."""
     t = bundle["tables"]
@@ -425,6 +439,7 @@ def insert_bundle(db: DB, bundle: dict, source_path: Path, sha256: str, texts: d
             [(book_id, nd[e["src"]], nd[e["dst"]], e["type"], e["confidence"], e["rationale"], e["origin"], e["status"], e["review_sample"]) for e in t["edges"] if e["src"] in nd and e["dst"] in nd],
         )
         for i in t["items"]:
+            i = {**i, "payload": _without_explanations(i["payload"])}
             maps["items"][i["id"]] = con.execute(
                 """INSERT INTO items (book_id, chapter_id, node_id, role, kind, source, sealed, status, payload, exact, correct_index, verification, form,
                                       audit_sample, created_at, difficulty) VALUES (?, ?, ?, ?, ?, ?, ?, 'verified', ?, ?, ?, ?, ?, ?, ?, ?)""",

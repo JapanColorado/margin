@@ -376,7 +376,7 @@ def check_choice_static(p: dict) -> Report:
 
 # ------------------------------------------------------------------ text sanity
 
-MD_FIELDS = ("setup_md", "question_md", "solution_md", "explanation_md", "worked_example_md")
+MD_FIELDS = ("setup_md", "question_md", "solution_md")
 
 
 def check_markdown(p: dict, rep: Report) -> bool:

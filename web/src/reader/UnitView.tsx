@@ -95,7 +95,7 @@ export function UnitView({ unit, onUnit, sessionId, bookId, head = true, titleLe
     while (at.open === null && at.stop < unit.stops.length && unit.stops[at.stop].after_block <= upTo) {
       const s = unit.stops[at.stop++];
       const dealt = stopDealt(s, passed);
-      parts.push(<StopCard key={stopKey(s)} stop={s} dealt={dealt} passed={passed.has(stopKey(s))} sessionId={sessionId} bookId={bookId} chapterId={unit.chapter_id} onAnswered={answered} onPass={() => pass(s)} />);
+      parts.push(<StopCard key={stopKey(s)} stop={s} dealt={dealt} passed={passed.has(stopKey(s))} sessionId={sessionId} bookId={bookId} onAnswered={answered} onPass={() => pass(s)} />);
       if (!dealt) at.open = s;
     }
   };
@@ -270,7 +270,6 @@ interface StopCardProps {
   passed: boolean;
   sessionId?: number;
   bookId: number | null;
-  chapterId: number;
   onAnswered: (r: ReaderAnswerResponse) => void;
   onPass: () => void;
 }
@@ -365,7 +364,7 @@ function LadderStopCard({ stop, sessionId, dealt, passed, onAnswered, onPass }: 
   );
 }
 
-function TryStopCard({ stop, sessionId, bookId, chapterId, passed, onPass }: StopCardProps & { stop: ReaderTryStop }) {
+function TryStopCard({ stop, sessionId, passed, onPass }: StopCardProps & { stop: ReaderTryStop }) {
   const [ran, setRan] = useState(false);
   return (
     <div className="reader-try">
@@ -385,8 +384,6 @@ function TryStopCard({ stop, sessionId, bookId, chapterId, passed, onPass }: Sto
           nodeId={stop.node_id}
           itemId={stop.item_id}
           sessionId={sessionId}
-          chapterId={chapterId}
-          bookId={bookId}
           onDone={() => {
             // The unit says so the next time it is fetched; until then the reading goes on.
             setRan(true);

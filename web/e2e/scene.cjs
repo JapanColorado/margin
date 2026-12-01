@@ -1,7 +1,7 @@
 // A drawn scenario (sim.kind "scene") against the MOCK build (see run.cjs): the drawing is on
 // show before the prediction with the answer held back, the reveal, the sliders redrawing it,
-// a scene that throws, the same thing as a concept block of a daily session, and the audit
-// view. Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see
+// a scene that throws, each on the Reader's "Try it" card at the end of a sitting (on a page of
+// its own, and in a daily session), and the audit view. Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see
 // lib.cjs) or any browser console error.
 //
 //   VIEW=phone|desktop  SCHEME=light|dark
@@ -54,7 +54,8 @@ const tap = () => {
 
   // ---------------------------------------------------------------- predict: the answer is held back
   await step("predict: drawn, answer withheld", async () => {
-    await page.goto(BASE + "/chapters/1/study?node=108");
+    // Sitting 12.5 ends with the simulation of the tax wedge, a drawn scene.
+    await page.goto(BASE + "/read/1205");
     await page.waitForSelector(`${scene}[data-sim-status="done"]`);
     check("scenario loaded", (await text(".item-title")) === "A tax in the supply-and-demand diagram");
     check("the drawing is on show before the prediction", (await page.getAttribute(scene, "data-scene-mode")) === "predict" && (await drawn()) > 40, `${await drawn()} painted samples`);
@@ -129,7 +130,7 @@ const tap = () => {
   await step("explore: the sliders redraw it", async () => {
     await page.keyboard.press("Enter");
     await page.waitForSelector(`${scene}[data-scene-mode="explore"][data-sim-status="done"]`);
-    await page.waitForSelector('[data-testid="book-passage"]');
+    await page.waitForSelector(".callout-misconception");
     check("misconception shown", (await count(".callout-misconception")) === 1);
     check("no explain step, no model-written explanation", (await count("textarea")) === 0 && (await count("[data-scaffold]")) === 0);
     check("explore starts with everything shown", (await estimate()) === "48" && /Buyers pay/.test(await summary()));
@@ -156,7 +157,7 @@ const tap = () => {
 
   // ---------------------------------------------------------------- a scene that throws; a region as the answer
   await step("a scene that throws, and an area as the answer", async () => {
-    await page.goto(BASE + "/chapters/1/study?node=109");
+    await page.goto(BASE + "/read/1209");
     await page.waitForSelector(`${scene}[data-sim-status="done"]`);
     const sum = await summary();
     check("region answer: the region is drawn, its size is not stated", /Revenue/.test(sum) && /not shown yet/.test(sum) && !/\b30\b/.test(await text(scene)), sum);

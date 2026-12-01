@@ -40,6 +40,15 @@ class DB:
             have = {r["name"] for r in con.execute(f"PRAGMA table_info({table})")}
             if column not in have:
                 con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+        # New material is read in the book's own text (the Reader). The model-written
+        # explanation and worked example that scenarios used to carry are no longer served,
+        # and are dropped from databases built before that.
+        # (items: what was stored; llm_calls: the cached replies they were stored from).
+        for table, column in (("items", "payload"), ("llm_calls", "response")):
+            con.execute(
+                f"""UPDATE {table} SET {column} = json_remove({column}, '$.explanation_md', '$.worked_example_md')
+                    WHERE ({column} LIKE '%"explanation_md"%' OR {column} LIKE '%"worked_example_md"%') AND json_valid({column})"""
+            )
 
     def connect(self) -> sqlite3.Connection:
         con = sqlite3.connect(self.path, timeout=30, isolation_level=None)

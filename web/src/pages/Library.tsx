@@ -73,7 +73,7 @@ export function LibraryPage() {
       <BookUpload
         onUploaded={refresh}
         primary={!empty}
-        hint={shelf.length > 0 ? "Drop a PDF or EPUB here; it stays on this machine. Or pick a free starter textbook, which comes with its concept map and checked questions." : undefined}
+        hint={shelf.length > 0 ? "Drop a PDF or EPUB here; it stays on this machine. Or pick a free starter textbook, which comes with its concept map, practice problems and unseen tests." : undefined}
         extra={
           shelf.length > 0 ? (
             <button className={empty ? "btn btn-primary" : "btn"} onClick={() => setChoosing(true)} data-testid="choose-starter">
@@ -86,7 +86,7 @@ export function LibraryPage() {
         <Modal title="Starter textbooks" onClose={() => setChoosing(false)} wide>
           <div data-testid="starter-more">
             <p className="muted small" style={{ marginTop: 0 }}>
-              Free textbooks that come with their concept map and checked questions, so they can be studied straight away.
+              Free textbooks that come with their concept map, simulations, practice problems and unseen tests, so they can be studied straight away. The questions inside the reading are written on your machine as each chapter comes up, before you reach it.
               {notYet > 0 ? ` ${notYet} not in your library yet.` : ""}
             </p>
             {starters.error ? <ErrorNote error={starters.error} onRetry={starters.reload} /> : <StarterShelf starters={shelf} {...shelfProps} />}
@@ -228,7 +228,7 @@ function BookCard({ book, jobs, onChanged }: { book: Book; jobs: Job[]; onChange
     { key: "mapped", label: partlyMapped ? "Concepts partly mapped" : "Concepts mapped", state: mapped ? "done" : partlyMapped ? "partial" : "todo" },
     { key: "chapter", label: "First chapter ready", state: ready.length > 0 ? "done" : "todo" },
     { key: "placement", label: "Placement quiz", state: taken ? "done" : "todo", note: "optional" },
-    { key: "studying", label: "Studying", state: studied ? "done" : "todo" },
+    { key: "studying", label: "Reading", state: studied ? "done" : "todo" },
   ];
 
   const status = runningKind("structure")

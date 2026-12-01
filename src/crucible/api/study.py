@@ -1,4 +1,4 @@
-"""Stage 0 study flow: Predict -> Collide -> Explain -> instruction -> practise.
+"""Stage 0 study flow: a simulation tried after its passage (predict, then run), and practice.
 
 The hard rules live here, server-side: no exact value, explanation or solution is returned
 until the learner has committed an attempt on that item in the session.
@@ -47,9 +47,6 @@ def _item(item_id: int, roles: tuple[str, ...]):
     return row
 
 
-def _is_epub(d, book_id: int) -> bool:
-    return d.val("SELECT format FROM books WHERE id = ?", [book_id]) == "epub"
-
 
 # ---------------------------------------------------------------- chapter + session
 
@@ -80,45 +77,6 @@ def chapter_detail(chapter_id: int) -> dict:
     tests = d.all("SELECT * FROM sealed_tests WHERE chapter_id = ? AND kind = 'chapter' ORDER BY delay_days", [chapter_id])
     out.update({"book_id": c["book_id"], "book_title": book["title"], "concepts": concepts, "sealed_tests": [sealed_test_view(d, t) for t in tests]})
     return out
-
-
-class SessionBody(BaseModel):
-    kind: str = "study"
-    chapter_id: int
-    node_ids: list[int] | None = None
-
-
-@router.post("/sessions")
-def start_session(body: SessionBody) -> dict:
-    d = db()
-    c = need(d.one("SELECT * FROM chapters WHERE id = ?", [body.chapter_id]), "chapter")
-    ready = [
-        n
-        for n in d.all("SELECT * FROM nodes WHERE chapter_id = ? AND status = 'active' ORDER BY ord", [body.chapter_id])
-        if d.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'prediction' AND status = 'verified'", [n["id"]], 0) > 0
-    ]
-    if body.node_ids:
-        wanted = set(body.node_ids)
-        queue = [n["id"] for n in ready if n["id"] in wanted]
-    else:
-        queue = [n["id"] for n in ready if n["studied_at"] is None]
-    sid = d.insert("sessions", kind="study", book_id=c["book_id"], chapter_id=c["id"], started_at=now_iso())
-    return {"session_id": sid, "queue": queue}
-
-
-class EndBody(BaseModel):
-    active_seconds: float
-    want_to_return: int | None = None
-    note: str | None = None
-
-
-@router.post("/sessions/{session_id}/end")
-def end_session(session_id: int, body: EndBody) -> dict:
-    d = db()
-    need(d.one("SELECT id FROM sessions WHERE id = ?", [session_id]), "session")
-    wtr = body.want_to_return if body.want_to_return in (1, 2, 3, 4, 5) else None
-    d.update("sessions", session_id, ended_at=now_iso(), active_seconds=max(0.0, body.active_seconds), want_to_return=wtr, note=body.note)
-    return {"ok": True}
 
 
 # ---------------------------------------------------------------- predict / collide
@@ -155,7 +113,7 @@ async def _exact_for(row, payload: dict, params: dict) -> float:
 
 
 class PredictBody(BaseModel):
-    session_id: int
+    session_id: int | None = None  # omitted outside a sitting (a simulation tried from the reader's own page)
     text: str
     confidence: int
     params: dict[str, float] | None = None
@@ -166,7 +124,10 @@ class PredictBody(BaseModel):
 async def predict(item_id: int, body: PredictBody) -> dict:
     d = db()
     row = _item(item_id, ("prediction",))
-    need(d.one("SELECT id FROM sessions WHERE id = ?", [body.session_id]), "session")
+    if body.session_id is None:
+        body.session_id = ambient_session(d, row["book_id"])
+    else:
+        need(d.one("SELECT id FROM sessions WHERE id = ?", [body.session_id]), "session")
     return await commit_prediction(d, row, body)
 
 
@@ -189,17 +150,26 @@ async def commit_prediction(d, row, body: PredictBody, *, when=None) -> dict:
         exact=exact, correct=int(verdict == "hit"), verdict=verdict, confidence=conf, latency_ms=body.latency_ms, ts=ts,
     )
     learner = None
-    if first:  # only the first, uninstructed prediction is evidence about what the learner already had
+    tempted = verdict != "hit" and _matches_naive(p, value, params)
+    if first:
+        # The simulation is tried after its passage has been read, so the first prediction is an
+        # ordinary answer on the concept (source `try`): a hit counts as right, anything else as
+        # wrong. (Before the Reader a prediction was a cold guess, source `predict`, scored as
+        # one that was meant to be missed; those events keep that meaning on replay.)
         err = None
         if verdict != "hit":
-            err = "naive" if _matches_naive(p, value, params) else ("confident_miss" if conf == 3 and verdict == "miss" else None)
+            err = "naive" if tempted else ("confident_miss" if conf == 3 and verdict == "miss" else None)
         learner = lm.record(
-            d, row["node_id"], source="predict", correct=None, verdict=verdict, item=row, attempt_id=aid, session_id=body.session_id,
+            d, row["node_id"], source="try", correct=verdict == "hit", verdict=verdict, item=row, attempt_id=aid, session_id=body.session_id,
             confidence=conf, latency_ms=body.latency_ms, error_type=err, when=when,
         )
     return {
         "attempt_id": aid, "value": value, "exact": exact, "verdict": verdict, "abs_error": abs(value - exact),
         "confident_miss": verdict == "miss" and conf == 3, "learner": learner,
+        # One note on this answer, only when it is the scenario's tempting wrong one; and the
+        # passages of the book the concept comes from. Nothing else follows a prediction.
+        "misconception_md": (p["naive"].get("why_md") or None) if tempted else None,
+        "citations": node_citations(d, row["node_id"]),
     }
 
 
@@ -212,12 +182,15 @@ def _matches_naive(p: dict, value: float, params: dict) -> bool:
     return abs(value - naive["value"]) <= max(tol["abs"], tol["rel"] * abs(naive["value"]), 1e-9)
 
 
-def _predicted(d, item_id: int, session_id: int):
+def _predicted(d, item_id: int, session_id: int | None):
+    """The prediction committed for an item in this session; with no session given, the latest one."""
+    if session_id is None:
+        return d.one("SELECT * FROM attempts WHERE item_id = ? AND phase = 'predict' ORDER BY id DESC LIMIT 1", [item_id])
     return d.one("SELECT * FROM attempts WHERE item_id = ? AND session_id = ? AND phase = 'predict' ORDER BY id LIMIT 1", [item_id, session_id])
 
 
 class ExactBody(BaseModel):
-    session_id: int
+    session_id: int | None = None
     params: dict[str, float]
 
 
@@ -231,55 +204,20 @@ async def exact_value(item_id: int, body: ExactBody) -> dict:
     return {"exact": await _exact_for(row, p, _clean_params(p, body.params))}
 
 
-class ExplainBody(BaseModel):
-    text: str
-    seconds: float = 0
-
-
-@router.post("/attempts/{attempt_id}/explain")
-def explain(attempt_id: int, body: ExplainBody) -> dict:
-    d = db()
-    need(d.one("SELECT id FROM attempts WHERE id = ?", [attempt_id]), "attempt")
-    d.update("attempts", attempt_id, explain_text=body.text[:8000], explain_seconds=max(0.0, body.seconds))
-    return {"ok": True}
-
-
-# ---------------------------------------------------------------- instruction
-
-
-@router.get("/items/{item_id}/instruction")
-def instruction(item_id: int, session_id: int) -> dict:
-    d = db()
-    row = _item(item_id, ("prediction",))
-    att = _predicted(d, item_id, session_id)
-    if att is None:
-        raise HTTPException(403, "Instruction unlocks after you commit a prediction.")
-    p = jload(row["payload"], {})
-    misconception = None
-    naive = p.get("naive")
-    if naive and att["verdict"] != "hit" and _matches_naive(p, att["value"], jload(att["params"], {})):
-        misconception = naive.get("why_md")
-    # What follows a prediction is the book's own passage (the concept's citations), and a
-    # sentence on the learner's answer only when it is the tempting one. The model-written
-    # explanation and worked example of earlier builds are no longer served; the fields stay
-    # so that clients written against them keep working.
-    return {
-        "explanation_md": "",
-        "worked_example_md": None,
-        "misconception_md": misconception,
-        "citations": node_citations(d, row["node_id"]),
-        "scaffold": "none",
-    }
-
-
 # ---------------------------------------------------------------- practice
 
 
 @router.get("/concepts/{node_id}/variants")
 def variants(node_id: int) -> list[dict]:
     d = db()
-    rows = d.all("SELECT * FROM items WHERE node_id = ? AND role = 'variant' AND status = 'verified' AND sealed = 0 ORDER BY id", [node_id])
-    return [item_view(r) for r in rows]
+    """A concept's practice problems, for practising it on demand: the ones never attempted
+    first. Each view carries `seen`."""
+    rows = d.all(
+        """SELECT i.*, EXISTS (SELECT 1 FROM attempts a WHERE a.item_id = i.id AND a.phase = 'answer') AS seen FROM items i
+           WHERE i.node_id = ? AND i.role = 'variant' AND i.status = 'verified' AND i.sealed = 0 ORDER BY seen, i.id""",
+        [node_id],
+    )
+    return [{**item_view(r), "seen": bool(r["seen"])} for r in rows]
 
 
 ANSWERABLE = ("variant", "recall", "micro", "oral")
@@ -465,21 +403,6 @@ def spot_check(attempt_id: int, body: SpotCheckBody) -> dict:
                       session_id=att["session_id"], confidence=att["confidence"], latency_ms=att["latency_ms"])
             learner = {"node_id": att["node_id"], **lm.view(lm.get_state(d, att["node_id"]))}
     return {"ok": True, "score": score, "learner": learner}
-
-
-class CompleteBody(BaseModel):
-    session_id: int
-    seconds: float
-
-
-@router.post("/concepts/{node_id}/complete")
-def complete(node_id: int, body: CompleteBody) -> dict:
-    d = db()
-    n = need(d.one("SELECT * FROM nodes WHERE id = ?", [node_id]), "concept")
-    secs = max(0.0, min(body.seconds, 4 * 3600))
-    d.run("UPDATE nodes SET studied_at = ?, study_seconds = study_seconds + ? WHERE id = ?", [now_iso(), secs, node_id])
-    d.run("UPDATE chapters SET study_seconds = study_seconds + ? WHERE id = ?", [secs, n["chapter_id"]])
-    return {"ok": True}
 
 
 class ReportBody(BaseModel):

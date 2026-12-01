@@ -17,11 +17,10 @@ from tests.conftest import RECALL
 
 
 def do_concept(client, sid: int, node_id: int, text: str = "1/6") -> dict:
+    """Try a concept's simulation: predict, and get the note and the book's passage back."""
     sc = client.get(f"/api/concepts/{node_id}/scenario").json()
     pr = client.post(f"/api/items/{sc['item_id']}/predict", json={"session_id": sid, "text": text, "confidence": 3, "params": {}, "latency_ms": 5000}).json()
-    client.post(f"/api/attempts/{pr['attempt_id']}/explain", json={"text": "I treated the other die as a fresh roll.", "seconds": 30})
-    ins = client.get(f"/api/items/{sc['item_id']}/instruction", params={"session_id": sid}).json()
-    assert ins["explanation_md"] == "" and ins["citations"]  # the book's passage, nothing model-written
+    assert pr["citations"]  # the book's passage, nothing model-written
     return pr
 
 
@@ -96,17 +95,16 @@ async def test_prepare_then_a_first_session_then_spaced_reviews(graph_book):
                     r = answer_reader(client, sid, stop["item"], db)
                     assert r["result"]["correct"]
                 elif stop["kind"] == "try":
-                    assert client.get(f"/api/concepts/{stop['node_id']}/self-explain").status_code == 403, "nothing about the answer before a prediction"
                     pr = do_concept(client, sid, stop["node_id"])
                     assert pr["verdict"] == "miss"
             node_ids += b["node_ids"]
             client.post(f"/api/daily-sessions/{did}/blocks/{i}/done", json={"seconds": 300 * len(b["node_ids"])})
         elif b["type"] == "self_explain":
+            # The control arm: explain a concept that was read, graded against a rubric from the book.
             ctx = client.get(f"/api/concepts/{b['node_id']}/self-explain").json()
-            assert ctx["exact"] == pytest.approx(1 / 11) and ctx["your_prediction"] == pytest.approx(1 / 6) and ctx["tempting"]["value"] == pytest.approx(1 / 6)
-            assert "{{" not in ctx["setup_md"] and b["title"] == "Explain it yourself" and b["node_name"]
-            r = client.post(f"/api/concepts/{b['node_id']}/self-explain", json={"session_id": sid, "text": "I treated the other die as a fresh roll; conditioning keeps only outcomes where the condition holds.", "seconds": 60}).json()
-            assert r["score"] is not None and r["model_answer_md"]
+            assert ctx["item_id"] == b["item_id"] and ctx["prompt_md"] and "points" not in ctx and b["title"] == "Explain it yourself"
+            r = client.post(f"/api/concepts/{b['node_id']}/self-explain", json={"session_id": sid, "text": RECALL["model_answer_md"], "seconds": 60, "item_id": b["item_id"]}).json()
+            assert r["score"] is not None and r["model_answer_md"] == "" and r["citations"], "the marking and the book's passage, not a model answer"
             client.post(f"/api/daily-sessions/{did}/blocks/{i}/done", json={"seconds": 60})
         elif b["type"] == "practice":
             assert all(it["reason"] == "new" for it in b["items"])
@@ -188,7 +186,7 @@ async def test_free_text_answers_are_graded_and_can_be_overruled(graph_book):
     item = db.one("SELECT id FROM items WHERE node_id = ? AND role = 'recall' AND status = 'verified'", [node])["id"]
     view = client.get(f"/api/items/{item}").json()
     assert view["kind"] == "free" and view["free"] == {"seconds": None, "spoken": False} and "points" not in view and "model_answer_md" not in str(view)
-    sid = client.post("/api/sessions", json={"kind": "study", "chapter_id": ch2}).json()["session_id"]
+    sid = db.insert("sessions", kind="daily", book_id=book_id, started_at="2026-01-01T00:00:00+00:00")
 
     wrong = client.post(f"/api/items/{item}/answer", json={"session_id": sid, "text": RECALL["wrong_answer_md"], "confidence": 3, "context": "review"}).json()
     assert wrong["correct"] is False and wrong["score"] < 0.6 and wrong["wrong_claims"] and wrong["solution_md"].startswith("Conditioning keeps")
@@ -245,8 +243,7 @@ async def test_ending_a_session_starts_the_prepare_job_within_its_daily_budget(g
     def one_session() -> None:
         ds = client.post(f"/api/books/{book_id}/daily-sessions", json={"minutes": 15}).json()
         for i, b in enumerate(ds["blocks"]):
-            if b["type"] == "concept":
-                do_concept(client, ds["session_id"], b["node_id"])
+            if b["type"] == "read":
                 client.post(f"/api/daily-sessions/{ds['id']}/blocks/{i}/done", json={"seconds": 60})
             elif b["type"] == "practice":
                 for it in b["items"]:

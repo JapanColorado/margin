@@ -97,7 +97,6 @@ export function ExperimentPage() {
                   <th className="num">Min / concept</th>
                   <th>Unseen tests</th>
                   <th className="num">Score / hour</th>
-                  <th className="num">Want to return</th>
                 </tr>
               </thead>
               <tbody>
@@ -133,9 +132,6 @@ export function ExperimentPage() {
                     <td className="num" data-label="Score per hour">
                       {fmtNum(u.efficiency, 3)}
                     </td>
-                    <td className="num" data-label="Want to return">
-                      {u.want_to_return_avg === null ? "–" : `${fmtNum(u.want_to_return_avg, 2)} / 5`}
-                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -143,8 +139,7 @@ export function ExperimentPage() {
           </div>
 
           <p className="muted small" data-testid="pilot-numbers">
-            Score per hour = latest unseen-test score (0 to 1) ÷ hours of study. Study time for chapters studied with Crucible is active session time; for textbook-only chapters it is the timer you ran. Want to return is the average of your answers to
-            “How much do you want to come back tomorrow?” at the end of a session, from 1 to 5.
+            Score per hour = latest unseen-test score (0 to 1) ÷ hours of study. Study time for chapters studied with Crucible is active session time; for textbook-only chapters it is the timer you ran.
           </p>
         </div>
       )}

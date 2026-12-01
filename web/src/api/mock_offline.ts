@@ -4,7 +4,7 @@
 // real grade then.
 import { Api, Block, ItemView, OfflineBundle, OfflineSyncEvent, OfflineSyncSession } from "./types";
 import { CALIBRATION_LEVELS, MockScenario, graphs, iso, items, pace, scenarios } from "./mock";
-import { adoptOffline, offlineSessions } from "./mock_learn";
+import { adoptOffline, explainPromptFor, offlineSessions } from "./mock_learn";
 import { offlineUnit } from "./mock_reader";
 import { missions } from "./mock_stage3";
 
@@ -33,9 +33,6 @@ function scenarioAnswer(sc: MockScenario) {
     exact: (sc.exact as (p: Record<string, number>) => number)(defaults),
     answer: { kind: sc.scenario.answer?.kind ?? "number", unit: sc.scenario.answer?.unit ?? null, integer: false },
     naive: sc.misconception ? { value: sc.misconception.value(defaults), why_md: sc.misconception.md } : null,
-    // The server still sends these two; the device shows neither (nothing model-written follows a prediction).
-    explanation_md: "",
-    worked_example_md: null,
     citations: sc.citations,
   };
 }
@@ -61,11 +58,12 @@ export function mockOffline(api: Api) {
         for (const b of s.blocks as Block[]) {
           for (const it of b.items ?? []) addItem(it.item_id);
           if (b.type === "oral" && b.item_id !== undefined) addItem(b.item_id);
-          if ((b.type === "concept" || b.type === "self_explain") && b.node_id !== undefined) {
+          if (b.type === "self_explain" && b.node_id !== undefined) {
+            // The prompt, graded on sync; the concept's passage is shown meanwhile.
             const g = Object.values(graphs).find((x) => x.nodes.some((n) => n.id === b.node_id));
             const n = g?.nodes.find((x) => x.id === b.node_id);
-            if (n) nodes[String(n.id)] = { name: n.name, description: n.description, citations: g?.citations[n.id] ?? [] };
-            addScenario(b.node_id);
+            const explain = explainPromptFor(b.node_id);
+            if (n) nodes[String(n.id)] = { name: n.name, description: n.description, citations: g?.citations[n.id] ?? [], ...(explain ? { explain } : {}) };
           }
           if (b.type === "read" && b.unit_id !== undefined) {
             // The sitting, its key, and the simulations offered in it.
@@ -105,8 +103,6 @@ export function mockOffline(api: Api) {
               } else if (ev.type === "predict") {
                 const r = await api.predict(ev.item_id as number, { session_id: sid, text: ev.text ?? "", confidence: ev.confidence ?? 2, params: ev.params ?? {}, latency_ms: ev.latency_ms ?? 0 });
                 res.attempt_id = r.attempt_id;
-              } else if (ev.type === "explain") {
-                // stored with the prediction on the server; the fixtures keep no explanations
               } else if (ev.type === "answer") {
                 const r = await api.answer(ev.item_id as number, { session_id: sid, text: ev.text, choice_index: ev.choice_index, graph: ev.graph, confidence: ev.confidence ?? 2, latency_ms: ev.latency_ms ?? 0, context: (ev.context as "review") ?? "practice", spoken: !!ev.spoken, ...(ev.unknown ? { unknown: true } : {}) });
                 res = { ...res, attempt_id: r.attempt_id, correct: r.correct, score: r.score ?? null, points: r.points, feedback_md: r.feedback_md, pending: !!r.pending };
@@ -114,7 +110,7 @@ export function mockOffline(api: Api) {
                 const r = await api.readerAnswer(ev.item_id as number, { session_id: sid, text: ev.text, choice_index: ev.choice_index, graph: ev.graph, confidence: ev.confidence, latency_ms: ev.latency_ms ?? 0, ...(ev.unknown ? { unknown: true } : {}) });
                 res = { ...res, attempt_id: r.result.attempt_id, correct: r.result.correct };
               } else if (ev.type === "self_explain") {
-                const r = await api.selfExplain(ev.node_id as number, { session_id: sid, text: ev.text ?? "", seconds: ev.seconds ?? 0 });
+                const r = await api.selfExplain(ev.node_id as number, { session_id: sid, text: ev.text ?? "", seconds: ev.seconds ?? 0, ...(ev.item_id !== undefined ? { item_id: ev.item_id } : {}) });
                 res = { ...res, attempt_id: r.attempt_id, score: r.score, points: r.points, feedback_md: r.feedback_md, pending: r.pending };
               } else if (ev.type === "mission_case") {
                 const r = await api.missionCase(ev.mission_id as number, ev.item_id as number, { session_id: sid, tool_index: ev.tool_index ?? 0, text: ev.text ?? "", confidence: ev.confidence ?? 2, latency_ms: ev.latency_ms ?? 0 });

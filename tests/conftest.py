@@ -271,9 +271,6 @@ class Scripted:
         if role == "structure":
             self.calls.append((role, "structure"))
             return {"chapters": [{"number": 1, "title": "Counting Outcomes", "start_page": 1}, {"number": 2, "title": "Conditional Probability", "start_page": 2}]}
-        if role == "tutor":
-            self.calls.append((role, "bridge"))
-            return "You treated the other die as a fresh roll; the condition does not say which die shows the six."
         if role in ("grader", "examiner") and "## Rubric" in prompt:
             self.calls.append((role, "grade"))
             return grade_like_a_model(prompt)
@@ -367,14 +364,6 @@ class Scripted:
                 self.break_first_concept = False
                 return {"prediction": PREDICTION, "variants": [GOOD_A, GOOD_B, BAD]}
             return {"prediction": PREDICTION, "variants": [GOOD_A, GOOD_B, GOOD_C]}
-        if "Write the compact instruction" in prompt:
-            self.calls.append((role, "instruction"))
-            cid, text = _chunks(system)[1]
-            return {
-                "explanation_md": "The condition keeps eleven of the thirty six pairs, and only one of them is the double. " * 3,
-                "worked_example_md": "There are 11 pairs with at least one six; one is (6,6); so 1/11.",
-                "citations": [{"chunk": cid, "quote": _quote(text)}],
-            }
         if "List this chapter's end-of-chapter exercises" in prompt:
             self.calls.append((role, "exercises"))
             ex = [c for c in _chunks(system) if "exercises" in system.split(f"[[chunk {c[0]}")[1].split("]]")[0]]
@@ -446,6 +435,10 @@ class Scripted:
                 out.append({"node": k, "problem": [GOOD_A, CHOICE, GOOD_C][i % 3]})
                 out.append({"node": k, "problem": [GOOD_B, COUNT, GOOD_A][i % 3]})
             return {"items": out}
+        if "Write one explain-it-yourself prompt" in prompt:
+            self.calls.append((role, "explain"))
+            cid, text = _chunks(system)[1]
+            return {**RECALL, "citations": [{"chunk": cid, "quote": _quote(text)}]}
         if "Lay out one section of this chapter" in prompt:
             # The Reader's editor: the first paragraph is called filler (it holds a citation or
             # not, the code decides), a recall stop follows the second paragraph, a predict stop

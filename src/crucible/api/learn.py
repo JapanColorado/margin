@@ -249,6 +249,16 @@ def _node_card(g: scheduler.Graph, nid: int, minutes: float) -> dict:
     return {"node_id": nid, "name": n["name"], "description": n["description"], "chapter_id": n["chapter_id"], "chapter_title": n["ch_title"], "chapter_number": n["ch_number"], "minutes": round(minutes, 1)}
 
 
+def _section_of(d, node_id: int) -> dict:
+    """The section of the book that introduces a concept: what choosing it means reading."""
+    from ..learner import reading
+
+    u = d.one("SELECT u.* FROM reader_anchors a JOIN reader_units u ON u.id = a.unit_id WHERE a.node_id = ?", [node_id])
+    if u is None:
+        return {"unit_id": None, "unit_title": None}
+    return {"unit_id": u["id"], "unit_title": u["title"], "minutes": reading.unit_summary(d, u)["est_minutes"]}
+
+
 @router.get("/books/{book_id}/today")
 def today(book_id: int, minutes: int | None = None, light: bool = False, prefer_node_id: int | None = None) -> dict:
     """`minutes`, `light` and `prefer_node_id` only shape `preview`: what a session started with
@@ -290,10 +300,10 @@ def today(book_id: int, minutes: int | None = None, light: bool = False, prefer_
             "est_minutes": comp["est_minutes"],
             "blocks": [{"type": b["type"], "title": b["title"], "est_minutes": b["est_minutes"], "n_items": len(b.get("items", [])) or None} for b in comp["blocks"]],
         },
-        "frontier": [_node_card(g, c.node_id, c.minutes) for c in scheduler.frontier_options(g, cands)],
+        "frontier": [{**_node_card(g, c.node_id, c.minutes), **_section_of(d, c.node_id)} for c in scheduler.frontier_options(g, cands)],
         "micro": {"n": len(scheduler.micro_queue(d, book_id, when))},
         "presleep": {"n": len(scheduler.presleep_queue(d, book_id, day_start(when), when))},
-        "stock": {"review_needed": len(needs["review"]), "study_needed": len(needs["study"]), "job_id": active_prepare_job(d, book_id), "spent_today_usd": round(prepare_spend_today(d), 3), "auto": get_settings().prepare_auto},
+        "stock": {"review_needed": len(needs["review"]), "study_needed": len(needs["study"]), "read_needed": len(needs.get("read", [])), "job_id": active_prepare_job(d, book_id), "spent_today_usd": round(prepare_spend_today(d), 3), "auto": get_settings().prepare_auto},
         "sealed_available": sum(1 for t in tests if t["status"] == "available"),
         "week": {"sessions": wk["n"], "minutes": round((wk["secs"] or 0) / 60)},
         "due_forecast": director.due_forecast(d, book_id, when, days=7),
@@ -392,8 +402,6 @@ def block_done(daily_id: int, index: int, body: BlockDone) -> dict:
             reading.mark_read(d, b["unit_id"], secs)
         elif b.get("node_id") is not None:
             add_study_time(d, b["node_id"], secs)
-            if b["type"] == "concept":
-                d.run("UPDATE nodes SET studied_at = COALESCE(studied_at, ?) WHERE id = ?", [now_iso(), b["node_id"]])
     d.update("daily_sessions", daily_id, blocks=jdump(blocks))
     return _session_view(d.one("SELECT * FROM daily_sessions WHERE id = ?", [daily_id]))
 
@@ -432,7 +440,7 @@ async def end_daily(daily_id: int, body: EndBody, request: Request) -> dict:
         "n_correct": k,
         "score": k / n if n else None,
         "forecast": row["forecast"],
-        "n_concepts": sum(1 if b["type"] == "concept" else len(b.get("node_ids") or []) for b in blocks if b["type"] in ("concept", "read") and b["done"]),
+        "n_concepts": sum(len(b.get("node_ids") or []) for b in blocks if b["type"] == "read" and b["done"]),
         "n_retrievals": sum(1 for e in events if e["source"] in ("review", "recall", "micro", "presleep")),
         "newly_mastered": mastered,
         "missed": missed,
@@ -535,58 +543,53 @@ def mark_unknown(node_id: int) -> dict:
 # ---------------------------------------------------------------- the control arm's activity
 
 
+def _explain_item(d, node_id: int, item_id: int | None = None):
+    """The concept's explain-it-yourself prompt: the one named, else an unused one, else the latest."""
+    if item_id is not None:
+        return d.one("SELECT * FROM items WHERE id = ? AND node_id = ? AND role = 'explain' AND status = 'verified'", [item_id, node_id])
+    return d.one(
+        """SELECT i.* FROM items i WHERE i.node_id = ? AND i.role = 'explain' AND i.status = 'verified'
+           ORDER BY EXISTS (SELECT 1 FROM attempts a WHERE a.item_id = i.id), i.id DESC LIMIT 1""",
+        [node_id],
+    )
+
+
 @router.get("/concepts/{node_id}/self-explain")
 def self_explain_context(node_id: int) -> dict:
-    """What the learner explains: the scenario, what they predicted, what was true, and the
-    tempting answer. Only after a prediction exists (403 before)."""
-    from ..pipeline.verify import default_params, render_text
-
+    """What the learner explains in their own words: a prompt about a concept they have read in
+    the book. The control arm of the in-app A/B (`self_explain` block). No answer comes with it."""
     d = db()
-    need(d.one("SELECT id FROM nodes WHERE id = ? AND status = 'active'", [node_id]), "concept")
-    sc = need(d.one("SELECT * FROM items WHERE node_id = ? AND role = 'prediction' AND status = 'verified' ORDER BY id LIMIT 1", [node_id]), "scenario")
-    att = d.one("SELECT * FROM attempts WHERE item_id = ? AND phase = 'predict' ORDER BY id LIMIT 1", [sc["id"]])
-    if att is None:
-        raise HTTPException(403, "Predict first: this explanation comes after the scenario.")
-    p = jload(sc["payload"], {})
-    values = default_params(p.get("params") or [])
-    naive = p.get("naive")
-    return {
-        "item_id": sc["id"], "title": p.get("title"), "setup_md": render_text(p.get("setup_md") or "", values), "question_md": render_text(p.get("question_md") or "", values),
-        "exact": sc["exact"], "unit": (p.get("answer") or {}).get("unit"),
-        "your_prediction": att["value"] if jload(att["params"], {}) == values else None,
-        "tempting": {"value": naive["value"], "why_md": naive.get("why_md") or ""} if naive else None,
-    }
+    node = need(d.one("SELECT id, name FROM nodes WHERE id = ? AND status = 'active'", [node_id]), "concept")
+    it = need(_explain_item(d, node_id), "prompt")
+    p = jload(it["payload"], {})
+    return {"item_id": it["id"], "node_name": node["name"], "prompt_md": p.get("question_md") or "", "seconds": p.get("seconds") or 300}
 
 
 class SelfExplainBody(BaseModel):
     session_id: int
     text: str
     seconds: float = 0
+    item_id: int | None = None
 
 
 @router.post("/concepts/{node_id}/self-explain")
 async def self_explain(node_id: int, body: SelfExplainBody) -> dict:
-    """The time-matched alternative to the Flawed Apprentice: explain, in your own words, why
-    the tempting answer to this concept's scenario is wrong. Graded against the prepared
-    explanation; counts as the A/B's exposure for this node."""
+    """The time-matched alternative to the Flawed Apprentice: explain the concept in your own
+    words. Graded against the prompt's points, which rest on the book; what comes back is the
+    marking and the book's passage, not a model answer. Counts as the A/B's exposure."""
     d = db()
-    node = need(d.one("SELECT * FROM nodes WHERE id = ? AND status = 'active'", [node_id]), "concept")
-    sc = need(d.one("SELECT * FROM items WHERE node_id = ? AND role = 'prediction' AND status = 'verified' ORDER BY id LIMIT 1", [node_id]), "scenario")
-    if d.one("SELECT 1 FROM attempts WHERE item_id = ? AND phase = 'predict' LIMIT 1", [sc["id"]]) is None:
-        raise HTTPException(403, "Predict first: this explanation comes after the scenario.")
-    p = jload(sc["payload"], {})
-    points = [f"States the idea correctly: {node['description']}"]
-    if p.get("naive"):
-        points.insert(0, f"Identifies the mistaken reasoning and what it overlooks: {p['naive']['why_md']}")
-    question = f"{p.get('setup_md', '')}\n\n{p.get('question_md', '')}\n\nExplain in your own words why the tempting answer to this is wrong, and what the right way to think about it is."
+    need(d.one("SELECT id FROM nodes WHERE id = ? AND status = 'active'", [node_id]), "concept")
+    it = need(_explain_item(d, node_id, body.item_id), "prompt")
+    p = jload(it["payload"], {})
+    points = p.get("points") or []
     graded, pending = None, False
     try:
-        graded = await grader.grade_free(get_llm(), question_md=question, points=points, answer=body.text)
+        graded = await grader.grade_free(get_llm(), question_md=p.get("question_md") or "", points=points, answer=body.text)
     except Exception as e:
         log.warning("grader unavailable: %s", e)
         pending = True
     aid = d.insert(
-        "attempts", session_id=body.session_id, item_id=sc["id"], phase="self_explain", response=body.text[:8000],
+        "attempts", session_id=body.session_id, item_id=it["id"], phase="self_explain", response=body.text[:8000],
         correct=None if graded is None else int(graded["passed"]), score=None if graded is None else graded["score"],
         grade=jdump(graded) if graded else None, explain_seconds=max(0.0, body.seconds), pending=int(pending), context="self_explain", ts=now_iso(),
     )

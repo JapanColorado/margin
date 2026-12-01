@@ -956,14 +956,6 @@ th.num {
 .study {
   max-width: 800px;
 }
-.study-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 16px;
-  flex-wrap: wrap;
-}
 .steps {
   display: flex;
   gap: 4px;
@@ -1167,36 +1159,9 @@ th.num {
   border: 1px solid var(--border);
   background: var(--surface-2);
 }
-.callout-bridge {
-  border-color: color-mix(in srgb, var(--info) 35%, var(--border));
-  background: var(--info-soft);
-}
 .callout-misconception {
   border-color: color-mix(in srgb, var(--warn) 35%, var(--border));
   background: var(--warn-soft);
-}
-/* a worked example kept folded ("try it first") */
-.scaffold-closed {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 16px;
-  flex-wrap: wrap;
-  color: var(--muted);
-  border-style: dashed;
-  background: none;
-}
-.scaffold-closed > span {
-  flex: 1;
-  min-width: 220px;
-}
-.your-attempt {
-  font-family: var(--font-read);
-  font-style: italic;
-  color: var(--muted);
-  border-left: 3px solid var(--border-strong);
-  padding-left: 12px;
-  white-space: pre-wrap;
 }
 .result-line {
   display: flex;

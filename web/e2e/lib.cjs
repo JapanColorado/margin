@@ -83,7 +83,7 @@ async function open(opts = {}) {
           const t = n.textContent || "";
           if (!t.includes("!")) continue;
           const el = n.parentElement;
-          if (!el || el.closest(".prose, .katex, pre, code, .bubble, .excerpt, .your-attempt, textarea, .job-log")) continue;
+          if (!el || el.closest(".prose, .katex, pre, code, .bubble, .excerpt, textarea, .job-log")) continue;
           out.shout.push(t.trim().slice(0, 60));
         }
       }

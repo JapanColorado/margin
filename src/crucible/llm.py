@@ -31,7 +31,7 @@ from .util import fix_strings, now_iso, sha
 log = logging.getLogger("crucible.llm")
 
 
-INTERACTIVE_ROLES = {"tutor", "grader", "examiner", "apprentice"}  # answered while the learner waits
+INTERACTIVE_ROLES = {"grader", "examiner", "apprentice"}  # answered while the learner waits
 
 
 class LLMError(RuntimeError):
@@ -84,7 +84,7 @@ class AgentSDKLLM(LLM):
         self.s = settings or get_settings()
         self.db = db or get_db()
         self._sem = asyncio.Semaphore(self.s.concurrency)
-        # In-session calls (the tutor) must not wait behind a build's queue of generation calls.
+        # In-session calls (grading, the apprentice) must not wait behind a build's queue of generation calls.
         self._sem_interactive = asyncio.Semaphore(3)
         self._cwd = self.s.home / "sdk_cwd"
         self._cwd.mkdir(parents=True, exist_ok=True)

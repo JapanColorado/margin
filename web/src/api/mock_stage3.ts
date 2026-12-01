@@ -20,7 +20,7 @@ import {
   ProfileImport,
   ProfilePrior,
 } from "./types";
-import { DAY, MockRubric, PASS_SCORE, delay, fail, freeAttempts, gradeFree, iso, logGraded, newId, parseAnswer, recentAnswers, recordLearner, sessions, startJob, wilson } from "./mock";
+import { DAY, MockRubric, PASS_SCORE, delay, fail, freeAttempts, gradeFree, iso, logGraded, newId, parseAnswer, recordLearner, sessions, startJob, wilson } from "./mock";
 import { isCorrect } from "../lib/grading";
 
 // ================================================================ Flawed Apprentice
@@ -490,7 +490,6 @@ export const mockStage3 = {
     let learner = null;
     if (st.done) {
       const attemptId = newId();
-      recentAnswers.push(st.score >= PASS_SCORE);
       logGraded(body.session_id, ep.node_id, st.score >= PASS_SCORE, attemptId);
       learner = recordLearner(ep.node_id, "apprentice", st.score, { confidence: body.confidence });
     }
@@ -524,7 +523,6 @@ export const mockStage3 = {
     m.used = true;
     const both = numericOk && c.attempt.chosen === c.correct_tool;
     const attemptId = newId();
-    recentAnswers.push(both);
     logGraded(body.session_id, m.node_id, both, attemptId, true);
     const learner = recordLearner(m.node_id, "mission", both, { confidence: body.confidence, transfer: true });
     return delay({ ...(caseResult(m, c) as MissionCaseResult), learner, mission: missionView(m) });

@@ -195,12 +195,11 @@ const idb = (page, store) =>
 
   await step("offline session: self-explanation, practice, mission, oral", async () => {
     await page.waitForSelector('[data-testid="self-explain"]');
-    const facts = await text('[data-testid="explain-facts"]');
-    check("self-explanation shows the true value and the tempting answer from the bundle", /The true value\s*0\.66667/.test(facts) && /The tempting answer\s*0\.5/.test(facts), facts);
+    check("self-explanation: the prompt from the bundle, nothing to predict first", /what makes a piece of evidence informative/.test(await text('[data-testid="explain-prompt"]')) && !/tempting answer|you predicted/i.test(await text('[data-testid="self-explain"]')));
     await page.fill('[data-testid="self-explain"] textarea', "The tempting answer is one half, because two doors are left. That ignores that the host knows where the car is: his choice is evidence, and the other door carries 2/3.");
     await clickText("Hand it in");
     await page.waitForSelector('[data-testid="free-grade"]');
-    check("self-explanation: key points shown, to be scored by hand", (await count(".rubric .is-open")) === 2 && /Why 0\.5 is tempting/.test(await text('[data-testid="self-explain"]')));
+    check("self-explanation: graded on sync; meanwhile the book's passage, and a score by hand", /Graded when you sync/.test(await text('[data-testid="self-explain"] [data-testid="answer-result"]')) && (await count('[data-testid="self-explain"] [data-testid="book-passage"]')) === 1);
     await selfScore(60);
     await clickText("Continue");
 

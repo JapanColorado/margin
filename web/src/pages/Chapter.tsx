@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { api, ChapterDetail, SealedTestSummary } from "../api";
 import { Badge, ErrorNote, Spinner } from "../components/controls";
 import { CapstoneCard } from "../components/Capstone";
@@ -10,7 +10,6 @@ import "../styles/library.css";
 
 export function ChapterPage() {
   const id = Number(useParams().id);
-  const nav = useNavigate();
   const ch = useAsync(() => api.chapter(id), [id]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,9 +33,6 @@ export function ChapterPage() {
     }
   };
 
-  const ready = c.concepts.filter((x) => x.ready);
-  const remaining = ready.filter((x) => !x.studied_at);
-  const studied = c.concepts.filter((x) => x.studied_at);
   const baseline = c.condition === "baseline";
 
   return (
@@ -65,7 +61,8 @@ export function ChapterPage() {
       <ScreenIntro id="chapter" title="One chapter of your book">
         <p>
           Here you can <Term k="read_book">read the chapter</Term> in the book's own words, a section at a time, outside the daily session. Questions sit between the paragraphs,
-          and the text goes on once you answer. Its <Term k="concept">concepts</Term> are listed below, each with a simulation to try and practice questions.
+          and the text goes on once you answer. Below, each of its <Term k="concept">concepts</Term> says whether you know it, have read it, or have not read it yet: practise one you
+          have read, or open the section that introduces one you have not.
         </p>
         <p>
           When you feel ready to be tested, mark its study complete. Its <Term k="unseen_test">unseen tests</Term> open some days later and show how much stayed with you.
@@ -137,43 +134,7 @@ export function ChapterPage() {
       ) : (
         <>
           <div className="card">
-            <div className="card-head">
-              <div>
-                <h2>Concepts</h2>
-                <div className="muted small">
-                  {studied.length} of {ready.length} studied
-                </div>
-              </div>
-              <div className="row">
-                {remaining.length > 0 ? (
-                  <button className="btn" onClick={() => nav(`/chapters/${c.id}/study`)}>
-                    {studied.length > 0 ? "Continue studying" : "Start studying"}
-                  </button>
-                ) : (
-                  <Badge tone="ok">all concepts studied</Badge>
-                )}
-              </div>
-            </div>
-            <ol className="concepts">
-              {c.concepts.map((k, i) => (
-                <li key={k.node_id}>
-                  <span className="concept-idx">{i + 1}</span>
-                  <div>
-                    <div className="concept-name">{k.name}</div>
-                    <div className="concept-desc">{k.description}</div>
-                  </div>
-                  <div className="concept-side">
-                    {k.studied_at ? <Badge tone="ok">studied</Badge> : k.ready ? <Badge tone="info">ready</Badge> : <Badge>not prepared</Badge>}
-                    {k.study_seconds > 0 && <span title="Time spent studying it">{fmtDuration(k.study_seconds)}</span>}
-                    {k.ready && (
-                      <Link className="small" to={`/chapters/${c.id}/study?node=${k.node_id}`}>
-                        {k.studied_at ? "Study again" : "Study this"}
-                      </Link>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ol>
+            <ConceptList chapter={c} />
             <ChapterNumbers chapter={c} />
           </div>
           <CompletePanel chapter={c} busy={busy} run={run} />
@@ -187,6 +148,76 @@ export function ChapterPage() {
 }
 
 type Run = (fn: () => Promise<unknown>) => Promise<void>;
+
+type ConceptStatus = "known" | "read" | "unread";
+
+/**
+ * The chapter's concepts as a status list: known, read, or not read yet, and one thing to do
+ * with each. A concept read or known can be practised; one not read yet links to the section of
+ * the book that introduces it.
+ */
+function ConceptList({ chapter: c }: { chapter: ChapterDetail }) {
+  const contents = useAsync(() => api.readerContents(c.id), [c.id]);
+  // What the learner model holds about each concept (known: placed or learned well enough).
+  const graph = useAsync(() => api.graph(c.book_id), [c.book_id]);
+  const stateOf = new Map((graph.data?.nodes ?? []).map((n) => [n.id, n.state]));
+  const status = (k: ChapterDetail["concepts"][number]): ConceptStatus => (stateOf.get(k.node_id) === "cleared" ? "known" : k.studied_at ? "read" : "unread");
+  const unitOf = (nodeId: number) => contents.data?.units.find((u) => u.node_ids.includes(nodeId)) ?? null;
+  const tally = { known: 0, read: 0, unread: 0 };
+  for (const k of c.concepts) tally[status(k)]++;
+
+  return (
+    <>
+      <div className="card-head">
+        <div>
+          <h2>Concepts</h2>
+          <div className="muted small" data-testid="concept-tally">
+            {tally.known} known · {tally.read} read · {tally.unread} not read yet
+          </div>
+        </div>
+      </div>
+      {c.concepts.length === 0 ? (
+        <p className="muted">No concepts mapped in this chapter yet.</p>
+      ) : (
+        <ol className="concepts" data-testid="concept-list">
+          {c.concepts.map((k, i) => {
+            const st = status(k);
+            const unit = st === "unread" ? unitOf(k.node_id) : null;
+            return (
+              <li key={k.node_id} data-node={k.node_id} data-status={st}>
+                <span className="concept-idx">{i + 1}</span>
+                <div>
+                  <div className="concept-name">{k.name}</div>
+                  <div className="concept-desc">{k.description}</div>
+                </div>
+                <div className="concept-side">
+                  {st === "known" ? (
+                    <Badge tone="ok">
+                      <Term k="known" />
+                    </Badge>
+                  ) : st === "read" ? (
+                    <Badge tone="info">read</Badge>
+                  ) : (
+                    <Badge>not read yet</Badge>
+                  )}
+                  {st !== "unread" ? (
+                    <Link className="btn btn-small" to={`/concepts/${k.node_id}/practise`}>
+                      Practise
+                    </Link>
+                  ) : unit ? (
+                    <Link className="btn btn-small" to={`/read/${unit.id}`}>
+                      Read its section
+                    </Link>
+                  ) : null}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </>
+  );
+}
 
 /** Pages, counts and time spent, under the concepts (each concept's own time is in its row). */
 function ChapterNumbers({ chapter: c }: { chapter: ChapterDetail }) {

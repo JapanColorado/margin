@@ -125,8 +125,23 @@ def pick_item(db: DB, node_id: int, st: lm.State_, when: datetime, pool: dict[st
 
 
 def concept_minutes(db: DB, book_id: int) -> float:
-    vals = sorted(r["study_seconds"] / 60 for r in db.all("SELECT study_seconds FROM nodes WHERE book_id = ? AND study_seconds > 30", [book_id]))
-    return min(20.0, max(4.0, vals[len(vals) // 2])) if len(vals) >= 3 else DEFAULT_CONCEPT_MIN
+    """Minutes of reading it takes to meet one new concept: from the units the learner has read
+    (their median, per concept introduced), else from the length of the book's units, else a
+    default. Practice and reviews are counted separately (`review_minutes`)."""
+    rows = db.all(
+        """SELECT u.read_seconds, u.n_words, u.read_at, (SELECT COUNT(*) FROM reader_anchors a WHERE a.unit_id = u.id) AS n
+           FROM reader_units u WHERE u.book_id = ?""",
+        [book_id],
+    )
+    rows = [r for r in rows if r["n"] > 0]
+    timed = sorted(r["read_seconds"] / 60 / r["n"] for r in rows if r["read_at"] is not None and r["read_seconds"] > 60)
+    if len(timed) >= 3:
+        return min(20.0, max(2.0, timed[len(timed) // 2]))
+    if rows:
+        from ..pipeline.reader import READING_WPM
+
+        return min(20.0, max(2.0, sum(r["n_words"] for r in rows) / READING_WPM / sum(r["n"] for r in rows) * 1.3))  # the questions on the way add about a third
+    return DEFAULT_CONCEPT_MIN
 
 
 def review_minutes(db: DB) -> float:
@@ -155,7 +170,7 @@ class Candidate:
     recall: float | None = None
     due: bool = False
     reason: str = ""
-    ready: bool = True  # material exists (a scenario to learn from / a problem to review with)
+    ready: bool = True  # it can be done now (the concept's chapter can be read / a problem to review with exists)
 
 
 def _learned(g: Graph, states: dict[int, lm.State_], nid: int) -> bool:
@@ -279,7 +294,7 @@ def presleep_queue(db: DB, book_id: int, day_start: datetime, when: datetime | N
     when = when or _now()
     rows = db.all(
         """SELECT e.node_id, e.item_id, e.error_type, e.p_after, e.id FROM learner_events e
-           WHERE e.book_id = ? AND e.ts >= ? AND e.correct < ? AND e.source IN ('practice', 'review', 'recall', 'micro', 'mission', 'oral', 'apprentice', 'predict')
+           WHERE e.book_id = ? AND e.ts >= ? AND e.correct < ? AND e.source IN ('practice', 'review', 'recall', 'micro', 'mission', 'oral', 'apprentice', 'try', 'predict')
            ORDER BY (e.source = 'predict'), (e.error_type = 'confident_miss') DESC, e.p_after, e.id""",
         [book_id, day_start.isoformat(timespec="seconds"), lm.PASS_SCORE],
     )

@@ -63,7 +63,10 @@ GUESS_FREE = 0.10
 CONF_GUESS_SCALE = {1: 1.6, 2: 1.0, 3: 0.5}
 PASS_SCORE = 0.6  # a model-graded free-text answer counts as correct from here
 
-# P(outcome | has the component), P(outcome | lacks it) for a pre-instruction prediction.
+# P(outcome | has the component), P(outcome | lacks it) for a pre-instruction prediction: the
+# cold guess that opened a concept before the Reader. Nothing records source `predict` any more
+# (a simulation is now tried after reading, source `try`, scored like any answer); the table
+# stays so that histories from before replay as they were recorded.
 # The scenario is built so that the intuitive answer is wrong: a miss is the expected outcome
 # for someone who lacks the component and still fairly common for someone who has it.
 PREDICT_LIK = {"hit": (0.50, 0.04), "near": (0.20, 0.12), "miss": (0.30, 0.84)}
@@ -72,6 +75,7 @@ PREDICT_LIK = {"hit": (0.50, 0.04), "near": (0.20, 0.12), "miss": (0.30, 0.84)}
 TRANSIT = {
     "predict": 0.25,  # the prediction is followed by the collision and the instruction
     "read": 0.15,  # a question answered while reading the book's own text (a stop of the Reader)
+    "try": 0.10,  # a simulation predicted and run after its passage has been read
     "practice": 0.12,
     "review": 0.08,
     "recall": 0.08,
@@ -478,7 +482,7 @@ def _apply(st: State_, ev: dict, target: float, earlier_surface) -> None:
             st.calib_conf += cp
             st.calib_hit += 1.0 if ok else 0.0
 
-        if st.first_studied_at is None and source in ("predict", "practice", "read"):
+        if st.first_studied_at is None and source in ("predict", "practice", "read", "try"):
             st.first_studied_at = iso
 
     # --- transfer

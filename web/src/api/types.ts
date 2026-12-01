@@ -82,6 +82,9 @@ export interface ItemView {
 
 export type CalculatorLevel = "none" | "arithmetic" | "full";
 
+/** GET /api/concepts/{node_id}/variants: a practice problem, and whether it has been attempted before. */
+export type PracticeItem = ItemView & { seen: boolean };
+
 // ---- figures and graph questions ----
 
 /**
@@ -387,22 +390,15 @@ export interface PredictResult {
   verdict: Verdict;
   abs_error: number;
   confident_miss: boolean;
-  /** Set for the first prediction on an item only. */
+  /**
+   * Set for the first prediction on an item only: an ordinary answer on the concept (event
+   * source `try`), a hit counting as right.
+   */
   learner: LearnerDelta | null;
-}
-
-/**
- * How much of the worked example to show; it fades as the recent solve rate rises (expertise
- * reversal): "full" = shown, "faded" = collapsed behind "try it first", "none" = on request only.
- */
-export type Scaffold = "full" | "faded" | "none";
-
-export interface Instruction {
-  explanation_md: string;
-  worked_example_md: string | null;
+  /** One note, only when the prediction is the scenario's tempting wrong answer. */
   misconception_md: string | null;
+  /** The concept's passages in the book: all that follows a prediction. */
   citations: Citation[];
-  scaffold: Scaffold;
 }
 
 export interface RubricMark {
@@ -518,7 +514,6 @@ export interface ExperimentUnit {
   minutes_per_concept: number | null;
   tests: { label: string; score: number | null; taken_at: string | null }[];
   efficiency: number | null;
-  want_to_return_avg: number | null;
 }
 
 export interface ExperimentReport {
@@ -565,8 +560,6 @@ export interface AuditItem {
   figure_js?: string | null;
   /** How to run `sim_js`. Absent on older servers; see simSpec() in pages/Audit.tsx. */
   sim?: Partial<Omit<SimSpec, "js">>;
-  explanation_md: string | null;
-  worked_example_md: string | null;
   solution_md: string | null;
   citations: Citation[];
   verification: { checks: VerificationCheck[] };
@@ -647,6 +640,8 @@ export interface NodeDetail {
   citations: Citation[];
   edges_in: GraphEdge[];
   edges_out: GraphEdge[];
+  /** The reader unit that introduces it (null until the chapter's units exist). */
+  unit_id: number | null;
 }
 
 export interface ReviewStats {
@@ -740,8 +735,7 @@ export interface PlanBody {
   exam_date?: string | null;
 }
 
-/** "concept" only in sessions composed before the Reader: new material now comes as "read". */
-export type BlockType = "forecast" | "recall" | "read" | "concept" | "apprentice" | "self_explain" | "practice" | "mission" | "oral" | "close";
+export type BlockType = "forecast" | "recall" | "read" | "apprentice" | "self_explain" | "practice" | "mission" | "oral" | "close";
 
 export type BlockReason = "due" | "shaky" | "overconfident" | "prove" | "new" | "contrast" | "not due";
 
@@ -767,7 +761,7 @@ export interface MarkUnknownResult {
 
 export interface Block {
   type: BlockType;
-  /** Generic ("New concept", "Flawed Apprentice"): never names the concept. */
+  /** Generic ("Read", "Flawed Apprentice"): never names the concept. */
   title: string;
   est_minutes: number;
   done: boolean;
@@ -780,14 +774,12 @@ export interface Block {
   node_ids?: number[];
   /** ... and their names, in the same order. */
   node_names?: string[];
-  node_id?: number; // concept, apprentice, self_explain, mission, oral
+  node_id?: number; // apprentice, self_explain, mission, oral
   /** ... and its name; for mission and apprentice show it only afterwards. */
   node_name?: string;
-  chapter_id?: number; // read, concept
-  /** concept: no verified scenario exists; learn it from the node's description and citations. */
-  reading?: boolean;
+  chapter_id?: number; // read
   episode_id?: number; // apprentice
-  item_id?: number; // self_explain (the scenario item), oral
+  item_id?: number; // self_explain (its prompt), oral
   mission_id?: number; // mission
   /** mission, oral: skipped because its concept was marked as not known during the session. */
   dropped?: boolean;
@@ -832,6 +824,10 @@ export interface FrontierOption {
   chapter_id: number;
   chapter_title: string;
   chapter_number: number | null;
+  /** The section of the book that introduces it: choosing the concept means reading that section. */
+  unit_id: number | null;
+  unit_title: string | null;
+  /** That section's reading time. */
   minutes: number;
 }
 
@@ -847,7 +843,15 @@ export interface Today {
   frontier: FrontierOption[]; // 2-3 choices of what to learn next
   micro: { n: number };
   presleep: { n: number };
-  stock: { review_needed: number; study_needed: number; job_id: number | null; spent_today_usd: number; auto: boolean };
+  stock: {
+    review_needed: number;
+    study_needed: number;
+    /** Upcoming concepts whose section is still plain text (its questions not written yet). */
+    read_needed: number;
+    job_id: number | null;
+    spent_today_usd: number;
+    auto: boolean;
+  };
   sealed_available: number;
   week: { sessions: number; minutes: number };
   due_forecast: { date: string; n_due: number }[]; // the next 7 days (today includes the overdue)
@@ -887,19 +891,15 @@ export interface FreeGrade {
 export type SelfExplainResult = FreeGrade & { citations: Citation[] };
 
 /**
- * GET /api/concepts/{node_id}/self-explain: what is being explained. The scenario at its default
- * values, what the learner predicted (null if they predicted at other slider values), the true
- * value, and the tempting answer. 403 before a prediction exists.
+ * GET /api/concepts/{node_id}/self-explain: the prompt to explain a concept, read earlier in the
+ * book, in the learner's own words (404 if none is written). No answer comes with it.
  */
 export interface SelfExplainContext {
   item_id: number;
-  title: string | null;
-  setup_md: string;
-  question_md: string;
-  exact: number;
-  unit: string | null;
-  your_prediction: number | null;
-  tempting: { value: number; why_md: string } | null;
+  node_name: string;
+  prompt_md: string;
+  /** About how long it should take. */
+  seconds: number;
 }
 
 export interface Settings {
@@ -1254,13 +1254,13 @@ export interface OfflineBundle {
     items: Record<string, { view: ItemView; sealed: string }>; // by item id
     scenarios: Record<string, { view: ScenarioView; sealed: string }>; // by node id
     missions: Record<string, { view: Mission; sealed: string }>; // by mission id
-    nodes: Record<string, { name: string; description: string; citations: Citation[] }>;
+    nodes: Record<string, { name: string; description: string; citations: Citation[]; explain?: { item_id: number; prompt_md: string; seconds: number } }>; // explain: self_explain blocks
     units: Record<string, OfflineReaderUnit>; // by unit id, for "read" blocks
   }[];
 }
 
 export interface OfflineEvent {
-  type: "forecast" | "predict" | "explain" | "answer" | "read_answer" | "self_explain" | "mission_case" | "mission_boundary" | "block_done";
+  type: "forecast" | "predict" | "answer" | "read_answer" | "self_explain" | "mission_case" | "mission_boundary" | "block_done";
   ts: string; // when it happened on the phone
   item_id?: number;
   node_id?: number;
@@ -1408,19 +1408,15 @@ export interface Api {
   chunk(id: number): Promise<ChunkView>;
 
   chapter(id: number): Promise<ChapterDetail>;
-  startSession(body: { kind: "study"; chapter_id: number; node_ids?: number[] }): Promise<{
-    session_id: number;
-    queue: number[];
-  }>;
   scenario(nodeId: number): Promise<ScenarioView>;
   predict(
     itemId: number,
-    body: { session_id: number; text: string; confidence: Confidence; params: Record<string, number>; latency_ms: number },
+    /** session_id: the daily session's; omitted outside a sitting (the Reader's page of its own). */
+    body: { session_id?: number; text: string; confidence: Confidence; params: Record<string, number>; latency_ms: number },
   ): Promise<PredictResult>;
-  exact(itemId: number, body: { session_id: number; params: Record<string, number> }): Promise<{ exact: number }>;
-  explain(attemptId: number, body: { text: string; seconds: number }): Promise<{ ok: true }>;
-  instruction(itemId: number, sessionId: number): Promise<Instruction>;
-  variants(nodeId: number): Promise<ItemView[]>;
+  exact(itemId: number, body: { session_id?: number; params: Record<string, number> }): Promise<{ exact: number }>;
+  /** The concept's practice problems, the never-attempted ones first. */
+  variants(nodeId: number): Promise<PracticeItem[]>;
   /** Any unsealed item with role variant, recall, micro or oral. */
   item(itemId: number): Promise<ItemView>;
   answer(itemId: number, body: AnswerBody): Promise<AnswerResult>;
@@ -1434,11 +1430,6 @@ export interface Api {
   /** Marks the unit read when it is read outside a daily session. */
   readerDone(unitId: number, seconds: number): Promise<ReaderUnit>;
   spotCheck(attemptId: number, body: SpotCheckBody): Promise<SpotCheckResult>;
-  completeConcept(nodeId: number, body: { session_id: number; seconds: number }): Promise<{ ok: true }>;
-  endSession(
-    id: number,
-    body: { active_seconds: number; want_to_return?: 1 | 2 | 3 | 4 | 5; note?: string },
-  ): Promise<{ ok: true }>;
   reportItem(itemId: number, body: { reason: string; note?: string }): Promise<{ ok: true }>;
 
   timer(chapterId: number, action: "start" | "stop"): Promise<TimerState>;
@@ -1495,7 +1486,7 @@ export interface Api {
   blockDone(id: number, index: number, body: { seconds: number; item_id?: number }): Promise<DailySession>;
   endDaily(id: number, body: EndDailyBody): Promise<DailySession>;
   selfExplainContext(nodeId: number): Promise<SelfExplainContext>;
-  selfExplain(nodeId: number, body: { session_id: number; text: string; seconds: number }): Promise<SelfExplainResult>;
+  selfExplain(nodeId: number, body: { session_id: number; text: string; seconds: number; item_id?: number }): Promise<SelfExplainResult>;
   micro(bookId: number): Promise<{ items: ItemView[] }>;
   presleep(bookId: number): Promise<{ items: (ItemView & { repeat: boolean })[] }>;
   prepare(bookId: number): Promise<{ job_id: number | null }>;

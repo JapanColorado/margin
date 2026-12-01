@@ -3,7 +3,6 @@
 import { ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, ApiError, Block, DailySession, SessionSummary } from "../api";
-import { ElapsedClock } from "../components/concept";
 import { ErrorNote, PercentInput, Spinner, Stat, UnknownUndoNote } from "../components/controls";
 import { ScreenIntro, Term } from "../components/help";
 import { PlanForecastLine, scoreVsForecast } from "../components/summary";
@@ -12,8 +11,8 @@ import { errText, fmtDay, fmtPct, plural } from "../lib/format";
 import { useActiveTimer, useAsync, useKey } from "../lib/hooks";
 import { useOfflineMode } from "../lib/mode";
 import { ApprenticeBlock } from "../session/Apprentice";
-import { ConceptBlock, OralBlock, RetrievalBlock, SelfExplainBlock } from "../session/blocks";
-import { BLOCK_LABEL, BLOCK_NAME, BLOCK_PART, BlockProps, BlockWhy, PartIcon, useBlockDone } from "../session/common";
+import { OralBlock, RetrievalBlock, SelfExplainBlock } from "../session/blocks";
+import { BLOCK_LABEL, BLOCK_NAME, BLOCK_PART, BlockProps, BlockWhy, ElapsedClock, PartIcon, useBlockDone } from "../session/common";
 import { MissionBlock } from "../session/Mission";
 import { ReadBlock } from "../reader/ReadBlock";
 import "../styles/learn.css";
@@ -161,8 +160,6 @@ export function SessionView({ dailyId, summary }: { dailyId: number; summary?: (
         <RetrievalBlock key={current} {...props} />
       ) : block.type === "read" ? (
         <ReadBlock key={current} {...props} />
-      ) : block.type === "concept" ? (
-        <ConceptBlock key={current} {...props} />
       ) : block.type === "apprentice" ? (
         <ApprenticeBlock key={current} {...props} />
       ) : block.type === "self_explain" ? (

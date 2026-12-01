@@ -89,8 +89,8 @@ export function OfflineSessionPage() {
 function OfflineSummary({ state }: { state: OfflineSessionState }) {
   const free = Object.values(state.free);
   const scored = free.filter((f) => f.self_score !== null).length;
-  // The concepts of the sittings read (and of new-concept blocks, in bundles from before the Reader), as the server counts them.
-  const concepts = state.blocks.reduce((k, b) => k + (b.done ? (b.type === "read" ? (b.node_ids?.length ?? 0) : b.type === "concept" ? 1 : 0) : 0), 0);
+  // The concepts met in the sittings read, as the server counts them.
+  const concepts = state.blocks.reduce((k, b) => k + (b.done && b.type === "read" ? (b.node_ids?.length ?? 0) : 0), 0);
   const { graded, correct } = state.tally;
   return (
     <div className="card" data-testid="offline-summary">

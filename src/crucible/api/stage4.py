@@ -250,7 +250,7 @@ def auth_state(request: Request) -> dict:
 
 # ================================================================ offline bundle + sync
 
-OFFLINE_BLOCKS = {"forecast", "recall", "read", "concept", "self_explain", "practice", "mission", "oral", "close"}  # an apprentice needs its referee
+OFFLINE_BLOCKS = {"forecast", "recall", "read", "self_explain", "practice", "mission", "oral", "close"}  # an apprentice needs its referee
 
 
 def _seal(obj: dict) -> str:
@@ -311,7 +311,14 @@ def offline_bundle(book_id: int, sessions: int = 2) -> dict:
                     p = jload(sc["payload"], {})
                     scenarios[str(sc["node_id"])] = {
                         "view": scenario_view(sc),
-                        "sealed": _seal({"exact": sc["exact"], "answer": p.get("answer") or {}, "naive": None, "explanation_md": "", "worked_example_md": None, "citations": []}),
+                        # `naive`: the note shown only when the prediction is the tempting answer, as online.
+                        "sealed": _seal(
+                            {
+                                "exact": sc["exact"], "answer": p.get("answer") or {},
+                                "naive": {"value": p["naive"]["value"], "why_md": p["naive"].get("why_md")} if p.get("naive") else None,
+                                "citations": node_citations(d, sc["node_id"]),
+                            }
+                        ),
                     }
                 read_units.add(b["unit_id"])
                 assume.update(b.get("node_ids") or [])
@@ -323,24 +330,14 @@ def offline_bundle(book_id: int, sessions: int = 2) -> dict:
                 row = d.one("SELECT * FROM items WHERE id = ?", [b["item_id"]])
                 items[str(row["id"])] = {"view": item_view(row), "sealed": _seal(_item_answer(d, row))}
                 used.add(row["id"])
-            if b["type"] in ("concept", "self_explain"):
+            if b["type"] == "self_explain":
                 n = d.one("SELECT * FROM nodes WHERE id = ?", [b["node_id"]])
-                nodes[str(n["id"])] = {"name": n["name"], "description": n["description"], "citations": node_citations(d, n["id"])}
-                sc = d.one("SELECT * FROM items WHERE node_id = ? AND role = 'prediction' AND status = 'verified' ORDER BY id LIMIT 1", [b["node_id"]])
-                if sc is not None:
-                    p = jload(sc["payload"], {})
-                    scenarios[str(b["node_id"])] = {
-                        "view": scenario_view(sc),
-                        "sealed": _seal(
-                            {
-                                "exact": sc["exact"], "answer": p.get("answer") or {}, "naive": {"value": p["naive"]["value"], "why_md": p["naive"].get("why_md")} if p.get("naive") else None,
-                                # No model-written explanation travels any more: the book's passage does.
-                                "explanation_md": "", "worked_example_md": None, "citations": node_citations(d, b["node_id"]),
-                            }
-                        ),
-                    }
-                if b["type"] == "concept":
-                    assume.add(b["node_id"])
+                it = d.one("SELECT * FROM items WHERE id = ?", [b["item_id"]])
+                # The prompt travels; it is graded on sync, and the book's passage is shown meanwhile.
+                nodes[str(n["id"])] = {
+                    "name": n["name"], "description": n["description"], "citations": node_citations(d, n["id"]),
+                    "explain": {"item_id": it["id"], "prompt_md": jload(it["payload"], {}).get("question_md") or "", "seconds": jload(it["payload"], {}).get("seconds") or 300},
+                }
             if b["type"] == "mission":
                 from .stage3 import _mission_view, _tool_order
 
@@ -361,7 +358,7 @@ def offline_bundle(book_id: int, sessions: int = 2) -> dict:
 
 
 class OfflineEvent(BaseModel):
-    type: str  # forecast | predict | explain | answer | read_answer | self_explain | mission_case | mission_boundary | block_done
+    type: str  # forecast | predict | answer | read_answer | self_explain | mission_case | mission_boundary | block_done
     ts: str
     item_id: int | None = None
     node_id: int | None = None
@@ -429,10 +426,6 @@ async def offline_sync(book_id: int, body: SyncBody, request: Request) -> dict:
                     row = study._item(ev.item_id, ("prediction",))
                     r = await study.commit_prediction(d, row, study.PredictBody(session_id=sid, text=ev.text or "", confidence=ev.confidence, params=ev.params, latency_ms=ev.latency_ms), when=when)
                     res["attempt_id"] = r["attempt_id"]
-                elif ev.type == "explain":
-                    att = d.one("SELECT id FROM attempts WHERE session_id = ? AND item_id = ? AND phase = 'predict' ORDER BY id DESC LIMIT 1", [sid, ev.item_id])
-                    if att:
-                        d.update("attempts", att["id"], explain_text=(ev.text or "")[:8000], explain_seconds=max(0.0, ev.seconds))
                 elif ev.type == "answer":
                     row = study._item(ev.item_id, study.ANSWERABLE)
                     r = await study.commit_answer(d, row, study.AnswerBody(session_id=sid, text=ev.text, choice_index=ev.choice_index, graph=ev.graph, confidence=ev.confidence, latency_ms=ev.latency_ms, context=ev.context, spoken=ev.spoken, unknown=ev.unknown), when=when)
@@ -446,7 +439,7 @@ async def offline_sync(book_id: int, body: SyncBody, request: Request) -> dict:
                     )
                     res.update({"attempt_id": r["result"]["attempt_id"], "correct": r["result"]["correct"]})
                 elif ev.type == "self_explain":
-                    r = await learn.self_explain(ev.node_id, learn.SelfExplainBody(session_id=sid, text=ev.text or "", seconds=ev.seconds))
+                    r = await learn.self_explain(ev.node_id, learn.SelfExplainBody(session_id=sid, text=ev.text or "", seconds=ev.seconds, item_id=ev.item_id))
                     res.update({k: r.get(k) for k in ("attempt_id", "score", "points", "feedback_md", "pending")})
                 elif ev.type == "mission_case":
                     r = stage3.answer_case(ev.mission_id, ev.item_id, stage3.CaseBody(session_id=sid, tool_index=ev.tool_index or 0, text=ev.text or "", confidence=ev.confidence, latency_ms=ev.latency_ms))

@@ -44,6 +44,7 @@ def book(env):
     for key, nid in ids.items():
         ch = ch1 if key != "d" else ch2
         d.insert("items", book_id=bid, chapter_id=ch, node_id=nid, role="prediction", kind="numeric", payload=jdump({"title": f"S {key}", "answer": {"kind": "number"}}), exact=1.0, created_at=now_iso())
+        d.insert("items", book_id=bid, chapter_id=ch, node_id=nid, role="explain", kind="free", payload=jdump({"question_md": f"Explain {key}", "points": ["p1", "p2"]}), created_at=now_iso())
         items[key] = [
             d.insert("items", book_id=bid, chapter_id=ch, node_id=nid, role="variant", kind="numeric", payload=jdump({"title": f"V{k} {key}", "answer": {"kind": "number"}}), exact=2.0, created_at=now_iso())
             for k in range(5)
@@ -376,8 +377,8 @@ def test_director_composes_a_session(book):
     assert not any(b["type"] == "read" for b in second["blocks"])  # d needs c, and nothing else is on the frontier
     ids = [it["item_id"] for b in later["blocks"] if "items" in b for it in b["items"]]
     assert len(ids) == len(set(ids)), "no item appears twice in a session"
-    # The control arm of the in-app A/B needs no generated material, only a prediction made earlier
-    # (a and b have one), so a studied node in that arm gets an "argue" block.
+    # The control arm of the in-app A/B has its prompt written (every node here has one), so a
+    # studied node in that arm gets an "argue" block.
     assert any(b["type"] in ("self_explain", "apprentice") for b in later["blocks"]) or all(scheduler.ab_arm(d, n[k]) == "apprentice" for k in "ab")
 
     light = director.compose(d, bid, minutes=10, light=True, when=day(6))

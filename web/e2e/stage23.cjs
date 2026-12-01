@@ -123,7 +123,7 @@ const { open } = require("./lib.cjs");
     check("calibration: four charts drawn", drawn.length === 4 && drawn.every((n) => n > 20), JSON.stringify(drawn));
     check("calibration: bias in words", /Overconfident by \d+ points/.test(await text('[data-testid="calib-bias"]')), await text('[data-testid="calib-bias"]'));
     check("calibration: levels named with what they stand for", /Certain ~95%/.test(await text('[data-testid="calibration-tab"] table')));
-    check("calibration: predictions kept apart", /meant to be missed/.test(await text('[data-testid="predictions-card"]')));
+    check("calibration: predictions on simulations kept apart", /Predictions on simulations/.test(await text('[data-testid="predictions-card"]')) && /kept here apart/.test(await text('[data-testid="predictions-card"]')));
     await shot("progress-calibration-details");
   });
 

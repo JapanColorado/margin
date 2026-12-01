@@ -239,3 +239,19 @@ def test_shipped_starters_are_complete(env, monkeypatch):
         book_id = starter.import_starter(e["slug"], db, download=False)["book_id"]
         assert db.val("SELECT COUNT(*) FROM nodes WHERE book_id = ? AND status = 'active'", [book_id]) == e["built"]["n_concepts"]
     assert len(starter.list_starters(db)) == len(entries) and all(s["file_missing"] for s in starter.list_starters(db))
+
+
+def test_old_explanations_are_dropped_from_a_database_and_from_an_old_bundle(env):
+    """Scenarios once carried a model-written explanation and worked example. Opening a
+    database built then removes them, and an old bundle is imported without them."""
+    _, db, _ = env
+    book = db.insert("books", title="B", format="pdf", source_path="x", sha256="s", n_pages=1, created_at=now_iso())
+    ch = db.insert("chapters", book_id=book, number=1, ord=1, title="C", page_start=1, page_end=1)
+    old = {"title": "T", "setup_md": "S", "explanation_md": "Because the model said so.", "worked_example_md": "Step 1.", "naive": {"value": 0.5}}
+    item = db.insert("items", book_id=book, chapter_id=ch, role="prediction", kind="numeric", status="verified", created_at=now_iso(), payload=json.dumps(old))
+    kept = db.insert("items", book_id=book, chapter_id=ch, role="variant", kind="numeric", status="verified", created_at=now_iso(), payload=json.dumps({"solution_md": "x = 2"}))
+    reopened = db_mod.DB(db.path)
+    p = json.loads(reopened.val("SELECT payload FROM items WHERE id = ?", [item]))
+    assert p == {"title": "T", "setup_md": "S", "naive": {"value": 0.5}}
+    assert json.loads(reopened.val("SELECT payload FROM items WHERE id = ?", [kept])) == {"solution_md": "x = 2"}
+    assert json.loads(starter._without_explanations(json.dumps(old))) == p and starter._without_explanations('{"a": 1}') == '{"a": 1}'

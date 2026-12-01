@@ -99,10 +99,6 @@
   display: inline-flex;
   align-items: center;
 }
-/* the concept steps: a longer name where there is room */
-.steps .step-short {
-  display: none;
-}
 .spot-check-ask b {
   color: var(--text);
   font-weight: 600;
@@ -320,12 +316,6 @@
   }
 }
 
-/* ---------- what a self-explanation is about ---------- */
-
-.explain-facts {
-  margin: 14px 0 0;
-}
-
 /* ---------- a card that stays folded until it is wanted ---------- */
 
 details.more-card > summary {
@@ -397,12 +387,6 @@ details.more-card[open] > summary {
 }
 
 @media (max-width: 640px) {
-  .steps .step-long {
-    display: none;
-  }
-  .steps .step-short {
-    display: inline;
-  }
   .percent {
     gap: 10px;
   }

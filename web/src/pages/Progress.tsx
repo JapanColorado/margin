@@ -568,9 +568,9 @@ function CalibrationView({ c }: { c: CalibrationLedger }) {
       )}
 
       <div className="card" data-testid="predictions-card">
-          <h2>Guesses before a result is given</h2>
+          <h2>Predictions on simulations</h2>
           <p className="muted small">
-            Before a simulation runs you <Term k="predict">predict first</Term>. Those guesses are meant to be missed: each question is built so that the intuitive answer is wrong. They are not part of the numbers above.
+            After a section of the book you can try its <Term k="simulation" />: you <Term k="predict">predict</Term> the result, then run it. How sure you were of those predictions, against how often they came out right, is kept here apart from the numbers above.
           </p>
           {c.predictions.n === 0 ? (
             <p className="muted">No predictions yet.</p>
@@ -742,7 +742,7 @@ function AbView({ r }: { r: AbReport }) {
           Does <Term k="spot_mistake" /> help you?
         </h2>
         <p>
-          Crucible is testing this on you. After a new concept is taught it gets one of two follow-ups, chosen at random: spotting the mistakes in a worked solution, or explaining the idea in your own words for about the same time. Later, the two
+          Crucible is testing this on you. After you read a new concept in the book it gets one of two follow-ups, chosen at random: spotting the mistakes in a worked solution, or explaining the idea in your own words for about the same time. Later, the two
           groups are compared on <Term k="unseen_test">unseen questions</Term> set in new situations, which you never practise on.
         </p>
         {!any ? (
@@ -757,7 +757,7 @@ function AbView({ r }: { r: AbReport }) {
         <div data-testid="ab-details">
           <div className="arms">
             <ArmCard name="Spot the mistake" what="Find and argue down the errors in another student's solution." arm={a} tone="a" />
-            <ArmCard name="Explain it yourself" what="Explain in your own words why the tempting answer is wrong." arm={b} tone="b" />
+            <ArmCard name="Explain it yourself" what="Explain the concept you read, in your own words." arm={b} tone="b" />
           </div>
           {any && (
             <>

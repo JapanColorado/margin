@@ -260,11 +260,13 @@ const { open } = require("./lib.cjs");
   await step("self-explain", async () => {
     await page.waitForSelector('[data-testid="self-explain"]');
     check("self-explain: timer visible", /^\d+:\d\d/.test(await text('[data-testid="explain-timer"]')), await text('[data-testid="explain-timer"]'));
+    check("self-explain: a prompt on a concept read before, nothing predicted", /what makes a piece of evidence informative/.test(await text('[data-testid="explain-prompt"]')) && !/tempting answer|you predicted/i.test(await text('[data-testid="self-explain"]')) && /about 5 minutes/.test(await text('[data-testid="explain-timer"]')));
     await page.fill('[data-testid="self-explain"] textarea', "The tempting answer is one half, because two doors are left. That ignores that the host knows where the car is. His choice is evidence: the other door carries 2/3.");
     await shot("session-14-self-explain");
     await clickText("Hand it in");
     await page.waitForSelector('[data-testid="free-grade"]');
     check("self-explain: graded, both points met", /Score 100%/.test(await text('[data-testid="answer-result"]')), await text('[data-testid="answer-result"]'));
+    check("self-explain: the book's passage where a model answer would be", (await count('[data-testid="self-explain"] [data-testid="book-passage"]')) === 1 && (await count('[data-testid="self-explain"] .block-label:has-text("Model answer")')) === 0);
     await clickText("Grade looks right");
     await page.waitForSelector('[data-testid="spot-check-done"]');
     await shot("session-15-self-explain-graded");

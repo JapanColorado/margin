@@ -53,7 +53,7 @@ def compose(
     path = plan_mod.path_set(db, book_id, g)
     cands = sch.candidates(db, book_id, when, path, g, states, assume_studied=assume_learned)
     pool = sch.unseen_items(db, book_id, ("variant", "recall", "oral"))
-    c_min, r_min = sch.concept_minutes(db, book_id), sch.review_minutes(db)
+    r_min = sch.review_minutes(db)
     used: set[int] = set(exclude_items or ())
     blocks: list[dict] = [{"type": "forecast", "title": "Forecast your score", "est_minutes": 0.3, "done": False}]
     spent = 0.0
@@ -112,11 +112,11 @@ def compose(
                     argue = {"type": "apprentice", "title": "Flawed Apprentice", "node_id": nid, "node_name": name(nid), "episode_id": ep["id"], "est_minutes": APPRENTICE_MIN, "done": False}
                     break
             else:
-                # Explaining the tempting answer away needs a prediction to have been made: the
-                # simulation is offered during the reading, so this comes in a later session.
+                # The control arm: explain what was read, in your own words, against a rubric
+                # grounded in the book. Like an episode, the prompt is written ahead of time.
                 sc = db.one(
-                    """SELECT i.id FROM items i WHERE i.node_id = ? AND i.role = 'prediction' AND i.status = 'verified'
-                       AND EXISTS (SELECT 1 FROM attempts a WHERE a.item_id = i.id AND a.phase = 'predict') ORDER BY i.id LIMIT 1""",
+                    """SELECT i.id FROM items i WHERE i.node_id = ? AND i.role = 'explain' AND i.status = 'verified'
+                       AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.item_id = i.id) ORDER BY i.id LIMIT 1""",
                     [nid],
                 )
                 if sc:

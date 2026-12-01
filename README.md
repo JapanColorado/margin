@@ -10,7 +10,7 @@ around what you are ready to learn and what you are about to forget.
 It runs on your own machine, for one learner, on your own Claude plan or API key.
 
 <p align="center">
-  <img src="docs/img/today.png" alt="The Today screen: three concepts to choose from, a session length, and a Start session button" width="820">
+  <img src="docs/img/today.png" alt="The Today screen: three sections of the book to read next, a Start session button, and what the session contains" width="820">
 </p>
 
 ## Why it is different
@@ -38,9 +38,9 @@ unproven until measured: [`docs/design.md`](docs/design.md) gives the reasoning.
 ## How it works
 
 <p align="center">
-  <img src="docs/img/predict-then-run.png" alt="A tax diagram after a prediction: the predicted price of 52 against the true value of 48" width="37%">
+  <img src="docs/img/reading.png" alt="A section of the book in the app: the author's text, a question on what was just read with a note on the answer given, and a prediction to make before reading on" width="46%">
   &nbsp;
-  <img src="docs/img/concept-map.png" alt="The concept map of a book: one tile per chapter, coloured by what is known" width="59%">
+  <img src="docs/img/predict-then-run.png" alt="A simulation after a prediction: a tax diagram with the predicted price of 52 against the true value of 48" width="46%">
 </p>
 
 1. **Add a book.** Crucible splits it into chapters and draws a concept map: about 15 concepts
@@ -54,6 +54,10 @@ unproven until measured: [`docs/design.md`](docs/design.md) gives the reasoning.
    reviews, a transfer mission set in your own interests, and an explanation said aloud.
 5. **Between sessions.** Quick one-tap questions, the day's hardest five before sleep, and
    tomorrow's material written in the background within a daily budget.
+
+<p align="center">
+  <img src="docs/img/concept-map.png" alt="The concept map of a book: one tile per chapter, coloured by what is known, beside a list of chapters" width="820">
+</p>
 
 A learner model per concept (knowledge tracing for mastery, FSRS-6 for memory) decides what
 comes next, and a plan gives a forecast finish date.

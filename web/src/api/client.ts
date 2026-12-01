@@ -70,12 +70,9 @@ export const httpApi: Api = {
   chunk: (id) => get(`/api/chunks/${id}`),
 
   chapter: (id) => get(`/api/chapters/${id}`),
-  startSession: (body) => post("/api/sessions", body),
   scenario: (nodeId) => get(`/api/concepts/${nodeId}/scenario`),
   predict: (itemId, body) => post(`/api/items/${itemId}/predict`, body),
   exact: (itemId, body) => post(`/api/items/${itemId}/exact`, body),
-  explain: (attemptId, body) => post(`/api/attempts/${attemptId}/explain`, body),
-  instruction: (itemId, sessionId) => get(`/api/items/${itemId}/instruction${q({ session_id: sessionId })}`),
   variants: (nodeId) => get(`/api/concepts/${nodeId}/variants`),
   item: (itemId) => get(`/api/items/${itemId}`),
   answer: (itemId, body) => post(`/api/items/${itemId}/answer`, body),
@@ -86,8 +83,6 @@ export const httpApi: Api = {
   readerAnswer: (itemId, body) => post(`/api/reader/items/${itemId}/answer`, body),
   readerDone: (unitId, seconds) => post(`/api/reader/units/${unitId}/done`, { seconds }),
   spotCheck: (attemptId, body) => post(`/api/attempts/${attemptId}/spot-check`, body),
-  completeConcept: (nodeId, body) => post(`/api/concepts/${nodeId}/complete`, body),
-  endSession: (id, body) => post(`/api/sessions/${id}/end`, body),
   reportItem: (itemId, body) => post(`/api/items/${itemId}/report`, body),
 
   timer: (chapterId, action) => post(`/api/chapters/${chapterId}/timer`, { action }),
