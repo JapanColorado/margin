@@ -28,7 +28,7 @@ const { open } = require("./lib.cjs");
     check("today: counts shown", /reviews? due/.test(await text('[data-testid="today-counts"]')) && /ready to learn/.test(await text('[data-testid="today-counts"]')));
     check("today: forecast in words", /sessions? left/.test(await text('[data-testid="plan-forecast"]')), await text('[data-testid="plan-forecast"]'));
     check("today: three concepts to choose from", (await count(".frontier-card")) === 3);
-    check("today: outline shown", (await count('[data-testid="outline"] li')) >= 6, `${await count('[data-testid="outline"] li')} rows`);
+    check("today: outline shown", (await count('[data-testid="outline"] li')) >= 5, `${await count('[data-testid="outline"] li')} rows`);
     check("today: no streaks or points", !/streak|xp\b|points earned/i.test(await text("main")));
     await shot("session-00-today");
     if (clean) await page.click('.frontier-card[data-node="43"]');

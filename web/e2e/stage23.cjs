@@ -607,10 +607,10 @@ const { open } = require("./lib.cjs");
   await step("today: the outline is the preview for the options chosen", async () => {
     await page.goto(BASE + "/books/1/today");
     await page.waitForSelector('[data-testid="outline"]', { state: "attached" });
-    // The outline is folded away under "What this session contains".
     await page.waitForSelector('[data-testid="outline"]');
-    // Composed for the plan's 45 minutes; the parts add up to about that (the sitting's own length decides the exact figure).
-    check("outline: composed for the plan's minutes at first", (await page.getAttribute('[data-testid="outline"]', "data-preview-minutes")) === "45" && /about 4\d min/.test(await text('[data-testid="outline"] .outline-total')), await text('[data-testid="outline"] .outline-total'));
+    // Composed for the plan's 45 minutes; the parts add up to about that (the sitting's own length decides the exact figure),
+    // which the card's title line shows.
+    check("outline: composed for the plan's minutes at first", (await page.getAttribute('[data-testid="outline"]', "data-preview-minutes")) === "45" && /about 4\d min/.test(await text('[data-testid="session-total"]')), await text('[data-testid="session-total"]'));
     await shot("today-outline");
     const first = await text('[data-testid="outline"]');
     await page.click('.frontier-card[data-node="43"]');

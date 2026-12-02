@@ -9,12 +9,12 @@ import { Hint, ScreenIntro, Term } from "../components/help";
 import { isActive, JobCard } from "../components/JobCard";
 import { lastBook, rememberBook } from "../lib/book";
 import { errText, fmtDay, fmtMinutes, fmtPct, fmtUsd, plural } from "../lib/format";
-import type { TermKey } from "../lib/glossary";
+import { GLOSSARY, type TermKey } from "../lib/glossary";
 import { useAsync, useInterval } from "../lib/hooks";
 import { unreachable, useOnline } from "../lib/online";
 import { OfflineTile, OfflineWaiting, OfflineToday } from "../offline/OfflinePanel";
 import { PlanForecastLine, scoreVsForecast } from "../components/summary";
-import { BLOCK_NAME } from "../session/common";
+import { BLOCK_NAME, BLOCK_PART, PartIcon } from "../session/common";
 import "../styles/learn.css";
 import "../styles/today.css";
 
@@ -437,7 +437,6 @@ function AnotherSession({ today: t, onRefused }: { today: Today; onRefused: (det
 function StartCard({ today, onRefused }: { today: Today; onRefused: (detail: string) => void }) {
   return (
     <div className="card session-card">
-      <h2>Today's session</h2>
       <StartForm today={today} onRefused={onRefused} />
     </div>
   );
@@ -500,10 +499,19 @@ function StartForm({ today: t, onRefused }: { today: Today; onRefused: (detail: 
     }
   };
 
+  // Read top to bottom: what to read, what the session holds, then the two ways to start it. The
+  // total (forecast and wrap-up included) sits beside the title.
   return (
     <>
+      <div className="session-head">
+        <h2>Today's session</h2>
+        <span className="session-total" data-testid="session-total">
+          about {fmtMinutes(preview.est_minutes)}
+        </span>
+      </div>
+
       {t.frontier.length > 1 && (
-        <div className="block" style={{ marginTop: 8 }}>
+        <div className="start-part">
           <div className="block-label">What to read next</div>
           <div className="frontier" role="radiogroup" aria-label="What to read next">
             {t.frontier.map((f, i) => (
@@ -513,60 +521,66 @@ function StartForm({ today: t, onRefused }: { today: Today; onRefused: (detail: 
         </div>
       )}
 
+      {outline.length > 0 && (
+        <div className="start-part">
+          <div className="block-label">In this session</div>
+          <ol className="outline" data-testid="outline" data-preview-minutes={preview.minutes}>
+            {outline.map((b, i) => {
+              const term = BLOCK_TERM[b.type];
+              const part = BLOCK_PART[b.type];
+              return (
+                <li key={i} data-part={part}>
+                  <span className="outline-icon">
+                    <PartIcon part={part} />
+                  </span>
+                  <span className="outline-name">
+                    {term ? <Term k={term}>{BLOCK_NAME[b.type]}</Term> : BLOCK_NAME[b.type]}
+                    {b.n_items ? <span className="muted"> · {plural(b.n_items, "question")}</span> : null}
+                  </span>
+                  <span className="outline-min">{fmtMinutes(b.est_minutes)}</span>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      )}
+
       {error && (
         <div className="field-error" role="alert">
           {error}
         </div>
       )}
+      {/* Start first in reading order; on a wide screen the row is reversed, so it ends the line. */}
       <div className="start-row">
-        <span className="start-light">
-          <button className="btn btn-large btn-light" disabled={busy} onClick={() => void start(true)} data-testid="start-light">
-            Light session
-          </button>
-          <Hint k="light_day" />
-        </span>
         <button className="btn btn-primary btn-large" disabled={busy} onClick={() => void start(false)} data-testid="start-session">
           Start session
         </button>
+        <button className="btn btn-large btn-light" title={GLOSSARY.light_day.short} disabled={busy} onClick={() => void start(true)} data-testid="start-light">
+          Light session
+        </button>
       </div>
-
-      {outline.length > 0 && (
-        <div className="outline-wrap">
-          <div className="block-label">What this session contains</div>
-          <ol className="outline" data-testid="outline" data-preview-minutes={preview.minutes}>
-            {outline.map((b, i) => {
-              const term = BLOCK_TERM[b.type];
-              return (
-                <li key={i}>
-                  <span>
-                    {term ? <Term k={term}>{BLOCK_NAME[b.type]}</Term> : BLOCK_NAME[b.type]}
-                    {b.n_items ? <span className="muted"> · {plural(b.n_items, "question")}</span> : null}
-                  </span>
-                  <span className="muted">{fmtMinutes(b.est_minutes)}</span>
-                </li>
-              );
-            })}
-            <li className="outline-total">
-              <span>In all, with the score forecast and the wrap-up</span>
-              <span>about {fmtMinutes(preview.est_minutes)}</span>
-            </li>
-          </ol>
-        </div>
-      )}
     </>
   );
 }
 
 function FrontierCard({ option: f, suggested, on, onPick }: { option: FrontierOption; suggested: boolean; on: boolean; onPick: () => void }) {
+  const chapter = [f.chapter_number !== null ? `Ch. ${f.chapter_number}` : "", f.chapter_title].filter(Boolean).join(" · ");
+  // What will be read is the section of the book; the concept is what it introduces, said only
+  // when the section's title does not already say it ("6.1 Conditional probability").
+  const intro = f.unit_title && !f.unit_title.toLowerCase().includes(f.name.toLowerCase()) ? f.name : null;
   return (
     <button type="button" role="radio" aria-checked={on} className={`frontier-card${on ? " is-on" : ""}`} onClick={onPick} data-node={f.node_id}>
-      {/* What will be read: the section of the book; the concept is what it introduces. */}
+      <span className="frontier-top">
+        <span className="frontier-chapter" title={chapter}>
+          {chapter}
+        </span>
+        <span className="frontier-radio" aria-hidden="true" />
+      </span>
       <span className="frontier-name">{f.unit_title ?? f.name}</span>
-      {f.unit_title && <span className="frontier-desc">Introduces {f.name.toLowerCase()}</span>}
-      <span className="frontier-meta">
-        {f.chapter_number !== null ? `Ch. ${f.chapter_number} · ` : ""}
-        {f.chapter_title} · about {fmtMinutes(f.minutes)} of reading
-        {suggested ? " · suggested" : ""}
+      {intro && <span className="frontier-desc">Introduces {intro.toLowerCase()}</span>}
+      <span className="frontier-foot">
+        <span>{fmtMinutes(f.minutes)} of reading</span>
+        {suggested && <span className="tag tag-accent">Suggested</span>}
       </span>
     </button>
   );
