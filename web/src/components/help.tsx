@@ -4,8 +4,9 @@
 //   <Term k="due">due today</Term>      tap shows what it means (text from lib/glossary.ts)
 //   <Hint text="…" />                   a small "?" button for one-off explanations
 //   <ScreenIntro id="today" …>          a card shown the first time a screen is opened; once
-//                                       dismissed it is gone (About → "Show the introductions
-//                                       again" brings them all back)
+//                                       dismissed it is gone; "Dismiss all hints" hides every
+//                                       screen's at once (About → "Show the introductions again"
+//                                       brings them all back)
 //   <MoreDetails>                       a fold, only for what is long and rarely needed
 import { ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -175,12 +176,24 @@ export function Hint({ k, text, label }: { k?: TermKey; text?: ReactNode; label?
 // ---------- first visit to a screen ----------
 
 const INTRO_KEY = "crucible.intro.";
+// Under the same prefix, so that resetIntros() clears it with the rest.
+const ALL_KEY = INTRO_KEY + "*all";
+// Tells every introduction on the page to close when one of them dismisses them all.
+const ALL_EVENT = "crucible:intros-dismissed";
 
 function introSeen(id: string): boolean {
   try {
-    return window.localStorage.getItem(INTRO_KEY + id) === "1";
+    return window.localStorage.getItem(ALL_KEY) === "1" || window.localStorage.getItem(INTRO_KEY + id) === "1";
   } catch {
     return false;
+  }
+}
+
+function remember(key: string): void {
+  try {
+    window.localStorage.setItem(key, "1");
+  } catch {
+    // not remembered, that is all
   }
 }
 
@@ -194,18 +207,25 @@ export function resetIntros(): void {
 }
 
 /**
- * What a screen is for and what to do on it. Shown until "Got it", then not at all.
- * Remembered per device.
+ * What a screen is for and what to do on it. Shown until "Got it", then not at all;
+ * "Dismiss all hints" does the same for every screen at once. Remembered per device.
  */
 export function ScreenIntro({ id, title, children, help }: { id: string; title: string; children: ReactNode; /** Anchor on the How it works page. */ help?: string }) {
   const [open, setOpen] = useState(() => !introSeen(id));
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    window.addEventListener(ALL_EVENT, close);
+    return () => window.removeEventListener(ALL_EVENT, close);
+  }, [open]);
   const dismiss = () => {
-    try {
-      window.localStorage.setItem(INTRO_KEY + id, "1");
-    } catch {
-      // not remembered, that is all
-    }
+    remember(INTRO_KEY + id);
     setOpen(false);
+  };
+  const dismissAll = () => {
+    remember(ALL_KEY);
+    setOpen(false);
+    window.dispatchEvent(new Event(ALL_EVENT));
   };
   if (!open) return null;
   return (
@@ -219,6 +239,9 @@ export function ScreenIntro({ id, title, children, help }: { id: string; title: 
         <Link className="btn btn-ghost btn-small" to={help ? `/help#${help}` : "/help"}>
           How Crucible works
         </Link>
+        <button type="button" className="btn btn-ghost btn-small" onClick={dismissAll} title="Hide the introduction on every screen. How Crucible works can show them again." data-testid="dismiss-all-intros">
+          Dismiss all hints
+        </button>
       </div>
     </section>
   );

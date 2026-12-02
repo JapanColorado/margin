@@ -250,6 +250,28 @@ require("fs").mkdirSync(OUT, { recursive: true });
     await shot("settings");
   });
 
+  // In a context of its own: its storage starts empty, so every screen introduces itself.
+  await step("dismiss all hints", async () => {
+    const c = await browser.newContext({ viewport: { width: 1360, height: 900 }, colorScheme: scheme });
+    const p = await c.newPage();
+    p.on("pageerror", (e) => errors.push("pageerror: " + e.message));
+    const intro = (id) => p.locator(`[data-testid="screen-intro"][data-intro="${id}"]`);
+    await p.goto(BASE + "/");
+    await intro("library").waitFor();
+    await p.click('[data-testid="dismiss-all-intros"]');
+    if ((await intro("library").count()) !== 0) throw new Error("the library's introduction stayed open");
+    // A screen not visited yet does not introduce itself either.
+    await p.goto(BASE + "/settings");
+    await p.waitForSelector('[data-testid="settings-card"]');
+    if ((await p.locator('[data-testid="screen-intro"]').count()) !== 0) throw new Error("an unvisited screen still introduced itself");
+    // How Crucible works brings them all back.
+    await p.goto(BASE + "/help");
+    await p.click("text=Show the introductions again");
+    await p.goto(BASE + "/settings");
+    await intro("settings").waitFor();
+    await c.close();
+  });
+
   await step("404", async () => {
     await page.goto(BASE + "/nope");
     await page.waitForSelector("text=Nothing here");
