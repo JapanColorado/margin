@@ -24,3 +24,6 @@ web/playwright-report/
 *.db-shm
 /books/
 .env
+
+# The laptop's copy of the server's data (scripts/pull_server_backup.sh), for the backup
+server-backup/

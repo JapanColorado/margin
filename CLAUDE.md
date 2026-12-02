@@ -98,7 +98,9 @@ scheduler, plan, Director composing daily sessions) → `api/` (FastAPI routers)
   offered after the passage that introduces their concept.
 - **`sandbox/`** runs model-written code: Python via `py_child.py`, JS via `node_runner.js`, both
   launched by `launch.py` (bubblewrap when available, plus resource limits; `CRUCIBLE_NO_BWRAP`
-  disables bwrap). **`sandbox/sim_core.js` is shared with the browser**: `web/` imports that very
+  disables bwrap). In Docker, where bwrap cannot run, `CRUCIBLE_SANDBOX_SOCKET` hands every child to
+  the sandbox service (`sandbox/remote.py`), a second container with no network and no data; an
+  unreachable service raises `SandboxUnavailable`, never a `SandboxError` (which would reject the item). **`sandbox/sim_core.js` is shared with the browser**: `web/` imports that very
   file as raw text so the verifier and the UI cannot drift. Changes to it affect both sides.
 - **`learner/model.py`** folds a replayable event log into per-node state (knowledge-tracing
   mastery, FSRS-6 memory, transfer flags). State must stay reconstructible by replay
@@ -114,7 +116,13 @@ scheduler, plan, Director composing daily sessions) → `api/` (FastAPI routers)
   All data (books, database, generated material) lives in `~/.local/share/crucible/`
   (`CRUCIBLE_HOME` overrides), never in the repository.
 - **`api/app.py`** serves `/api/*` plus the built UI from `web/dist` (SPA fallback). With
-  `server.token` set, every `/api/*` call except `/api/auth` requires it.
+  `server.token` set, every `/api/*` call except `/api/auth` requires it. Behind Cloudflare Access
+  (`CRUCIBLE_ACCESS_TEAM` / `_AUD`, environment only), `access.py` checks Access's signed token on
+  every request first, the page included.
+- **Hosting**: the VPS at `crucible.rdwhite.fyi` runs `Dockerfile` + `compose.yml` (server and
+  sandbox containers), deployed by `git push server main`; secrets in the server's `.env`
+  (`.env.example`). This repository sits in `~/Projects/rdwhite.fyi`, whose `../CLAUDE.md` (the
+  umbrella notes) loads with this file; design.md 3.5 has the rest.
 
 ### Server-enforced invariants
 

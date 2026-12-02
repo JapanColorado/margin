@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 
+from .. import access
 from ..config import api_key, get_settings
 from ..db import get_db
 from ..llm import claude_cli_available
@@ -31,6 +32,7 @@ def health_checks() -> list[dict]:
                 "name": "auth",
                 "ok": True,
                 "detail": "subscription mode: uses the plan you are signed in to with `claude`"
+                + (", through CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`)" if os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") else "")
                 + ("; an ANTHROPIC_API_KEY is present in the environment and will be ignored" if stray else ""),
             }
         )
@@ -48,7 +50,7 @@ def health_checks() -> list[dict]:
     else:
         checks.append({"name": "node", "ok": False, "detail": "node not found: simulations cannot be verified, so no Predict-then-Run scenario will pass"})
 
-    checks.append({"name": "sandbox", "ok": True, "detail": launch.describe()})
+    checks.append({"name": "sandbox", "ok": launch.service_ok(), "detail": launch.describe()})
 
     try:
         import pymupdf
@@ -81,14 +83,17 @@ def health_checks() -> list[dict]:
             "detail": (f"automatic after sessions, up to ${s.prepare_max_usd_per_day:.2f} a day (list-price equivalent)" if s.prepare_auto else "manual only (`crucible prepare`, or the Prepare button)"),
         }
     )
-    checks.append({"name": "push", "ok": True, "detail": f"{n_dev} device(s) subscribed" + ("" if n_dev else "; subscribe from the installed app on your phone (needs HTTPS, e.g. `tailscale serve`)")})
+    checks.append({"name": "push", "ok": True, "detail": f"{n_dev} device(s) subscribed" + ("" if n_dev else "; subscribe from the installed app on your phone (needs HTTPS)")})
     checks.append(
         {
             "name": "access token",
             "ok": True,
-            "detail": "set: every API call needs it" if s.server_token else "not set: fine on 127.0.0.1; set [server] token before serving beyond this machine",
+            "detail": "set: every API call needs it"
+            if s.server_token
+            else "not set: fine on 127.0.0.1 or behind Cloudflare Access; otherwise set [server] token before serving beyond this machine",
         }
     )
+    checks.append({"name": "Cloudflare Access", "ok": not access.half_set(), "detail": access.describe()})
     return checks
 
 

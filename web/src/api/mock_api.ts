@@ -2,6 +2,7 @@
 // Stage 3 from mock_stage3.ts, the Reader from mock_reader.ts, Stage 4 and the experiment from mock_stage4.ts, the offline
 // bundle and its sync from mock_offline.ts, the starter textbooks and the first-run guide from
 // mock_starters.ts, the memory model's parameters from mock_memory.ts.
+import { SignedOutError } from "./auth";
 import { Api, ApiError } from "./types";
 import { mockCore } from "./mock";
 import { mockConfig, mockLearn, withSessionBookkeeping } from "./mock_learn";
@@ -19,6 +20,18 @@ const assembled: Api = { ...online, ...mockOffline(online as unknown as Api) };
 // returns a rejected promise. Make the mock behave the same, so `api.x().then(ok, failed)`
 // works against either. Two more things the real server does are imitated here: it cannot be
 // reached while the device is offline, and with an access token set it answers 401 without it.
+// `?mocksignedout=1` (for the tab) stands for an expired Cloudflare Access login: every call
+// fails as client.ts reports it.
+let signedOut = false;
+try {
+  const q = new URLSearchParams(location.search).get("mocksignedout");
+  if (q === "1") sessionStorage.setItem("crucible.mock.signedout", "1");
+  if (q === "0") sessionStorage.removeItem("crucible.mock.signedout");
+  signedOut = sessionStorage.getItem("crucible.mock.signedout") === "1";
+} catch {
+  /* no storage: never signed out */
+}
+
 function rejecting(api: Api): Api {
   const out: Record<string, unknown> = {};
   for (const [name, fn] of Object.entries(api) as [keyof Api, (...args: unknown[]) => unknown][]) {
@@ -27,6 +40,7 @@ function rejecting(api: Api): Api {
         ? fn
         : (...args: unknown[]) => {
             if (typeof navigator !== "undefined" && navigator.onLine === false) return Promise.reject(new ApiError(0, "This device is offline."));
+            if (signedOut) return Promise.reject(new SignedOutError());
             if (name !== "auth" && name !== "authState" && tokenRequired() && !tokenHeld()) return Promise.reject(new ApiError(401, "This server needs its access token."));
             try {
               return fn(...args);

@@ -58,12 +58,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 
 /**
  * One WebView on the configured server's own origin, so the web UI, its cookie, service worker,
  * offline sessions and sandboxed simulations work as they do in a browser, plus what a browser
  * tab cannot do: setup, notifications (Reminders), speech input (Speech, through Bridge), and
  * books shared from other apps.
+ *
+ * A release build talks to BuildConfig.SERVER, behind Cloudflare Access. Its login page (on the
+ * team's cloudflareaccess.com domain) opens in this WebView, and signing in is by a code emailed to
+ * the owner (a passkey cannot work in an app's WebView). The cookie it leaves is what the app's own
+ * calls carry too (ServerApi), and keepAccessCookie() makes it last its whole month.
  */
 class MainActivity : ComponentActivity(), Bridge.Handler {
     companion object {
@@ -133,7 +141,7 @@ class MainActivity : ComponentActivity(), Bridge.Handler {
             this,
             listOf(
                 ShortcutInfoCompat.Builder(this, "settings")
-                    .setShortLabel("Server settings")
+                    .setShortLabel("App settings")
                     .setIcon(IconCompat.createWithResource(this, R.mipmap.ic_launcher))
                     .setIntent(Intent(this, MainActivity::class.java).setAction(ACTION_SETTINGS))
                     .build(),
@@ -185,7 +193,8 @@ class MainActivity : ComponentActivity(), Bridge.Handler {
             when (val s = screen) {
                 is Screen.Setup -> SetupScreen(
                     first = s.first,
-                    server = config.server ?: if (BuildConfig.DEBUG) "" else "https://",
+                    server = config.server ?: "",
+                    fixedServer = BuildConfig.SERVER.isNotEmpty(),
                     token = config.token,
                     notify = config.notify,
                     allowHttp = BuildConfig.DEBUG,
@@ -197,6 +206,7 @@ class MainActivity : ComponentActivity(), Bridge.Handler {
                 is Screen.Unreachable -> UnreachableScreen(
                     config.server ?: "",
                     s.detail,
+                    fixedServer = BuildConfig.SERVER.isNotEmpty(),
                     onRetry = { retry() },
                     onSettings = { screen = Screen.Setup(first = false) },
                 )
@@ -208,9 +218,10 @@ class MainActivity : ComponentActivity(), Bridge.Handler {
 
     private fun saveSetup(origin: String, token: String, notify: Boolean) {
         val changed = origin != config.server || token != config.token
-        config.server = origin
+        if (BuildConfig.SERVER.isEmpty()) config.server = origin
         config.token = token
         config.notify = notify
+        config.setUp = true
         if (notify && Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -258,6 +269,22 @@ class MainActivity : ComponentActivity(), Bridge.Handler {
         webView.loadUrl(url?.takeIf { originOf(it) == origin } ?: "$origin/")
     }
 
+    /**
+     * Keep the Cloudflare Access login for its whole session. Access may set its cookie for the
+     * browser session only, and a WebView's session ends whenever Android stops the app, which would
+     * mean a new emailed code every time. Set again with the expiry of the token it holds, it lasts
+     * as long as the login does (a month).
+     */
+    private fun keepAccessCookie(origin: String) {
+        val cookies = CookieManager.getInstance()
+        val value = cookieValue(cookies.getCookie(origin), "CF_Authorization") ?: return
+        val exp = jwtExpiry(value) ?: return
+        if (exp * 1000 <= System.currentTimeMillis()) return
+        val expires = DateTimeFormatter.RFC_1123_DATE_TIME.format(Instant.ofEpochSecond(exp).atZone(ZoneOffset.UTC))
+        cookies.setCookie(origin, "CF_Authorization=$value; Path=/; Expires=$expires; Secure; HttpOnly; SameSite=Lax")
+        cookies.flush()
+    }
+
     private fun retry() {
         val origin = config.server ?: return
         screen = Screen.Web
@@ -294,6 +321,8 @@ class MainActivity : ComponentActivity(), Bridge.Handler {
             val scheme = uri.scheme?.lowercase()
             if (!request.isForMainFrame) return scheme != "http" && scheme != "https" && scheme != "about" && scheme != "blob" && scheme != "data"
             if (originOf(uri.toString()) == config.server) return false
+            // Cloudflare Access's login (an expired or first sign-in): signed in here, by emailed code.
+            if (isAccessLogin(uri.toString())) return false
             // Anything else leaves the app: links to the web open in the browser.
             if (scheme == "http" || scheme == "https" || scheme == "mailto") openOutside(uri)
             return true
@@ -304,7 +333,12 @@ class MainActivity : ComponentActivity(), Bridge.Handler {
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
-            if (url != null && originOf(url) == config.server) pageLoaded = true
+            val origin = config.server
+            if (url != null && origin != null && originOf(url) == origin) {
+                pageLoaded = true
+                keepAccessCookie(origin)
+                if (config.signedOutNoticeShown) Reminders.start(this@MainActivity) // signed in again: the reminders resume
+            }
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -316,9 +350,9 @@ class MainActivity : ComponentActivity(), Bridge.Handler {
         }
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-            // 502-504: tailscale serve is up but Crucible behind it is not; 503 also from the service
-            // worker when it has no copy of the page yet.
-            if (request.isForMainFrame && response.statusCode in 502..504) {
+            // Cloudflare (or another proxy) is up but Crucible behind it is not; 503 also from the
+            // service worker when it has no copy of the page yet.
+            if (request.isForMainFrame && isUnreachableStatus(response.statusCode)) {
                 pageLoaded = false
                 screen = Screen.Unreachable("HTTP ${response.statusCode}")
             }
@@ -409,7 +443,7 @@ class MainActivity : ComponentActivity(), Bridge.Handler {
         }
         if (!config.configured) {
             shared = Triple(uri, file, mime)
-            Toast.makeText(this, "Connect to your server first; the book is sent after that.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Finish setting up first; the book is sent after that.", Toast.LENGTH_LONG).show()
             screen = Screen.Setup(first = true)
             return
         }
@@ -451,7 +485,8 @@ class MainActivity : ComponentActivity(), Bridge.Handler {
                     "Added “${result.title}”." + if (result.structuring) " It has no usable table of contents, so Crucible is working out where its chapters are." else "",
                 )
                 is ServerApi.HttpError -> UploadState.Failed(result.message ?: "The server refused it.")
-                is Exception -> UploadState.Failed("Could not send it: ${result.message ?: result.javaClass.simpleName}. Is Tailscale on?")
+                is ServerApi.SignedOut -> UploadState.Failed("Your sign-in has expired. Open Crucible, sign in again, then share the book again.")
+                is Exception -> UploadState.Failed("Could not send it: ${result.message ?: result.javaClass.simpleName}. Is this phone online?")
                 else -> null
             }
             if (result is ServerApi.Uploaded) {

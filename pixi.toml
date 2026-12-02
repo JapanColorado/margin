@@ -19,6 +19,8 @@ qutip = ">=5.3.1"
 scipy = ">=1.18.1"
 sympy = ">=1.14.0"
 tomlkit = ">=0.13"           # edits config.toml from the Settings page, comments kept
+pyjwt = ">=2.10"             # checks the Cloudflare Access token on a server behind Access (access.py)
+cryptography = ">=44"        # RS256 for that check
 typer = ">=0.29.2"
 uvicorn-standard = ">=0.54.0"
 hatchling = "*"            # build backend for the editable install below

@@ -23,7 +23,7 @@ android {
         // Every push to main that changes the app publishes a release (../.github/workflows/android.yml),
         // so the version tracks the commit count. Bump the base versionName by hand for notable changes.
         versionCode = gitCommitCount
-        versionName = "0.1.0.$gitCommitCount"
+        versionName = "0.2.0.$gitCommitCount"
     }
 
     // Release signing: gitignored keystore.properties (storeFile, storePassword, keyAlias, keyPassword).
@@ -46,9 +46,14 @@ android {
         debug {
             // Installs beside the release build, with its own data. Its network security config
             // (src/debug/res/xml) also allows plain http, for a test server on the emulator's host.
+            // No fixed server: setup asks for a throwaway one (CLAUDE.md, "Testing").
             applicationIdSuffix = ".debug"
+            buildConfigField("String", "SERVER", "\"\"")
         }
         release {
+            // The one server a release talks to: the VPS, behind Cloudflare Access (signed in by an
+            // emailed code, in the WebView). Setup asks for nothing but notifications.
+            buildConfigField("String", "SERVER", "\"https://crucible.rdwhite.fyi\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

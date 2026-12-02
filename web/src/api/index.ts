@@ -1,4 +1,4 @@
-import { needToken, setAuthCall } from "./auth";
+import { needSignIn, needToken, setAuthCall, SignedOutError } from "./auth";
 import { httpApi } from "./client";
 import { Api, ApiError } from "./types";
 
@@ -53,8 +53,10 @@ function wrap(target: Record<string, unknown>, prop: string): unknown {
     };
     // 401: the server has an access token configured and this client does not hold it. Ask for
     // it once (every request that hits a 401 meanwhile waits on the same prompt), then retry.
+    // A Cloudflare Access login that has expired: say so over the whole screen (SignInGate).
     return call().catch((e) => {
       if (e instanceof ApiError && e.status === 401) return needToken().then(call);
+      if (e instanceof SignedOutError) needSignIn();
       throw e;
     });
   };

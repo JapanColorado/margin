@@ -5,6 +5,7 @@ import { api, MOCK } from "./api";
 import { CalculatorHost } from "./components/Calculator";
 import { Badge, Spinner } from "./components/controls";
 import "./styles/help.css";
+import { SignInGate } from "./components/SignInGate";
 import { TokenGate } from "./components/TokenGate";
 import { loadSettings } from "./lib/settings";
 import { AuditPage } from "./pages/Audit";
@@ -95,6 +96,7 @@ export function App() {
   return (
     <div className="shell">
       <TokenGate />
+      <SignInGate />
       <header className="topbar">
         <Link to="/" className="brand">
           <span className="brand-mark" aria-hidden="true" />

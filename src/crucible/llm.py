@@ -210,6 +210,9 @@ class AgentSDKLLM(LLM):
             cwd=str(self._cwd),
             output_format={"type": "json_schema", "schema": schema} if schema else None,
             env=dict(self._env),  # api_key mode: the key, from the environment or the Settings page
+            # Claude Code would otherwise keep a transcript of every call under ~/.claude/projects
+            # (hundreds of MB for one book); llm_calls already records what each call cost.
+            extra_args={"no-session-persistence": None},
         )
 
         if docs:

@@ -3,8 +3,8 @@
 The server holds a VAPID key pair (generated on first use, kept in the database). A ping
 carries a kind, a count and a book id: never a question, an answer or anything about the
 learner. It travels, encrypted, through the browser vendor's push service, which is the only
-way a web app that is not open can be reached. Requires HTTPS on the phone side (for example
-`tailscale serve`).
+way a web app that is not open can be reached. Requires HTTPS on the phone side (a public
+hostname behind Cloudflare Access, or `tailscale serve`).
 
 Pings are sent by `tick()`, called once a minute by the server: at each of the learner's
 micro-retrieval times if the micro queue is non-empty, and half an hour before their bedtime
@@ -20,6 +20,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import os
 from datetime import datetime, timedelta, timezone
 
 from .db import DB
@@ -29,7 +30,9 @@ log = logging.getLogger("crucible.push")
 
 WINDOW = timedelta(minutes=20)  # a slot missed by more than this (server was off) is skipped
 PRESLEEP_LEAD = timedelta(minutes=30)
-CONTACT = "mailto:crucible-push@localhost"  # VAPID "sub": a contact for the push service; no personal address
+# VAPID "sub": a contact for the push service, never a personal address. A server with a public hostname
+# sets CRUCIBLE_PUSH_CONTACT to it (https://...), which every push service accepts; the default is a placeholder.
+CONTACT = os.environ.get("CRUCIBLE_PUSH_CONTACT") or "mailto:crucible-push@localhost"
 
 
 def _vapid(db: DB):

@@ -5,6 +5,12 @@ Crucible for Android (`dev.russell.crucible`): a Kotlin shell around the Crucibl
 worker, IndexedDB offline sessions and sandboxed simulation frames work exactly as in Chrome. The app
 adds only what a browser tab cannot: setup, notifications, speech input and books shared from other apps.
 
+A release build talks only to `https://crucible.rdwhite.fyi` (`BuildConfig.SERVER`), the VPS behind
+Cloudflare Access (`../docs/design.md` 3.5). Access's login page, on the team's `*.cloudflareaccess.com`
+domain, opens inside the WebView, and signing in is by the one-time code Cloudflare emails (passkeys cannot
+work in an app's WebView). The login lasts a month. A debug build has no fixed server: setup asks for a
+throwaway one.
+
 ## Commands
 
 All through pixi (never run `./gradlew` with the system JDK):
@@ -46,11 +52,13 @@ by hand, never hard-code `versionCode`, never rewrite `main`'s history.
 ## Architecture (`app/src/main/kotlin/dev/russell/crucible/`)
 
 - `MainActivity`: Compose root holding the one WebView (kept across screens, hidden under the native ones).
-  Signs in by setting the web UI's own `crucible_token` cookie for the origin. Main-frame navigation stays on
-  the configured origin; other links open in the browser. A main-frame load failure (or 502-504) shows the
-  native "Cannot reach Crucible" screen; when the service worker serves the shell offline, that never
-  happens. Also: back = WebView history, the file chooser (`onShowFileChooser`, Storage Access Framework),
-  and books from the share sheet / "open with" (confirm, then a multipart `POST /api/books` with the Bearer token).
+  Main-frame navigation stays on the configured origin or Access's login; other links open in the browser.
+  After each page load on the origin, `keepAccessCookie()` sets the `CF_Authorization` cookie again with
+  the expiry of the token inside it, so the login outlives the WebView's session. A test server's access
+  token goes in as the web UI's own `crucible_token` cookie. A main-frame load failure (or 502-504, 520-530)
+  shows the native "Cannot reach Crucible" screen; when the service worker serves the shell offline, that
+  never happens. Also: back = WebView history, the file chooser (`onShowFileChooser`, Storage Access Framework),
+  and books from the share sheet / "open with" (confirm, then a multipart `POST /api/books`).
 - `Bridge`: `window.CrucibleNative` through `WebViewCompat.addWebMessageListener`, injected only into
   frames of the configured origin and answering only the top frame (the simulation frames are sandboxed
   `srcdoc` frames with an opaque origin). The page's side and the message list: `../web/src/lib/native.ts`.
@@ -59,7 +67,11 @@ by hand, never hard-code `versionCode`, never rewrite `main`'s history.
 - `Reminders`: notifications instead of Web Push. Polls `GET /api/push/due` (`src/crucible/push.py::due`) at
   each slot's `next_at` (inexact alarm, 5-minute window), every 30 minutes as a safety net (WorkManager),
   on resume and after boot; shows each slot once with `wording()` (`Logic.kt`), which must stay in step
-  with `wording()` in `../web/public/sw.js`. A tap opens the path in the WebView.
-- `Config`: server origin, token (AES-GCM with an Android Keystore key), notify switch, shown slots.
-- `ServerApi`: health check, `push/due`, upload. `Logic.kt`: pure decisions, unit-tested.
+  with `wording()` in `../web/public/sw.js`. A tap opens the path in the WebView. When the Access login has
+  expired, polls are refused: one notification says reminders are paused, until a poll gets through.
+- `Config`: server origin (fixed in release), a test server's token (AES-GCM with an Android Keystore key),
+  notify switch, shown slots, whether setup is done.
+- `ServerApi`: health check, `push/due`, upload, each carrying the WebView's cookies for the origin (the
+  Access login) and a test server's token as a Bearer header. An answer from Access instead of the server
+  (`isAccessRefusal`) is `SignedOut`. `Logic.kt`: pure decisions, unit-tested.
 - `ui/`: setup / settings, unreachable, upload dialog. Colours live only in `res/values(-night)/colors.xml`.

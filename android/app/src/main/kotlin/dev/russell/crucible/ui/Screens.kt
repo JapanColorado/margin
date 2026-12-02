@@ -54,13 +54,16 @@ private fun Page(content: @Composable () -> Unit) {
 private fun Muted(text: String) = Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 /**
- * First launch, and later "Server settings": the server's address and access token, checked
- * against GET /api/health before they are kept, and whether to notify.
+ * First launch, and later "App settings". A release build has its server fixed (`fixedServer`):
+ * the screen says where Crucible is and how signing in works, and asks only whether to notify. A
+ * debug build asks for a test server's address and access token, checked against GET /api/health
+ * before they are kept.
  */
 @Composable
 fun SetupScreen(
     first: Boolean,
     server: String,
+    fixedServer: Boolean,
     token: String,
     notify: Boolean,
     allowHttp: Boolean,
@@ -97,17 +100,35 @@ fun SetupScreen(
                 is Check.NotCrucible -> problem = "That does not look like a Crucible server. ${result.detail}"
                 is Check.Unreachable -> {
                     unreachable = true
-                    problem = "Cannot reach the server. Is Tailscale on, on this phone and on the computer, and is Crucible running? (${result.detail})"
+                    problem = "Cannot reach the server. Is it running, and can this phone reach it? (${result.detail})"
                 }
             }
         }
     }
 
+    if (fixedServer) {
+        Page {
+            Text(if (first) "Crucible" else "App settings", style = MaterialTheme.typography.headlineSmall)
+            Muted(
+                "Crucible is at $server. The first time, and then once a month, it asks you to sign in: " +
+                    "enter your email address and the code that is sent to it.",
+            )
+            NotifySwitch(notifyOn) { notifyOn = it }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button({ onSave(server, "", notifyOn) }) { Text(if (first) "Continue" else "Save") }
+                if (!first) QuietButton(onCancel, text = "Cancel")
+            }
+            Spacer(Modifier.height(8.dp))
+            Muted("Version $version.")
+        }
+        return
+    }
+
     Page {
         Text(if (first) "Connect to Crucible" else "Server settings", style = MaterialTheme.typography.headlineSmall)
         Muted(
-            "Crucible runs on your computer. Enter the address that `tailscale serve` gives it " +
-                "(https://<machine>.<tailnet>.ts.net) and the access token from the server's config.toml.",
+            "A test build: enter the address of a Crucible server (http:// is allowed) and its access token, " +
+                "if its config.toml sets one.",
         )
         OutlinedTextField(
             serverText, { serverText = it },
@@ -124,13 +145,7 @@ fun SetupScreen(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             modifier = Modifier.fillMaxWidth().testTag("token"),
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Notifications")
-                Muted("Quick questions at your chosen times, and tonight's five half an hour before bed.")
-            }
-            Switch(notifyOn, { notifyOn = it }, modifier = Modifier.testTag("notify"))
-        }
+        NotifySwitch(notifyOn) { notifyOn = it }
         problem?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag("problem")) }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(::connect, enabled = !busy) { Text(if (busy) "Checking…" else "Connect") }
@@ -146,12 +161,23 @@ fun SetupScreen(
     }
 }
 
+@Composable
+private fun NotifySwitch(on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Notifications")
+            Muted("Quick questions at your chosen times, and tonight's five half an hour before bed.")
+        }
+        Switch(on, onChange, modifier = Modifier.testTag("notify"))
+    }
+}
+
 /** The page itself could not be loaded, and the app has no offline copy of it yet. */
 @Composable
-fun UnreachableScreen(server: String, detail: String, onRetry: () -> Unit, onSettings: () -> Unit) {
+fun UnreachableScreen(server: String, detail: String, fixedServer: Boolean, onRetry: () -> Unit, onSettings: () -> Unit) {
     Page {
         Text("Cannot reach Crucible", style = MaterialTheme.typography.headlineSmall)
-        Text("Is Tailscale on? The app needs to reach $server, through Tailscale on this phone and on the computer that runs Crucible.")
+        Text("The app needs to reach $server. Is this phone online? If it is, the server may be down for a moment.")
         Muted(
             "Once Crucible has been opened online in this app, it starts without the server too, with the sessions you " +
                 "downloaded for offline use. This phone has no such copy yet, or it was cleared.",
@@ -159,7 +185,7 @@ fun UnreachableScreen(server: String, detail: String, onRetry: () -> Unit, onSet
         Muted("($detail)")
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(onRetry) { Text("Try again") }
-            OutlinedButton(onSettings, colors = outlined()) { Text("Server settings") }
+            OutlinedButton(onSettings, colors = outlined()) { Text(if (fixedServer) "App settings" else "Server settings") }
         }
     }
 }

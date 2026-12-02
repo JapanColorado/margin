@@ -1,4 +1,19 @@
+import { SignedOutError } from "./auth";
 import { Api, ApiError } from "./types";
+
+/**
+ * Behind Cloudflare Access, an expired login is answered by Access, not the server: a redirect to
+ * its login page on another origin, which fetch cannot follow, so the call fails as if the network
+ * had. One probe that does not follow redirects tells the two apart.
+ */
+async function accessLoginExpired(): Promise<boolean> {
+  try {
+    const r = await fetch("/api/health", { redirect: "manual", cache: "no-store" });
+    return r.type === "opaqueredirect";
+  } catch {
+    return false;
+  }
+}
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const init: RequestInit = { method, headers: {} };
@@ -12,10 +27,14 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   try {
     res = await fetch(path, init);
   } catch {
+    const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+    if (!offline && (await accessLoginExpired())) throw new SignedOutError();
     // Status 0 is "no answer at all": the server is down, or this device is offline.
-    throw new ApiError(0, typeof navigator !== "undefined" && navigator.onLine === false ? "This device is offline." : "Cannot reach the Crucible server. Is `crucible serve` running?");
+    throw new ApiError(0, offline ? "This device is offline." : "Cannot reach the Crucible server.");
   }
   if (!res.ok) {
+    // Access itself refusing (not the server, whose every refusal is JSON).
+    if ((res.status === 401 || res.status === 403) && !(res.headers.get("content-type") || "").includes("json")) throw new SignedOutError();
     let detail = `${res.status} ${res.statusText}`;
     try {
       const data = await res.json();

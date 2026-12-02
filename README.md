@@ -90,10 +90,12 @@ and resume at usage limits, and daily and per-job caps are configurable.
 
 ## On your phone
 
-The UI is an installable web app with offline sessions; serve it to your own devices over
-Tailscale with an access token. [`android/`](android) holds a small Android app around the same
-UI that adds native notifications, speech input for spoken answers, and sharing a book from
-another app. Setup is in [`docs/design.md`](docs/design.md#35-on-a-phone).
+The UI is an installable web app with offline sessions. It runs on a small server at
+`crucible.rdwhite.fyi`, behind a Cloudflare Access login (a Docker image, `Dockerfile` and
+`compose.yml`); it can also be served to your own devices over Tailscale with an access token.
+[`android/`](android) holds a small Android app around the same UI that adds native
+notifications, speech input for spoken answers, and sharing a book from another app. Setup is in
+[`docs/design.md`](docs/design.md#35-hosting-and-phones).
 
 ## Status
 

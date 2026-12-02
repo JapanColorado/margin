@@ -10,6 +10,7 @@
  *     cached copy is never stale.
  *   - /api/*: never touched and never cached. Offline sessions keep their data in IndexedDB,
  *     through the page, not here.
+ *   - /cdn-cgi/*: never touched. Behind Cloudflare Access these are its login's own steps.
  *   - Push: shows a notification with fixed text built from {kind, n} alone. A push message
  *     carries no content, and none is put on the lock screen.
  *
@@ -51,7 +52,8 @@ self.addEventListener("activate", (event) => {
 async function warm() {
   const cache = await caches.open(CACHE);
   const res = await fetch("/", { cache: "no-cache", credentials: "same-origin" });
-  if (!res.ok) throw new Error("shell " + res.status);
+  // Redirected: a login page (Cloudflare Access), not the shell.
+  if (!res.ok || res.redirected) throw new Error("shell " + res.status);
   const html = await res.clone().text();
   await cache.put(SHELL, res);
 
@@ -108,6 +110,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) return; // the server's answers are never cached
+  if (url.pathname.startsWith("/cdn-cgi/")) return; // Cloudflare's (the Access login), not Crucible's
   if (req.mode === "navigate") {
     event.respondWith(navigation(req));
     return;

@@ -59,3 +59,35 @@ export function useTokenGate(): TokenGateState {
     () => state,
   );
 }
+
+// ---------------------------------------------------------------- signed out (Cloudflare Access)
+
+// Behind Cloudflare Access (docs/design.md 3.5), the login in front of the server can expire while
+// the page is open. The server is then never reached: Access answers instead, with a redirect to its
+// login page, and client.ts reports that as a SignedOutError. The api proxy (index.ts) then calls
+// needSignIn(), which opens components/SignInGate.tsx. Signing in again is a page load (the login is
+// Cloudflare's page, on its own origin), so nothing waits on it; the failed call fails.
+export class SignedOutError extends ApiError {
+  constructor() {
+    super(0, "Your sign-in has expired. Sign in again to carry on.");
+  }
+}
+
+let signedOut = false;
+const signInListeners = new Set<() => void>();
+
+export function needSignIn(): void {
+  if (signedOut) return;
+  signedOut = true;
+  for (const fn of signInListeners) fn();
+}
+
+export function useSignInGate(): boolean {
+  return useSyncExternalStore(
+    (fn) => {
+      signInListeners.add(fn);
+      return () => signInListeners.delete(fn);
+    },
+    () => signedOut,
+  );
+}

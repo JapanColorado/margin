@@ -1,0 +1,16 @@
+# Only what the Dockerfile copies is needed; keep the rest (books, databases, anything private) out of the
+# build context.
+*
+!pixi.toml
+!pixi.lock
+!pyproject.toml
+!src
+!web
+**/__pycache__
+**/*.pyc
+web/node_modules
+web/dist
+web/dist-mock
+web/e2e
+web/test-results
+web/playwright-report

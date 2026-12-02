@@ -10,6 +10,10 @@ Layers, strongest available first:
      timeout, and stdin/stdout as the only channel.
   3. In-language restrictions (import allow-list in py_child.py; an empty vm context and
      Node's permission model in node_runner.js).
+
+Where bubblewrap cannot run (a Docker container), CRUCIBLE_SANDBOX_SOCKET hands every child to the
+sandbox service in a separate container with no network and none of the server's data (remote.py),
+which runs it with layers 2 and 3.
 """
 
 from __future__ import annotations
@@ -117,10 +121,15 @@ async def run_child(cmd: list[str], payload: dict, *, timeout: float = 30.0, mem
     """Run `cmd` with `payload` as JSON on stdin; parse JSON from stdout. The timeout covers
     the child's own run time, not time spent waiting for a free slot."""
     async with _slot():
-        return await _run_child(cmd, payload, timeout=timeout, mem_bytes=mem_bytes)
+        if os.environ.get("CRUCIBLE_SANDBOX_SOCKET"):
+            from . import remote
+
+            return await remote.run(cmd, payload, timeout=timeout, mem_bytes=mem_bytes)
+        return await _run_local(cmd, payload, timeout=timeout, mem_bytes=mem_bytes)
 
 
-async def _run_child(cmd: list[str], payload: dict, *, timeout: float, mem_bytes: int) -> dict:
+async def _run_local(cmd: list[str], payload: dict, *, timeout: float, mem_bytes: int) -> dict:
+    """Run the child here (in this process's machine or container), with every layer available."""
     env = {
         "PATH": "/usr/local/bin:/usr/bin:/bin",
         "HOME": "/tmp",
@@ -161,5 +170,19 @@ async def _run_child(cmd: list[str], payload: dict, *, timeout: float, mem_bytes
         raise SandboxError(f"child produced invalid output: {out[:200]!r}") from None
 
 
+def service_ok() -> bool:
+    """False only when a sandbox service is configured and cannot be reached."""
+    if not os.environ.get("CRUCIBLE_SANDBOX_SOCKET"):
+        return True
+    from . import remote
+
+    return remote.reachable()
+
+
 def describe() -> str:
+    if os.environ.get("CRUCIBLE_SANDBOX_SOCKET"):
+        from . import remote
+
+        where = "separate sandbox container (no network, no data) + rlimits"
+        return where if remote.reachable() else where + ": NOT REACHABLE, so new material cannot be checked"
     return "bubblewrap + rlimits" if bwrap_available() else "rlimits + in-language restrictions (install bubblewrap for network/filesystem isolation)"

@@ -1,6 +1,7 @@
 // The installable shell against the MOCK build (see run.cjs): the manifest and its icons, the
 // service worker (registered only when asked for in a mock build: ?sw=1), starting offline
-// after one online visit, the access-token prompt (?mocktoken=1), and the push settings.
+// after one online visit, the access-token prompt (?mocktoken=1), the signed-out notice of an
+// expired Cloudflare Access login (?mocksignedout=1), and the push settings.
 //
 // What this cannot do: a real install, and real push delivery (no push service is reachable
 // from a headless test browser). The subscription is therefore faked (PushManager.subscribe
@@ -153,6 +154,18 @@ const fakePush = () => {
     check("not asked again after a reload", (await count('[data-testid="token-gate"]')) === 0);
     await page.goto(BASE + "/settings?mocktoken=0");
     await page.waitForSelector('[data-testid="settings-card"]');
+  });
+
+  // ---------------------------------------------------------------- signed out of Cloudflare Access
+  await step("signed out: an expired login is said over the whole screen, with one way back", async () => {
+    await page.goto(BASE + "/books/1/today?mocksignedout=1");
+    await page.waitForSelector('[data-testid="signin-gate"]');
+    check("one notice, not the access-token prompt", (await count('[data-testid="signin-gate"]')) === 1 && (await count('[data-testid="token-gate"]')) === 0 && /Signed out/.test(await text('[data-testid="signin-gate"]')));
+    check("its one button signs in again", /Sign in again/.test(await text('[data-testid="signin-gate"] button')));
+    await shot("pwa-2-signed-out");
+    await page.goto(BASE + "/settings?mocksignedout=0");
+    await page.waitForSelector('[data-testid="settings-card"]');
+    check("signed in again: gone", (await count('[data-testid="signin-gate"]')) === 0);
   });
 
   // ---------------------------------------------------------------- push notifications

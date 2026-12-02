@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Release: HTTPS only (tailscale serve gives the server an https:// address with a real certificate). -->
+<!-- Release: HTTPS only (https://crucible.rdwhite.fyi, through Cloudflare). -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />
 </network-security-config>

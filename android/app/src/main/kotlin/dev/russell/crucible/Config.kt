@@ -11,17 +11,24 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * What the app keeps on the device: the server's origin, its access token (encrypted with a key
- * that never leaves the Android Keystore), whether to notify, and which notification slots have
- * been shown. App backup is off (manifest), so none of it leaves the phone.
+ * What the app keeps on the device: whether to notify, which notification slots have been shown,
+ * whether it has said the sign-in expired, and in debug builds a test server's origin and access
+ * token (encrypted with a key that never leaves the Android Keystore). A release build always talks
+ * to BuildConfig.SERVER, behind Cloudflare Access, whose login lives in the WebView's cookies. App
+ * backup is off (manifest), so none of it leaves the phone.
  */
 class Config(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("crucible", Context.MODE_PRIVATE)
 
-    /** "https://machine.tailnet.ts.net", or null before setup. */
+    /** The server's origin: fixed in a release build; in a debug build the one set up, or null before setup. */
     var server: String?
-        get() = prefs.getString("server", null)
+        get() = BuildConfig.SERVER.ifEmpty { null } ?: prefs.getString("server", null)
         set(v) = prefs.edit().putString("server", v).apply()
+
+    /** The server refused a reminder poll because the Access login expired, and a notification said so. */
+    var signedOutNoticeShown: Boolean
+        get() = prefs.getBoolean("signed_out_notice", false)
+        set(v) = prefs.edit().putBoolean("signed_out_notice", v).apply()
 
     var token: String
         get() = prefs.getString("token", null)?.let(Secrets::decrypt) ?: ""
@@ -35,7 +42,12 @@ class Config(context: Context) {
         get() = prefs.getString("shown_slots", "")!!.split('\n').filter { it.isNotEmpty() }
         set(v) = prefs.edit().putString("shown_slots", v.joinToString("\n")).commit().let { }
 
-    val configured get() = server != null
+    /** Setup (or, in a release build, the first-run screen) has been completed. */
+    var setUp: Boolean
+        get() = prefs.getBoolean("set_up", false)
+        set(v) = prefs.edit().putBoolean("set_up", v).apply()
+
+    val configured get() = server != null && setUp
 }
 
 /** AES-GCM with a non-exportable Keystore key: what EncryptedSharedPreferences did, without the deprecated library. */

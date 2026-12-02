@@ -1,5 +1,6 @@
 package dev.russell.crucible
 
+import android.webkit.CookieManager
 import org.json.JSONObject
 import java.io.IOException
 import java.io.InputStream
@@ -9,10 +10,13 @@ import java.time.OffsetDateTime
 import javax.net.ssl.SSLException
 
 /**
- * The few calls the app makes itself, with the access token as a Bearer header (the server takes
- * it as well as the cookie the web UI uses). Blocking: call from a background thread.
+ * The few calls the app makes itself. They carry the WebView's cookies for the origin, so the
+ * Cloudflare Access login made in the page counts here too, and the access token of a test server
+ * as a Bearer header (the server takes it as well as the cookie the web UI uses). An expired
+ * Access login answers with a redirect to the login page (never followed here) or a refusal that
+ * is not the server's JSON: that is [SignedOut]. Blocking: call from a background thread.
  */
-class ServerApi(private val origin: String, private val token: String) {
+class ServerApi(private val origin: String, private val token: String, private val cookies: String? = webCookies(origin)) {
 
     sealed class Check {
         data class Ok(val version: String) : Check()
@@ -23,6 +27,18 @@ class ServerApi(private val origin: String, private val token: String) {
 
     class HttpError(val status: Int, message: String) : IOException(message)
 
+    /** Cloudflare Access answered instead of the server: its login has expired. */
+    class SignedOut : IOException("the sign-in has expired; open Crucible to sign in again")
+
+    companion object {
+        /** The WebView's cookies for an origin (the Access login among them), or null. */
+        fun webCookies(origin: String): String? = try {
+            CookieManager.getInstance().getCookie(origin)
+        } catch (_: Exception) {
+            null // no WebView on this device right now (being updated, say)
+        }
+    }
+
     private fun open(path: String, method: String = "GET", readTimeoutMs: Int = 20_000): HttpURLConnection =
         (URL(origin + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
@@ -31,7 +47,11 @@ class ServerApi(private val origin: String, private val token: String) {
             instanceFollowRedirects = false
             setRequestProperty("Accept", "application/json")
             if (token.isNotEmpty()) setRequestProperty("Authorization", "Bearer $token")
+            if (!cookies.isNullOrEmpty()) setRequestProperty("Cookie", cookies)
         }
+
+    private fun HttpURLConnection.refusedByAccess(): Boolean =
+        isAccessRefusal(responseCode, getHeaderField("Location"), contentType)
 
     private fun HttpURLConnection.body(): String {
         val stream = if (responseCode in 200..299) inputStream else errorStream
@@ -42,6 +62,7 @@ class ServerApi(private val origin: String, private val token: String) {
         val c = open(path)
         try {
             val code = c.responseCode
+            if (c.refusedByAccess()) throw SignedOut()
             val text = c.body()
             if (code !in 200..299) throw HttpError(code, detail(text) ?: "HTTP $code")
             return JSONObject(text)
@@ -63,12 +84,13 @@ class ServerApi(private val origin: String, private val token: String) {
             val code = c.responseCode
             val text = c.body()
             when {
+                c.refusedByAccess() -> Check.NotCrucible("Cloudflare Access answered instead of Crucible: sign in in the app first.")
                 code == 401 -> Check.BadToken
                 code in 200..299 -> {
                     val version = try { JSONObject(text).takeIf { it.has("version") }?.getString("version") } catch (_: Exception) { null }
                     if (version == null) Check.NotCrucible("The address answered, but not as Crucible does.") else Check.Ok(version)
                 }
-                code in 502..504 -> Check.Unreachable("The address answered (HTTP $code), but Crucible behind it did not. Is `crucible serve` running?")
+                isUnreachableStatus(code) -> Check.Unreachable("The address answered (HTTP $code), but Crucible behind it did not. Is `crucible serve` running?")
                 else -> Check.NotCrucible("The address answered with HTTP $code.")
             }
         } finally {
@@ -126,6 +148,7 @@ class ServerApi(private val origin: String, private val token: String) {
                 out.write(tail)
             }
             val code = c.responseCode
+            if (c.refusedByAccess()) throw SignedOut()
             val text = c.body()
             if (code !in 200..299) throw HttpError(code, detail(text) ?: "HTTP $code")
             val o = JSONObject(text)

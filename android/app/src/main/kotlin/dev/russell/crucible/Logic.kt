@@ -1,6 +1,7 @@
 package dev.russell.crucible
 
 import java.net.URI
+import java.util.Base64
 
 // The app's decisions that need no Android: unit-tested on the JVM (src/test).
 
@@ -56,7 +57,7 @@ fun parseServer(input: String, allowHttp: Boolean): ServerInput {
     if (host.isNullOrEmpty()) return ServerInput.Bad("That is not a web address.")
     if (scheme != "https" && !(scheme == "http" && allowHttp)) {
         return ServerInput.Bad(
-            if (scheme == "http") "Use the https:// address (tailscale serve gives the server one)." else "Use an https:// address.",
+            if (scheme == "http") "Use the server's https:// address." else "Use an https:// address.",
         )
     }
     return ServerInput.Ok(origin(scheme, host, uri.port))
@@ -94,3 +95,43 @@ fun alarmAt(nextAtMillis: Long, nowMillis: Long): Long = maxOf(nextAtMillis + 30
 /** The record of slots already shown on this device (each slot is shown once), newest last, bounded. */
 fun rememberSlot(shown: List<String>, slot: String, keep: Int = 40): List<String> =
     (shown.filter { it != slot } + slot).takeLast(keep)
+
+// ---- Cloudflare Access (the login in front of the release server)
+
+/** The Access login page (on the team domain), which must open inside the WebView, not the browser. */
+fun isAccessLogin(url: String): Boolean = try {
+    val uri = URI(url)
+    uri.scheme.equals("https", ignoreCase = true) && uri.host.orEmpty().lowercase().endsWith(".cloudflareaccess.com")
+} catch (_: Exception) {
+    false
+}
+
+/**
+ * A main-frame status that means the server is out of reach rather than that a page is missing:
+ * 502-504 from a proxy (or the service worker's 503 with no copy of the page yet), and 520-530,
+ * Cloudflare's own when the tunnel or the server behind it is down.
+ */
+fun isUnreachableStatus(code: Int): Boolean = code in 502..504 || code in 520..530
+
+/**
+ * Whether an answer to one of the app's own calls came from Access rather than the server, i.e.
+ * the login has expired: a redirect to the login page, or a refusal that is not the server's JSON.
+ */
+fun isAccessRefusal(code: Int, location: String?, contentType: String?): Boolean = when {
+    code in 300..399 -> location != null && (isAccessLogin(location) || location.contains("/cdn-cgi/access/"))
+    code == 401 || code == 403 -> contentType?.contains("json", ignoreCase = true) != true
+    else -> false
+}
+
+/** One cookie's value from a Cookie header ("a=1; b=2"), or null. */
+fun cookieValue(header: String?, name: String): String? =
+    header?.split(';')?.map { it.trim() }?.firstOrNull { it.startsWith("$name=") }?.substringAfter('=')?.takeIf { it.isNotEmpty() }
+
+/** A JWT's `exp` (seconds since the epoch), read without checking its signature (the server does that), or null. */
+fun jwtExpiry(token: String): Long? = try {
+    val payload = token.split('.').getOrNull(1) ?: throw IllegalArgumentException()
+    val json = String(Base64.getUrlDecoder().decode(payload.trimEnd('=')))
+    Regex(""""exp"\s*:\s*(\d+)""").find(json)?.groupValues?.get(1)?.toLong()
+} catch (_: Exception) {
+    null
+}

@@ -344,11 +344,13 @@ def serve(host: str = "127.0.0.1", port: int = 8000, reload: bool = False) -> No
     import uvicorn
 
     _setup()
+    from . import access
     from .config import get_settings
 
-    if host not in ("127.0.0.1", "localhost", "::1") and not get_settings().server_token:
+    if host not in ("127.0.0.1", "localhost", "::1") and not get_settings().server_token and not access.configured():
         typer.echo(
             "warning: serving beyond this machine without an access token. Anyone who can reach this port can read your books and "
-            "spend your Claude usage. Set [server] token in config.toml (or CRUCIBLE_TOKEN), or keep the default host and use `tailscale serve`."
+            "spend your Claude usage. Set [server] token in config.toml (or CRUCIBLE_TOKEN), put it behind Cloudflare Access (CRUCIBLE_ACCESS_TEAM / _AUD), "
+            "or keep the default host and use `tailscale serve`."
         )
     uvicorn.run("crucible.api.app:app", host=host, port=port, reload=reload, log_level="info")

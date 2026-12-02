@@ -28,7 +28,7 @@ bundled, so the UI works offline.
 |---|---|
 | `src/api/` | `types.ts` (the contract), `client.ts` (HTTP), `index.ts` (the `api` object every screen calls: it forwards to the HTTP client, the mock, or an offline session's stand-in, and retries after the access-token prompt), `auth.ts` (that prompt's state), and the in-memory mock (`VITE_MOCK=1` only): `mock.ts` (Stages 0-1, plus the items, learner model, stand-in grader and jobs every stage shares), `mock_learn.ts` (Stage 2), `mock_stage3.ts` (Stage 3), `mock_stage4.ts` (capstones, cumulative exam, grading record, token, push, the experiment), `mock_offline.ts` (bundle and sync), `mock_starters.ts` (starter textbooks and the setup guide), `mock_reader.ts` (the Reader's sittings), `mock_api.ts` (assembles them) |
 | `src/sim/` | Simulation sandbox: `sandbox.ts` (iframe + worker plumbing), `runner_src.js` (trial batching and pacing; model sweeps; scenes, and withholding a scene's answer) |
-| `src/components/` | `SimView` (random trials: convergence chart, tally/histogram), `CurveView` (deterministic models: response curve), `SceneView` (drawn scenes), `FigureView` (a question's figure, and a graph question answered on it: see "Figures and graph questions"), `drawing.ts` (the canvas pieces scenes and figures share: axes, regions, curves, labels placed off the ink, hit testing), `chart.ts` (shared canvas helpers), `plots.tsx` (the Progress charts), `GraphCanvas` (cytoscape: chapter tiles, or one chapter's concepts), `help.tsx` (`Term`, `Hint`, `ScreenIntro`, `MoreDetails`: see "Built-in explanations"), `Markdown`, form controls (`controls.tsx`), `concept.tsx` (one concept's simulation on the Reader's "Try it" card: Predict → See what happens → explore it; what follows the prediction, the note on a tempting answer, comes with the predict result), `BookPassage` in `controls.tsx` (the book's own words beside an answer: the first passage quoted, every source as a chip), `answer.tsx` (answering one item; rubric marks, spot-check, the note on what an answer did to the learner model), `transcript.tsx` (where a free-text answer comes from: typed, or spoken and transcribed by the browser), `Capstone`, `CumulativeExam`, `PushSetting`, `TokenGate`, `summary.tsx`, `SettingsCard`, `ConfigFields` (a card of config.toml values on a Settings tab: typed inputs, percentages, back to the default, environment locks), `SettingsHead` (`SettingsPage`: the Settings heading, tabs and shared width), `JobCard`, `StarterShelf` (a card per starter textbook: licence and credit line, what is prebuilt, import and retry; the Library and the setup guide), `BookUpload` (the Library's drop zone, also in the guide), `ProfileAbout` (interests, projects, background: Profile and the guide), `PlanForm` (goal, minutes, days, exam date and the forecast: the Plan page and the guide) |
+| `src/components/` | `SimView` (random trials: convergence chart, tally/histogram), `CurveView` (deterministic models: response curve), `SceneView` (drawn scenes), `FigureView` (a question's figure, and a graph question answered on it: see "Figures and graph questions"), `drawing.ts` (the canvas pieces scenes and figures share: axes, regions, curves, labels placed off the ink, hit testing), `chart.ts` (shared canvas helpers), `plots.tsx` (the Progress charts), `GraphCanvas` (cytoscape: chapter tiles, or one chapter's concepts), `help.tsx` (`Term`, `Hint`, `ScreenIntro`, `MoreDetails`: see "Built-in explanations"), `Markdown`, form controls (`controls.tsx`), `concept.tsx` (one concept's simulation on the Reader's "Try it" card: Predict → See what happens → explore it; what follows the prediction, the note on a tempting answer, comes with the predict result), `BookPassage` in `controls.tsx` (the book's own words beside an answer: the first passage quoted, every source as a chip), `answer.tsx` (answering one item; rubric marks, spot-check, the note on what an answer did to the learner model), `transcript.tsx` (where a free-text answer comes from: typed, or spoken and transcribed by the browser), `Capstone`, `CumulativeExam`, `PushSetting`, `TokenGate`, `SignInGate`, `summary.tsx`, `SettingsCard`, `ConfigFields` (a card of config.toml values on a Settings tab: typed inputs, percentages, back to the default, environment locks), `SettingsHead` (`SettingsPage`: the Settings heading, tabs and shared width), `JobCard`, `StarterShelf` (a card per starter textbook: licence and credit line, what is prebuilt, import and retry; the Library and the setup guide), `BookUpload` (the Library's drop zone, also in the guide), `ProfileAbout` (interests, projects, background: Profile and the guide), `PlanForm` (goal, minutes, days, exam date and the forecast: the Plan page and the guide) |
 | `src/reader/` | The Reader (see "The Reader"): `UnitView` (one sitting: the book's blocks and the questions between them), `Question.tsx` (a question asked in the reading, and its result), `TryScenario` (the concept's simulation after its passage), `ReadBlock` (the session's `read` block), `ReaderPage` (`/read/:unitId`), `ContentsPage` (`/chapters/:id/read`), `engine.ts` (the server's rules for a sitting and for grading its answers, used by the mock and by an offline session) |
 | `src/session/` | The blocks of a daily session: `blocks.tsx` (recall/practice, concept, self-explanation, oral), `Apprentice.tsx`, `Mission.tsx`, `common.tsx` |
 | `src/offline/` | Offline sessions: `idb.ts` (a promise wrapper over IndexedDB), `store.ts` (what the device keeps), `api.ts` (an `Api` built from the bundle, with local grading and the event log), `OfflinePanel.tsx` (the Today page's side: download, stored, start, sync) |
@@ -408,6 +408,9 @@ State lives in memory and is lost on a full page load, so follow links rather th
   `"complete"` (then reload) starts it with one registered weeks ago, to see the later states.
 - `?mocktoken=1` makes the mock demand an access token (`let-me-in`) like a server with
   `server.token` set; `?mocktoken=0` switches that off again.
+- `?mocksignedout=1` (for the tab) stands for an expired Cloudflare Access login: every call
+  fails as the HTTP client reports one, and the signed-out notice opens; `?mocksignedout=0`
+  signs back in.
 - `?sw=1` registers the service worker in the mock build (`?sw=0` removes it). With it, the
   browser's offline mode works as it does against a real server: the app starts from the
   cache and every API call fails.
@@ -482,6 +485,22 @@ without it. `src/api/index.ts` catches a 401, opens one full-screen prompt
 (`components/TokenGate.tsx`), posts the token to `/api/auth` (the server answers with an
 HttpOnly cookie), and retries the request that failed; requests that fail meanwhile wait on the
 same prompt. A wrong token says so and the prompt stays.
+
+### Signed out of Cloudflare Access
+
+Behind Cloudflare Access (the hosted server, `docs/design.md` 3.5), the login in front of the
+server can expire while a page is open. Access then answers in the server's place: a redirect
+to its login page on another origin, which `fetch` cannot follow, so the call fails like a
+network error. `src/api/client.ts` tells the two apart with one probe of `/api/health` that does
+not follow redirects (an `opaqueredirect` means Access), and treats a 401 or 403 that is not JSON
+the same way; either is a `SignedOutError`. `src/api/index.ts` then opens the full-screen notice
+(`components/SignInGate.tsx`), whose one button reloads the page: the navigation goes through
+Cloudflare's login and comes back. Nothing waits on it; the call that failed fails.
+
+Two more things make the app work behind Access: the manifest link carries
+`crossorigin="use-credentials"` (a manifest fetched without the login cookie would get the login
+page), and the service worker leaves `/cdn-cgi/*` (the login's own steps) alone and never keeps a
+redirected answer as the shell.
 
 ### Manifest, icons, service worker
 
