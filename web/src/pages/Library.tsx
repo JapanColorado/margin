@@ -73,7 +73,7 @@ export function LibraryPage() {
       <BookUpload
         onUploaded={refresh}
         primary={!empty}
-        hint={shelf.length > 0 ? "Drop a PDF or EPUB here; it stays on this machine. Or pick a free starter textbook, which comes with its concept map, practice problems and unseen tests." : undefined}
+        hint={shelf.length > 0 ? "Drop a PDF or EPUB here; it is kept on your Crucible server. Or pick a free starter textbook, which comes with its concept map, practice problems and unseen tests." : undefined}
         extra={
           shelf.length > 0 ? (
             <button className={empty ? "btn btn-primary" : "btn"} onClick={() => setChoosing(true)} data-testid="choose-starter">

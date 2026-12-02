@@ -25,7 +25,7 @@ export function ProfilePage() {
         <p>
           Crucible uses what you say about yourself to choose examples from your own world, for instance in <Term k="apply" /> exercises, and as a weak first guess at what you already know.
         </p>
-        <p>Everything here is optional. An import of Claude's memory is redacted on this machine, and you read every file and choose which to send before anything leaves it.</p>
+        <p>Everything here is optional. An import of Claude's memory is redacted by your Crucible server, and you read every file and choose which to send before anything is sent to Claude.</p>
       </ScreenIntro>
       {profile.loading && !p ? (
         <Spinner />
@@ -181,7 +181,7 @@ function ImportCard({ profile, onChanged }: { profile: Profile; onChanged: () =>
             <Hint text={MEMORY_HINT} label="What is Claude's memory?" /> (a <span className="mono">.zip</span> of short notes), or a single <span className="mono">.md</span> / <span className="mono">.txt</span> file of your own notes.
           </p>
           <p className="muted small">
-            Every file is read and redacted on this machine
+            Every file is read and redacted by your Crucible server
             <Hint text={REDACTION_HINT} label="What does redacted mean?" />. You then see each one in full and tick the ones to send. Nothing is sent to Claude until you press Send in step 3.
           </p>
           <div className="actions">{filePicker}</div>

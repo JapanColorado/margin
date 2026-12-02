@@ -7,7 +7,7 @@ export function BookUpload({
   onUploaded,
   title = "Add a textbook",
   primary = true,
-  hint = "Drop a PDF or EPUB here. It stays on this machine.",
+  hint = "Drop a PDF or EPUB here. It is kept on your Crucible server.",
   extra,
 }: {
   onUploaded: (book: Book, jobId: number | null) => void;
