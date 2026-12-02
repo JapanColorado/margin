@@ -2,7 +2,8 @@
 
 Calls go through the Claude Agent SDK so that, on your own machine, they can draw on the
 Claude plan you are signed in to (auth mode "subscription"), or on a Console API key
-(auth mode "api_key"). Switching is one line of config; see config.py.
+(auth mode "api_key"). Switching is one switch on the Settings page, or one line of
+config; see config.py.
 
 Every call is:
   * tool-less and settings-less (no built-in tools, no user/project settings, no MCP),
@@ -24,7 +25,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
 
-from .config import Settings, get_settings
+from .config import Settings, api_key, get_settings, stash_env_api_key
 from .db import DB, get_db
 from .util import fix_strings, now_iso, sha
 
@@ -100,11 +101,25 @@ class AgentSDKLLM(LLM):
         subscription mode we therefore drop it from this process's environment.
         """
         if self.s.auth_mode == "subscription":
+            stash_env_api_key()  # kept aside, so switching to api_key later needs no restart
             for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
                 if os.environ.pop(var, None):
                     log.warning("auth.mode=subscription: ignoring %s from the environment", var)
-        elif not os.environ.get("ANTHROPIC_API_KEY"):
-            raise LLMError("auth.mode=api_key but ANTHROPIC_API_KEY is not set")
+            self._env: dict[str, str] = {}
+        else:
+            key, _source = api_key(self.s)
+            if not key:
+                raise LLMError("auth.mode=api_key but there is no API key: set ANTHROPIC_API_KEY, or paste one on the Settings page")
+            self._env = {"ANTHROPIC_API_KEY": key}
+
+    def reconfigure(self, settings: Settings) -> None:
+        """Take up settings changed at run time (the Settings page): models, effort, limits and
+        the auth mode. Calls already in flight finish as they started."""
+        old = self.s
+        self.s = settings
+        if settings.concurrency != old.concurrency:
+            self._sem = asyncio.Semaphore(settings.concurrency)
+        self._apply_auth_mode()
 
     # ------------------------------------------------------------------ public
 
@@ -194,6 +209,7 @@ class AgentSDKLLM(LLM):
             max_turns=6,
             cwd=str(self._cwd),
             output_format={"type": "json_schema", "schema": schema} if schema else None,
+            env=dict(self._env),  # api_key mode: the key, from the environment or the Settings page
         )
 
         if docs:
@@ -298,6 +314,14 @@ def get_llm() -> LLM:
     if _llm is None:
         _llm = AgentSDKLLM()
     return _llm
+
+
+def reload_settings() -> None:
+    """After config.toml changed: the live model client takes up the new settings."""
+    from .config import get_settings as fresh
+
+    if isinstance(_llm, AgentSDKLLM):
+        _llm.reconfigure(fresh())
 
 
 def set_llm(llm: LLM | None) -> None:

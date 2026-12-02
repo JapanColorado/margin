@@ -1556,6 +1556,42 @@ export const mockCore = {
     books.splice(i, 1);
     return delay({ ok: true as const });
   },
+  resetBook: (bookId, body) => {
+    const book = books.find((b) => b.id === bookId) ?? fail(404, "Book not found");
+    const chIds = body.chapter_ids ?? null;
+    if (chIds && (!chIds.length || chIds.some((id) => !book.chapters.some((c) => c.id === id)))) fail(422, "Every chapter must belong to this book.");
+    const inScope = (chapterId: number | null) => !chIds || (chapterId !== null && chIds.includes(chapterId));
+    const nodes = (graphs[bookId]?.nodes ?? []).filter((n) => inScope(n.chapter_id));
+    const known = nodes.filter((n) => learners.has(n.id) || n.p_mastery !== null || n.studied_at !== null);
+    const taken = sealedTests.filter((s) => s.book_id === bookId && s.status === "taken" && inScope(s.chapter_id));
+    const st = placementOf(book);
+    const placed = book.chapters.filter((c) => inScope(c.id) && st.covered.has(c.id)).length;
+    const studied = book.chapters.filter((c) => inScope(c.id) && st.studied.has(c.id)).length;
+    const removed = {
+      concepts: known.length,
+      answers: known.reduce((k, n) => k + (learners.get(n.id)?.reps ?? 0) + (n.studied_at ? 4 : 1), 0),
+      sessions: studied * 2,
+      unseen_tests: taken.length,
+      placement: placed * 3,
+      readings: studied * 5,
+      head_starts: 0,
+    };
+    if (!body.dry_run) {
+      for (const n of nodes) {
+        learners.delete(n.id);
+        placedUntaught.delete(n.id);
+        Object.assign(n, { p_mastery: null, state: "not_mastered" as MasteryState, studied_at: null });
+      }
+      for (const s of taken) Object.assign(s, { status: "locked", score: null, n_correct: null, taken_at: null, available_at: null });
+      for (const c of book.chapters) {
+        if (!inScope(c.id)) continue;
+        st.studied.delete(c.id);
+        st.covered.delete(c.id);
+      }
+      if (!chIds) st.taken = false;
+    }
+    return delay({ book_id: bookId, chapter_ids: chIds, dry_run: !!body.dry_run, removed });
+  },
   build: (bookId, body) => {
     const book = books.find((b) => b.id === bookId) ?? fail(404, "Book not found");
     const st = placementOf(book);

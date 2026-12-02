@@ -14,7 +14,7 @@ const KIND_LABEL: Record<Job["kind"], string> = {
   diagnostic_bank: "Placement quiz",
   structure: "Finding the chapters",
   prepare: "Preparing material",
-  profile: "Profile from chat export",
+  profile: "Profile from Claude's memory",
   cumulative_exam: "Cumulative exam",
   capstone: "Chapter project",
 };
@@ -39,7 +39,7 @@ function doing(job: Job, chapters?: ChapterSummary[]): string {
     case "prepare":
       return "Writing and checking the next concepts for study";
     case "profile":
-      return "Reading your chat export for your interests and background";
+      return "Reading the memory files you ticked for your interests and background";
     case "cumulative_exam":
       return "Writing an exam over everything you have studied";
     case "capstone":

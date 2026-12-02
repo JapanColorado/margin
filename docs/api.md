@@ -117,6 +117,54 @@ seen before, each node being one card. Sealed tests, implicit credit to prerequi
 predictions are left out, as are nodes whose memory began with the diagnostic clearing them.
 `crucible fit` (`--reset`, `--status`) does the same from the command line.
 
+### Configuration (config.toml, from the Settings page)
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/config` | | `ConfigView` |
+| PUT | `/api/config` | `ConfigBody` | `ConfigView` — 422 (nothing written) for an unknown key, a value of the wrong type or out of range, calibration levels not rising, the blind solver set to the author's (smith's) model, a key set by an environment variable, or `auth.mode = "api_key"` with no API key from either source |
+
+```ts
+interface ConfigField {
+  value: number | string | boolean | number[];  // in effect (file, or environment)
+  default: number | string | boolean | number[]; // built-in; a line removed from config.toml falls back to it
+  locked: string | null;    // the CRUCIBLE_* variable overriding it (it wins over the file), else null
+  kind: "int" | "float" | "bool" | "enum" | "floats" | "ints";
+  min: number | null; max: number | null; choices: string[] | null;
+}
+interface RoleConfig { role: string; model: string; effort: string; default_model: string; default_effort: string;
+                       model_locked: string | null; effort_locked: string | null }
+interface ConfigView {
+  path: string;                                  // config.toml on the server machine
+  fields: Record<string, ConfigField>;           // keyed "section.name" (below); never server.token
+  roles: RoleConfig[];                           // models.<role> / effort.<role>
+  models: string[]; efforts: string[];           // what to offer
+  api_key: { source: "env" | "stored" | null; hint: string | null }; // hint: "…" + last 4 characters
+  token: { set: boolean; locked: string | null };
+}
+interface ConfigBody {
+  values?: Record<string, number | string | boolean | number[] | null>; // null removes the line (default again)
+  api_key?: string;                              // a key to save (mode 0600, $CRUCIBLE_HOME/api_key); "" forgets it
+}
+```
+
+Editable keys: `auth.mode`, `server.token` (write-only), `limits.max_job_usd`, `limits.concurrency`,
+`limits.transcribe`, `prepare.auto`, `prepare.max_usd_per_day`, `prepare.lookahead_days`,
+`review.target_retention`, `review.warm_recall`, `review.stock`, `calibration.levels`,
+`session.minutes`, `diagnostic.time_budget_min`, `diagnostic.max_items`, `apprentice.clean_share`,
+`apprentice.max_turns`, `stage0.target_concepts`, `stage0.variants_per_concept`,
+`stage0.sealed_fraction`, `stage0.sealed_delays_days`, `verify.adjudicate`, and `models.<role>` /
+`effort.<role>` for each role. Bounds are in `config.FIELDS`. The file is edited in place with
+tomlkit: untouched lines and every comment stay as written, and a changed line keeps its own
+comment. The whole result is validated (`load_settings` on the new text) before it replaces the
+file. The settings are then reloaded and the live model client takes them up (`llm.reload_settings`):
+models, effort, limits and the auth mode apply to the next call, including calls of a job already
+running. In api_key mode the key is ANTHROPIC_API_KEY from the environment if it was set (even
+after subscription mode removed it from the process, it is remembered), else the saved key; it
+reaches the SDK through `ClaudeAgentOptions.env`, never by putting a saved key into the server's
+own environment. A changed `server.token` comes back with a new cookie, so the browser that
+changed it stays signed in (a removed token deletes the cookie).
+
 ## Books and builds
 
 ```ts
@@ -180,6 +228,7 @@ interface Job {
 | POST | `/api/books` | multipart `file` (PDF or EPUB) | `{book: Book, job_id: number \| null}` — `job_id` set when chapter detection needs a model call |
 | GET | `/api/books/{id}` | | `Book` |
 | DELETE | `/api/books/{id}` | | `{ok: true}` |
+| POST | `/api/books/{id}/reset` | `{chapter_ids?: number[] \| null, dry_run?: boolean}` | `BookResetResult` — forgets the learner's progress on the whole book (`chapter_ids` absent or null) or on those chapters; keeps all material (see below). `dry_run: true` changes nothing and counts what would go. 404 for an unknown book; 422 for an empty list or a chapter not in the book. No confirmation token: the UI asks for typed confirmation |
 | POST | `/api/books/{id}/build` | `{kind: "chapter"\|"graph"\|"diagnostic_bank", chapter_ids?: number[], baseline?: boolean}` | `{job_id}` — `kind: "chapter"` builds Stage 0 for each chapter id, then placement questions for those chapters (not with `baseline`, never for a chapter of an experiment); chapters already in a queued, running or paused chapter job are left out, and when none is left the existing job's id is returned instead of a new job; `baseline: true` builds only the sealed test and marks the chapter `baseline`; `graph` without `chapter_ids` covers the whole book; `diagnostic_bank` writes placement questions for every concept lacking one in the chapters the quiz may cover (409 when there is none) |
 | PATCH | `/api/chapters/{id}` | `{title?, page_start?, page_end?, number?}` | `ChapterSummary` — fix a wrongly detected boundary |
 | GET | `/api/jobs` | | `Job[]` newest first |
@@ -188,6 +237,62 @@ interface Job {
 | POST | `/api/jobs/{id}/resume` | | `Job` — for paused, failed or cancelled jobs; finished work is kept |
 | GET | `/api/books/{id}/pages/{n}/image` | | `image/png` render of PDF page `n` (404 for EPUB, and for a book whose file is not in the library) |
 | GET | `/api/chunks/{id}` | | `{id, text_md, page_start, page_end, section}` |
+
+### Resetting progress
+
+```ts
+interface BookResetResult {
+  book_id: number;
+  chapter_ids: number[] | null;                // as sent (duplicates dropped); null = the whole book
+  dry_run: boolean;
+  removed: {                                   // counts; with dry_run, what a reset would remove
+    concepts: number;                          // learner states forgotten: concepts back to "not seen yet"
+    answers: number;                           // answers removed (practice, reviews, reader stops, predictions,
+                                               // placement and unseen-test answers, missions, self-explanations)
+    sessions: number;                          // sessions removed (daily, outside a session, placement, unseen test)
+    unseen_tests: number;                      // taken unseen tests whose results were cleared
+    placement: number;                         // placement-quiz answers removed
+    readings: number;                          // reader units marked unread again
+    head_starts: number;                       // profile head starts (node priors) removed
+    events: number;                            // learner-model evidence records removed
+    grade_checks: number;                      // the learner's checks on model grades, removed with their answers
+    placement_checks: number;                  // placement-check tests removed with the quiz that made them
+    apprentice_turns: number;                  // turns of Flawed Apprentice exchanges removed
+    apprentice_episodes: number;               // episodes marked unused again
+    missions: number;                          // transfer missions marked unused again
+    ab_exposures: number;                      // in-app A/B exposures cleared (the arm stays assigned)
+    capstone_submissions: number;
+    sessions_ended: number;                    // daily sessions in progress set aside (abandoned) rather than
+                                               // removed, because they hold another chapter's answers
+  };
+}
+```
+
+**Cleared**, for the concepts of the chosen chapters (or the whole book): the learner state and
+every learner event of those concepts; `nodes.p_mastery`, `mastery_source`, `studied_at` and
+`study_seconds`; each chapter's study time, timer and `completed_at`; the reader units' `read_at`
+and `read_seconds`; head starts; A/B exposures; the used marks on apprentice episodes and
+missions; capstone submissions. Answers go when they were on one of those concepts' items or
+were evidence about one of them, so their problems count as never seen (a review is a fresh
+surface again). **Kept**: the concept map, items, scenarios, reader layouts and stops, sealed
+test forms, apprentice episodes, missions, capstones, the plan, the experiment and its units, the
+A/B arm assignments, and the learner's checks on the material (audits, reports, edge reviews).
+The fitted FSRS parameters and other settings, which are not per book, are kept too. Resetting
+a unit of the self-experiment keeps its pairing and condition but clears its study time and
+unseen-test results, so its efficiency is measured afresh (on questions already seen).
+
+Nothing about another chapter's concepts changes, so replaying them gives the same state. A
+session is removed once nothing of another chapter is left in it; a finished daily session
+that also covered another chapter is kept, with its summary as it was. A daily session in
+progress is dropped so the next one is composed afresh, or set aside (`abandoned`) when it holds
+another chapter's answers. A chapter's unseen tests lose their results and are locked again;
+they unlock when the chapter is next marked as studied (`study-complete`), with the same
+questions, which the learner has seen. A test across chapters (the cumulative exam, a placement
+check) is cleared only when every question in it is on the reset chapters; otherwise it keeps its
+record. A placement quiz loses its answers on the reset concepts and stops counting those
+chapters as placed (they can be placed again by a top-up); a quiz with nothing else left is
+removed with its placement check, and one in progress that covers a reset chapter is removed
+outright. A whole-book reset removes every session, quiz and placement check of the book.
 
 ## Starter textbooks and the setup guide
 
@@ -586,9 +691,9 @@ interface Settings {
   bedtime: string;                             // "HH:MM"; the pre-sleep five is offered 30 min before
   push: boolean;                               // read-only: true while at least one device is subscribed.
                                                // Notifications are per device (subscribe / unsubscribe it)
-  redact_names: string[];                      // extra names stripped from chat exports
+  redact_names: string[];                      // extra names stripped from a memory import
   calibration_levels: [number, number, number]; // what confidence taps 1 / 2 / 3 stand for
-  target_retention: number; prepare_auto: boolean;   // read-only (config.toml)
+  target_retention: number; prepare_auto: boolean;   // from config.toml; change them with PUT /api/config
 }
 ```
 
@@ -720,7 +825,12 @@ interface BoundaryResult {
 | POST | `/api/missions/{id}/cases/{item_id}/answer` | `{session_id, tool_index: number, text: string, confidence: Confidence, latency_ms}` | `MissionCaseResult & {learner: LearnerDelta \| null, mission: Mission}` — credit needs the right tool and the right number; 409 if already answered |
 | POST | `/api/missions/{id}/boundary` | `{session_id, text: string}` | `BoundaryResult` — 403 until both situations are answered; spot-check it like any free-text answer |
 
-## Stage 3 — profile and chat-export import
+## Stage 3 — profile and the import of Claude's memory
+
+Claude's memory export is a `.zip` with one top folder of short Markdown files, each with a
+`name` and a `description` in its frontmatter: `profile.md`, `preferences.md`, `topics/*.md`,
+`areas/*.md`, `projects/<Project>/*.md` (with `areas/` and `people/` beneath). Chat exports are
+not read.
 
 ```ts
 interface Profile {
@@ -729,39 +839,60 @@ interface Profile {
   priors: { node_id: number; node_name: string; book_id: number; prior: number; evidence: string | null }[];   // capped at 0.6
   imports: ProfileImport[];
 }
+interface MemoryFile {                         // one file of the export, redacted, as it would be sent
+  path: string;                                // within the export, top folder stripped, redacted
+  name: string; description: string;          // from the frontmatter (redacted)
+  text: string;                                // the redacted body, exactly as it would be sent
+  chars: number;                               // what it adds to the send: "### path — description\n" + text + "\n\n"
+  relevance: number;                           // how much it bears on the library's books (0 = not at all)
+  relevant: boolean;                           // relevance high enough to say so
+  selected: boolean;                           // ticked: would be sent
+  held_back: "people" | "sensitive" | "cap" | null;   // why it started unticked: notes about another
+                                               // person (a people/ folder), a sensitive word in its path or
+                                               // name (health, money, politics, ...), or the limit
+}
 interface ProfileImport {
   id: number; filename: string;
   status: "redacted" | "extracting" | "done";
-  stats: { conversations: number; messages: number; selected_conversations: number; chars_selected: number;
-           other_titles: number; redactions: Record<string, number>; names_redacted: string[];
+  stats: { files: number; selected_files: number; chars_selected: number; max_chars: number;
+           skipped: number;                    // entries that are not memory files (not .md, binary, oversized)
+           redactions: Record<string, number>; names_redacted: string[];
            extracted?: { interest: number; competence: number; confusion: number; dropped: number; priors: number } };
   created_at: string;
-  job_id: number | null;                                // the extraction job, once started
-  preview?: { title: string; text: string }[];          // while "redacted": a SAMPLE (the first 700 characters
-                                                        // of the first six conversations)
-  conversations?: { title: string; text: string }[];    // only from GET /api/profile/imports/{id}: every
-  other_titles?: string[];                              // character that would be sent, and the other titles
+  job_id: number | null;                       // the extraction job, once started
+  files?: MemoryFile[];                        // while "redacted": every file in full, ticked or not
 }
 ```
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| GET | `/api/profile` | | `Profile` |
+| GET | `/api/profile` | | `Profile` (a pending import carries its `files`) |
 | PUT | `/api/profile` | `{interests: string[], background_md: string, projects: string[]}` | `Profile` |
-| POST | `/api/profile/import` | multipart `file` (`.zip` / `.json` chat export, or `.txt` / `.md` notes) | `ProfileImport` with `preview` — parsed and redacted on the server machine; the upload is deleted at once; **nothing has been sent to a model yet** |
-| GET | `/api/profile/imports/{id}` | | `ProfileImport` with `conversations` and `other_titles`: exactly and completely what would be sent. Offer this before the extract button |
-| POST | `/api/profile/imports/{id}/extract` | | `{job_id}` — the learner approves: the redacted selection is read by a model (job kind `profile`), then deleted |
+| POST | `/api/profile/import` | multipart `file` (the memory export `.zip`, or one `.md` / `.txt` file read as a single memory file) | `ProfileImport` with `files`, the default selection ticked — parsed and redacted on the server machine; the upload is deleted at once; **nothing has been sent to a model yet**. 400 for another file type or a file with no memory files in it |
+| GET | `/api/profile/imports/{id}` | | `ProfileImport` (with `files` while `redacted`) |
+| PUT | `/api/profile/imports/{id}/selection` | `{paths: string[]}` | `ProfileImport` — the ticked files are exactly these. 422 for a path not in the import or a selection over `stats.max_chars` (nothing changes); 409 unless `redacted` |
+| POST | `/api/profile/imports/{id}/extract` | | `{job_id}` — the learner approves: only the ticked files are read by a model (job kind `profile`), then all the redacted files are deleted. 422 if none is ticked or the ticked files are over `stats.max_chars`; 409 unless `redacted` |
 | DELETE | `/api/profile/imports/{id}` | | `{ok: true}` — discard without sending |
 | DELETE | `/api/profile/claims/{id}` | | `Profile` — also removes any prior resting on the claim |
 
+Default selection: every file is ticked except those under a `people/` folder and those whose
+path or frontmatter name contains one of the words health, medical, medicine, mental, therapy,
+finance(s), financial, money, politics, political, religion, religious, faith, relationship(s),
+dating, legal, sexuality (matched word by word; bodies are not searched). If the rest comes to
+more than `stats.max_chars` (120,000; a real export is about 40,000), the least relevant files are
+left unticked (`held_back: "cap"`) until it fits.
+
 `stats.names_redacted` is the list of names that were searched for and removed wherever they
-appear (the account holder's and `Settings.redact_names`), not a list of names found by context.
+appear (the account holder's, read from the `Name:` line of `profile.md`, and
+`Settings.redact_names`; each part of such a name is matched in any case), not a list of names
+found by context.
 
 Redaction removes secrets, emails, phone numbers, URLs (the host is kept), IPs, card-like numbers,
-home-directory user names, @handles, and names: the account holder's (from the export), those
+home-directory user names, @handles, and names: the account holder's (from `profile.md`), those
 in `Settings.redact_names`, and names recognisable from context ("my name is", "Dr", a
-signature, "my friend X"). Names with no such cue are **not** caught; the UI must say so next to
-the preview and offer the `redact_names` field before the extract button.
+signature, "my friend X"). Each file's path, name, description and body are redacted. Names with
+no such cue are **not** caught; the UI must say so next to the files and offer the
+`redact_names` field before the send button.
 
 ## Stage 3 — in-app A/B (apprentice vs self-explanation)
 

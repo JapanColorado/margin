@@ -1,11 +1,12 @@
 // Settings the learner changes at run time, in the order they are most often changed: when the
 // quick questions come, bedtime (the bedtime five is offered half an hour before), notifications
-// on this device, and the time zone. Shown on the Settings page (/system).
+// on this device, and the time zone. Shown on the General tab of Settings (/settings).
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api, Settings } from "../api";
-import { errText, fmtPct } from "../lib/format";
+import { errText } from "../lib/format";
 import { loadSettings, setSettings, useSettings } from "../lib/settings";
-import { confidenceLabel, ErrorNote, Spinner } from "./controls";
+import { ErrorNote, Spinner } from "./controls";
 import { Hint, Term } from "./help";
 import { PushSetting } from "./PushSetting";
 
@@ -172,24 +173,9 @@ function SettingsForm({ settings }: { settings: Settings }) {
         {saved && !dirty && <span className="muted small">Saved.</span>}
       </div>
 
-      <div className="settings-fixed" data-testid="settings-readonly">
-        <h4>
-          Set in the configuration file
-          <Hint text="These are changed in config.toml on the machine Crucible runs on, not on this page." />
-        </h4>
-        <dl className="kv kv-stack">
-          <dt>
-            <Term k="confidence">Confidence</Term> taps stand for
-          </dt>
-          <dd>{([1, 2, 3] as const).map((c) => confidenceLabel(c, settings.calibration_levels)).join(" · ")}</dd>
-          <dt>Review threshold</dt>
-          <dd>
-            {fmtPct(settings.target_retention)} <Term k="recall" />: a concept comes up for review when it falls to this
-          </dd>
-          <dt>Prepare material automatically</dt>
-          <dd>{settings.prepare_auto ? "on: upcoming material is prepared in the background after a session" : "off: use “Prepare now” on the Today page"}</dd>
-        </dl>
-      </div>
+      <p className="muted small settings-more" data-testid="settings-more">
+        What the <Term k="confidence">confidence</Term> taps stand for, when a concept comes up for <Term k="review" />, and how material is prepared are on the <Link to="/settings/studying">Studying</Link> tab; preparing in the background and what it may spend, on the <Link to="/settings/claude">Claude</Link> tab.
+      </p>
     </div>
   );
 }

@@ -242,10 +242,12 @@ require("fs").mkdirSync(OUT, { recursive: true });
     await shot("graph-after-diagnostic", false);
   });
 
-  await step("system", async () => {
+  await step("settings", async () => {
+    // The old address still leads to the General tab.
     await page.goto(BASE + "/system");
     await page.waitForSelector('[data-testid="settings-card"]');
-    await shot("system");
+    if (new URL(page.url()).pathname !== "/settings") throw new Error("/system did not lead to /settings");
+    await shot("settings");
   });
 
   await step("404", async () => {

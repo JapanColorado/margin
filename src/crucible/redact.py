@@ -1,4 +1,5 @@
-"""Local redaction. Runs on this machine, before any text from a chat export is sent to a model.
+"""Local redaction. Runs on this machine, before any text from an import of Claude's memory is
+sent to a model.
 
 It removes what should not leave the machine and what a profile of interests does not need:
 secrets (keys, tokens, passwords, private keys), contact details (emails, phone numbers,
@@ -8,8 +9,8 @@ names the learner lists, and names recognisable from their context ("my name is 
 
 Names are the weak point. Without a named-entity model there is no reliable way to recognise
 an arbitrary name in running text, so names that appear with no such cue are NOT caught. The
-import screen says so, shows a preview of the redacted text, and lets the learner add names
-before anything is sent.
+import screen says so, shows every redacted file in full, and lets the learner add names (and
+untick files) before anything is sent.
 """
 
 from __future__ import annotations

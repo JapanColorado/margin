@@ -1,5 +1,5 @@
-// Mock of Stage 3: the Flawed Apprentice, transfer missions, the profile with its chat-export
-// import, and the in-app A/B report. Same rules as the server: nothing about an episode's
+// Mock of Stage 3: the Flawed Apprentice, transfer missions, the profile with its import of
+// Claude's memory, and the in-app A/B report. Same rules as the server: nothing about an episode's
 // planted errors before the exchange is over, a mission's pair type only once both situations
 // are answered, the boundary question only after both.
 
@@ -13,6 +13,7 @@ import {
   ApprenticeTurn,
   ApprenticeVerdict,
   BoundaryResult,
+  MemoryFile,
   Mission,
   MissionCaseResult,
   Profile,
@@ -302,106 +303,95 @@ const profile = {
   projects: ["A transit-times app for Android", "Coursework: intermediate microeconomics"],
 };
 const claims: MockClaim[] = [
-  { id: 1, kind: "interest", text: "Builds Android apps in Kotlin", evidence: "“…my RecyclerView adapter keeps rebinding the wrong rows after a refresh…”", source: "import", importId: 1 },
-  { id: 2, kind: "competence", text: "Can compute the expected value of a simple bet", evidence: "“…so the EV is 0.3 × 50 − 0.7 × 10 = 8, which is why I'd take it…”", source: "import", importId: 1 },
-  { id: 3, kind: "confusion", text: "Mixes up P(A | B) with P(B | A) when reading test results", evidence: "“…the test is 95% accurate so if it's positive I'm 95% likely to have it, right?”", source: "import", importId: 1 },
+  { id: 1, kind: "interest", text: "Builds Android apps in Kotlin", evidence: "“Writes Kotlin for a small transit app”", source: "import", importId: 1 },
+  { id: 2, kind: "competence", text: "Can compute the expected value of a simple bet", evidence: "“Computes the expected value of simple bets fluently”", source: "import", importId: 1 },
+  { id: 3, kind: "confusion", text: "Mixes up P(A | B) with P(B | A) when reading test results", evidence: "“Has mixed up P(A | B) and P(B | A) when reading test results”", source: "import", importId: 1 },
   { id: 4, kind: "interest", text: "Studying economics", evidence: null, source: "manual", importId: null },
 ];
 const priors: MockPrior[] = [
-  { node_id: 41, node_name: "Expected value", book_id: 1, prior: 0.55, evidence: "Computed the expected value of a bet correctly in a conversation.", claimId: 2 },
-  { node_id: 42, node_name: "Fair price", book_id: 1, prior: 0.4, evidence: "Computed the expected value of a bet correctly in a conversation.", claimId: 2 },
-  { node_id: 23, node_name: "Order of conditioning", book_id: 1, prior: 0.05, evidence: "Read “95% accurate” as the chance of having the condition.", claimId: 3 },
+  { node_id: 41, node_name: "Expected value", book_id: 1, prior: 0.55, evidence: "Can compute the expected value of a simple bet: Computes the expected value of simple bets fluently", claimId: 2 },
+  { node_id: 42, node_name: "Fair price", book_id: 1, prior: 0.4, evidence: "Can compute the expected value of a simple bet: Computes the expected value of simple bets fluently", claimId: 2 },
+  { node_id: 23, node_name: "Order of conditioning", book_id: 1, prior: 0.05, evidence: "Mixes up P(A | B) with P(B | A): Has mixed up P(A | B) and P(B | A) when reading test results", claimId: 3 },
 ];
 
-// As on the server, the preview is the opening of the first few selected conversations, not the
-// whole selection: 14 conversations would be sent, 6 are previewed.
-const baseStats = { conversations: 212, messages: 3184, selected_conversations: 14, chars_selected: 38_400, other_titles: 198 };
+const MAX_CHARS = 120_000;
 const imports: ProfileImport[] = [
   {
     id: 1,
-    filename: "claude-export-2026-10.zip",
+    filename: "claude-memory-2026-10-30.zip",
     status: "done",
-    stats: { conversations: 187, messages: 2760, selected_conversations: 6, chars_selected: 4020, other_titles: 181, redactions: { email: 2, url: 7, name: 5, home_dir: 1 }, names_redacted: ["Sam Rivera"], extracted: { interest: 1, competence: 1, confusion: 1, dropped: 2, priors: 3 } },
+    stats: { files: 48, selected_files: 41, chars_selected: 31_240, max_chars: MAX_CHARS, skipped: 0, redactions: { email: 2, url: 3, name: 9, home_dir: 1 }, names_redacted: ["Sam Rivera"], extracted: { interest: 1, competence: 1, confusion: 1, dropped: 2, priors: 3 } },
     created_at: iso(-21 * DAY),
     job_id: null,
   },
 ];
 
-// What the redacted selection looks like. "Priya" has no contextual cue ("my friend", a
-// signature, a title), so the redactor does not catch her unless she is in redact_names.
-const RAW_PREVIEW: { title: string; text: string }[] = [
+// A synthetic memory export, as the server would show it after redaction: [name], [email] and
+// the like are its placeholders. "Priya" has no cue (a title, "Name:"), so the redactor does not
+// catch her unless she is in redact_names; a people/ file and two sensitive topics start unticked.
+const MEMORY: { path: string; name: string; description: string; text: string; relevance: number }[] = [
+  { path: "profile.md", name: "profile", description: "Basic facts about the user", relevance: 0.8, text: "- Name: [name]\n- Second-year economics student\n- Contact: [email]\n- Writes Kotlin for a small transit app\n- Comfortable with algebra and basic calculus; no formal probability course yet" },
+  { path: "preferences.md", name: "preferences", description: "How the user likes to be helped", relevance: 0, text: "- Wants a worked example before the general rule\n- Prefers short answers with the working shown\n- Dislikes being told that something is easy" },
   {
-    title: "Bayes question from the stats homework",
-    text: "Human: My name is [name] and I'm stuck on problem 4. A test is 95% accurate and 1% of people have the disease. If I test positive, isn't it 95% likely I have it?\n\nHuman: OK so it's the base rate. Priya said the same thing in section but I didn't follow her tree diagram.",
+    path: "topics/probability.md",
+    name: "probability-selfstudy",
+    description: "Self-directed probability study",
+    relevance: 3.2,
+    text: "- Explored Bayes' rule deeply, including base rates and the 1000-people table\n- Computes the expected value of simple bets fluently\n- Has mixed up P(A | B) and P(B | A) when reading test results\n- Took mutually exclusive events to be independent once, then corrected it",
   },
+  { path: "topics/statistics.md", name: "statistics", description: "Statistics coursework", relevance: 1.9, text: "- Is studying confidence intervals this term\n- Simulated sums of two dice to check a formula and reasoned about the standard error\n- Works through problem sets with Priya in a weekly group" },
+  { path: "topics/bouldering.md", name: "bouldering", description: "Climbing", relevance: 0, text: "- Boulders twice a week at a gym ([url:example-gym.com])\n- Projects V4 problems; likes overhangs" },
+  { path: "topics/finances.md", name: "finances", description: "Money and budgeting", relevance: 0, text: "- Keeps a monthly budget in a spreadsheet\n- Saving for a laptop; card number [number]" },
+  { path: "topics/health.md", name: "health", description: "Health", relevance: 0, text: "- Recovering from a finger injury from climbing\n- Sees a physiotherapist on Fridays" },
+  { path: "areas/economics.md", name: "economics", description: "Economics degree", relevance: 0.6, text: "- Intermediate microeconomics this term\n- Understands tax incidence: depends on elasticities, not on who is charged\n- Had the sign of price elasticity backwards at first" },
+  { path: "areas/writing.md", name: "writing", description: "Essays", relevance: 0, text: "- Drafts essays in Markdown, then exports them\n- Got feedback from Dr [name] on a tax essay" },
+  { path: "projects/Transit App/index.md", name: "transit-app", description: "An Android app showing bus arrival times", relevance: 0, text: "" },
   {
-    title: "RecyclerView rebinding the wrong rows",
-    text: "Human: Here is the adapter, the repo is at [url:github.com]. The stack trace mentions /home/[user]/AndroidStudioProjects/transit. Rows show stale arrival times after a pull-to-refresh.\n\nHuman: That fixed it. Can you email the diff summary to [email]? Actually never mind, I'll copy it.",
+    path: "projects/Transit App/overview.md",
+    name: "overview",
+    description: "What the app does and how it is built",
+    relevance: 0.2,
+    text: "- Building an Android app in Kotlin that shows live arrival times\n- Fixed a RecyclerView adapter that rebound stale rows after a refresh\n- Push notifications through FCM; a key was once pasted as api_key=[secret] and then rotated\n- Logs live under /home/[user]/logs",
   },
-  {
-    title: "Is this bet worth taking",
-    text: "Human: A friend offers: 30% chance I win 50, otherwise I pay 10. So the EV is 0.3 × 50 − 0.7 × 10 = 8, which is why I'd take it. Is there anything wrong with reasoning from EV alone?",
-  },
-  {
-    title: "Tax incidence essay feedback",
-    text: "Human: Draft paragraph: 'Because the tax is levied on sellers, sellers pay it.' Dr [name] wrote 'who bears it?' in the margin. What am I missing?\n\nHuman: So it depends on the elasticities, not on who hands over the money.",
-  },
-  {
-    title: "Independent events vs mutually exclusive",
-    text: "Human: If two events can't both happen, they're independent, right? Since one doesn't involve the other.\n\nHuman: Oh. So mutually exclusive events are about as dependent as it gets. My number is [phone] if a call is easier, kidding.",
-  },
-  {
-    title: "Push notification token debugging",
-    text: "Human: The FCM token comes back as [token] and the server replies 401. My key is api_key=[secret]. The handler was written by [handle].\n\nHuman: It was the wrong project id.",
-  },
+  { path: "projects/Transit App/decisions.md", name: "decisions", description: "Choices made for the app", relevance: 0.3, text: "- Chose coroutines over RxJava\n- Arrival estimates average the last 5 buses, as [[overview]] explains" },
+  { path: "projects/Econ Coursework/overview.md", name: "econ-coursework", description: "Intermediate microeconomics", relevance: 0.9, text: "- Problem set 3 on elasticity: Q = 120 - 4P\n- Expects the [[probability-selfstudy]] material to come up in econometrics" },
+  { path: "projects/Econ Coursework/people/priya.md", name: "priya", description: "A classmate", relevance: 0.4, text: "- Priya is in the same study group and explains tree diagrams well\n- Reachable as [handle]" },
 ];
+const SENSITIVE = /(^|[^a-z])(health|medical|medicine|mental|therapy|finances?|financial|money|politics|political|religion|religious|faith|relationships?|dating|legal|sexuality)([^a-z]|$)/;
+const heldBack = (path: string, name: string): MemoryFile["held_back"] => (path.toLowerCase().split("/").slice(0, -1).includes("people") ? "people" : SENSITIVE.test(`${path} ${name}`.toLowerCase()) ? "sensitive" : null);
+// As on the server: a file is sent as "### path — description", then its body.
+const charsOf = (f: { path: string; description: string; text: string }) => `### ${f.path}${f.description ? ` — ${f.description}` : ""}\n${f.text}\n\n`.length;
+
+function restat(imp: ProfileImport) {
+  const files = imp.files ?? [];
+  imp.stats.selected_files = files.filter((f) => f.selected).length;
+  imp.stats.chars_selected = files.filter((f) => f.selected).reduce((n, f) => n + f.chars, 0);
+}
 
 function buildImport(filename: string): ProfileImport {
-  const notes = /\.(txt|md)$/i.test(filename);
+  const single = /\.(txt|md)$/i.test(filename);
   const extra = redactNames().filter((n) => n.trim().length >= 2);
-  const caught = extra.filter((n) => RAW_PREVIEW.some((p) => new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(p.text)));
-  let preview = RAW_PREVIEW.map((p) => {
-    let text = p.text;
-    for (const n of extra) text = text.replace(new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi"), "[name]");
-    return { title: p.title, text };
+  const esc = (n: string) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const scrub = (t: string) => extra.reduce((s, n) => s.replace(new RegExp(`\\b${esc(n)}\\b`, "gi"), "[name]"), t);
+  const source = single ? [{ path: filename, name: filename.replace(/\.[^.]+$/, ""), description: "", relevance: 1.1, text: "- Lecture notes on conditional probability\n- Bayes' rule with a worked example on test accuracy" }] : MEMORY;
+  const caught = extra.filter((n) => source.some((f) => new RegExp(`\\b${esc(n)}\\b`, "i").test(`${f.path} ${f.name} ${f.text}`)));
+  const files: MemoryFile[] = source.map((f) => {
+    const g = { path: scrub(f.path), name: scrub(f.name), description: scrub(f.description), text: scrub(f.text) };
+    const held = heldBack(g.path, g.name);
+    return { ...g, chars: charsOf(g), relevance: f.relevance, relevant: f.relevance >= 0.5, selected: !held, held_back: held };
   });
-  if (notes) preview = preview.slice(0, 1).map((p) => ({ title: filename, text: p.text }));
-  const stats = notes ? { conversations: 1, messages: 1, selected_conversations: 1, chars_selected: preview.reduce((n, p) => n + p.text.length, 0), other_titles: 0 } : { ...baseStats };
-  const redactions: Record<string, number> = notes ? { name: 1 + caught.length } : { name: 2 + caught.length, email: 1, url: 1, phone: 1, home_dir: 1, secret: 1, handle: 1, long_token: 1 };
+  const redactions: Record<string, number> = single ? (caught.length ? { name: caught.length } : {}) : { name: 3 + caught.length * 2, email: 1, url: 1, card: 1, secret: 1, home_dir: 1, handle: 1 };
   const imp: ProfileImport = {
     id: newId(),
     filename,
     status: "redacted",
-    stats: { ...stats, redactions, names_redacted: ["Sam Rivera", ...(notes ? [] : ["Okafor"]), ...caught] },
+    stats: { files: files.length, selected_files: 0, chars_selected: 0, max_chars: MAX_CHARS, skipped: single ? 0 : 2, redactions, names_redacted: [...(single ? [] : ["Sam Rivera"]), ...caught] },
     created_at: iso(),
     job_id: null,
-    preview,
+    files,
   };
-  // The count is of the whole selection, which is longer than the sample in `preview`.
-  imp.stats.chars_selected = fullSelection(imp).conversations.reduce((n, c) => n + c.text.length, 0);
+  restat(imp);
   return imp;
-}
-
-// The whole selection (what GET /api/profile/imports/{id} serves): each previewed conversation
-// continues past its opening, and the conversations the preview leaves out are there in full.
-const MORE_CONVERSATIONS: { title: string; text: string }[] = [
-  { title: "Expected value of a raffle ticket", text: "Human: A raffle sells 500 tickets at 2 each, one prize of 400. I get EV = 400/500 - 2 = -1.2 per ticket. Is that right, and is it ever rational to buy one?\n\nHuman: So the EV is negative but the variance is what people are paying for." },
-  { title: "Why did my simulation disagree with the formula", text: "Human: I simulated two dice 10,000 times and got 0.168 for a sum of 7 but the formula says 1/6. Is 0.168 close enough or is my code wrong?\n\nHuman: Got it, the standard error is about 0.004 so that is well within noise." },
-  { title: "Monty Hall with four doors", text: "Human: With four doors and the host opening one goat door, I think switching wins 3/8 of the time. My flatmate says 1/3. Who is right?\n\nHuman: 3/4 times 1/2. Thanks." },
-  { title: "Kotlin coroutine cancellation", text: "Human: My viewModelScope job keeps running after the fragment is destroyed. The log is at /home/[user]/logs/transit.log.\n\nHuman: It was a GlobalScope.launch I had forgotten about." },
-  { title: "Elasticity homework, question 3", text: "Human: Demand is Q = 120 - 4P. At P = 10 I get elasticity -0.5. Does that mean a price rise increases revenue?\n\nHuman: Inelastic, so yes. I had the sign backwards at first." },
-  { title: "Base rates again", text: "Human: 2% of emails are phishing, the filter flags 90% of phishing and 5% of normal mail. A flagged email is phishing with probability 0.018 / (0.018 + 0.049), about 27%. I keep wanting to say 90%.\n\nHuman: Writing out the 1000 emails helps." },
-  { title: "Sunk cost on the bouldering membership", text: "Human: I paid for a year at the gym and have a finger injury. I feel I should keep going to get my money's worth. That is the sunk cost fallacy, isn't it?" },
-  { title: "Conditional probability notation", text: "Human: Is P(A|B) read as 'A given B' or 'B given A'? I mix them up in every problem set, and Tomasz from my study group does the same." },
-];
-
-function fullSelection(imp: ProfileImport): { conversations: { title: string; text: string }[]; other_titles: string[] } {
-  const scrub = (text: string) => redactNames().filter((n) => n.trim().length >= 2).reduce((t, n) => t.replace(new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi"), "[name]"), text);
-  const opened = (imp.preview ?? []).map((p, i) => ({ title: p.title, text: `${p.text}\n\nHuman: ${["Can you check my working once more before I hand it in?", "One more thing: the same bug shows up on the tablet layout.", "And what changes if the bet can be repeated a hundred times?", "I will rewrite the paragraph around who bears the tax.", "Could you give me one example of each, so I stop mixing them up?", "Noted. I rotated the key afterwards."][i % 6]}` }));
-  const single = imp.stats.selected_conversations <= 1;
-  const conversations = single ? opened : [...opened, ...MORE_CONVERSATIONS.map((c) => ({ title: c.title, text: scrub(c.text) }))];
-  const other_titles = Array.from({ length: imp.stats.other_titles }, (_v, i) => `${["Recipe for a weeknight curry", "Cover letter draft", "Trip to [name]'s wedding", "Regex for log lines", "Birthday present ideas", "Tenancy agreement question", "Translate a menu", "Git rebase gone wrong"][i % 8]}${i >= 8 ? ` (${Math.floor(i / 8) + 1})` : ""}`);
-  return { conversations, other_titles };
 }
 
 const profileView = (): Profile => ({
@@ -547,35 +537,44 @@ export const mockStage3 = {
     return delay(profileView());
   },
   importProfile: (file) => {
-    if (!/\.(zip|json|txt|md)$/i.test(file.name)) fail(400, "Upload a .zip or .json chat export, or a .txt / .md file of notes.");
-    if (/empty/i.test(file.name)) fail(400, "No messages of yours were found in that file.");
+    if (!/\.(zip|txt|md)$/i.test(file.name)) fail(400, "Upload Claude's memory export (a .zip file), or a single .md or .txt file.");
+    if (/empty/i.test(file.name)) fail(400, "No memory files (.md) were found in that file.");
     const imp = buildImport(file.name);
     imports.push(imp);
     return delay(imp, 700);
   },
-  importDetail: (importId) => {
+  importDetail: (importId) => delay(imports.find((x) => x.id === importId) ?? fail(404, "Import not found")),
+  setImportSelection: (importId, paths) => {
     const imp = imports.find((x) => x.id === importId) ?? fail(404, "Import not found");
-    if (imp.status !== "redacted") return delay(imp);
-    return delay({ ...imp, ...fullSelection(imp) }, 300);
+    if (imp.status !== "redacted" || !imp.files) fail(409, "This import has already been processed or deleted.");
+    const files = imp.files ?? [];
+    const unknown = paths.find((p) => !files.some((f) => f.path === p));
+    if (unknown !== undefined) fail(422, `not a file of this import: ${unknown}`);
+    const total = files.filter((f) => paths.includes(f.path)).reduce((n, f) => n + f.chars, 0);
+    if (total > MAX_CHARS) fail(422, `That selection is ${total.toLocaleString("en-US")} characters; at most ${MAX_CHARS.toLocaleString("en-US")} can be sent. Untick some files.`);
+    for (const f of files) f.selected = paths.includes(f.path);
+    restat(imp);
+    return delay(imp, 150);
   },
   extractImport: (importId) => {
     const imp = imports.find((x) => x.id === importId) ?? fail(404, "Import not found");
     if (imp.status !== "redacted") fail(409, "This import has already been processed or deleted.");
+    if (!imp.stats.selected_files) fail(422, "Tick at least one file to send.");
     imp.status = "extracting";
     const job = startJob("profile", 0, {
       durationMs: 5000,
-      stages: ["read the redacted excerpts", "extract claims", "match claims to concepts"],
+      stages: ["read the ticked memory files", "extract claims", "match claims to concepts"],
       onDone: () => {
         imp.status = "done";
-        delete imp.preview;
+        delete imp.files;
         imp.stats.extracted = { interest: 1, competence: 1, confusion: 1, dropped: 1, priors: 2 };
         const c1 = newId();
         const c2 = newId();
         const c3 = newId();
         claims.push(
-          { id: c1, kind: "interest", text: "Debugs Android apps (RecyclerView, push notifications)", evidence: "“Rows show stale arrival times after a pull-to-refresh.”", source: "import", importId },
-          { id: c2, kind: "competence", text: "Knows that tax incidence depends on elasticities, not on who is charged", evidence: "“So it depends on the elasticities, not on who hands over the money.”", source: "import", importId },
-          { id: c3, kind: "confusion", text: "Took mutually exclusive events to be independent", evidence: "“If two events can't both happen, they're independent, right?”", source: "import", importId },
+          { id: c1, kind: "interest", text: "Builds an Android transit app in Kotlin", evidence: "“Building an Android app in Kotlin that shows live arrival times”", source: "import", importId },
+          { id: c2, kind: "competence", text: "Knows that tax incidence depends on elasticities, not on who is charged", evidence: "“Understands tax incidence: depends on elasticities, not on who is charged”", source: "import", importId },
+          { id: c3, kind: "confusion", text: "Took mutually exclusive events to be independent", evidence: "“Took mutually exclusive events to be independent once, then corrected it”", source: "import", importId },
         );
         priors.push(
           { node_id: 12, node_name: "Mutual exclusivity", book_id: 1, prior: 0.2, evidence: "Took mutually exclusive events to be independent.", claimId: c3 },

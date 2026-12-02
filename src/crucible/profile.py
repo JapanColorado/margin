@@ -1,19 +1,21 @@
 """The learner's profile: interests and background they type in themselves, and what can be
-derived from a chat export. The export path is built around one rule: nothing leaves the
-machine unredacted, and nothing raw is kept.
+derived from Claude's memory export (the notes Claude keeps about them: a .zip of short
+Markdown files). The import is built around one rule: nothing leaves the machine unredacted
+or unseen, and nothing raw is kept.
 
-    upload -> parse -> keep the learner's own messages -> redact locally (redact.py) ->
-    pick the conversations that bear on the books in the library -> show a preview ->
-    (the learner approves) -> a model extracts interests / competences / confusions, each with
-    a quote that must really be in the redacted text -> competences and confusions are matched
-    to graph nodes and stored as priors capped at 0.6 -> the redacted text is deleted.
+    upload -> parse every memory file (path, name, description, body) -> redact each locally
+    (redact.py; the names in Settings.redact_names and the holder's name from profile.md) ->
+    tick every file except notes about other people (people/) and sensitive categories ->
+    the learner reads each file in full and changes the ticks -> (the learner approves) -> a
+    model reads only the ticked files and extracts interests / competences / confusions, each
+    with a quote that must really be in what was sent -> competences and confusions are matched
+    to graph nodes and stored as priors capped at 0.6 -> the redacted files are deleted.
 
 The upload itself is deleted as soon as it has been parsed.
 """
 
 from __future__ import annotations
 
-import io
 import json
 import re
 import zipfile
@@ -25,9 +27,12 @@ from .db import DB
 from .redact import redact
 from .util import jdump, jload, now_iso, quote_in_text
 
-MAX_SEND_CHARS = 120_000  # roughly 30k tokens of the learner's own words
+MAX_SEND_CHARS = 120_000  # at most this much of the ticked files is sent (a real export is ~40k)
 BATCH_CHARS = 40_000
-MIN_MESSAGE_CHARS = 40
+MAX_FILE_BYTES = 256 * 1024  # a memory file is a few hundred bytes; anything this large is not one
+MAX_FILES = 2000
+MAX_EXPORT_BYTES = 20 * 1024 * 1024
+RELEVANT_SCORE = 0.5  # relevance() at or above which a file is marked as bearing on the books
 PRIOR_CAP = 0.6
 CONFUSION_PRIOR = 0.05
 
@@ -66,78 +71,114 @@ def background_line(db: DB) -> str:
     return "; ".join(parts)
 
 
-# ------------------------------------------------------------------ parsing an export
+# ------------------------------------------------------------------ parsing a memory export
 
 
-def _text_of(msg: dict) -> str:
-    """The text of one message, across the export shapes in the wild."""
-    if isinstance(msg.get("text"), str) and msg["text"].strip():
-        return msg["text"]
-    content = msg.get("content")
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):  # Claude: [{type: "text", text: ...}]
-        return "\n".join(c.get("text", "") for c in content if isinstance(c, dict) and isinstance(c.get("text"), str))
-    if isinstance(content, dict):  # ChatGPT: {content_type, parts: [...]}
-        return "\n".join(p for p in content.get("parts") or [] if isinstance(p, str))
-    return ""
+def _frontmatter(text: str) -> tuple[dict[str, str], str]:
+    """({key: value}, body) of a Markdown file with an optional `---` block of `key: value`
+    lines at the top (the memory export writes `name` and `description` there)."""
+    text = text.lstrip("﻿")
+    m = re.match(r"---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|$)", text, re.S)
+    if not m:
+        return {}, text.strip()
+    meta: dict[str, str] = {}
+    for line in m.group(1).splitlines():
+        k, sep, v = line.partition(":")
+        if sep and k.strip():
+            v = v.strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+                v = v[1:-1].replace('\\"', '"')
+            meta[k.strip().lower()] = v
+    return meta, text[m.end() :].strip()
 
 
-def _is_human(msg: dict) -> bool:
-    role = msg.get("sender") or msg.get("role") or (msg.get("author") or {}).get("role") or ""
-    return str(role).lower() in ("human", "user")
+def _decode(raw: bytes) -> str | None:
+    """The text of a file, or None if it does not look like text."""
+    if b"\x00" in raw[:8192]:
+        return None
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
 
 
-def _conversations(data) -> list[tuple[str, list[str]]]:
-    """[(title, [the learner's own messages])] from a parsed JSON export."""
-    if isinstance(data, dict):
-        data = data.get("conversations") or data.get("chats") or [data]
-    out = []
-    for conv in data if isinstance(data, list) else []:
-        if not isinstance(conv, dict):
-            continue
-        title = str(conv.get("name") or conv.get("title") or "").strip()
-        msgs = conv.get("chat_messages") or conv.get("messages")
-        if msgs is None and isinstance(conv.get("mapping"), dict):  # ChatGPT's tree
-            nodes = [n.get("message") for n in conv["mapping"].values() if isinstance(n, dict) and n.get("message")]
-            msgs = sorted(nodes, key=lambda m: m.get("create_time") or 0)
-        mine = [_text_of(m).strip() for m in msgs or [] if isinstance(m, dict) and _is_human(m)]
-        mine = [t for t in mine if len(t) >= MIN_MESSAGE_CHARS]
-        if mine:
-            out.append((title, mine))
-    return out
-
-
-def parse_export(path: Path) -> tuple[list[tuple[str, list[str]]], list[str]]:
-    """(conversations, the account holder's names) from a .zip / .json export, or one
-    "conversation" from a plain text / Markdown file (notes, a syllabus, a transcript)."""
-    names: list[str] = []
-    suffix = path.suffix.lower()
-    if suffix == ".zip":
-        convs: list[tuple[str, list[str]]] = []
+def parse_memory(path: Path, filename: str) -> tuple[list[dict], int]:
+    """([{path, name, description, body}], number of entries skipped) from a memory export: a
+    .zip of Markdown files under one top folder (the folder is stripped from the paths), or a
+    single .md / .txt file read as one memory file. Non-Markdown, oversized and binary entries
+    are skipped."""
+    out: list[dict] = []
+    skipped = 0
+    if path.suffix.lower() == ".zip":
         with zipfile.ZipFile(path) as z:
-            for info in z.infolist():
-                base = info.filename.rsplit("/", 1)[-1].lower()
-                if info.file_size > 400 * 1024 * 1024 or not base.endswith(".json"):
+            entries = [i for i in z.infolist() if not i.is_dir()]
+            parts = [i.filename.replace("\\", "/").strip("/").split("/") for i in entries]
+            tops = {p[0] for p in parts if len(p) > 1}
+            strip = len(tops) == 1 and all(len(p) > 1 for p in parts)
+            total = 0
+            for info, segs in zip(entries, parts):
+                segs = segs[1:] if strip else segs
+                if not segs[-1].lower().endswith(".md") or any(s.startswith(".") or s == "__MACOSX" for s in segs):
+                    skipped += 1
                     continue
-                if base in ("users.json", "user.json"):
-                    try:
-                        users = json.load(io.TextIOWrapper(z.open(info), encoding="utf-8"))
-                        for u in users if isinstance(users, list) else [users]:
-                            names += [str(u.get(k)) for k in ("full_name", "name", "display_name") if isinstance(u, dict) and u.get(k)]
-                    except (json.JSONDecodeError, UnicodeDecodeError):
-                        pass
-                elif "conversation" in base or base == "chats.json":
-                    try:
-                        convs += _conversations(json.load(io.TextIOWrapper(z.open(info), encoding="utf-8")))
-                    except (json.JSONDecodeError, UnicodeDecodeError):
-                        pass
-        return convs, names
-    raw = path.read_text(encoding="utf-8", errors="replace")
-    if suffix == ".json":
-        return _conversations(json.loads(raw)), names
-    return [(path.stem, [raw])], names
+                if info.file_size > MAX_FILE_BYTES or len(out) >= MAX_FILES or total + info.file_size > MAX_EXPORT_BYTES:
+                    skipped += 1
+                    continue
+                text = _decode(z.read(info))
+                if text is None:
+                    skipped += 1
+                    continue
+                total += info.file_size
+                out.append({"path": "/".join(segs), "text": text})
+    else:
+        raw = path.read_bytes()
+        text = _decode(raw[:MAX_FILE_BYTES]) if len(raw) <= MAX_FILE_BYTES else None
+        if text is None:
+            raise ValueError("that file is too large or is not text")
+        out.append({"path": Path(filename).name or "notes.md", "text": text})
+    files = []
+    for f in out:
+        meta, body = _frontmatter(f["text"])
+        files.append({"path": f["path"], "name": meta.get("name") or Path(f["path"]).stem, "description": meta.get("description", ""), "body": body})
+    return files, skipped
 
+
+_HOLDER = re.compile(r"(?im)^\s*(?:[-*]\s*)?\**(?:full |first |preferred )?name\**\s*:\s*\**\s*(.+?)\s*\**\s*$")
+
+
+def holder_name(files: list[dict]) -> str | None:
+    """The name on the `Name:` line of the export's top-level profile.md, if it reads as a name."""
+    for f in files:
+        if f["path"].lower() == "profile.md":
+            m = _HOLDER.search(f["body"])
+            if m:
+                name = re.split(r"[(,;]| - | – ", m.group(1))[0].strip(" \"'*")
+                if re.fullmatch(r"[^\W\d_][^\W\d_' .\-]{0,40}(?:[ \-'][^\W\d_][^\W\d_' .\-]{0,40}){0,3}", name):
+                    return name
+    return None
+
+
+# Path segments or names that suggest a category a learner may well not want sent. Matched on
+# the file's path and frontmatter name, word by word; never on the body.
+SENSITIVE_WORDS = {
+    "health", "medical", "medicine", "mental", "therapy", "finance", "finances", "financial", "money",
+    "politics", "political", "religion", "religious", "faith", "relationship", "relationships", "dating", "legal", "sexuality",
+}
+
+
+def held_back(path: str, name: str) -> str | None:
+    """Why a file is unticked by default: notes about other people, or a sensitive category."""
+    segs = path.lower().split("/")
+    if "people" in segs[:-1]:
+        return "people"
+    words = set(re.split(r"[^a-z]+", " ".join(segs) + " " + name.lower()))
+    return "sensitive" if words & SENSITIVE_WORDS else None
+
+
+def piece(f: dict) -> str:
+    """One file exactly as it is sent: a heading with its path and description, then its body."""
+    head = f"### {f['path']}" + (f" — {f['description']}" if f["description"] else "")
+    return f"{head}\n{f['text']}\n\n"
 
 # ------------------------------------------------------------------ choosing what is worth sending
 
@@ -167,60 +208,105 @@ def relevance(text: str, vocab: Counter) -> float:
 
 
 def prepare_import(db: DB, path: Path, filename: str, extra_names: list[str]) -> int:
-    """Parse, redact and select. Stores only the redacted selection. Returns the import id."""
-    convs, holder = parse_export(path)
-    names = [n for n in holder + extra_names if n]
+    """Parse and redact every memory file and choose the default selection. Stores only the
+    redacted files and the selection. Returns the import id."""
+    files, skipped = parse_memory(path, filename)
+    if not files:
+        raise ValueError("no memory files (.md) were found in it")
+    holder = holder_name(files)
+    names = [n for n in ([holder] if holder else []) + extra_names if n and n.strip()]
+    # Each part of a listed name is matched in any case too: the export's slugs are lower case
+    # ("people/jordan.md", `name: "avery"`).
+    strip = names + [part for n in names for part in n.split() if len(part) >= 3]
     vocab = book_vocabulary(db)
     tallies: Counter = Counter()
-    red: list[tuple[float, str, str]] = []
-    n_messages = 0
-    for title, msgs in convs:
-        n_messages += len(msgs)
-        body, counts = redact("\n\n".join(msgs), names)
-        r_title, c2 = redact(title, names)
-        tallies.update(counts)
-        tallies.update(c2)
-        red.append((relevance(r_title + " " + body, vocab), r_title, body))
-    # The most relevant conversations in full, the rest as titles (titles alone show interests).
-    red.sort(key=lambda x: -x[0])
-    chosen, used = [], 0
-    for score, title, body in red:
-        room = MAX_SEND_CHARS - used
-        if room < 500:
+    red: list[dict] = []
+    seen: set[str] = set()
+    for f in files:
+        out = {}
+        for k in ("path", "name", "description", "body"):
+            out[k], counts = redact(f[k], strip)
+            tallies.update(counts)
+        p = out["path"]
+        while p in seen:  # two paths can redact to the same text
+            p = re.sub(r"(\.md)?$", r" (2)\1", p, count=1)
+        seen.add(p)
+        score = relevance(f"{out['name']} {out['description']} {out['body']}", vocab)
+        red.append({"path": p, "name": out["name"], "description": out["description"], "text": out["body"], "relevance": round(score, 3), "held_back": held_back(p, out["name"])})
+    # Ticked by default: everything but notes about other people and sensitive categories. If
+    # that is over the limit, the least relevant files are left unticked until it fits.
+    selected = [f["path"] for f in red if not f["held_back"]]
+    chars = {f["path"]: len(piece(f)) for f in red}
+    for f in sorted((f for f in red if not f["held_back"]), key=lambda f: f["relevance"]):
+        if sum(chars[p] for p in selected) <= MAX_SEND_CHARS:
             break
-        piece = body[: min(room, 12_000)]
-        chosen.append((title, piece))
-        used += len(piece)
-    titles = [t for _, t, _ in red[len(chosen) :] if t][:400]
-    doc = {"conversations": [{"title": t, "text": b} for t, b in chosen], "other_titles": titles}
+        selected.remove(f["path"])
+        f["held_back"] = "cap"
     s = get_settings()
     d = s.home / "imports"
     d.mkdir(parents=True, exist_ok=True)
-    stats = {
-        "conversations": len(convs), "messages": n_messages, "selected_conversations": len(chosen), "chars_selected": used,
-        "other_titles": len(titles), "redactions": dict(tallies), "names_redacted": sorted(set(names))[:20] if names else [],
-    }
+    stats = {"files": len(red), "skipped": skipped, "redactions": dict(tallies), "names_redacted": sorted(set(names))[:20]}
     import_id = db.insert("profile_imports", filename=filename[:200], status="redacted", stats=jdump(stats), created_at=now_iso())
     out_path = d / f"import_{import_id}.json"
-    out_path.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    out_path.write_text(json.dumps({"files": red, "selected": selected}, ensure_ascii=False), encoding="utf-8")
     db.update("profile_imports", import_id, redacted_path=str(out_path))
+    _store_selection(db, import_id, red, selected)
     return import_id
 
 
-def import_view(db: DB, row, with_preview: bool = False, full: bool = False) -> dict:
-    """`with_preview`: a sample (the start of the first six conversations). `full`: every
-    character that would be sent, and the titles that go with it."""
-    out = {"id": row["id"], "filename": row["filename"], "status": row["status"], "stats": jload(row["stats"], {}), "created_at": row["created_at"]}
+def _doc(row) -> dict | None:
+    if row["redacted_path"] and Path(row["redacted_path"]).exists():
+        return json.loads(Path(row["redacted_path"]).read_text(encoding="utf-8"))
+    return None
+
+
+def _store_selection(db: DB, import_id: int, files: list[dict], selected: list[str]) -> None:
+    row = db.one("SELECT stats FROM profile_imports WHERE id = ?", [import_id])
+    chosen = set(selected)
+    stats = {**jload(row["stats"], {}), "selected_files": len(chosen), "chars_selected": sum(len(piece(f)) for f in files if f["path"] in chosen), "max_chars": MAX_SEND_CHARS}
+    db.update("profile_imports", import_id, stats=jdump(stats))
+
+
+def set_selection(db: DB, import_id: int, paths: list[str]) -> None:
+    """Replace the ticked files. Raises KeyError for a path not in the import, ValueError if the
+    selection is over the limit."""
+    row = db.one("SELECT * FROM profile_imports WHERE id = ?", [import_id])
+    doc = _doc(row)
+    if doc is None:
+        raise KeyError("this import has no redacted files left")
+    known = {f["path"] for f in doc["files"]}
+    unknown = [p for p in paths if p not in known]
+    if unknown:
+        raise KeyError(f"not a file of this import: {unknown[0]}")
+    chosen = set(paths)
+    total = sum(len(piece(f)) for f in doc["files"] if f["path"] in chosen)
+    if total > MAX_SEND_CHARS:
+        raise ValueError(f"That selection is {total:,} characters; at most {MAX_SEND_CHARS:,} can be sent. Untick some files.")
+    doc["selected"] = [f["path"] for f in doc["files"] if f["path"] in chosen]
+    Path(row["redacted_path"]).write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
+    _store_selection(db, import_id, doc["files"], doc["selected"])
+
+
+def import_view(db: DB, row) -> dict:
+    """An import. While it awaits a decision ("redacted"), with every file in full, as it would
+    be sent, and whether it is ticked."""
+    stats = jload(row["stats"], {})
+    if "files" not in stats and "conversations" in stats:  # made by the chat-export import this replaced
+        stats = {"files": stats["conversations"], "selected_files": stats.get("selected_conversations", 0), "chars_selected": stats.get("chars_selected", 0), "max_chars": MAX_SEND_CHARS, "skipped": 0, **stats}
+    out = {"id": row["id"], "filename": row["filename"], "status": row["status"], "stats": stats, "created_at": row["created_at"]}
     job = db.one("SELECT id FROM jobs WHERE kind = 'profile' AND params LIKE ? ORDER BY id DESC LIMIT 1", [f'%"import_id": {row["id"]}%'])
     out["job_id"] = job["id"] if job else None
-    if (with_preview or full) and row["redacted_path"] and Path(row["redacted_path"]).exists():
-        doc = json.loads(Path(row["redacted_path"]).read_text(encoding="utf-8"))
-        out["preview"] = [{"title": c["title"], "text": c["text"][:700]} for c in doc["conversations"][:6]]
-        if full:
-            out["conversations"] = [{"title": c["title"], "text": c["text"]} for c in doc["conversations"]]
-            out["other_titles"] = doc.get("other_titles") or []
+    doc = _doc(row) if row["status"] == "redacted" else None
+    if doc is not None:
+        chosen = set(doc["selected"])
+        out["files"] = [
+            {
+                "path": f["path"], "name": f["name"], "description": f["description"], "text": f["text"], "chars": len(piece(f)),
+                "relevance": f["relevance"], "relevant": f["relevance"] >= RELEVANT_SCORE, "selected": f["path"] in chosen, "held_back": f["held_back"],
+            }
+            for f in doc["files"]
+        ]
     return out
-
 
 def delete_import(db: DB, import_id: int) -> None:
     row = db.one("SELECT * FROM profile_imports WHERE id = ?", [import_id])
@@ -239,26 +325,28 @@ async def run_extraction(db: DB, llm, import_id: int, ctx=None, job_id: int | No
     if row is None or not row["redacted_path"] or not Path(row["redacted_path"]).exists():
         raise ValueError("this import has no redacted text left to read")
     doc = json.loads(Path(row["redacted_path"]).read_text(encoding="utf-8"))
+    chosen = set(doc["selected"])
+    files = [f for f in doc["files"] if f["path"] in chosen]
+    if sum(len(piece(f)) for f in files) > MAX_SEND_CHARS:  # set_selection refuses this; checked again before sending
+        raise ValueError("the selection is over the limit of what can be sent")
     db.update("profile_imports", import_id, status="extracting")
     batches: list[str] = []
     cur = ""
-    for c in doc["conversations"]:
-        piece = f"### {c['title'] or 'untitled'}\n{c['text']}\n\n"
-        if cur and len(cur) + len(piece) > BATCH_CHARS:
+    for f in files:
+        p = piece(f)
+        if cur and len(cur) + len(p) > BATCH_CHARS:
             batches.append(cur)
             cur = ""
-        cur += piece
-    if doc.get("other_titles"):
-        cur += "### Titles of other conversations (titles only)\n" + "\n".join(f"- {t}" for t in doc["other_titles"]) + "\n"
+        cur += p
     if cur.strip():
         batches.append(cur)
     if ctx:
-        ctx.stage("reading the redacted excerpts", len(batches))
+        ctx.stage("reading the ticked memory files", len(batches))
     n = {"interest": 0, "competence": 0, "confusion": 0, "dropped": 0, "priors": 0}
     comps: list[tuple[int, str, float]] = []
     confs: list[tuple[int, str]] = []
     for text in batches:
-        out = await llm.structured("profiler", prompts.PROFILER_SYSTEM, prompts.PROFILER_TASK.format(excerpts=text), prompts.PROFILER_SCHEMA, job_id=job_id)
+        out = await llm.structured("profiler", prompts.PROFILER_SYSTEM, prompts.PROFILER_TASK.format(notes=text), prompts.PROFILER_SCHEMA, job_id=job_id)
 
         def keep(kind: str, claim: str, quote: str) -> int | None:
             # Grounding: the quote must really be in the redacted text that was sent.
@@ -320,7 +408,7 @@ async def run_extraction(db: DB, llm, import_id: int, ctx=None, job_id: int | No
                     n["priors"] += 1
             if ctx:
                 ctx.tick(1)
-    # Nothing raw persists: the redacted excerpts go too.
+    # Nothing raw persists: the redacted files go too.
     Path(row["redacted_path"]).unlink(missing_ok=True)
     stats = {**jload(row["stats"], {}), "extracted": n}
     db.update("profile_imports", import_id, status="done", redacted_path=None, stats=jdump(stats))

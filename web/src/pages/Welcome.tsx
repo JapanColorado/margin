@@ -359,7 +359,7 @@ function YouStep({ onSaved }: { onSaved: () => void }) {
         <AboutCard profile={profile.data} title={null} saveLabel="Save and continue" alwaysSave onSaved={onSaved} />
       )}
       <p className="muted small">
-        You can change this, or import a chat export, on your <Link to="/profile">Profile</Link> later.
+        You can change this, or import what Claude remembers about you, on your <Link to="/profile">Profile</Link> later.
       </p>
     </>
   );
@@ -479,7 +479,7 @@ function StartStep({ book, aboutSaved, plan, busy, onFinish }: { book: Book; abo
         </div>
       )}
       <p className="muted small">
-        Crucible can also be installed on your phone as an app: see “On your phone” in the README, and <Link to="/system">Settings</Link> for notifications on that device.
+        Crucible can also be installed on your phone as an app: see “On your phone” in the README, and <Link to="/settings">Settings</Link> for notifications on that device.
       </p>
     </>
   );

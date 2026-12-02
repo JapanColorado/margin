@@ -99,6 +99,25 @@ async def delete_book(book_id: int, request: Request) -> dict:
     return {"ok": True}
 
 
+class ResetBody(BaseModel):
+    chapter_ids: list[int] | None = None  # None: the whole book
+    dry_run: bool = False
+
+
+@router.post("/books/{book_id}/reset")
+def reset_book(book_id: int, body: ResetBody | None = None) -> dict:
+    """Forget the learner's progress on the book, or on the chapters given: mastery and memory,
+    answers, sessions, reading position, placement and unseen-test results, head starts. The
+    material, the concept map and the plan are kept. `dry_run` counts without changing anything."""
+    from ..learner.reset import ResetError, reset_progress
+
+    body = body or ResetBody()
+    try:
+        return reset_progress(db(), book_id, body.chapter_ids, body.dry_run)
+    except ResetError as e:
+        raise HTTPException(e.status, str(e)) from None
+
+
 class BuildBody(BaseModel):
     kind: str
     chapter_ids: list[int] | None = None

@@ -1,32 +1,39 @@
-// The Settings screen is three pages under one heading: general settings, your profile, and the
-// question check. Each keeps its own address (/system, /profile, /audit).
+// The Settings screen is seven tabs under one heading, each with its own address. They share one
+// width (.settings-page), so moving between tabs never makes the page jump.
 import { ReactNode, useState } from "react";
 import { NavLink } from "react-router-dom";
 import { getTheme, setTheme, Theme } from "../lib/theme";
+import "../styles/settings.css";
 
-const TABS = [
-  { to: "/system", label: "General" },
+export const SETTINGS_TABS = [
+  { to: "/settings", label: "General" },
+  { to: "/settings/claude", label: "Claude" },
+  { to: "/settings/studying", label: "Studying" },
+  { to: "/settings/books", label: "Books" },
   { to: "/profile", label: "Profile" },
   { to: "/audit", label: "Question check" },
+  { to: "/settings/system", label: "System" },
 ];
 
-export function SettingsHead({ children }: { children?: ReactNode }) {
+/** One Settings tab: the heading, the tab bar, then the tab's own content, at the shared width. */
+export function SettingsPage({ actions, className, children }: { actions?: ReactNode; className?: string; children: ReactNode }) {
   return (
-    <>
+    <div className={`settings-page${className ? ` ${className}` : ""}`}>
       <div className="page-head">
         <div>
           <h1>Settings</h1>
         </div>
-        {children}
+        {actions}
       </div>
       <nav className="page-tabs" aria-label="Settings" data-testid="settings-tabs">
-        {TABS.map((t) => (
+        {SETTINGS_TABS.map((t) => (
           <NavLink key={t.to} to={t.to} end>
             {t.label}
           </NavLink>
         ))}
       </nav>
-    </>
+      {children}
+    </div>
   );
 }
 

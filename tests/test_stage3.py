@@ -1,9 +1,11 @@
-"""Stage 3: Flawed Apprentice, transfer missions, the profile and chat-export import, and the
+"""Stage 3: Flawed Apprentice, transfer missions, the profile and the memory import, and the
 in-app A/B. Scripted model, real HTTP API."""
 
 from __future__ import annotations
 
+import io
 import json
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -200,51 +202,115 @@ def test_redaction_removes_secrets_contacts_and_cued_names():
     assert counts["name"] >= 5 and counts["secret"] >= 2 and counts["email"] == 1 and counts["phone"] == 1 and counts["url"] == 1
 
 
-async def test_chat_export_import_is_redacted_previewed_then_extracted(graph_book, env, tmp_path):
+# A synthetic memory export: one top folder of Markdown notes with frontmatter, as Claude writes them.
+MEMORY = {
+    "profile.md": ("avery", "Basic facts about the user", "- Name: Avery Quinn\n- Studies economics; email avery.q@example.org\n- Prefers [[preferences]] to be followed"),
+    "preferences.md": ("preferences", "How Avery likes answers", "- Avery wants worked examples before theory"),
+    "topics/probability.md": (
+        "probability", "Self-study of probability",
+        "- Learned to condition on an event: cross out the outcomes where the condition fails, then count what is left\n"
+        "- Once asked: aren't independent events the ones that cannot both happen?",
+    ),
+    "topics/sourdough.md": ("sourdough", "Baking", "- Bakes sourdough on weekends in a cold kitchen"),
+    "topics/health.md": ("health", "Health notes", "- SECRET-HEALTH-NOTE about a condition"),
+    "projects/Transit App/overview.md": ("transit-app", "An Android app", "- Is building an Android app in Kotlin with Jordan\n- Left a token in a note: sk-live-abcdefghijklmnopqrstuvwxyz"),
+    "projects/Transit App/people/jordan.md": ("jordan", "A friend", "- Jordan co-writes the app; SECRET-PERSON-NOTE"),
+}
+
+
+def memory_zip(files=MEMORY, extra=None) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for path, (name, desc, body) in files.items():
+            z.writestr(f"claude-memory-2026-01-01/{path}", f'---\nname: "{name}"\ndescription: "{desc}"\n---\n\n{body}\n')
+        for path, data in (extra or {}).items():
+            z.writestr(f"claude-memory-2026-01-01/{path}", data)
+    return buf.getvalue()
+
+
+def test_memory_parsing_and_default_selection(tmp_path):
+    path = tmp_path / "m.zip"
+    path.write_bytes(memory_zip(extra={"README.txt": "not a note", "img.png": b"\x89PNG\x00\x00", "notes/bin.md": b"\x00\x01binary"}))
+    files, skipped = profile.parse_memory(path, "m.zip")
+    assert skipped == 3 and sorted(f["path"] for f in files) == sorted(MEMORY), "top folder stripped; non-Markdown and binary skipped"
+    prob = next(f for f in files if f["path"] == "topics/probability.md")
+    assert prob["name"] == "probability" and prob["description"] == "Self-study of probability" and prob["body"].startswith("- Learned")
+    assert profile.holder_name(files) == "Avery Quinn"
+    assert profile.held_back("projects/X/people/sam.md", "sam") == "people" and profile.held_back("topics/finances.md", "money") == "sensitive"
+    assert profile.held_back("areas/mental-health.md", "x") == "sensitive" and profile.held_back("topics/probability.md", "probability") is None
+    assert profile.held_back("people.md", "people") is None, "only a people/ folder marks notes about others"
+
+
+async def test_memory_import_is_redacted_reviewed_then_only_the_ticked_files_are_sent(graph_book, env, tmp_path, monkeypatch):
     client, db, book_id, ch1, ch2, script = graph_book
-    s = env[0]
-    export = [
-        {"name": "Counting dice with Jordan", "chat_messages": [
-            {"sender": "human", "text": "I'm building an Android app in Kotlin with my friend Jordan. To condition on an event I cross out the outcomes where the condition fails, then count. My email is me@example.org."},
-            {"sender": "assistant", "text": "The assistant's words are not evidence about the learner and are not kept: SECRET-ASSISTANT-TEXT."},
-            {"sender": "human", "text": "But aren't independent events the ones that cannot both happen? I keep mixing those up. Token: sk-live-abcdefghijklmnopqrstuvwxyz"},
-        ]},
-        {"title": "Sourdough", "mapping": {"a": {"message": {"author": {"role": "user"}, "content": {"parts": ["How long should a sourdough loaf prove in a cold kitchen overnight?"]}, "create_time": 1}}}},
-    ]
-    path = tmp_path / "conversations.json"
-    path.write_text(json.dumps(export))
     client.put("/api/settings", json={"redact_names": ["Jordan"]})
-    with open(path, "rb") as f:
-        imp = client.post("/api/profile/import", files={"file": ("conversations.json", f, "application/json")}).json()
-    assert imp["status"] == "redacted" and imp["stats"]["conversations"] == 2 and imp["stats"]["messages"] == 3
-    assert imp["stats"]["redactions"]["email"] == 1 and imp["stats"]["redactions"]["secret"] == 1 and imp["stats"]["redactions"]["name"] >= 2
-    preview = json.dumps(imp["preview"])
-    for leak in ("Jordan", "me@example.org", "sk-live", "SECRET-ASSISTANT-TEXT"):
-        assert leak not in preview
-    assert "cross out the outcomes" in preview and imp["preview"][0]["title"].startswith("Counting dice"), "the probability chat ranks first"
-    full = client.get(f"/api/profile/imports/{imp['id']}").json()
-    assert len(full["conversations"]) == 2 and full["other_titles"] == [] and full["job_id"] is None
-    assert sum(len(c["text"]) for c in full["conversations"]) == imp["stats"]["chars_selected"], "every character that would be sent can be read first"
+    # The scripted book's concepts are placeholders; give one the words a probability note would use.
+    db.run("UPDATE nodes SET description = 'Conditioning on an event: keep the outcomes where the condition holds, then count.' WHERE id = (SELECT MIN(id) FROM nodes WHERE book_id = ?)", [book_id])
+    imp = client.post("/api/profile/import", files={"file": ("claude-memory.zip", memory_zip(extra={"README.txt": "x"}), "application/zip")}).json()
+    assert imp["status"] == "redacted" and imp["stats"]["files"] == 7 and imp["stats"]["skipped"] == 1
+    assert sorted(imp["stats"]["names_redacted"]) == ["Avery Quinn", "Jordan"], "the holder's name is read from profile.md"
+    r = imp["stats"]["redactions"]
+    assert r["email"] == 1 and r["secret"] == 1 and r["name"] >= 4
+    dumped = json.dumps(imp["files"]).lower()  # (names_redacted lists the names themselves, by design)
+    for leak in ("jordan", "avery", "quinn", "example.org", "sk-live"):
+        assert leak not in dumped, leak
+    files = {f["path"]: f for f in imp["files"]}
+    person = "projects/Transit App/people/[name].md"
+    assert person in files and files[person]["held_back"] == "people" and not files[person]["selected"]
+    assert files["topics/health.md"]["held_back"] == "sensitive" and not files["topics/health.md"]["selected"]
+    assert sum(f["selected"] for f in imp["files"]) == 5 == imp["stats"]["selected_files"]
+    assert imp["stats"]["chars_selected"] == sum(f["chars"] for f in imp["files"] if f["selected"]) and imp["stats"]["max_chars"] == profile.MAX_SEND_CHARS
+    assert files["topics/probability.md"]["relevant"] and not files["topics/sourdough.md"]["relevant"], "relevance to the library's books"
+    assert files["topics/probability.md"]["relevance"] > files["topics/sourdough.md"]["relevance"]
+    assert "cross out the outcomes" in files["topics/probability.md"]["text"] and files["topics/probability.md"]["description"] == "Self-study of probability"
+    assert client.get("/api/profile").json()["imports"][0]["files"] == imp["files"]
     stored = Path(db.val("SELECT redacted_path FROM profile_imports WHERE id = ?", [imp["id"]]))
     assert stored.exists() and "Jordan" not in stored.read_text() and not script.calls.count(("profiler", "profile")), "nothing has been sent yet"
 
+    # Changing the ticks.
+    sel = f"/api/profile/imports/{imp['id']}/selection"
+    ticked = [p for p, f in files.items() if f["selected"]]
+    v = client.put(sel, json={"paths": ticked + ["topics/health.md"]}).json()
+    assert v["stats"]["selected_files"] == 6 and next(f for f in v["files"] if f["path"] == "topics/health.md")["selected"]
+    assert client.put(sel, json={"paths": ["nope.md"]}).status_code == 422
+    assert client.put(sel, json={"paths": []}).json()["stats"]["selected_files"] == 0
+    assert client.post(f"/api/profile/imports/{imp['id']}/extract").status_code == 422, "nothing ticked, nothing to send"
+    monkeypatch.setattr(profile, "MAX_SEND_CHARS", 100)
+    over = client.put(sel, json={"paths": ticked})
+    assert over.status_code == 422 and "at most 100" in over.json()["detail"]
+    monkeypatch.undo()
+    ticked.remove("topics/sourdough.md")
+    v = client.put(sel, json={"paths": ticked}).json()
+    assert v["stats"]["selected_files"] == 4 and v["stats"]["chars_selected"] == sum(f["chars"] for f in v["files"] if f["selected"])
+
     await run_job(create_job(db, "profile", 0, import_id=imp["id"]))
     sent = [p for r, p in __import__("crucible.llm", fromlist=["get_llm"]).get_llm().calls if r == "profiler"]
-    assert sent and all("Jordan" not in p and "example.org" not in p and "sk-live" not in p for p in sent)
-    assert not stored.exists(), "the redacted excerpts are deleted after extraction"
+    profiled = [p for p in sent if "## Notes" in p]
+    assert profiled and all(x not in p for p in sent for x in ("Jordan", "example.org", "sk-live", "SECRET-HEALTH-NOTE", "SECRET-PERSON-NOTE", "sourdough"))
+    assert "### topics/probability.md — Self-study of probability\n- Learned" in profiled[0], "each file goes as its path, description and body"
+    assert not stored.exists(), "the redacted files are deleted after extraction"
     prof = client.get("/api/profile").json()
     kinds = {(c["kind"], c["text"]) for c in prof["claims"]}
     assert ("interest", "builds Android apps in Kotlin") in kinds and ("confusion", "independence versus exclusivity") in kinds
     assert not any(c["text"] == "collects stamps" for c in prof["claims"]), "a claim whose quote is not in the text is dropped"
-    assert len(prof["priors"]) == 1 and prof["priors"][0]["prior"] == 0.6, "capped: chat history is weak evidence"
+    assert len(prof["priors"]) == 1 and prof["priors"][0]["prior"] == 0.6, "capped: an assistant's notes are weak evidence"
     node = prof["priors"][0]["node_id"]
     assert lm.get_state(db, node).p == 0.6 and lm.states_for_book(db, book_id)[node].p == 0.6
     assert "builds Android apps in Kotlin" in profile.interests(db)
-    assert prof["imports"][0]["status"] == "done" and prof["imports"][0]["stats"]["extracted"]["dropped"] == 1
+    done = prof["imports"][0]
+    assert done["status"] == "done" and "files" not in done and done["stats"]["extracted"]["dropped"] == 1
+    assert done["stats"]["selected_files"] == 4 and done["stats"]["files"] == 7
+    assert client.put(sel, json={"paths": []}).status_code == 409
 
     claim = next(c["id"] for c in prof["claims"] if c["kind"] == "competence")
     after = client.delete(f"/api/profile/claims/{claim}").json()
     assert after["priors"] == [] and lm.get_state(db, node).p == lm.PRIOR_DEFAULT
     assert client.post("/api/profile/import", files={"file": ("x.pdf", b"%PDF", "application/pdf")}).status_code == 400
+    assert client.post("/api/profile/import", files={"file": ("x.json", b"[]", "application/json")}).status_code == 400, "chat exports are no longer read"
+    empty = client.post("/api/profile/import", files={"file": ("e.zip", memory_zip({}, {"a.txt": "x"}), "application/zip")})
+    assert empty.status_code == 400 and "No memory files" in empty.json()["detail"]
+    one = client.post("/api/profile/import", files={"file": ("notes.md", b"- Plays club chess on Tuesdays", "text/markdown")}).json()
+    assert one["stats"]["files"] == 1 and one["files"][0]["path"] == "notes.md" and one["files"][0]["selected"]
+    assert client.delete(f"/api/profile/imports/{one['id']}").json() == {"ok": True}
     p2 = client.put("/api/profile", json={"interests": ["climbing", " "], "background_md": "Second-year economics.", "projects": []}).json()
     assert p2["interests"] == ["climbing"] and p2["background_md"].startswith("Second-year")

@@ -1,6 +1,6 @@
 import { onSchemeChange, setTheme, shownScheme } from "./lib/theme";
 import { lazy, Suspense, useEffect, useState } from "react";
-import { Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { api, MOCK } from "./api";
 import { CalculatorHost } from "./components/Calculator";
 import { Badge, Spinner } from "./components/controls";
@@ -20,7 +20,11 @@ import { ProfilePage } from "./pages/Profile";
 import { ProgressPage } from "./pages/Progress";
 import { QueuePage } from "./pages/Queue";
 import { SessionPage } from "./pages/Session";
-import { SystemPage } from "./pages/System";
+import { SettingsGeneralPage } from "./pages/Settings";
+import { SettingsBooksPage } from "./pages/SettingsBooks";
+import { SettingsClaudePage } from "./pages/SettingsClaude";
+import { SettingsStudyingPage } from "./pages/SettingsStudying";
+import { SettingsSystemPage } from "./pages/SettingsSystem";
 import { TestsPage, TestTakePage } from "./pages/Tests";
 import { BookRedirect, TodayPage } from "./pages/Today";
 import { WelcomePage } from "./pages/Welcome";
@@ -39,7 +43,7 @@ const PROGRESS = /^\/(progress$|experiment$|books\/\d+\/(progress|experiment)$)/
 const TESTS = /^\/tests(\/|$)/;
 
 const MAP = /^\/(map$|books\/\d+\/graph)/;
-const SETTINGS = /^\/(system|profile|audit)(\/|$)/;
+const SETTINGS = /^\/(settings|profile|audit)(\/|$)/;
 
 /** One tap between light and dark. "Follow this device" is in Settings. */
 function ThemeToggle() {
@@ -114,7 +118,7 @@ export function App() {
           </Link>
         </nav>
         <ThemeToggle />
-        <Link to="/system" className={`nav-icon${SETTINGS.test(loc.pathname) ? " active" : ""}`} aria-label="Settings" title="Settings" data-testid="nav-settings">
+        <Link to="/settings" className={`nav-icon${SETTINGS.test(loc.pathname) ? " active" : ""}`} aria-label="Settings" title="Settings" data-testid="nav-settings">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3" />
             <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.8 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.800-1.200l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3.100 14H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.200-2.800l-.1-.1a2 2 0 1 1 2.800-2.800l.1.1a1.7 1.7 0 0 0 1.800.300H9a1.700 1.700 0 0 0 1-1.500V3a2 2 0 1 1 4 0v.1a1.700 1.700 0 0 0 2.800 1.200l.1-.1a2 2 0 1 1 2.800 2.800l-.1.1a1.700 1.700 0 0 0-.300 1.800V9a1.700 1.700 0 0 0 1.500 1H21a2 2 0 1 1 0 4h-.1a1.700 1.700 0 0 0-1.500 1z" />
@@ -162,7 +166,13 @@ export function App() {
           />
           <Route path="/books/:id/diagnostic" element={<DiagnosticPage />} />
           <Route path="/profile" element={<ProfilePage />} />
-          <Route path="/system" element={<SystemPage />} />
+          <Route path="/settings" element={<SettingsGeneralPage />} />
+          <Route path="/settings/claude" element={<SettingsClaudePage />} />
+          <Route path="/settings/studying" element={<SettingsStudyingPage />} />
+          <Route path="/settings/books" element={<SettingsBooksPage />} />
+          <Route path="/settings/system" element={<SettingsSystemPage />} />
+          {/* The old address of the General tab, kept for links and bookmarks. */}
+          <Route path="/system" element={<Navigate to={{ pathname: "/settings", search: loc.search }} replace />} />
           <Route path="/welcome" element={<WelcomePage />} />
           <Route path="/help" element={<HelpPage />} />
           <Route

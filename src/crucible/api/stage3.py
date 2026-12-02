@@ -1,5 +1,5 @@
-"""Stage 3: the Flawed Apprentice, transfer missions, the learner's profile (with chat-export
-import), and the report of the in-app A/B (apprentice vs self-explanation)."""
+"""Stage 3: the Flawed Apprentice, transfer missions, the learner's profile (with the import of
+Claude's memory export), and the report of the in-app A/B (apprentice vs self-explanation)."""
 
 from __future__ import annotations
 
@@ -399,7 +399,7 @@ def _profile_view(d) -> dict:
         **profile.get_manual(d),
         "claims": [dict(r) for r in d.all("SELECT id, kind, text, evidence, source FROM profile_claims ORDER BY kind, id")],
         "priors": [{"node_id": r["node_id"], "node_name": r["name"], "book_id": r["book_id"], "prior": r["prior"], "evidence": r["evidence"]} for r in priors],
-        "imports": [profile.import_view(d, r, with_preview=r["status"] == "redacted") for r in d.all("SELECT * FROM profile_imports WHERE status != 'deleted' ORDER BY id DESC")],
+        "imports": [profile.import_view(d, r) for r in d.all("SELECT * FROM profile_imports WHERE status != 'deleted' ORDER BY id DESC")],
     }
 
 
@@ -423,48 +423,72 @@ def put_profile(body: ProfileBody) -> dict:
 
 @router.post("/profile/import")
 async def import_export(file: UploadFile = File(...)) -> dict:
-    """Upload a chat export (.zip or .json) or notes (.txt / .md). It is parsed and redacted on
-    this machine, the upload is deleted, and a preview of the redacted selection is returned.
-    Nothing has been sent anywhere at this point."""
+    """Upload Claude's memory export (.zip of Markdown files), or one .md / .txt file read as a
+    single memory file. Every file is parsed and redacted on this machine, the upload is
+    deleted, and the redacted files are returned with the default selection ticked. Nothing has
+    been sent anywhere at this point."""
     from .learn import user_settings
 
     d = db()
     suffix = Path(file.filename or "").suffix.lower()
-    if suffix not in (".zip", ".json", ".txt", ".md"):
-        raise HTTPException(400, "Upload a .zip or .json chat export, or a .txt / .md file of notes.")
+    if suffix not in (".zip", ".md", ".txt"):
+        raise HTTPException(400, "Upload Claude's memory export (a .zip file), or a single .md or .txt file.")
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
         while chunk := await file.read(1 << 20):
             tmp.write(chunk)
         tmp_path = Path(tmp.name)
     try:
-        import_id = profile.prepare_import(d, tmp_path, file.filename or "export", user_settings(d).get("redact_names") or [])
+        import_id = profile.prepare_import(d, tmp_path, file.filename or "memory.zip", user_settings(d).get("redact_names") or [])
     except Exception as e:
-        raise HTTPException(400, f"Could not read that file: {e}") from None
+        msg = "No memory files (.md) were found in that file." if "no memory files" in str(e) else f"Could not read that file: {e}"
+        raise HTTPException(400, msg) from None
     finally:
         os.unlink(tmp_path)  # the raw upload never outlives this request
-    row = d.one("SELECT * FROM profile_imports WHERE id = ?", [import_id])
-    if jload(row["stats"], {}).get("selected_conversations", 0) == 0:
-        profile.delete_import(d, import_id)
-        raise HTTPException(400, "No messages of yours were found in that file.")
-    return profile.import_view(d, row, with_preview=True)
+    return profile.import_view(d, d.one("SELECT * FROM profile_imports WHERE id = ?", [import_id]))
 
 
 @router.get("/profile/imports/{import_id}")
 def get_import(import_id: int) -> dict:
-    """Everything that would be sent for this import: every selected conversation in full, and
-    the titles of the others. This, not the short preview, is what the learner approves."""
+    """An import; while it awaits a decision, every redacted file in full with its tick. What
+    the ticked files say is exactly and completely what would be sent."""
     d = db()
     row = need(d.one("SELECT * FROM profile_imports WHERE id = ? AND status != 'deleted'", [import_id]), "import")
-    return profile.import_view(d, row, full=True)
+    return profile.import_view(d, row)
+
+
+class SelectionBody(BaseModel):
+    paths: list[str]
+
+
+@router.put("/profile/imports/{import_id}/selection")
+def put_selection(import_id: int, body: SelectionBody) -> dict:
+    """Change which files would be sent. 422 for a path that is not in the import, or a
+    selection over the limit (stats.max_chars)."""
+    d = db()
+    row = need(d.one("SELECT * FROM profile_imports WHERE id = ? AND status != 'deleted'", [import_id]), "import")
+    if row["status"] != "redacted":
+        raise HTTPException(409, "This import has already been processed or deleted.")
+    try:
+        profile.set_selection(d, import_id, body.paths)
+    except KeyError as e:
+        raise HTTPException(422, str(e.args[0])) from None
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
+    return profile.import_view(d, d.one("SELECT * FROM profile_imports WHERE id = ?", [import_id]))
 
 
 @router.post("/profile/imports/{import_id}/extract")
 async def extract_import(import_id: int, request: Request) -> dict:
-    """The learner has seen the preview and approves: send the redacted selection to the model."""
+    """The learner has read the ticked files and approves: send them, and only them, to the model."""
     d = db()
     row = need(d.one("SELECT * FROM profile_imports WHERE id = ?", [import_id]), "import")
     if row["status"] != "redacted":
         raise HTTPException(409, "This import has already been processed or deleted.")
+    stats = jload(row["stats"], {})
+    if not stats.get("selected_files"):
+        raise HTTPException(422, "Tick at least one file to send.")
+    if stats.get("chars_selected", 0) > profile.MAX_SEND_CHARS:
+        raise HTTPException(422, f"The ticked files are {stats['chars_selected']:,} characters; at most {profile.MAX_SEND_CHARS:,} can be sent. Untick some files.")
     job_id = create_job(d, "profile", 0, import_id=import_id)
     request.app.state.runner.start(job_id)
     return {"job_id": job_id}

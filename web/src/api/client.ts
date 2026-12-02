@@ -132,6 +132,9 @@ export const httpApi: Api = {
   prepare: (bookId) => post(`/api/books/${bookId}/prepare`),
   settings: () => get("/api/settings"),
   saveSettings: (body) => put("/api/settings", body),
+  config: () => get("/api/config"),
+  saveConfig: (body) => put("/api/config", body),
+  resetBook: (bookId, body) => post(`/api/books/${bookId}/reset`, body),
 
   memory: (bookId) => get(`/api/books/${bookId}/memory`),
   calibration: (bookId) => get(`/api/calibration${q({ book_id: bookId })}`),
@@ -150,6 +153,7 @@ export const httpApi: Api = {
     return request("POST", "/api/profile/import", fd);
   },
   importDetail: (importId) => get(`/api/profile/imports/${importId}`),
+  setImportSelection: (importId, paths) => put(`/api/profile/imports/${importId}/selection`, { paths }),
   extractImport: (importId) => post(`/api/profile/imports/${importId}/extract`),
   deleteImport: (importId) => del(`/api/profile/imports/${importId}`),
   deleteClaim: (claimId) => del(`/api/profile/claims/${claimId}`),

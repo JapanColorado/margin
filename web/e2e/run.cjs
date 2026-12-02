@@ -78,6 +78,9 @@ function waitFor(url, tries = 60) {
       // The Reader: a session's read block, a chapter's sections, a section on its own page.
       ["reader.cjs", "light", "phone"],
       ["reader.cjs", "dark", "desktop"],
+      // Settings: the tabs at one width, the plan / API switch, configuration, a book reset, the token.
+      ["settings.cjs", "light", "phone"],
+      ["settings.cjs", "dark", "desktop"],
     ];
     // `npm run e2e -- session` runs only the scripts whose name contains "session".
     const only = process.argv[2];

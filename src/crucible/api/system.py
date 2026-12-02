@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 
-from ..config import get_settings
+from ..config import api_key, get_settings
 from ..db import get_db
 from ..llm import claude_cli_available
 from ..sandbox import jsrunner, launch
@@ -19,8 +19,11 @@ def health_checks() -> list[dict]:
     checks.append({"name": "Claude Agent SDK", "ok": ok, "detail": detail})
 
     if s.auth_mode == "api_key":
-        has = bool(os.environ.get("ANTHROPIC_API_KEY"))
-        checks.append({"name": "auth", "ok": has, "detail": "api_key mode: ANTHROPIC_API_KEY is set" if has else "api_key mode but ANTHROPIC_API_KEY is not set"})
+        _key, source = api_key(s)
+        detail = {"env": "api_key mode: ANTHROPIC_API_KEY is set", "stored": "api_key mode: using the key saved from the Settings page"}.get(
+            source or "", "api_key mode but there is no API key (set ANTHROPIC_API_KEY, or paste one on the Settings page)"
+        )
+        checks.append({"name": "auth", "ok": source is not None, "detail": detail})
     else:
         stray = bool(os.environ.get("ANTHROPIC_API_KEY"))
         checks.append(

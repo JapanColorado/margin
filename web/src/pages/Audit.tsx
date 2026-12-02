@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, AuditCategory, AuditItem, AuditStats, AuditVerdict, SimSpec } from "../api";
 import { Badge, ChoiceList, Citations, ErrorNote, ItemPrompt, Meter, Spinner, Stat } from "../components/controls";
-import { SettingsHead } from "../components/SettingsHead";
+import { SettingsPage } from "../components/SettingsHead";
 import { Hint, MoreDetails, ScreenIntro, Term } from "../components/help";
 import { Markdown } from "../components/Markdown";
 import { CurveView } from "../components/CurveView";
@@ -36,9 +36,9 @@ export function AuditPage() {
   const item = next.data?.item ?? null;
 
   return (
-    <div className="page-narrow" style={{ margin: "0 auto", maxWidth: 860 }}>
-      <SettingsHead>
-        {books.data && books.data.length > 1 && (
+    <SettingsPage
+      actions={
+        books.data && books.data.length > 1 && (
           <select className="input" value={bookId ?? ""} onChange={(e) => setBookId(e.target.value ? Number(e.target.value) : undefined)} aria-label="Book">
             <option value="">All books</option>
             {books.data.map((b) => (
@@ -47,8 +47,9 @@ export function AuditPage() {
               </option>
             ))}
           </select>
-        )}
-      </SettingsHead>
+        )
+      }
+    >
       <ScreenIntro id="audit" title="Checking the questions themselves" help="question_check">
         <p>
           This is an optional maintenance tool. You solve a random sample of Crucible's practice questions by hand and say whether its stored answer is right. It
@@ -82,7 +83,7 @@ export function AuditPage() {
           }}
         />
       )}
-    </div>
+    </SettingsPage>
   );
 }
 

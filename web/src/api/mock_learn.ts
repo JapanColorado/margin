@@ -12,6 +12,9 @@ import {
   BlockReason,
   CalibrationLedger,
   CalibrationLevel,
+  ConfigField,
+  ConfigValue,
+  ConfigView,
   DailySession,
   FrontierOption,
   GraphNode,
@@ -364,6 +367,110 @@ const settings: Settings = {
   prepare_auto: true,
 };
 bindRedactNames(() => settings.redact_names);
+
+// ---------- configuration (config.toml as the Settings page edits it) ----------
+
+const f = (value: ConfigValue, kind: ConfigField["kind"], min: number | null = null, max: number | null = null, choices: string[] | null = null): ConfigField => ({
+  value, default: Array.isArray(value) ? [...value] : value, locked: null, kind, min, max, choices,
+});
+const MODELS = ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"];
+const ROLE_DEFAULTS: [string, string, string][] = [
+  ["structure", "claude-haiku-5-5", "low"], ["transcribe", "claude-haiku-5-5", "low"], ["cartographer", "claude-sonnet-5-5", "high"],
+  ["smith", "claude-sonnet-5-5", "high"], ["solver", "claude-opus-5-5", "medium"], ["grader", "claude-haiku-5-5", "low"],
+  ["examiner", "claude-sonnet-5-5", "medium"], ["apprentice", "claude-sonnet-5-5", "low"], ["profiler", "claude-sonnet-5-5", "low"],
+  ["adjudicator", "claude-fable-5-2", "high"],
+];
+const config: ConfigView = {
+  path: "~/.local/share/crucible/config.toml",
+  fields: {
+    "auth.mode": f("subscription", "enum", null, null, ["subscription", "api_key"]),
+    "limits.max_job_usd": f(40, "float", 0.5, 1000),
+    "limits.concurrency": { ...f(3, "int", 1, 8), value: 4, locked: "CRUCIBLE_CONCURRENCY" }, // one value set by the environment, to show the lock
+    "limits.transcribe": f("auto", "enum", null, null, ["auto", "all", "none"]),
+    "prepare.auto": f(true, "bool"),
+    "prepare.max_usd_per_day": f(3, "float", 0, 100),
+    "prepare.lookahead_days": f(3, "int", 1, 14),
+    "review.target_retention": f(0.9, "float", 0.7, 0.97),
+    "review.warm_recall": f(5, "int", 0, 15),
+    "review.stock": f(2, "int", 0, 6),
+    "calibration.levels": f([...CALIBRATION_LEVELS], "floats", 0.01, 0.99),
+    "session.minutes": f(45, "int", 10, 240),
+    "diagnostic.time_budget_min": f(30, "int", 5, 120),
+    "diagnostic.max_items": f(40, "int", 5, 120),
+    "apprentice.clean_share": f(0.25, "float", 0, 0.6),
+    "apprentice.max_turns": f(3, "int", 1, 6),
+    "stage0.target_concepts": f(15, "int", 4, 40),
+    "stage0.variants_per_concept": f(3, "int", 1, 6),
+    "stage0.sealed_fraction": f(0.25, "float", 0, 0.5),
+    "stage0.sealed_delays_days": f([7], "ints", 1, 90),
+    "verify.adjudicate": f("rich", "enum", null, null, ["off", "rich", "all"]),
+  },
+  roles: ROLE_DEFAULTS.map(([role, model, effort]) => ({ role, model, effort, default_model: model, default_effort: effort, model_locked: null, effort_locked: null })),
+  models: MODELS,
+  efforts: ["low", "medium", "high", "xhigh", "max"],
+  api_key: { source: null, hint: null },
+  token: { set: false, locked: null },
+};
+let storedKey: string | null = null;
+
+function checkValue(key: string, v: ConfigValue): ConfigValue {
+  const fd = config.fields[key];
+  const inRange = (x: unknown, int: boolean): number => {
+    if (typeof x !== "number" || !Number.isFinite(x)) fail(422, `${key} must be a number`);
+    const n = x as number;
+    if (int && !Number.isInteger(n)) fail(422, `${key} must be a whole number`);
+    if ((fd.min !== null && n < fd.min) || (fd.max !== null && n > fd.max)) fail(422, `${key} must be between ${fd.min} and ${fd.max}`);
+    return n;
+  };
+  if (fd.kind === "int" || fd.kind === "float") return inRange(v, fd.kind === "int");
+  if (fd.kind === "bool") return typeof v === "boolean" ? v : fail(422, `${key} must be true or false`);
+  if (fd.kind === "enum") return fd.choices?.includes(v as string) ? v : fail(422, `${key} must be one of ${fd.choices?.join(", ")}`);
+  if (!Array.isArray(v)) fail(422, `${key} must be a list of numbers`);
+  const xs = (v as number[]).map((x) => inRange(x, fd.kind === "ints"));
+  if (key === "calibration.levels" && (xs.length !== 3 || xs.some((x, i) => i > 0 && x < xs[i - 1]))) fail(422, "calibration.levels must go up from low to high");
+  if (key === "stage0.sealed_delays_days" && (xs.length < 1 || xs.length > 4)) fail(422, `${key} must be a list of 1 to 4 numbers`);
+  return fd.kind === "ints" ? Array.from(new Set(xs)).sort((a, b) => a - b) : xs;
+}
+
+export const mockConfig: Pick<Api, "config" | "saveConfig"> = {
+  config: () => delay(config),
+  saveConfig: (body) => {
+    const values = body.values ?? {};
+    const next = structuredClone(config);
+    for (const [key, raw] of Object.entries(values)) {
+      const [table, name] = key.split(".");
+      if (key === "server.token") {
+        next.token.set = !!raw;
+        continue;
+      }
+      if (table === "models" || table === "effort") {
+        const r = next.roles.find((x) => x.role === name) ?? fail(422, `${key} cannot be changed from the Settings page`);
+        if (table === "models") r.model = raw === null ? r.default_model : String(raw);
+        else r.effort = raw === null ? r.default_effort : next.efforts.includes(String(raw)) ? String(raw) : fail(422, `${key} must be one of ${next.efforts.join(", ")}`);
+        continue;
+      }
+      const fd = next.fields[key] ?? fail(422, `${key} cannot be changed from the Settings page`);
+      if (fd.locked) fail(422, `${key} is set by the environment variable ${fd.locked}, which wins over config.toml. Unset it where Crucible is started to change it here.`);
+      fd.value = raw === null ? fd.default : checkValue(key, raw);
+    }
+    const role = (n: string) => next.roles.find((r) => r.role === n)?.model;
+    if (role("smith") === role("solver")) fail(422, "The blind solver must be a different model from the author (smith), or the check stops being independent.");
+    if (body.api_key !== undefined) {
+      const k = body.api_key.trim();
+      if (k && (k.length < 20 || /\s/.test(k))) fail(422, "That does not look like an API key.");
+      if (!k && next.fields["auth.mode"].value === "api_key") fail(422, "There is no API key: paste one first, or set ANTHROPIC_API_KEY where Crucible is started.");
+      storedKey = k || null;
+    }
+    if (next.fields["auth.mode"].value === "api_key" && !storedKey) fail(422, "There is no API key: paste one first, or set ANTHROPIC_API_KEY where Crucible is started.");
+    next.api_key = storedKey ? { source: "stored", hint: `…${storedKey.slice(-4)}` } : { source: null, hint: null };
+    Object.assign(config, next);
+    // The learner settings read three of these.
+    settings.target_retention = config.fields["review.target_retention"].value as number;
+    settings.prepare_auto = config.fields["prepare.auto"].value as boolean;
+    settings.calibration_levels = [...(config.fields["calibration.levels"].value as number[])] as [number, number, number];
+    return delay(config);
+  },
+};
 
 function hhmm(s: string): string {
   const m = /^\s*(\d{1,2}):(\d{2})\s*$/.exec(s);

@@ -4,7 +4,7 @@
 // starter, skipping "About you", a plan for the chapters that are ready, the summary, and Today.
 // Then the Library's folded shelf (a failed download and its retry), resuming a half-done
 // guide, Back and focus, "Skip setup", the shelf of an empty library, and "Run the setup guide
-// again" on System. Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout
+// again" in Settings. Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout
 // problem (see lib.cjs) or any browser console error.
 //
 //   VIEW=phone|desktop  SCHEME=light|dark
@@ -28,10 +28,10 @@ const { open } = require("./lib.cjs");
 
   // ---------------------------------------------------------------- the way in
   await step("a deep link is not taken away", async () => {
-    await page.goto(BASE + "/system?mockwelcome=new");
+    await page.goto(BASE + "/settings?mockwelcome=new");
     await page.waitForSelector('[data-testid="guide-again"]');
     await page.waitForTimeout(500);
-    check("still on /system", path() === "/system", path());
+    check("still on /settings", path() === "/settings", path());
   });
 
   await step("a first visit to / goes to the guide", async () => {
@@ -99,7 +99,7 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector('[data-testid="about-card"]');
     check("why it is asked", /Apply-it exercises/.test(await text("main")));
     check("the Profile is pointed to for later", (await count('main a[href="/profile"]')) === 1);
-    check("no chat-export import here", !/Choose a file|\.zip/i.test(await text("main")));
+    check("no memory import here", !/Choose a file|\.zip/i.test(await text("main")));
     check("the save button moves on", /Save and continue/.test(await text('[data-testid="about-card"]')));
     await shot("welcome-4-you");
     await nav("Skip for now").click();
@@ -130,7 +130,7 @@ const { open } = require("./lib.cjs");
     const sum = await text('[data-testid="welcome-summary"]');
     check("the summary", /Introduction to Probability/.test(sum) && /Chapters 1–2/.test(sum) && /30 min a day, 4 days a week, 2 chapters/.test(sum) && /Skipped/.test(sum), sum.slice(0, 220));
     check("placement quiz and map offered", (await count('.welcome-entries button:has-text("placement quiz")')) === 1 && (await count('.welcome-entries button:has-text("concept map")')) === 1);
-    check("the phone, in a sentence, with System", /installed on your phone/.test(await text("main")) && (await count('main a[href="/system"]')) === 1);
+    check("the phone, in a sentence, with Settings", /installed on your phone/.test(await text("main")) && (await count('main a[href="/settings"]')) === 1);
     check("no Skip setup on the last step", (await page.locator("button", { hasText: "Skip setup" }).count()) === 0);
     await shot("welcome-6-start");
     await page.click('button:has-text("Open Today")');
@@ -208,9 +208,9 @@ const { open } = require("./lib.cjs");
     check("the book appears", /Principles of Microeconomics/.test(await text("[data-book-id]")));
   });
 
-  // ---------------------------------------------------------------- System
-  await step("System: run the setup guide again", async () => {
-    await page.goto(BASE + "/system?mockwelcome=0");
+  // ---------------------------------------------------------------- Settings
+  await step("Settings: run the setup guide again", async () => {
+    await page.goto(BASE + "/settings?mockwelcome=0");
     await page.waitForSelector('[data-testid="guide-again"]');
     check("finished at first", (await guide()).completed_at !== null);
     await shot("system-guide", false);

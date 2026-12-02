@@ -1,4 +1,4 @@
-/* Settings (/system) and the settings card. */
+/* The Settings tabs (/settings, /settings/claude, ..., /profile, /audit) and their cards. */
 
 .health-problems {
   display: block;
@@ -20,8 +20,200 @@
 .settings-title {
   margin: 4px 0 10px;
 }
-.settings-fixed {
-  margin-top: 16px;
+
+/* Every Settings tab shares one width, so moving between them never makes the page jump. */
+.settings-page {
+  max-width: 860px;
+  margin: 0 auto;
+}
+.settings-more {
+  margin: 14px 0 0;
   padding-top: 12px;
   border-top: 1px solid var(--border);
+}
+.wrap-anywhere {
+  overflow-wrap: anywhere;
+}
+
+/* A switch: a checkbox drawn as a sliding pill. */
+input.switch {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 46px;
+  height: 26px;
+  margin: 0;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--border-strong);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+input.switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  transition: transform 0.15s;
+}
+input.switch:checked {
+  background: var(--accent);
+}
+input.switch:checked::after {
+  transform: translateX(20px);
+}
+input.switch:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.check-row input.switch {
+  width: 46px;
+  height: 26px;
+}
+
+/* The Claude tab: plan or API key. */
+.access-switch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.access-switch .muted {
+  font-weight: 500;
+}
+.access-on {
+  color: var(--text);
+}
+.switch-label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  cursor: pointer;
+}
+.api-key {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.api-key-row {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.api-key-row .input {
+  flex: 1 1 240px;
+  width: auto;
+}
+
+/* Cards of configuration values. */
+.config-intro {
+  margin: -4px 0 12px;
+}
+.config-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 4px 28px;
+}
+.config-field > span {
+  color: var(--text);
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.config-num {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.config-num .input {
+  width: 110px;
+}
+.config-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.config-part {
+  display: grid;
+  gap: 2px;
+}
+.config-part .config-num .input {
+  width: 84px;
+}
+.config-default {
+  margin-top: 4px;
+  padding-left: 0;
+}
+.config-locked {
+  color: var(--warn);
+}
+
+/* Which model does which job. */
+.role-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.role-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.role-row:first-child {
+  border-top: 0;
+}
+.role-name {
+  display: grid;
+  flex: 1 1 260px;
+}
+.role-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.role-row .config-locked {
+  flex-basis: 100%;
+}
+
+/* The Books tab. */
+.book-reset .card-head h2 {
+  margin-bottom: 2px;
+}
+.reset-scope {
+  border: 0;
+  margin: 0 0 6px;
+  padding: 0;
+}
+.reset-chapters {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 4px 10px;
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-s);
+}
+.check-row input[type="radio"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.btn-danger-fill:not(:disabled) {
+  background: var(--bad);
+  border-color: var(--bad);
+  color: var(--surface);
+}
+.config-field select.input {
+  width: 100%;
 }

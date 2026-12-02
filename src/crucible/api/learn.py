@@ -32,7 +32,7 @@ DEFAULT_USER_SETTINGS = {
     "micro_times": ["10:30", "15:30"],  # local times of the micro-retrieval pings
     "bedtime": "22:30",  # the pre-sleep five is offered half an hour before
     "push": False,
-    "redact_names": [],  # extra names to strip from chat exports before anything leaves the machine
+    "redact_names": [],  # extra names to strip from memory imports before anything leaves the machine
 }
 
 

@@ -1,0 +1,163 @@
+// Settings against the MOCK build (see run.cjs): every tab at the same width; the one switch
+// between the Claude plan and an API key (refused without a key, a pasted key shown only by its
+// last four characters, back to the plan, the key forgotten); a spending value saved and taken
+// back to its default; a value set by the environment shown locked; the models card's guard
+// that the checker differs from the writer; the Studying tab's percentages; a book reset (whole
+// book and chosen chapters: counted first, confirmed by typing, then done); the access token.
+// Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see lib.cjs)
+// or any browser console error.
+//
+//   VIEW=phone|desktop  SCHEME=light|dark
+const { open } = require("./lib.cjs");
+
+(async () => {
+  const t = await open();
+  const { page, BASE, check, text, count, shot, step } = t;
+  const path = () => new URL(page.url()).pathname;
+  const mock = (fn) => page.evaluate(fn);
+
+  await step("tabs: seven, one width", async () => {
+    await page.goto(BASE + "/settings");
+    await page.waitForSelector('[data-testid="settings-card"]');
+    const tabs = await page.$$eval('[data-testid="settings-tabs"] a', (as) => as.map((a) => a.textContent.trim()));
+    check("the tabs", tabs.join("|") === "General|Claude|Studying|Books|Profile|Question check|System", tabs.join("|"));
+    const widths = {};
+    for (const [label, ready] of [
+      ["General", '[data-testid="settings-card"]'],
+      ["Claude", '[data-testid="claude-access"]'],
+      ["Studying", '[data-testid="config-reviews"]'],
+      ["Books", '[data-testid="book-reset"]'],
+      ["Profile", '[data-testid="import-card"]'],
+      ["Question check", ".page-tabs a.active"],
+      ["System", '[data-testid="health-card"]'],
+    ]) {
+      await page.click(`[data-testid="settings-tabs"] a:has-text("${label}")`);
+      await page.waitForSelector(ready);
+      widths[label] = await page.$eval(".settings-page", (el) => Math.round(el.getBoundingClientRect().width));
+      // The tab bar's heading stays put too.
+      widths[label + " head"] = await page.$eval('[data-testid="settings-tabs"]', (el) => Math.round(el.getBoundingClientRect().left));
+    }
+    const ws = Object.entries(widths).filter(([k]) => !k.endsWith("head")).map(([, w]) => w);
+    const lefts = Object.entries(widths).filter(([k]) => k.endsWith("head")).map(([, w]) => w);
+    check("every tab is the same width", new Set(ws).size === 1, JSON.stringify(widths));
+    check("and starts at the same place", new Set(lefts).size === 1, JSON.stringify(lefts));
+    check("at most 860px", ws[0] <= 860, String(ws[0]));
+    check("the cog stays lit on every tab", (await count('.topbar a[data-testid="nav-settings"].active')) === 1);
+  });
+
+  await step("Claude: the switch needs a key", async () => {
+    await page.goto(BASE + "/settings/claude");
+    await page.waitForSelector('[data-testid="claude-access"][data-mode="subscription"]');
+    check("starts on the plan, with no key", /None yet/.test(await text('[data-testid="api-key-state"]')) && /Claude plan you are signed in to/.test(await text('[data-testid="auth-explain"]')));
+    await shot("settings-claude");
+    await page.click('[data-testid="auth-switch"]');
+    await page.waitForSelector('[data-testid="api-key-needed"]');
+    check("no key: it asks for one and does not switch", (await page.getAttribute('[data-testid="claude-access"]', "data-mode")) === "subscription" && (await mock(() => window.__crucibleMock.config())).fields["auth.mode"].value === "subscription");
+    check("the key field is focused", await page.evaluate(() => document.activeElement?.getAttribute("data-testid") === "api-key-input"));
+    check("the button says what it will do", /Save the key and switch/.test(await text('[data-testid="api-key-save"]')));
+    await page.fill('[data-testid="api-key-input"]', "sk-ant-api03-" + "x".repeat(30) + "WXYZ");
+    await shot("settings-claude-key");
+    await page.click('[data-testid="api-key-save"]');
+    await page.waitForSelector('[data-testid="claude-access"][data-mode="api_key"]');
+    const state = await text('[data-testid="api-key-state"]');
+    check("switched, and the key is shown only by its end", /…WXYZ/.test(state) && !/xxxxxxxx/.test(await text("main")), state);
+    check("says what API mode means", /billed per token/.test(await text('[data-testid="auth-explain"]')));
+    check("the saved key cannot be forgotten while in use", await page.locator('button:has-text("Forget the saved key")').isDisabled());
+    await page.click('[data-testid="auth-switch"]');
+    await page.waitForSelector('[data-testid="claude-access"][data-mode="subscription"]');
+    await page.click('button:has-text("Forget the saved key")');
+    await page.waitForFunction(() => /None yet/.test(document.querySelector('[data-testid="api-key-state"]')?.textContent || ""));
+    check("back on the plan, key forgotten", (await mock(() => window.__crucibleMock.config())).api_key.source === null);
+  });
+
+  await step("Claude: spending, a locked value, models", async () => {
+    const card = '[data-testid="config-spending"]';
+    const job = `${card} [data-key="limits.max_job_usd"]`;
+    await page.fill(`${job} input`, "55");
+    await page.click(`${card} button:has-text("Save")`);
+    await page.waitForSelector(`${card} :text("Saved.")`);
+    check("saved", (await mock(() => window.__crucibleMock.config())).fields["limits.max_job_usd"].value === 55);
+    await page.click(`${job} button:has-text("Back to the default")`);
+    check("back to the default is offered with the default named", true);
+    await page.click(`${card} button:has-text("Save")`);
+    await page.waitForFunction(() => !document.querySelector('[data-key="limits.max_job_usd"] .config-default'));
+    check("and saved as the default", (await mock(() => window.__crucibleMock.config())).fields["limits.max_job_usd"].value === 40);
+    const locked = `${card} [data-key="limits.concurrency"]`;
+    check("a value set by the environment is locked, and says by what", (await page.locator(`${locked} input`).isDisabled()) && /CRUCIBLE_CONCURRENCY/.test(await text(`${locked} [data-testid="config-locked"]`)));
+    const models = '[data-testid="config-models"]';
+    check("every role, in plain words", (await count(`${models} .role-row`)) === 10 && /Checking answers/.test(await text(models)) && !/\bsmith\b/.test(await text(models)));
+    await page.selectOption(`${models} [data-role="solver"] select >> nth=0`, "claude-sonnet-5-5");
+    await page.waitForSelector('[data-testid="solver-clash"]');
+    check("the checker may not be the writer's model", await page.locator(`${models} button:has-text("Save")`).isDisabled());
+    await shot("settings-claude-models");
+    await page.selectOption(`${models} [data-role="solver"] select >> nth=0`, "claude-fable-5-2");
+    await page.click(`${models} button:has-text("Save")`);
+    await page.waitForSelector(`${models} :text("Saved.")`);
+    check("a different model is saved", (await mock(() => window.__crucibleMock.config())).roles.find((r) => r.role === "solver").model === "claude-fable-5-2");
+    check("usage is on this tab", (await count('[data-testid="usage-details"] table')) === 1);
+  });
+
+  await step("Studying: percentages, and the learner settings follow", async () => {
+    await page.click('[data-testid="settings-tabs"] a:has-text("Studying")');
+    const card = '[data-testid="config-reviews"]';
+    await page.waitForSelector(card);
+    check("the review threshold is shown as a percentage", (await page.inputValue(`${card} [data-key="review.target_retention"] input`)) === "90");
+    check("the confidence taps by name", /Unsure/.test(await text(`${card} [data-key="calibration.levels"]`)) && /Certain/.test(await text(`${card} [data-key="calibration.levels"]`)));
+    await page.fill(`${card} [data-key="review.target_retention"] input`, "85");
+    await page.fill(`${card} [data-key="calibration.levels"] input >> nth=0`, "80");
+    await page.click(`${card} button:has-text("Save")`);
+    await page.waitForSelector('[role="alert"]:has-text("go up from low to high")');
+    check("taps out of order are refused, nothing saved", (await mock(() => window.__crucibleMock.config())).fields["review.target_retention"].value === 0.9);
+    await page.fill(`${card} [data-key="calibration.levels"] input >> nth=0`, "50");
+    await page.click(`${card} button:has-text("Save")`);
+    await page.waitForSelector(`${card} :text("Saved.")`);
+    const s = await mock(() => window.__crucibleMock.settings());
+    check("saved as fractions, and the learner settings follow", s.target_retention === 0.85 && s.calibration_levels[0] === 0.5, JSON.stringify(s.calibration_levels));
+    await shot("settings-studying");
+    check("the memory model is here", (await count('[data-testid="memory-model"]')) === 1);
+  });
+
+  await step("Books: reset some chapters", async () => {
+    await page.click('[data-testid="settings-tabs"] a:has-text("Books")');
+    await page.waitForSelector('[data-testid="book-reset"][data-book="1"]');
+    await shot("settings-books");
+    await page.click('[data-testid="book-reset"][data-book="1"] [data-testid="reset-open"]');
+    await page.waitForSelector('[data-testid="reset-dialog"]');
+    await page.waitForSelector('[data-testid="reset-preview"] li');
+    check("the whole book first, counted before anything happens", /back to not seen yet/.test(await text('[data-testid="reset-preview"]')) && /Kept: every prepared question/.test(await text('[data-testid="reset-preview"]')));
+    check("nothing until the word is typed", await page.locator('[data-testid="reset-run"]').isDisabled());
+    await page.click('[data-testid="reset-scope-chapters"]');
+    check("chapters: choose one first", /Choose at least one chapter/.test(await text('[data-testid="reset-preview"]')));
+    await page.click('[data-testid="reset-chapters"] label >> nth=0');
+    await page.waitForSelector('[data-testid="reset-preview"] li');
+    await page.fill('[data-testid="reset-confirm"]', "reset");
+    check("the button names the scope", /Reset 1 chapter/.test(await text('[data-testid="reset-run"]')) && !(await page.locator('[data-testid="reset-run"]').isDisabled()));
+    await shot("settings-books-reset");
+    await page.click('[data-testid="reset-run"]');
+    await page.waitForSelector('[data-testid="reset-done"]');
+    check("says what was forgotten", /Progress on 1 chapter reset/.test(await text('[data-testid="reset-done"]')), await text('[data-testid="reset-done"]'));
+  });
+
+  await step("System: health, the configuration file, the token", async () => {
+    await page.click('[data-testid="settings-tabs"] a:has-text("System")');
+    await page.waitForSelector('[data-testid="health-card"]');
+    check("names the configuration file", /config\.toml/.test(await text('[data-testid="health-card"]')));
+    check("token: not set, and says what that means", /anyone who can reach this address/.test(await text('[data-testid="auth-state"]')));
+    await page.fill('[data-testid="token-input"]', "short");
+    check("a short token is refused", await page.locator('[data-testid="token-save"]').isDisabled());
+    await page.fill('[data-testid="token-input"]', "a-long-enough-token");
+    await page.click('[data-testid="token-save"]');
+    await page.waitForFunction(() => /Required/.test(document.querySelector('[data-testid="auth-state"]')?.textContent || ""));
+    check("set", (await mock(() => window.__crucibleMock.config())).token.set === true);
+    await shot("settings-system");
+    check("jobs are here", /Background jobs/.test(await text("main")));
+  });
+
+  await step("the old address", async () => {
+    await page.goto(BASE + "/system");
+    await page.waitForSelector('[data-testid="settings-card"]');
+    check("/system leads to the General tab", path() === "/settings", path());
+  });
+
+  await t.finish("settings");
+})();

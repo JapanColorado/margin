@@ -85,7 +85,7 @@ def doctor() -> None:
 
     s = get_settings()
     typer.echo(f"data directory: {s.home}")
-    typer.echo(f"auth mode:      {s.auth_mode}  (change in {s.config_path} or with CRUCIBLE_AUTH_MODE)")
+    typer.echo(f"auth mode:      {s.auth_mode}  (change it on the Settings page, in {s.config_path}, or with CRUCIBLE_AUTH_MODE)")
     bad = 0
     for c in health_checks():
         typer.echo(f"[{'ok' if c['ok'] else '!!'}] {c['name']}: {c['detail']}")

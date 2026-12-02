@@ -124,7 +124,7 @@ const fakePush = () => {
     await page.waitForFunction(() => (document.querySelector("main")?.textContent || "").trim().length > 20);
     check("the page says something, it is not blank", /offline/i.test(await text("main")), (await text("main")).slice(0, 120));
     await shot("pwa-1-offline");
-    await page.goto(BASE + "/system");
+    await page.goto(BASE + "/settings");
     await page.waitForSelector("h1");
     check("a deep link opened offline gets the shell too", /Settings/.test(await text("h1")));
     await ctx.setOffline(false);
@@ -151,13 +151,13 @@ const fakePush = () => {
     await page.reload();
     await page.waitForSelector('[data-testid="settings-card"]');
     check("not asked again after a reload", (await count('[data-testid="token-gate"]')) === 0);
-    await page.goto(BASE + "/system?mocktoken=0");
+    await page.goto(BASE + "/settings?mocktoken=0");
     await page.waitForSelector('[data-testid="settings-card"]');
   });
 
   // ---------------------------------------------------------------- push notifications
   await step("push: blocked notifications are explained, nothing is switched on", async () => {
-    await page.goto(BASE + "/system?sw=1");
+    await page.goto(BASE + "/settings?sw=1");
     await page.waitForSelector('html[data-sw="ready"]', { timeout: 30000 });
     await page.waitForSelector('[data-testid="push-setting"][data-push="off"]');
     check("available here: secure context, service worker, Web Push", (await count('[data-testid="push-unavailable"]')) === 0 && !(await page.locator('[data-testid="push-toggle"]').isDisabled()));

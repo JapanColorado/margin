@@ -108,6 +108,9 @@ scheduler, plan, Director composing daily sessions) → `api/` (FastAPI routers)
   an existing table must also be listed in `DB._ADDED_COLUMNS`, since databases are migrated in
   place and never rewritten.
 - **`config.py`**: defaults ← `$CRUCIBLE_HOME/config.toml` ← `CRUCIBLE_*` environment variables.
+  The Settings page edits config.toml in place through `write_config` (tomlkit keeps comments;
+  editable keys and their bounds are `FIELDS`), then `llm.reload_settings()` applies it live; a
+  new editable value needs a `Field` there and a `FieldSpec` on a Settings tab.
   All data (books, database, generated material) lives in `~/.local/share/crucible/`
   (`CRUCIBLE_HOME` overrides), never in the repository.
 - **`api/app.py`** serves `/api/*` plus the built UI from `web/dist` (SPA fallback). With
@@ -124,7 +127,8 @@ These are rules of the product, enforced in the API and asserted in tests. Do no
 - Sealed items are served only inside their test, never with solutions, and sealed results are
   measurement only: they never feed back into teaching or scheduling (only the transfer flags).
 - A review is a fresh surface (new verified problem), not a repeat, until stock runs out.
-- A chat export is redacted locally (`redact.py`) before anything reaches a model; push messages
+- A memory export (the profile import of Claude's memory) is redacted locally (`redact.py`), and
+  only the files the learner has read and left ticked reach a model; push messages
   carry only `{kind, n, book_id}`.
 
 ### Testing seams

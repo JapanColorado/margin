@@ -44,10 +44,14 @@ const SCREENS: { to: string; name: string; text: string }[] = [
   { to: "/", name: "Library", text: "Your books and their chapters. Add a book, prepare a chapter." },
   { to: "/progress", name: "Progress", text: "How much you have learned, what you are about to forget, and how well you judge your own answers. Unseen tests and the experiments are here too." },
   { to: "/map", name: "Map", text: "The concept map: every concept in the book, chapter by chapter, and what each one builds on." },
-  { to: "/tests", name: "Unseen tests", text: "Tests on questions you have never practised. Taken once, score only. Reached from Progress." },
-  { to: "/system", name: "Settings", text: "The cog in the top bar: theme, reminder times, notifications, health checks and usage." },
+  { to: "/tests", name: "Unseen tests", text: "Tests on questions you have never practised. Taken once, score only." },
+  { to: "/settings", name: "Settings", text: "The cog in the top bar: theme, reminder times, notifications and time zone." },
+  { to: "/settings/claude", name: "Claude", text: "In Settings. Your Claude plan or an API key, what preparing may spend, which model does which job, and usage so far." },
+  { to: "/settings/studying", name: "Studying", text: "In Settings. When reviews come, what the confidence taps stand for, the placement quiz, how material is prepared, and the memory model." },
+  { to: "/settings/books", name: "Books", text: "In Settings. Start a book, or some of its chapters, over." },
   { to: "/profile", name: "Profile", text: "In Settings. Your interests and background, used to choose examples. Optional." },
   { to: "/audit", name: "Question check", text: "In Settings. Check a sample of the questions by hand. Optional; it measures how reliable the material is." },
+  { to: "/settings/system", name: "System", text: "In Settings. Health checks, where the data is kept, the access token, and background jobs." },
 ];
 
 export function HelpPage() {

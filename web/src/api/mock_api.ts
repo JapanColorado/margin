@@ -4,7 +4,7 @@
 // mock_starters.ts, the memory model's parameters from mock_memory.ts.
 import { Api, ApiError } from "./types";
 import { mockCore } from "./mock";
-import { mockLearn, withSessionBookkeeping } from "./mock_learn";
+import { mockConfig, mockLearn, withSessionBookkeeping } from "./mock_learn";
 import { mockStage3 } from "./mock_stage3";
 import { mockStage4, tokenHeld, tokenRequired } from "./mock_stage4";
 import { mockOffline } from "./mock_offline";
@@ -12,7 +12,7 @@ import { mockStarters } from "./mock_starters";
 import { mockMemory } from "./mock_memory";
 import { mockReader } from "./mock_reader";
 
-const online = { ...mockCore, ...mockLearn, ...mockStage3, ...mockStage4, ...mockStarters, ...mockMemory, ...mockReader, ...withSessionBookkeeping({ ...mockCore, ...mockStage3 }) };
+const online = { ...mockCore, ...mockLearn, ...mockConfig, ...mockStage3, ...mockStage4, ...mockStarters, ...mockMemory, ...mockReader, ...withSessionBookkeeping({ ...mockCore, ...mockStage3 }) };
 const assembled: Api = { ...online, ...mockOffline(online as unknown as Api) };
 
 // The fixtures signal an error by throwing on the spot. The HTTP client never does that: it

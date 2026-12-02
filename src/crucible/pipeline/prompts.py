@@ -911,30 +911,38 @@ MISSION_SCHEMA = _obj(
 # ------------------------------------------------------------------ Profiler (Stage 3)
 
 PROFILER_SYSTEM = """\
-You read excerpts of one person's own messages from their chat history, so that a personal \
-learning tool can relate new material to what they already do and know. Names, addresses and \
-secrets have been removed locally and appear as bracketed placeholders such as [name] or \
-[email]; ignore them. Extract only what the text supports, and quote it: every item needs a \
-short verbatim quote (at most 25 words) copied exactly from the excerpts. An item without a \
-real quote is discarded. This is weak evidence at best: asking about a topic is not knowing it.
+You read notes that an AI assistant (Claude) kept about one person across their conversations \
+with it, so that a personal learning tool can relate new material to what this person already \
+does and knows. The notes are short Markdown files, each headed by its path in the export and \
+a one-line description, written in the third person ("Is studying...", "Explored..."), with \
+[[double-bracketed]] links to other notes. Names, addresses and secrets have been removed \
+locally and appear as bracketed placeholders such as [name] or [email]; ignore them. The person \
+chose which notes to send; some of their notes are not here.
+
+Extract only what the notes support, and quote them: every item needs a short verbatim quote \
+(at most 25 words) copied exactly from the notes, character for character. An item without a \
+real quote is discarded. These are an assistant's summaries, not the person's own work, so \
+they are weak evidence at best: be conservative.
 """
 
 PROFILER_TASK = """\
-From the excerpts below, extract:
+From the notes below, extract:
 
 - `interests`: activities, projects, tools and domains this person spends time on, which could \
 serve as settings for examples ("builds Android apps in Kotlin", "plays club chess", "studies \
-economics"). Concrete, at most 8 words each.
-- `competences`: topics they handle competently: they explain it correctly, use it fluently to \
-do something else, or ask questions that presuppose it. `level` from 0 (mentions it) to 1 \
-(clearly fluent).
-- `confusions`: topics they repeatedly get wrong or keep asking about in ways that show the \
-same misunderstanding.
+economics"). Concrete, at most 8 words each. Leave out anything about other people.
+- `competences`: topics the notes say this person handles competently. `level` from 0 to 1: a \
+note that they explored a topic deeply, use it fluently to do something else, have completed a \
+course in it, or teach it is real evidence (0.5 to 1); a note that they are studying it, started \
+it, plan to learn it or asked about it is weak (0.3 at most), and having merely heard of it is \
+nothing.
+- `confusions`: topics the notes say they found hard, kept getting wrong, or misunderstood in a \
+specific way.
 
 At most 12 of each. Leave a list empty rather than guess.
 
-## Excerpts
-{excerpts}
+## Notes
+{notes}
 """
 
 PROFILER_SCHEMA = _obj(

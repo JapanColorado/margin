@@ -93,7 +93,9 @@ fs.mkdirSync(OUT, { recursive: true });
     ["13-experiment", "/experiment", "text=/Experiment|Efficiency/i"],
     ["14-graph", `/books/${chapter.book_id}/graph`, "canvas"],
     ["15-diagnostic", `/books/${chapter.book_id}/diagnostic`, "text=/diagnostic/i"],
-    ["16-system", "/system", "text=/Usage|Health/i"],
+    ["16-settings", "/settings", "text=/Theme|Bedtime/i"],
+    ["16b-settings-claude", "/settings/claude", "text=/Claude plan/i"],
+    ["16c-settings-system", "/settings/system", "text=/Health/i"],
   ]) {
     await page.goto(BASE + url);
     await page.waitForSelector(wait, { timeout: 20000 });

@@ -11,6 +11,7 @@ or, for a single run, ``CRUCIBLE_AUTH_MODE=api_key``.
 from __future__ import annotations
 
 import os
+import re
 import tomllib
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -29,7 +30,7 @@ DEFAULT_MODELS = {
     "grader": "claude-haiku-5-5",  # short free-text answers against a rubric
     "examiner": "claude-sonnet-5-5",  # oral explanations, capstones, arguments put to the apprentice
     "apprentice": "claude-sonnet-5-5",  # the Flawed Apprentice's in-character replies
-    "profiler": "claude-sonnet-5-5",  # interests and prior knowledge from a (redacted) chat export
+    "profiler": "claude-sonnet-5-5",  # interests and prior knowledge from a (redacted) Claude memory export
     "adjudicator": "claude-fable-5-2",  # author vs independent solver, on scene / quantum items only
 }
 
@@ -158,12 +159,13 @@ def default_home() -> Path:
     return Path(base) / "crucible"
 
 
-def load_settings(home: Path | None = None) -> Settings:
+def load_settings(home: Path | None = None, raw: dict | None = None) -> Settings:
+    """`raw`: an already parsed config.toml to use instead of the file (the editor validates a
+    change this way before writing it)."""
     home = home or default_home()
     s = Settings(home=home)
-    raw: dict = {}
-    if s.config_path.exists():
-        raw = tomllib.loads(s.config_path.read_text())
+    if raw is None:
+        raw = tomllib.loads(s.config_path.read_text()) if s.config_path.exists() else {}
     s.auth_mode = raw.get("auth", {}).get("mode", s.auth_mode)
     s.models.update(raw.get("models", {}))
     s.effort.update(raw.get("effort", {}))
@@ -244,3 +246,197 @@ def get_settings() -> Settings:
 
 def reset_settings_cache() -> None:
     get_settings.cache_clear()
+
+
+# ---------------------------------------------------------------------- the API key
+
+# In subscription mode the LLM layer removes ANTHROPIC_API_KEY from this process's environment
+# (so a stray key cannot silently bill the API). It is kept here, so that switching to api_key
+# mode from the Settings page works without a restart.
+_ENV_KEY: dict[str, str] = {}
+
+
+def stash_env_api_key() -> None:
+    """Remember the environment's ANTHROPIC_API_KEY, if any, before it is removed."""
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        _ENV_KEY["key"] = os.environ["ANTHROPIC_API_KEY"]
+
+
+def api_key_path(s: Settings) -> Path:
+    return s.home / "api_key"
+
+
+def api_key(s: Settings | None = None) -> tuple[str | None, str | None]:
+    """(key, source): the environment's ANTHROPIC_API_KEY first, then a key saved from the
+    Settings page (`$CRUCIBLE_HOME/api_key`, mode 0600). (None, None) when there is neither."""
+    s = s or get_settings()
+    key = os.environ.get("ANTHROPIC_API_KEY") or _ENV_KEY.get("key")
+    if key:
+        return key, "env"
+    p = api_key_path(s)
+    if p.exists():
+        key = p.read_text(encoding="utf-8").strip()
+        if key:
+            return key, "stored"
+    return None, None
+
+
+def store_api_key(s: Settings, key: str | None) -> None:
+    """Save a key pasted on the Settings page (readable by this user only), or forget it."""
+    p = api_key_path(s)
+    if not key:
+        p.unlink(missing_ok=True)
+        return
+    s.home.mkdir(parents=True, exist_ok=True)
+    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(key.strip() + "\n")
+    os.chmod(p, 0o600)
+
+
+# ---------------------------------------------------------------------- editing config.toml
+
+KNOWN_MODELS = ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
+EFFORTS = ["low", "medium", "high", "xhigh", "max"]
+
+
+@dataclass(frozen=True)
+class Field:
+    """One value the Settings page may change: its place in config.toml, the Settings attribute
+    it lands in, its type and bounds, and the environment variable that overrides it."""
+
+    key: str  # "section.name" in config.toml
+    attr: str
+    kind: str  # int | float | bool | enum | str | floats | ints
+    lo: float | None = None
+    hi: float | None = None
+    choices: tuple[str, ...] = ()
+    env: str | None = None
+    min_len: int = 0
+    max_len: int = 0
+
+
+FIELDS: list[Field] = [
+    Field("auth.mode", "auth_mode", "enum", choices=("subscription", "api_key"), env="CRUCIBLE_AUTH_MODE"),
+    Field("server.token", "server_token", "str", env="CRUCIBLE_TOKEN"),
+    Field("limits.max_job_usd", "max_job_usd", "float", 0.5, 1000, env="CRUCIBLE_MAX_JOB_USD"),
+    Field("limits.concurrency", "concurrency", "int", 1, 8, env="CRUCIBLE_CONCURRENCY"),
+    Field("limits.transcribe", "transcribe", "enum", choices=("auto", "all", "none")),
+    Field("prepare.auto", "prepare_auto", "bool", env="CRUCIBLE_PREPARE_AUTO"),
+    Field("prepare.max_usd_per_day", "prepare_max_usd_per_day", "float", 0, 100),
+    Field("prepare.lookahead_days", "prepare_lookahead_days", "int", 1, 14),
+    Field("review.target_retention", "target_retention", "float", 0.7, 0.97),
+    Field("review.warm_recall", "warm_recall", "int", 0, 15),
+    Field("review.stock", "review_stock", "int", 0, 6),
+    Field("calibration.levels", "calibration_levels", "floats", 0.01, 0.99, min_len=3, max_len=3),
+    Field("session.minutes", "session_minutes", "int", 10, 240),
+    Field("diagnostic.time_budget_min", "diag_time_budget_min", "int", 5, 120),
+    Field("diagnostic.max_items", "diag_max_items", "int", 5, 120),
+    Field("apprentice.clean_share", "apprentice_clean_share", "float", 0, 0.6),
+    Field("apprentice.max_turns", "apprentice_max_turns", "int", 1, 6),
+    Field("stage0.target_concepts", "target_concepts", "int", 4, 40),
+    Field("stage0.variants_per_concept", "variants_per_concept", "int", 1, 6),
+    Field("stage0.sealed_fraction", "sealed_fraction", "float", 0, 0.5),
+    Field("stage0.sealed_delays_days", "sealed_delays_days", "ints", 1, 90, min_len=1, max_len=4),
+    Field("verify.adjudicate", "adjudicate", "enum", choices=("off", "rich", "all")),
+]
+FIELD_BY_KEY = {f.key: f for f in FIELDS}
+
+
+def role_field(key: str) -> Field | None:
+    """`models.<role>` and `effort.<role>` for the roles the code knows."""
+    table, _, role = key.partition(".")
+    if role not in DEFAULT_MODELS:
+        return None
+    if table == "models":
+        return Field(key, "", "model", env=f"CRUCIBLE_MODEL_{role.upper()}")
+    if table == "effort":
+        return Field(key, "", "enum", choices=tuple(EFFORTS), env=f"CRUCIBLE_EFFORT_{role.upper()}")
+    return None
+
+
+def check_value(f: Field, v):
+    """The value coerced to the field's type, or ValueError in words the page can show."""
+    def num(x, integer: bool):
+        if isinstance(x, bool) or not isinstance(x, (int, float)):
+            raise ValueError(f"{f.key} must be a number")
+        if integer and float(x) != int(x):
+            raise ValueError(f"{f.key} must be a whole number")
+        x = int(x) if integer else float(x)
+        if (f.lo is not None and x < f.lo) or (f.hi is not None and x > f.hi):
+            raise ValueError(f"{f.key} must be between {f.lo:g} and {f.hi:g}")
+        return x
+
+    if f.kind in ("int", "float"):
+        return num(v, f.kind == "int")
+    if f.kind == "bool":
+        if not isinstance(v, bool):
+            raise ValueError(f"{f.key} must be true or false")
+        return v
+    if f.kind == "enum":
+        if v not in f.choices:
+            raise ValueError(f"{f.key} must be one of {', '.join(f.choices)}")
+        return v
+    if f.kind == "str":
+        if not isinstance(v, str) or not 8 <= len(v.strip()) <= 200 or any(c.isspace() for c in v.strip()):
+            raise ValueError(f"{f.key} must be 8 to 200 characters, without spaces")
+        return v.strip()
+    if f.kind == "model":
+        if not isinstance(v, str) or not re.fullmatch(r"[a-z0-9][a-z0-9.\-]{2,80}", v):
+            raise ValueError(f"{f.key} must be a model id such as claude-sonnet-5-5")
+        return v
+    if f.kind in ("floats", "ints"):
+        if not isinstance(v, list) or not f.min_len <= len(v) <= f.max_len:
+            raise ValueError(f"{f.key} must be a list of {f.min_len}" + (f" to {f.max_len}" if f.max_len != f.min_len else "") + " numbers")
+        xs = [num(x, f.kind == "ints") for x in v]
+        if f.key == "calibration.levels" and xs != sorted(xs):
+            raise ValueError("calibration.levels must go up from low to high")
+        if f.kind == "ints":
+            xs = sorted(set(xs))
+        return xs
+    raise ValueError(f"{f.key}: unknown kind {f.kind}")
+
+
+def env_lock(f: Field) -> str | None:
+    """The environment variable currently overriding this field, if any."""
+    return f.env if f.env and os.environ.get(f.env) else None
+
+
+def write_config(changes: dict, home: Path | None = None) -> Settings:
+    """Apply {"section.name": value or None} to config.toml and reload. None removes the line,
+    so the built-in default applies again. Comments and untouched lines are kept as written.
+    The result is validated as a whole before anything is written (ValueError otherwise)."""
+    import tomlkit
+
+    home = home or get_settings().home
+    path = home / "config.toml"
+    text = path.read_text(encoding="utf-8") if path.exists() else DEFAULT_CONFIG_TOML
+    doc = tomlkit.parse(text)
+    for key, value in changes.items():
+        f = FIELD_BY_KEY.get(key) or role_field(key)
+        if f is None:
+            raise ValueError(f"{key} cannot be changed from the Settings page")
+        table, name = key.split(".", 1)
+        if value is None:
+            if table in doc and name in doc[table]:
+                del doc[table][name]
+            continue
+        value = check_value(f, value)
+        if table not in doc:
+            doc[table] = tomlkit.table()
+        new = tomlkit.item(value)
+        old = doc[table].get(name)
+        if old is not None and hasattr(old, "trivia") and old.trivia.comment:  # keep the line's own comment
+            new.trivia.comment_ws = old.trivia.comment_ws
+            new.trivia.comment = old.trivia.comment
+        doc[table][name] = new
+    out = tomlkit.dumps(doc)
+    s = load_settings(home, raw=tomllib.loads(out))  # raises ValueError on a bad combination
+    if s.models.get("smith") == s.models.get("solver"):
+        raise ValueError("The blind solver must be a different model from the author (smith), or the check stops being independent.")
+    home.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".toml.tmp")
+    tmp.write_text(out, encoding="utf-8")
+    os.replace(tmp, path)
+    reset_settings_cache()
+    return get_settings()

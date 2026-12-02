@@ -1,7 +1,7 @@
 // Smoke test of the Stage 2-3 screens other than the daily session, against the MOCK build (see
 // run.cjs): navigation, Today for a brand-new book (material has to be prepared), the plan
 // editor, Progress (three tabs, with data and empty), the micro and pre-sleep queues, Profile
-// with the whole chat-export import, settings, and the knowledge map's memory colouring.
+// with the whole import of Claude's memory, settings, and the knowledge map's memory colouring.
 // Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see
 // lib.cjs) or any browser console error.
 //
@@ -31,7 +31,7 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector("[data-book-id='1']");
     const links = await page.locator(".nav a").allTextContents();
     check("nav: five destinations in the bar", links.join("|") === "Today|Library|Progress|Map|Tests", links.join("|"));
-    check("nav: the theme switch, Settings and About end the bar", (await count('.topbar [data-testid="theme-toggle"]')) === 1 && (await count('.topbar a[data-testid="nav-settings"][href="/system"]')) === 1 && (await text('.topbar a.nav-help[href="/help"]')).trim() === "About");
+    check("nav: the theme switch, Settings and About end the bar", (await count('.topbar [data-testid="theme-toggle"]')) === 1 && (await count('.topbar a[data-testid="nav-settings"][href="/settings"]')) === 1 && (await text('.topbar a.nav-help[href="/help"]')).trim() === "About");
     const before = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     await page.click('[data-testid="theme-toggle"]');
     const after = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
@@ -64,7 +64,7 @@ const { open } = require("./lib.cjs");
     await page.click('[data-testid="nav-settings"]');
     await page.waitForSelector('[data-testid="settings-card"]');
     const tabs = await page.locator('[data-testid="settings-tabs"] a').allTextContents();
-    check("nav at 360px: the cog reaches Settings, which holds the profile and the question check", /\/system$/.test(page.url()) && tabs.join("|") === "General|Profile|Question check", tabs.join("|"));
+    check("nav at 360px: the cog reaches Settings, which holds the profile and the question check", /\/settings$/.test(page.url()) && tabs.join("|") === "General|Claude|Studying|Books|Profile|Question check|System", tabs.join("|"));
     await page.goto(BASE + "/map");
     await page.waitForFunction(() => /\/books\/\d+\/graph$/.test(location.pathname) || document.querySelector("[data-pick-book]"), null, { timeout: 8000 });
     check("nav: Map goes to a book's concept map, or asks which book", true);
@@ -288,54 +288,81 @@ const { open } = require("./lib.cjs");
   });
 
   const upload = (name) => page.setInputFiles('[data-testid="import-file"]', { name, mimeType: "application/zip", buffer: Buffer.from("PK mock export") });
+  const memFile = (p) => `[data-testid="import-files"] [data-file="${p}"]`;
+  const tick = async (p, on) => {
+    await page.click(`${memFile(p)} label.check-row`);
+    await page.waitForSelector(`${memFile(p)}[data-selected="${on ? 1 : 0}"]`);
+  };
+  const wouldSend = () => text('[data-testid="import-would-send"]');
 
-  await step("profile: import, review, add a name, send", async () => {
-    await upload("claude-export.zip");
+  await step("profile: import Claude's memory, review and tick, add a name, send", async () => {
+    await upload("claude-memory-2026-11-30.zip");
     await page.waitForSelector('[data-testid="import-review"]');
     const local = await text('[data-testid="import-local-note"]');
     check("import: says it stayed local", /Processed on your own machine\. Nothing has been sent to Claude yet\./.test(local) && /upload itself is already deleted/.test(local), local);
-    const preview = await text('[data-testid="import-preview"]');
-    check("import: preview shows placeholders", /\[name\]/.test(preview) && /\[email\]/.test(preview), preview.slice(0, 80));
+    const files = await text('[data-testid="import-files"]');
+    check("import: the files show placeholders", /\[name\]/.test(files) && /\[email\]/.test(files), files.slice(0, 80));
     check("import: tallies by category", /names/.test(await text('[data-testid="redaction-tallies"]')) && /email addresses/.test(await text('[data-testid="redaction-tallies"]')));
     check("import: names stripped are listed", /Sam Rivera/.test(await text('[data-testid="names-redacted"]')));
     check("import: warns that uncued names are not caught", /is not caught/.test(await text('[data-testid="names-warning"]')));
-    check("import: says the preview is a sample when it is one", /opening of 6 of the 14 selected conversations/.test(await text('[data-testid="import-review"]')));
-    check("import: an uncued name is still there", /Priya/.test(preview));
-    check("import: the short preview is labelled a sample, not the whole", /This is a sample, not the whole/.test(await text('[data-testid="import-sample-note"]')) && /A sample of what would be sent/.test(await text('[data-testid="import-review"]')));
-    await shot("profile-import-review");
-    // Everything that would be sent can be read before the send button: all conversations in full, then the other titles.
-    await page.click('[data-testid="import-read-all"]');
-    await page.waitForSelector('[data-testid="import-full-text"]');
-    const fullCount = await text('[data-testid="import-full-count"]');
-    check("import: the full view says how much it is", /14 conversations, [\d,]+ characters, and 198 other titles/.test(fullCount) && /exactly and completely/.test(fullCount), fullCount);
-    check("import: every conversation in full, then the other titles", (await count('[data-testid="import-full-text"] .excerpt')) === 14 && (await count('[data-testid="import-full-text"] .other-titles li')) === 198);
-    check("import: the full text shows what the sample leaves out", /Tomasz/.test(await text('[data-testid="import-full-text"]')) && !/Tomasz/.test(preview));
+    const groups = await page.locator('[data-testid="import-files"] .mem-group').evaluateAll((els) => els.map((e) => e.getAttribute("data-group")));
+    check("import: files grouped by folder", groups.join("|") === "Profile and preferences|Topics|Areas|Project: Econ Coursework|Project: Transit App", groups.join("|"));
+    check("import: every file in full, with a tick each", (await count('[data-testid="import-files"] .mem-file')) === 14 && (await count('[data-testid="import-files"] .mem-file input[type=checkbox]')) === 14);
+    check("import: the full text of a file is there", /1000-people table/.test(await text(memFile("topics/probability.md"))));
+    const person = "projects/Econ Coursework/people/priya.md";
+    check("import: notes about other people start unticked", (await page.getAttribute(memFile(person), "data-selected")) === "0" && /about someone else/.test(await text(memFile(person))));
+    check(
+      "import: private topics start unticked",
+      (await page.getAttribute(memFile("topics/health.md"), "data-selected")) === "0" && (await page.getAttribute(memFile("topics/finances.md"), "data-selected")) === "0" && /private topic/.test(await text(memFile("topics/health.md"))),
+    );
+    check("import: files that bear on the books are marked", /relevant to your books/.test(await text(memFile("topics/probability.md"))) && !/relevant to your books/.test(await text(memFile("topics/bouldering.md"))));
+    check("import: says what would be sent", /11 ticked files of 14/.test(await wouldSend()) && /at most 120,000/.test(await wouldSend()), await wouldSend());
+    check("import: and what would not", /the 3 unticked files/.test(await text('[data-testid="import-would-not-send"]')), await text('[data-testid="import-would-not-send"]'));
+    check("import: an uncued name is still there", /Priya/.test(files));
     const order = await page.evaluate(() => {
-      const full = document.querySelector('[data-testid="import-full"]');
+      const box = document.querySelector('[data-testid="import-files"]');
       const send = document.querySelector('[data-testid="import-send"]');
-      const box = document.querySelector('[data-testid="import-full-text"]');
-      return { before: !!(full.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING), scrolls: box.scrollHeight > box.clientHeight + 20 };
+      return { before: !!(box.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING), scrolls: box.scrollHeight > box.clientHeight + 20 };
     });
-    check("import: it comes before the send button, in its own scrolling box", order.before && order.scrolls, JSON.stringify(order));
-    await shot("profile-import-full");
-    // Add the name: the old preview is now stale and cannot be sent.
+    check("import: the files come before the send button, in their own scrolling box", order.before && order.scrolls, JSON.stringify(order));
+    await shot("profile-import-review");
+    // Changing the ticks changes what would be sent.
+    const before = await wouldSend();
+    await tick("topics/bouldering.md", false);
+    check("import: unticking a file takes it out", /10 ticked files of 14/.test(await wouldSend()) && /the 4 unticked files/.test(await text('[data-testid="import-would-not-send"]')) && (await wouldSend()) !== before, await wouldSend());
+    await tick("topics/health.md", true);
+    check("import: ticking a held-back file puts it in", /11 ticked files of 14/.test(await wouldSend()) && /Send 11 ticked files to Claude/.test(await text('[data-testid="import-send"]')));
+    await shot("profile-import-ticks");
+    await page.click('[data-testid="import-untick-all"]');
+    await page.waitForFunction(() => /0 ticked files/.test(document.querySelector('[data-testid="import-would-send"]')?.textContent || ""));
+    check("import: nothing ticked, nothing to send", (await page.locator('[data-testid="import-send"]').isDisabled()) && /Tick at least one file/.test(await text('[data-testid="import-send-note"]')));
+    await page.click('[data-testid="import-tick-default"]');
+    await page.waitForFunction(() => /11 ticked files of 14/.test(document.querySelector('[data-testid="import-would-send"]')?.textContent || ""));
+    check("import: back to the suggested ticks", (await page.getAttribute(memFile("topics/health.md"), "data-selected")) === "0" && (await page.getAttribute(memFile("topics/bouldering.md"), "data-selected")) === "1");
+    // Add the name: the files shown are now stale and cannot be sent.
     await page.fill('[data-testid="redact-names"] input', "Priya");
     await page.keyboard.press("Enter");
     await page.waitForSelector('[data-testid="names-stale"]');
     check("import: must upload again after changing names", /upload the file again/.test(await text('[data-testid="names-stale"]')) && (await page.locator('[data-testid="import-send"]').isDisabled()));
     await shot("profile-import-stale");
-    await upload("claude-export.zip");
-    await page.waitForFunction(() => !/Priya/.test(document.querySelector('[data-testid="import-preview"]')?.textContent || "Priya"));
-    check("import: the new name is stripped after the re-upload", /Priya/.test(await text('[data-testid="names-redacted"]')) && !(await page.locator('[data-testid="import-send"]').isDisabled()));
+    await upload("claude-memory-2026-11-30.zip");
+    await page.waitForFunction(() => !/Priya/.test(document.querySelector('[data-testid="import-files"]')?.textContent || "Priya"));
+    check(
+      "import: the new name is stripped after the re-upload, in paths too",
+      /Priya/.test(await text('[data-testid="names-redacted"]')) && (await count(memFile("projects/Econ Coursework/people/[name].md"))) === 1 && !(await page.locator('[data-testid="import-send"]').isDisabled()),
+    );
     const claimsBefore = await count("[data-claim]");
     await page.click('[data-testid="import-send"]');
     await page.waitForSelector('[data-testid="import-extracting"]');
     await page.waitForSelector('[data-testid="import-extracting"] .job');
-    check("import: job labelled", /Profile from chat export/.test(await text('[data-testid="import-extracting"] .job')));
+    check("import: job labelled", /Profile from Claude's memory/.test(await text('[data-testid="import-extracting"] .job')));
+    check("import: says how many files were sent", /You approved sending 11 redacted memory files/.test(await text('[data-testid="import-extracting"]')));
     await shot("profile-import-extracting");
     await page.waitForSelector('[data-testid="import-notice"]', { timeout: 20000 });
-    check("import: says what was added", /Claude has read the selection: 3 claims and 2 head starts/.test(await text('[data-testid="import-notice"]')), await text('[data-testid="import-notice"]'));
+    check("import: says what was added", /Claude has read the files you ticked: 3 claims and 2 head starts/.test(await text('[data-testid="import-notice"]')), await text('[data-testid="import-notice"]'));
     check("import: claims added with evidence", (await count("[data-claim]")) === claimsBefore + 3 && (await count(".evidence")) >= 5);
+    const past = await text(".past-imports");
+    check("import: the earlier imports say how many files were sent", /11 of 14 memory files sent; gave 1 interest/.test(past) && /41 of 48 memory files sent/.test(past), past);
     await shot("profile-import-done");
   });
 
@@ -347,20 +374,21 @@ const { open } = require("./lib.cjs");
     check("claim deleted, with the priors resting on it", (await count('[data-testid="priors"] li')) < priors, `${priors} -> ${await count('[data-testid="priors"] li')}`);
     await page.setInputFiles('[data-testid="import-file"]', { name: "lecture-notes.md", mimeType: "text/markdown", buffer: Buffer.from("# notes") });
     await page.waitForSelector('[data-testid="import-review"]');
+    check("import: a single .md file is one memory file", (await count('[data-testid="import-files"] .mem-file')) === 1 && (await count(memFile("lecture-notes.md"))) === 1);
     await page.click('[data-testid="import-discard"]');
     await page.waitForSelector('[data-testid="import-card"][data-stage="1"]');
     await page.waitForSelector('[data-testid="import-notice"]');
     check("import: discard sends nothing", /Discarded\. Nothing was sent\./.test(await text('[data-testid="import-notice"]')) && (await page.getAttribute('[data-testid="import-card"]', "data-stage")) === "1");
-    await page.setInputFiles('[data-testid="import-file"]', { name: "photo.png", mimeType: "image/png", buffer: Buffer.from("x") });
+    await page.setInputFiles('[data-testid="import-file"]', { name: "conversations.json", mimeType: "application/json", buffer: Buffer.from("[]") });
     await page.waitForSelector('[data-testid="import-card"] .field-error');
-    check("import: wrong file type refused", /\.zip or \.json/.test(await text('[data-testid="import-card"] .field-error')));
+    check("import: a chat export or other file type is refused", /memory export \(a \.zip file\)/.test(await text('[data-testid="import-card"] .field-error')));
   });
 
   // ---------------------------------------------------------------- settings
   await step("settings", async () => {
     await page.click('[data-testid="nav-settings"]');
     await page.waitForSelector('[data-testid="settings-card"]');
-    check("settings: read-only values shown", /Unsure ~40% · Fairly sure ~70% · Certain ~95%/.test(await text('[data-testid="settings-readonly"]')) && /90%/.test(await text('[data-testid="settings-readonly"]')));
+    check("settings: points to where the configuration is changed", (await count('[data-testid="settings-more"] a[href="/settings/studying"]')) === 1 && (await count('[data-testid="settings-more"] a[href="/settings/claude"]')) === 1);
     await page.locator('button:has-text("Use this browser\'s zone")').click();
     const zone = await page.inputValue('input[aria-label="Time zone"]');
     await clickText("Add a time");

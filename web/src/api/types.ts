@@ -907,13 +907,71 @@ export interface Settings {
   micro_times: string[]; // "HH:MM" local times of micro-retrieval pings
   bedtime: string; // "HH:MM"; the pre-sleep five is offered 30 min before
   push: boolean;
-  redact_names: string[]; // extra names stripped from chat exports
+  redact_names: string[]; // extra names stripped from a memory import
   calibration_levels: [number, number, number]; // what confidence taps 1 / 2 / 3 stand for
-  target_retention: number; // read-only (config.toml)
-  prepare_auto: boolean; // read-only (config.toml)
+  target_retention: number; // from config.toml (changed through /api/config)
+  prepare_auto: boolean; // from config.toml (changed through /api/config)
 }
 
 export type SettingsBody = Partial<Pick<Settings, "timezone" | "micro_times" | "bedtime" | "push" | "redact_names">>;
+
+// ---- configuration (config.toml, edited from the Settings page) ----
+
+export type ConfigValue = number | string | boolean | number[];
+
+export interface ConfigField {
+  value: ConfigValue; // what is in effect
+  default: ConfigValue; // the built-in default (a line removed from config.toml falls back to it)
+  locked: string | null; // the CRUCIBLE_* environment variable overriding it, if one is set
+  kind: "int" | "float" | "bool" | "enum" | "floats" | "ints";
+  min: number | null;
+  max: number | null;
+  choices: string[] | null; // for kind "enum"
+}
+
+export interface RoleConfig {
+  role: string; // smith, solver, grader, ...
+  model: string;
+  effort: string;
+  default_model: string;
+  default_effort: string;
+  model_locked: string | null;
+  effort_locked: string | null;
+}
+
+export interface ConfigView {
+  path: string; // config.toml on the server machine
+  /** Keyed by "section.name": auth.mode, limits.max_job_usd, review.target_retention, ... (never server.token). */
+  fields: Record<string, ConfigField>;
+  roles: RoleConfig[];
+  models: string[]; // model ids to offer
+  efforts: string[];
+  /** Where api_key mode's key comes from: the environment, a key saved from this page, or nowhere. */
+  api_key: { source: "env" | "stored" | null; hint: string | null };
+  token: { set: boolean; locked: string | null };
+}
+
+export interface ConfigBody {
+  /** "section.name" -> new value, or null to remove the line (back to the default). Also "models.<role>", "effort.<role>", "server.token". */
+  values?: Record<string, ConfigValue | null>;
+  /** A key to save on the server (mode 0600), "" to forget the saved one. */
+  api_key?: string;
+}
+
+// ---- resetting a book's progress ----
+
+export interface BookResetBody {
+  chapter_ids?: number[] | null; // null / absent: the whole book
+  dry_run?: boolean;
+}
+
+export interface BookResetResult {
+  book_id: number;
+  chapter_ids: number[] | null;
+  dry_run: boolean;
+  /** concepts, answers, sessions, unseen_tests, placement, readings, head_starts, and possibly more. */
+  removed: Record<string, number>;
+}
 
 // ---- stage 2: measures ----
 
@@ -1089,7 +1147,7 @@ export interface MissionCaseBody {
 
 export type MissionCaseAnswer = MissionCaseResult & { learner: LearnerDelta | null; mission: Mission };
 
-// ---- stage 3: profile and chat-export import ----
+// ---- stage 3: profile and the import of Claude's memory ----
 
 export interface ProfileClaim {
   id: number;
@@ -1107,29 +1165,40 @@ export interface ProfilePrior {
   evidence: string | null;
 }
 
+/** One file of Claude's memory export, redacted, as it would be sent. */
+export interface MemoryFile {
+  path: string; // within the export, top folder stripped, redacted ("topics/probability.md")
+  name: string; // frontmatter `name` (redacted)
+  description: string; // frontmatter `description` (redacted)
+  text: string; // the redacted body, exactly as it would be sent
+  chars: number; // characters this file adds to what is sent (a heading with path and description, then the body)
+  relevance: number; // how much it bears on the library's books (0 = not at all)
+  relevant: boolean; // relevance high enough to say so
+  selected: boolean; // ticked: would be sent
+  /** Why it was left unticked by default: notes about another person (a people/ folder), a
+   *  sensitive category in its path or name (health, money, politics, ...), or the limit. */
+  held_back: "people" | "sensitive" | "cap" | null;
+}
+
 export interface ProfileImport {
   id: number;
   filename: string;
   status: "redacted" | "extracting" | "done";
   stats: {
-    conversations: number;
-    messages: number;
-    selected_conversations: number;
-    chars_selected: number;
-    other_titles: number;
+    files: number; // memory files found
+    selected_files: number; // ticked
+    chars_selected: number; // what the ticked files come to
+    max_chars: number; // at most this much can be sent
+    skipped: number; // entries that are not memory files (not .md, binary, oversized)
     redactions: Record<string, number>;
-    names_redacted: string[];
+    names_redacted: string[]; // Settings.redact_names and the holder's name from profile.md
     extracted?: { interest: number; competence: number; confusion: number; dropped: number; priors: number };
   };
   created_at: string;
   /** The extraction job, once started. */
   job_id: number | null;
-  /** While "redacted": a SAMPLE (the first 700 characters of the first six conversations). */
-  preview?: { title: string; text: string }[];
-  /** Only from GET /api/profile/imports/{id}: every character that would be sent ... */
-  conversations?: { title: string; text: string }[];
-  /** ... and the other titles. */
-  other_titles?: string[];
+  /** While "redacted": every file in full, ticked or not. */
+  files?: MemoryFile[];
 }
 
 export interface Profile {
@@ -1492,6 +1561,9 @@ export interface Api {
   prepare(bookId: number): Promise<{ job_id: number | null }>;
   settings(): Promise<Settings>;
   saveSettings(body: SettingsBody): Promise<Settings>;
+  config(): Promise<ConfigView>;
+  saveConfig(body: ConfigBody): Promise<ConfigView>;
+  resetBook(bookId: number, body: BookResetBody): Promise<BookResetResult>;
 
   // Stage 2: measures
   memory(bookId: number): Promise<MemoryReport>;
@@ -1504,12 +1576,13 @@ export interface Api {
   missionCase(id: number, itemId: number, body: MissionCaseBody): Promise<MissionCaseAnswer>;
   missionBoundary(id: number, body: { session_id: number; text: string }): Promise<BoundaryResult>;
 
-  // Stage 3: profile and chat-export import
+  // Stage 3: profile and the import of Claude's memory
   profile(): Promise<Profile>;
   saveProfile(body: ProfileBody): Promise<Profile>;
   importProfile(file: File): Promise<ProfileImport>;
-  /** With `conversations` and `other_titles`: exactly and completely what would be sent. */
   importDetail(importId: number): Promise<ProfileImport>;
+  /** Replace the ticked files; 422 over the limit, 409 once sent or discarded. */
+  setImportSelection(importId: number, paths: string[]): Promise<ProfileImport>;
   extractImport(importId: number): Promise<{ job_id: number }>;
   deleteImport(importId: number): Promise<{ ok: true }>;
   deleteClaim(claimId: number): Promise<Profile>;
