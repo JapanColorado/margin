@@ -41,6 +41,8 @@ COPY --from=build /opt/claude /usr/local/bin/claude
 COPY --from=build /app/web/dist /app/web/dist
 COPY pyproject.toml ./
 COPY src ./src
+# The starter textbooks offered on the first-run page (starter.py finds them beside src/).
+COPY starters ./starters
 # The socket the two containers share; a new named volume takes this owner from the image.
 RUN mkdir -p /run/sandbox && chown 1000:1000 /run/sandbox
 ENV PATH=/app/.pixi/envs/default/bin:$PATH \

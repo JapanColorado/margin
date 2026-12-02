@@ -5,6 +5,7 @@
 !pixi.lock
 !pyproject.toml
 !src
+!starters
 !web
 **/__pycache__
 **/*.pyc
