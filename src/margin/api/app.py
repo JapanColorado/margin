@@ -15,6 +15,7 @@ from .. import __version__, access
 from ..db import get_db
 from ..jobs import JobRunner
 from . import books, configure, graph, learn, memory, onboarding, reader, stage3, stage4, study, tests
+from . import cards as cards_api
 
 
 def web_dist() -> Path | None:
@@ -46,6 +47,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="Margin", version=__version__, lifespan=lifespan)
     for r in (books.router, study.router, tests.router, graph.router, learn.router, stage3.router, stage4.router, onboarding.router, memory.router, reader.router, configure.router):
         app.include_router(r)
+    app.include_router(cards_api.router)  # cards, decks, card practice, rewards, media (api/cards.py)
 
     @app.middleware("http")
     async def require_token(request, call_next):
