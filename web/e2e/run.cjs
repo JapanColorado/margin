@@ -10,6 +10,8 @@ const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
 const PORT = process.env.E2E_PORT || "4173";
+// Another build directory lets two runs share a checkout (each with its own E2E_PORT).
+const OUTDIR = process.env.E2E_OUTDIR || "dist-mock";
 const BASE = `http://127.0.0.1:${PORT}`;
 const npx = process.platform === "win32" ? "npx.cmd" : "npx";
 
@@ -28,12 +30,12 @@ function waitFor(url, tries = 60) {
 }
 
 (async () => {
-  const build = spawnSync(npx, ["vite", "build", "--outDir", "dist-mock"], { cwd: root, stdio: "inherit", env: { ...process.env, VITE_MOCK: "1" } });
+  const build = spawnSync(npx, ["vite", "build", "--outDir", OUTDIR], { cwd: root, stdio: "inherit", env: { ...process.env, VITE_MOCK: "1" } });
   if (build.status !== 0) process.exit(build.status ?? 1);
 
   // In its own process group: npx starts vite as a child, and killing npx alone leaves the
   // preview server running on the port.
-  const server = spawn(npx, ["vite", "preview", "--outDir", "dist-mock", "--port", PORT, "--strictPort"], { cwd: root, stdio: "ignore", detached: process.platform !== "win32" });
+  const server = spawn(npx, ["vite", "preview", "--outDir", OUTDIR, "--port", PORT, "--strictPort"], { cwd: root, stdio: "ignore", detached: process.platform !== "win32" });
   let code = 0;
   try {
     await waitFor(BASE + "/");
@@ -80,12 +82,22 @@ function waitFor(url, tries = 60) {
       ["settings.cjs", "dark", "desktop"],
       // Cards: the mock of the cards API, driven directly as the Practice page drives it.
       ["cards.cjs", "light"],
+      // Questions: search and its help, columns, paging, the editor, bulk actions, decks, a report.
+      ["questions.cjs", "light", "desktop"],
+      ["questions.cjs", "dark", "phone"],
+      // Make a deck / Improve with Claude: the request, a draft with a flagged card, saving.
+      ["drafts.cjs", "light", "phone"],
+      ["drafts.cjs", "dark", "desktop"],
+      // Migrate from Anki: the upload in pieces, picking decks, the report.
+      ["anki.cjs", "light", "desktop"],
+      ["anki.cjs", "dark", "phone"],
     ];
-    // `npm run e2e -- practice` runs only the scripts whose name contains "practice".
-    const only = process.argv[2];
+    // `npm run e2e -- practice` runs only the scripts whose name contains "practice";
+    // `-- questions,drafts` those whose name contains either.
+    const only = process.argv[2] ? process.argv[2].split(",") : null;
     const results = [];
     for (const [script, scheme, view] of runs) {
-      if (only && !script.includes(only)) continue;
+      if (only && !only.some((o) => script.includes(o))) continue;
       console.log(`\n== ${script} (${scheme}${view ? ", " + view : ""}) ==`);
       const env = { ...process.env, BASE, SCHEME: process.env.SCHEME || scheme };
       if (view) env.VIEW = process.env.VIEW || view;

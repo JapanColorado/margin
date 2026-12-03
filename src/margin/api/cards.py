@@ -75,7 +75,7 @@ def card_row(d, row, group=None, decks: dict[int, str] | None = None, now: float
         "reps": row["reps"], "lapses": row["lapses"], "suspended": bool(row["suspended"]), "flag": row["flag"],
         "varied": variants.is_varied(row), "varies": data.get("varies"),
         "created_at": iso(row["created_at"]), "updated_at": iso(max(row["updated_at"] or 0, group["updated_at"])),
-        "source_ref": row["source_ref"], "reported": reported,
+        "source_ref": row["source_ref"], "reported": reported, "last_review": iso(row["last_review"]),
     }  # fmt: skip
 
 

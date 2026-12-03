@@ -2,7 +2,7 @@
 // (counts, the picker with its tabs, Ctrl+click and a long press, the choice remembered), a whole
 // session through every card type and a concept problem (no answer on the page before the attempt,
 // Show answer and the rating row for self-rated cards, the confidence tap and the derived rating
-// for the rest, a short answer's verdict overruled), a card flagged, edited and suspended, the
+// for the rest, a short answer's verdict overruled), a card flagged, edited in the full editor, reported and suspended, the
 // summary with its XP, and a quick session of five questions. Screenshots into e2e/shots/. Exits
 // non-zero on a failed check, a layout problem (see lib.cjs) or any browser console error.
 //
@@ -87,6 +87,7 @@ const { open, fillAnswer } = require("./lib.cjs");
   let flagged = false;
   let edited = false;
   let suspended = false;
+  let reported = false;
   let overruled = false;
 
   const rateWith = async (key) => {
@@ -180,13 +181,28 @@ const { open, fillAnswer } = require("./lib.cjs");
         }
         if (type === "both_ways" && !edited) {
           await page.locator('[data-testid="card-edit"]').click();
-          await page.waitForSelector('[data-testid="card-edit-dialog"]');
+          await page.waitForSelector('[data-testid="card-editor"] [data-field="back"]');
           await shot("practice-cards-edit");
-          await page.locator('[data-testid="card-edit-dialog"] [data-field="back"]').fill("$F = k q_1 q_2 / r^2$, along the line between them");
-          await page.locator('[data-testid="card-edit-save"]').click();
-          await page.waitForSelector('[data-testid="card-edit-dialog"]', { state: "detached" });
+          await page.locator('[data-testid="card-editor"] [data-field="back"]').fill("$F = k q_1 q_2 / r^2$, along the line between them");
+          await page.locator('[data-testid="editor-save"]').click();
+          await page.waitForSelector('[data-testid="card-editor"]', { state: "detached" });
           await page.waitForSelector(card);
           edited = true;
+          continue;
+        }
+        // The first card of a type already met (image-labels are kept for Suspend) is reported.
+        if (!reported && seen.has(type) && type !== "image_labels") {
+          await page.locator('[data-testid="card-report"]').click();
+          await page.waitForSelector('[data-testid="card-report-dialog"]');
+          await page.locator('[data-testid="card-report-reason"]').selectOption("typo");
+          await page.locator('[data-testid="card-report-note"]').fill("The answer leaves out a step.");
+          await shot("practice-cards-report");
+          await page.locator('[data-testid="card-report-send"]').click();
+          await moved(`c${id}`);
+          const after = await page.evaluate((cid) => window.__marginMock.card(cid), Number(id)).catch(() => null);
+          check("report: the card leaves the session", true);
+          if (after) check("report: recorded and the card suspended", after.reports?.length === 1 && after.suspended === true, JSON.stringify(after.reports));
+          reported = true;
           continue;
         }
         if (type === "image_labels" && seen.has("image_labels") && !suspended) {
@@ -212,7 +228,7 @@ const { open, fillAnswer } = require("./lib.cjs");
     }
     const types = ["self_check", "both_ways", "fill_in", "image_labels", "choice", "truefalse", "calculation", "short_answer", "concept"];
     check("session: every card type and a concept problem met", types.every((x) => seen.has(x)), [...seen].join(","));
-    check("session: a card flagged, edited and suspended", flagged && edited && suspended);
+    check("session: a card flagged, edited, reported and suspended", flagged && edited && reported && suspended, JSON.stringify({ flagged, edited, reported, suspended, seen: [...seen] }));
     await page.waitForSelector('[data-testid="practice-done"]');
     check("summary: everything answered, counted", Number(await text('[data-testid="summary-answered"]')) === answered, `${await text('[data-testid="summary-answered"]')} vs ${answered}`);
     check("summary: XP gained", /^\+[1-9]/.test(await text('[data-testid="summary-xp"]')), await text('[data-testid="summary-xp"]'));

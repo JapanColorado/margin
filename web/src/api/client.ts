@@ -19,6 +19,10 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   const init: RequestInit = { method, headers: {} };
   if (body instanceof FormData) {
     init.body = body;
+  } else if (body instanceof Blob) {
+    // A piece of a file sent as it is (an Anki upload, api/anki.py).
+    (init.headers as Record<string, string>)["Content-Type"] = "application/octet-stream";
+    init.body = body;
   } else if (body !== undefined) {
     (init.headers as Record<string, string>)["Content-Type"] = "application/json";
     init.body = JSON.stringify(body);
@@ -135,8 +139,59 @@ const cardsHttp: CardsApi = {
   resetFsrs: () => post("/api/cards/fsrs/reset"),
 };
 
+// Questions (docs/api.md, "Questions"): the browser's additions, error reports, drafts, Anki.
+type QuestionsApi = Pick<
+  Api,
+  | "cardIds"
+  | "reportCard"
+  | "resolveCardReports"
+  | "undoRewrite"
+  | "deckDrafts"
+  | "draftSources"
+  | "createDraft"
+  | "deckDraft"
+  | "changeDraft"
+  | "changeDraftItem"
+  | "askDraft"
+  | "retryDraft"
+  | "saveDraft"
+  | "discardDraft"
+  | "ankiImports"
+  | "createAnkiImport"
+  | "sendAnkiChunk"
+  | "finishAnkiImport"
+  | "startAnkiImport"
+  | "ankiImport"
+  | "deleteAnkiImport"
+>;
+
+const questionsHttp: QuestionsApi = {
+  cardIds: (query = {}) => get(`/api/cards/ids${cardQuery(query)}`),
+  reportCard: (id, body) => post(`/api/cards/${id}/report`, body),
+  resolveCardReports: (id) => post(`/api/cards/${id}/report/resolve`),
+  undoRewrite: (id) => post(`/api/cards/${id}/undo-rewrite`),
+  deckDrafts: () => get("/api/deck-drafts"),
+  draftSources: () => get("/api/deck-drafts/sources"),
+  createDraft: (body) => post("/api/deck-drafts", body),
+  deckDraft: (id) => get(`/api/deck-drafts/${id}`),
+  changeDraft: (id, body) => patch(`/api/deck-drafts/${id}`, body),
+  changeDraftItem: (id, itemId, body) => patch(`/api/deck-drafts/${id}/items/${itemId}`, body),
+  askDraft: (id, feedback) => post(`/api/deck-drafts/${id}/ask`, { feedback }),
+  retryDraft: (id) => post(`/api/deck-drafts/${id}/retry`),
+  saveDraft: (id) => post(`/api/deck-drafts/${id}/save`),
+  discardDraft: (id) => del(`/api/deck-drafts/${id}`),
+  ankiImports: () => get("/api/anki/imports"),
+  createAnkiImport: (body) => post("/api/anki/imports", body),
+  sendAnkiChunk: (id, offset, chunk) => put(`/api/anki/imports/${id}/chunk${q({ offset })}`, chunk),
+  finishAnkiImport: (id) => post(`/api/anki/imports/${id}/finish`),
+  startAnkiImport: (id, body) => post(`/api/anki/imports/${id}/start`, body),
+  ankiImport: (id) => get(`/api/anki/imports/${id}`),
+  deleteAnkiImport: (id) => del(`/api/anki/imports/${id}`),
+};
+
 export const httpApi: Api = {
   ...cardsHttp,
+  ...questionsHttp,
   health: () => get("/api/health"),
   usage: () => get("/api/usage"),
   memoryModel: () => get("/api/memory-model"),

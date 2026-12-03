@@ -586,6 +586,7 @@ const ROLE_DEFAULTS: [string, string, string][] = [
   ["structure", "claude-haiku-5-5", "low"], ["transcribe", "claude-haiku-5-5", "low"], ["cartographer", "claude-sonnet-5-5", "high"],
   ["smith", "claude-sonnet-5-5", "high"], ["solver", "claude-opus-5-5", "medium"], ["grader", "claude-haiku-5-5", "low"],
   ["examiner", "claude-sonnet-5-5", "medium"], ["apprentice", "claude-sonnet-5-5", "low"], ["varier", "claude-sonnet-5-5", "medium"],
+  ["maker", "claude-sonnet-5-5", "medium"],
 ];
 const config: ConfigView = {
   path: "~/.local/share/margin/config.toml",
