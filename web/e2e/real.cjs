@@ -5,6 +5,7 @@
 // and visits every other screen, failing on any browser console error. UNIT=<unit id> picks the
 // section; NODE=<node id> the concept to practise.
 const { chromium } = require("playwright");
+const { fillAnswer } = require("./lib.cjs");
 const path = require("path");
 const fs = require("fs");
 const BASE = process.env.BASE || "http://127.0.0.1:8000";
@@ -51,7 +52,7 @@ fs.mkdirSync(OUT, { recursive: true });
     if (kind === "ladder") await open.locator('[data-testid="reader-ladder-skip"]').click();
     else if (kind === "try" && !ranSim) {
       ranSim = true;
-      await open.locator(".input-answer").fill("0.5");
+      await fillAnswer(page, open.locator(".input-answer"), "0.5");
       await open.locator(".conf-btn").nth(2).click();
       await open.locator('button:has-text("Lock in and see")').click();
       await open.locator('[data-sim-status="done"]').waitFor({ timeout: 60000 });

@@ -7,7 +7,7 @@
 //                        suggested concept; "clean" picks the second concept on the Today
 //                        page, whose episode has nothing wrong with it. Default: buggy on a
 //                        phone, clean on a desktop, so the two registered runs cover both.
-const { open } = require("./lib.cjs");
+const { open, fillAnswer, answerOf } = require("./lib.cjs");
 
 (async () => {
   const t = await open();
@@ -62,14 +62,14 @@ const { open } = require("./lib.cjs");
     await page.keyboard.press("Escape");
     check("recall: concept not named before the answer", !/Multiplication rule/.test(await text("main")));
     check("confidence taps say what they stand for", /Unsure\s*~40%/.test(await text(".confidence")) && /Certain\s*~95%/.test(await text(".confidence")), await text(".confidence"));
-    await page.fill(".input-answer", "abc");
+    await fillAnswer(page, ".input-answer", "abc");
     await page.keyboard.press("Enter");
     check("recall: nudged for a confidence", (await count(".field-hint:has-text(\"Press 1, 2 or 3\")")) === 1);
     await page.keyboard.press("2");
     await page.keyboard.press("Enter");
     await page.waitForSelector(".field-error");
     check("recall: unreadable answer shown inline (422)", /Could not read/.test(await text(".field-error")), await text(".field-error"));
-    await page.fill(".input-answer", "0.16");
+    await fillAnswer(page, ".input-answer", "0.16");
     await page.keyboard.press("Enter");
     await page.waitForSelector('[data-testid="answer-result"]');
     check("recall: graded correct", /Correct/.test(await text('[data-testid="answer-result"]')));
@@ -126,7 +126,7 @@ const { open } = require("./lib.cjs");
   const tryIt = async (prediction, verdictWord) => {
     const t = '[data-testid="reader-stop"][data-kind="try"]';
     await page.waitForSelector(`${t} .input-answer`);
-    await page.fill(`${t} .input-answer`, prediction);
+    await fillAnswer(page, `${t} .input-answer`, prediction);
     await page.locator(`${t} .conf-btn`).nth(2).click();
     await page.locator(`${t} button:has-text("Lock in and see")`).click();
     await page.waitForSelector(`${t} .sim[data-sim-status="done"]`, { timeout: 40000 });
@@ -150,7 +150,7 @@ const { open } = require("./lib.cjs");
       await page.locator(`${q("recall")} button:has-text("Check")`).click();
       await page.waitForSelector(`${q("recall")} [data-testid="reader-result"]`);
       check("read: question right", /Right/.test(await text(`${q("recall")} [data-testid="reader-result"]`)));
-      await page.fill(`${q("predict")} .input-answer`, "1/3");
+      await fillAnswer(page, `${q("predict")} .input-answer`, "1/3");
       await page.locator(`${q("predict")} .conf-btn`).nth(1).click();
       await page.locator(`${q("predict")} button:has-text("Check")`).click();
       await page.waitForSelector(".reader-block.is-answer");
@@ -246,7 +246,7 @@ const { open } = require("./lib.cjs");
     await step("read: a second section", async () => {
       await page.waitForSelector('[data-testid="reader-unit"][data-unit="602"]');
       const q = '[data-testid="reader-stop"][data-kind="recall"]';
-      await page.fill(`${q} .input-answer`, "0.25");
+      await fillAnswer(page, `${q} .input-answer`, "0.25");
       await page.locator(`${q} .conf-btn`).nth(0).click();
       await page.locator(`${q} button:has-text("Check")`).click();
       await page.waitForSelector(`${q} [data-testid="reader-note"]`);
@@ -300,7 +300,7 @@ const { open } = require("./lib.cjs");
         await page.locator('.item-answer button:has-text("Finish practice")').click();
         continue;
       }
-      await page.fill(".input-answer", answer);
+      await fillAnswer(page, ".input-answer", answer);
       await page.keyboard.press("Enter");
       await page.keyboard.press("2");
       await page.keyboard.press("Enter");
@@ -315,7 +315,7 @@ const { open } = require("./lib.cjs");
     check("mission: pair type withheld", (await count('[data-testid="pair-type"]')) === 0);
     check("mission: last tool is None of these", (await text(".choice >> nth=3")).endsWith("None of these"));
     await page.locator('.choice:has-text("Multiply")').click();
-    await page.fill(".input-answer", "0.06");
+    await fillAnswer(page, ".input-answer", "0.06");
     await confidence(2);
     await shot("session-17-mission-case");
     await clickText("Commit");
@@ -324,7 +324,7 @@ const { open } = require("./lib.cjs");
     await clickText("Next situation");
     await page.waitForSelector('[data-testid="mission-case"][data-case="2"]');
     await page.locator('.choice:has-text("Multiply")').click(); // the wrong tool this time
-    await page.fill(".input-answer", "0.5");
+    await fillAnswer(page, ".input-answer", "0.5");
     await confidence(3);
     await clickText("Commit");
     await page.waitForSelector('[data-testid="mission-result"]');

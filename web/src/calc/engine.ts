@@ -89,8 +89,8 @@ export type Value = Num | Formula | Roots;
 export const isNum = (v: unknown): v is Num => typeof v === "number" || isQ(v);
 
 const W = "\\p{L}\\p{N}_";
-const ASSIGNMENT = new RegExp(`^\\s*([A-Za-z_][${W}]*)\\s*=(?!=)(.*)$`, "u");
-const DEFINITION = new RegExp(`^\\s*([A-Za-z_][${W}]*)\\s*\\(\\s*([A-Za-z_][${W}]*(?:\\s*,\\s*[A-Za-z_][${W}]*)*)\\s*\\)\\s*=(?!=)(.*)$`, "u");
+export const ASSIGNMENT = new RegExp(`^\\s*([A-Za-z_][${W}]*)\\s*=(?!=)(.*)$`, "u");
+export const DEFINITION = new RegExp(`^\\s*([A-Za-z_][${W}]*)\\s*\\(\\s*([A-Za-z_][${W}]*(?:\\s*,\\s*[A-Za-z_][${W}]*)*)\\s*\\)\\s*=(?!=)(.*)$`, "u");
 const PRIMES = new RegExp(`(?<=[${W}])('+)(?=\\s*\\()`, "gu");
 const SOLVE = new RegExp(`(?<![${W}])solve\\s*\\(`, "u");
 
@@ -737,6 +737,35 @@ export function answerValue(expr: string): Num {
     if (n.k === "call" && n.f.k === "name" && SPECIAL.has(n.f.id)) throw new CalcError(`An answer can't use ${n.f.id}(…): work it out first`);
   }
   return calc.compute(expr, ANSWER_STEPS);
+}
+
+export const HELP = [
+  "Type / for a fraction, ^ for a power, sqrt, cbrt or nthroot for a root,",
+  "  abs, floor and ceil for brackets; → steps out of them. 2x means 2 × x",
+  "Operators: + − * / % (mod) and ! (factorial)",
+  "Constants: pi, e, tau, inf · ans = the last result",
+  "Variables: x = 2.5, then use x",
+  "Functions: sqrt cbrt exp ln log (base 10; log(x, base) for another) log2 abs floor ceil round trunc",
+  "  sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh",
+  "  factorial gcd lcm comb perm hypot min max sign deg rad",
+  "Your own functions: f(x) = x^3 + 2x (or g(x, y) = …), then f(2), f'(2), f''(x); a plot comes with each",
+  "  (drag to pan, Ctrl+scroll to zoom, double-click to reset). With x unset, f'(x) is shown as a formula",
+  "Derivatives: type ddx for d/dx (d/dx (x^2 sin x)), or partial for ∂ (∂g/∂x, ∂²g/∂x∂y)",
+  "int for ∫ with limits, ending in dx · sum and prod for Σ and Π (n=1 below, 10 above)",
+  "solve(x^2 = 2, x) for every solution, solve(…, x, 1) for the one near 1, solve(…, x, 0, 5) between 0 and 5",
+  "Whole numbers and decimals stay exact: click a result's ½ button to see it as a fraction",
+].join("\n");
+
+/** What a history row holds, by its stored value: a number, a definition, a formula or solve's roots. */
+export const FUNCTION_VALUE = "function";
+export const FORMULA_VALUE = "formula";
+export type ValueKind = "function" | "formula" | "roots" | "number";
+
+export function valueKind(value: string): ValueKind {
+  if (value === FUNCTION_VALUE) return "function";
+  if (value === FORMULA_VALUE) return "formula";
+  if (value.startsWith("{")) return "roots";
+  return "number";
 }
 
 /** f_1 → f_{1}, fʹ → f^{\prime}. */

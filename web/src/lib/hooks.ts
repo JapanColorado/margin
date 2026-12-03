@@ -91,7 +91,7 @@ export function useKey(handler: (e: KeyboardEvent) => void, deps: DependencyList
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       const typing =
-        !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
+        !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.tagName === "MATH-FIELD" || t.isContentEditable);
       if (typing && !inFields) return;
       // Enter/Space on a focused button or link already activates it natively; handling it
       // here as well would fire the action twice.

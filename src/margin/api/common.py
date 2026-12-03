@@ -77,6 +77,8 @@ def item_view(row) -> dict:
         "answer": answer_spec(p.get("answer")) if kind == "numeric" else None,
         "options_md": options,
         "calculator": calculator_level(p),
+        # The calculator keeps one history per book.
+        "book_id": row["book_id"] if "book_id" in row.keys() else None,
         # Free-text items (recall prompts, oral explanations): graded by a model against a rubric.
         "free": {"seconds": p.get("seconds"), "spoken": row["role"] == "oral"} if kind == "free" else None,
         # The drawing shown with the question (data: the verifier ran the author's code), and for

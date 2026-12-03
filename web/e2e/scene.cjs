@@ -5,7 +5,7 @@
 // lib.cjs) or any browser console error.
 //
 //   VIEW=phone|desktop  SCHEME=light|dark
-const { open } = require("./lib.cjs");
+const { open, fillAnswer, answerOf } = require("./lib.cjs");
 
 // Every scene the sandbox hands to the page is recorded, so the test can look at what the
 // page was actually given before the prediction (not only at what it chose to show).
@@ -46,7 +46,7 @@ const tap = () => {
       [sel, values],
     );
   const commit = async (answer, confidence) => {
-    await page.fill(".input-answer", answer);
+    await fillAnswer(page, ".input-answer", answer);
     await page.keyboard.press("Enter");
     await page.keyboard.press(String(confidence));
     await page.keyboard.press("Enter");
@@ -93,18 +93,18 @@ const tap = () => {
     const box = await el.boundingBox();
     const at = (y) => [box.x + plot.l + plot.w * 0.3, box.y + plot.t + (1 - (y - plot.y0) / (plot.y1 - plot.y0)) * plot.h];
     await page.mouse.click(...at(60));
-    check("a tap puts its value in the box", (await page.inputValue(".input-answer")) === "60", await page.inputValue(".input-answer"));
+    check("a tap puts its value in the box", (await answerOf(page, ".input-answer")) === "60", await answerOf(page, ".input-answer"));
     await page.mouse.move(...at(60));
     await page.mouse.down();
     await page.mouse.move(...at(56), { steps: 3 });
     await page.mouse.move(...at(52), { steps: 3 });
     await page.mouse.up();
-    check("a drag moves it", (await page.inputValue(".input-answer")) === "52", await page.inputValue(".input-answer"));
+    check("a drag moves it", (await answerOf(page, ".input-answer")) === "52", await answerOf(page, ".input-answer"));
     check("marking reveals nothing: the number is still held back", (await estimate()) === "?" && !/Buyers pay/.test(await summary()) && !/\b48\b/.test(await text(scene)));
     const frames = await page.evaluate(() => window.__sceneFrames);
     check("no frame with the answer was asked for while marking", frames.every((f) => f.withheld && f.scene.answer === null));
     await shot("scene-1b-marked");
-    await page.fill(".input-answer", "");
+    await fillAnswer(page, ".input-answer", "");
   });
 
   // ---------------------------------------------------------------- reveal

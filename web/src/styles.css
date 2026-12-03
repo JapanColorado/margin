@@ -1004,7 +1004,8 @@ th.num {
   align-items: center;
   gap: 10px;
 }
-.input-answer {
+.input-answer,
+.input-answer-plain {
   font-family: var(--font-mono);
   font-size: 1.1rem;
   padding: 10px 12px;
@@ -2322,7 +2323,8 @@ details[open] > summary {
   .conf-btn kbd {
     display: none;
   }
-  .input-answer {
+  .input-answer,
+  .input-answer-plain {
     max-width: none;
   }
   .verdict {

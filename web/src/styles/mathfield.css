@@ -1,0 +1,75 @@
+/* MathLive fields (calc/MathField.tsx): the calculator's input and the numeric answer box. */
+.math-host {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+.math-host math-field {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  color: var(--text);
+  outline: none;
+  --caret-color: var(--accent);
+  --selection-background-color: var(--accent-soft);
+  --selection-color: var(--text);
+  --contains-highlight-background-color: transparent;
+  --placeholder-color: var(--muted);
+  --primary: var(--accent);
+  --highlight-text: transparent;
+  --text-highlight-background-color: var(--accent-soft);
+  --smart-fence-color: var(--muted);
+}
+.math-host math-field::part(virtual-keyboard-toggle),
+.math-host math-field::part(menu-toggle) {
+  display: none;
+}
+.math-host math-field::part(container) {
+  min-height: 28px;
+}
+.math-placeholder {
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  opacity: 0.75;
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  max-width: calc(100% - 4px);
+}
+.math-host.is-filled .math-placeholder {
+  display: none;
+}
+
+/* The answer box: the look of the text box it replaced. */
+.answer-math {
+  flex: 1 1 auto;
+  max-width: 320px;
+}
+.answer-math math-field.input-answer {
+  max-width: none;
+  padding: 7px 12px;
+  font-family: inherit;
+  font-size: 1.15rem;
+}
+.answer-math math-field.input-answer:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+.answer-math math-field[disabled] {
+  opacity: 0.75;
+}
+.answer-math .math-placeholder {
+  left: 13px;
+  max-width: calc(100% - 26px);
+  text-overflow: ellipsis;
+  font-family: var(--font-mono);
+  font-size: 0.95rem;
+}
+@media (max-width: 640px) {
+  .answer-math {
+    max-width: none;
+  }
+}

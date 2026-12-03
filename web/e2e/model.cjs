@@ -3,6 +3,7 @@
 // explore with slider moves -> back to the reading, then the audit view of the same item. Screenshots into e2e/shots/. Exits non-zero on a failed check
 // or any browser console error.
 const { chromium } = require("playwright");
+const { fillAnswer } = require("./lib.cjs");
 const path = require("path");
 const BASE = process.env.BASE || "http://127.0.0.1:4173";
 const SCHEME = process.env.SCHEME || "light";
@@ -32,7 +33,7 @@ require("fs").mkdirSync(OUT, { recursive: true });
   check("scenario loaded", (await text(".item-title")) === "A tax collected from sellers");
   check("placeholders substituted", !(await text(".item-prompt")).includes("{{"));
   await shot("model-1-predict");
-  await page.fill(".input-answer", "3");
+  await fillAnswer(page, ".input-answer", "3");
   await page.keyboard.press("Enter");
   await page.keyboard.press("3");
   await page.keyboard.press("Enter");
@@ -94,7 +95,7 @@ require("fs").mkdirSync(OUT, { recursive: true });
   // ---- edge case: a gap in the curve (no answer at q = 0), every integer swept
   await page.goto(BASE + "/read/1207");
   await page.waitForSelector(".item-title");
-  await page.fill(".input-answer", "12");
+  await fillAnswer(page, ".input-answer", "12");
   await page.keyboard.press("Enter");
   await page.keyboard.press("1");
   await page.keyboard.press("Enter");
@@ -108,7 +109,7 @@ require("fs").mkdirSync(OUT, { recursive: true });
   // ---- edge case: a model with no parameters is a single value, with no curve
   await page.goto(BASE + "/read/1208");
   await page.waitForSelector(".item-title");
-  await page.fill(".input-answer", "20");
+  await fillAnswer(page, ".input-answer", "20");
   await page.keyboard.press("Enter");
   await page.keyboard.press("2");
   await page.keyboard.press("Enter");

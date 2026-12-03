@@ -1,4 +1,5 @@
-/* The calculator: its button under an item's question, and the panel (calc/Panel.tsx). */
+/* The calculator: its button under an item's question, the panel (calc/Panel.tsx, after Study
+   Reader's calculator.html) and the button beside a formula it can take over. */
 .calc-open-row {
   display: flex;
   justify-content: flex-end;
@@ -20,172 +21,284 @@
   right: 16px;
   bottom: calc(16px + var(--calc-lift));
   width: min(400px, calc(100vw - 32px));
-  max-height: min(620px, calc(100vh - 96px));
+  height: min(640px, calc(100vh - 96px - var(--calc-lift)));
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
-  background: var(--surface);
+  gap: 6px;
+  padding: 8px;
+  background: var(--bg);
   color: var(--text);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   box-shadow: 0 6px 28px rgba(20, 18, 15, 0.22);
   font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.5;
 }
 .calc-head {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  padding-left: 4px;
+}
+.calc-head strong {
+  font-weight: 600;
 }
 .calc-head-actions {
   margin-left: auto;
   display: flex;
-  gap: 4px;
+  gap: 2px;
+}
+.calc-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 6px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.calc-tool:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--surface-2);
+}
+.calc-tool[aria-pressed="true"] {
+  color: var(--accent);
+}
+.calc-tool:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.calc-tool svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.calc-angle {
+  border-color: var(--border);
 }
 .calc-limit {
   font-size: 0.8rem;
   color: var(--warn);
   background: var(--warn-soft);
-  padding: 2px 8px;
+  padding: 1px 8px;
   border-radius: 999px;
 }
-.calc-label {
-  font-size: 0.78rem;
+.calc-help {
+  white-space: pre-wrap;
+  font-size: 12px;
+  line-height: 1.55;
   color: var(--muted);
-  width: 100%;
-}
-.calc-givens {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-}
-.calc-chip {
-  font: inherit;
-  font-size: 0.9rem;
-  color: var(--text);
-  background: var(--surface-2);
+  background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 4px 12px;
-  min-height: 32px;
-  cursor: pointer;
-  max-width: 100%;
-  overflow: hidden;
+  border-radius: 8px;
+  padding: 6px 8px;
+  max-height: 40%;
+  overflow: auto;
+  flex: none;
 }
-.calc-chip:hover {
-  border-color: var(--accent);
-}
+
+/* History */
 .calc-history {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+  flex: 1 1 auto;
+  min-height: 60px;
   overflow-y: auto;
   overflow-x: hidden;
-  flex: 1 1 auto;
-  min-height: 72px;
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
+  padding: 0 0 4px;
 }
 .calc-empty {
-  padding: 10px 2px;
-  color: var(--muted);
-  font-size: 0.88rem;
-  line-height: 1.6;
-}
-.calc-empty code {
-  white-space: nowrap;
-}
-.calc-row {
-  padding: 8px 2px;
-  border-bottom: 1px dashed var(--border);
-}
-.calc-row:last-child {
-  border-bottom: 0;
-}
-.calc-in {
-  color: var(--muted);
-  font-size: 0.92rem;
-  overflow-x: auto;
-  overflow-y: hidden;
-}
-.calc-out {
-  margin-top: 4px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px;
-  justify-content: flex-end;
-  font-size: 1.05rem;
-  overflow-x: auto;
-  overflow-y: hidden;
-}
-.calc-out b {
-  font-family: var(--font-mono);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.calc-out-quiet {
-  font-size: 0.9rem;
-  color: var(--muted);
-}
-.calc-eq,
-.calc-frac {
-  color: var(--muted);
-}
-.calc-frac {
-  font-family: var(--font-mono);
-  font-size: 0.92rem;
-}
-.calc-preview {
-  min-height: 38px;
-  font-size: 1rem;
-  overflow-x: auto;
-  overflow-y: hidden;
+  height: 100%;
   display: flex;
   align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--muted);
+  line-height: 1.7;
+  padding: 0 12px;
+}
+.calc-empty .katex {
+  color: var(--text);
+}
+.calc-row {
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.calc-row:hover {
+  background: var(--surface-2);
+}
+.calc-expr {
+  color: var(--muted);
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  font-size: 1.05em;
+  padding: 2px 0;
+}
+.calc-result {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+}
+.calc-value {
+  font-size: 1.3em;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  padding: 2px 0;
+  min-width: 0;
+}
+.calc-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 26px;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+}
+.calc-toggle:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+.calc-toggle .katex {
+  font-size: 12px;
+}
+.calc-deriv {
+  color: var(--muted);
+  font-size: 0.95em;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  text-align: right;
+}
+.calc-roots {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px 6px;
+  font-size: 1.15em;
+}
+.calc-root {
+  font: inherit;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0 6px;
+  background: var(--surface);
+  cursor: pointer;
+}
+.calc-root:hover {
+  border-color: var(--border-strong);
+}
+.calc-more {
+  color: var(--muted);
+  font-size: 0.8em;
+}
+.calc-plot {
+  position: relative;
+  margin-top: 4px;
+  height: 150px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  cursor: grab;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+.calc-plot.is-dragging {
+  cursor: grabbing;
+}
+.calc-plot canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.calc-readout {
+  position: absolute;
+  right: 6px;
+  top: 4px;
+  font-size: 11px;
+  color: var(--muted);
+  pointer-events: none;
+  background: var(--surface);
+  padding: 0 3px;
+  border-radius: 3px;
+}
+.calc-readout:empty {
+  display: none;
+}
+
+/* Input */
+.calc-composer {
+  flex: none;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  padding: 6px 10px 4px;
+}
+.calc-composer:focus-within {
+  border-color: var(--accent);
+}
+.calc-field math-field {
+  font-size: 1.3em;
+  padding: 2px 0;
+  background: transparent;
+  border: none;
+}
+.calc-field .math-placeholder {
+  font-size: 1.05em;
+}
+.calc-preview {
+  color: var(--muted);
+  text-align: right;
+  font-size: 1.05em;
+  white-space: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.calc-preview:empty {
+  display: none;
 }
 .calc-preview.is-bad {
   color: var(--bad);
-  font-size: 0.88rem;
+  white-space: normal;
+  font-size: 0.95em;
 }
-.calc-entry {
-  display: flex;
-  gap: 6px;
+.calc-alt {
+  opacity: 0.7;
+  margin-left: 10px;
 }
-.calc-input {
-  font-family: var(--font-mono);
-  font-size: 1rem; /* 16px: a smaller field makes a phone zoom the page on focus */
-  min-height: 40px;
-  min-width: 0;
-}
-.calc-equals {
-  min-width: 44px;
-  min-height: 40px;
-  justify-content: center;
-  font-size: 1.1rem;
-}
-.calc-keys {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(56px, 1fr));
-  gap: 4px;
-}
-.calc-key {
-  font: inherit;
-  font-family: var(--font-mono);
-  font-size: 0.9rem;
-  min-height: 40px;
-  color: var(--text);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-s);
-  cursor: pointer;
-}
-.calc-key:hover {
-  border-color: var(--border-strong);
+.calc-hint {
+  flex: none;
+  font-size: 12px;
+  color: var(--muted);
+  padding: 0 6px;
 }
 .calc-use {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -194,7 +307,40 @@
 .calc-use .btn {
   white-space: normal;
   text-align: left;
-  min-height: 40px;
+  min-height: 36px;
+}
+
+/* A row's menu */
+.calc-menu {
+  position: absolute;
+  z-index: 2;
+  min-width: 190px;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: 0 4px 18px rgba(20, 18, 15, 0.2);
+}
+.calc-menu button {
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+.calc-menu button:hover,
+.calc-menu button:focus-visible {
+  background: var(--surface-2);
+}
+.calc-menu .calc-menu-danger {
+  color: var(--bad);
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 5px 5px;
 }
 
 /* Beside the page on a wide screen: the page gives up the width the panel takes. */
@@ -212,17 +358,29 @@
     right: 0;
     bottom: var(--calc-lift);
     width: auto;
-    max-height: min(62vh, 520px);
+    height: min(62vh, 520px, calc(100vh - var(--calc-lift) - 56px));
     border-radius: 12px 12px 0 0;
     border-left: 0;
     border-right: 0;
     border-bottom: 0;
-    padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
   }
+  .calc-tool,
   .calc-open-btn,
-  .calc-head .btn-small,
-  .calc-chip {
+  .calc-root,
+  .calc-menu button {
     min-height: 40px;
+    min-width: 40px;
+  }
+  .calc-toggle {
+    min-height: 40px;
+    min-width: 40px;
+  }
+  .calc-use .btn {
+    min-height: 40px;
+  }
+  .calc-hint {
+    display: none;
   }
   /* Room to scroll the question clear of the sheet. */
   html.calc-open main {
@@ -242,28 +400,39 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  margin: 0 2px 0 5px;
+  width: 22px;
+  height: 20px;
+  margin: 0 2px 0 4px;
   padding: 0;
   vertical-align: middle;
   color: var(--muted);
-  background: var(--surface-2);
+  background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 5px;
   cursor: pointer;
+}
+.calc-import svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 /* A 40px target for a thumb around the small mark. */
 .calc-import::after {
   content: "";
   position: absolute;
-  inset: -8px;
+  inset: -10px -9px;
 }
 .calc-import:hover,
 .calc-import:focus-visible {
   color: var(--accent);
   border-color: var(--accent);
-  background: var(--accent-soft);
+}
+.katex-display .calc-import {
+  margin-left: 8px;
 }
 .katex-display:has(> .calc-import) > .katex {
   display: inline-block;

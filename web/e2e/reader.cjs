@@ -7,7 +7,7 @@
 // non-zero on a failed check, a layout problem (see lib.cjs) or any browser console error.
 //
 //   VIEW=phone|desktop  SCHEME=light|dark
-const { open } = require("./lib.cjs");
+const { open, fillAnswer, answerOf } = require("./lib.cjs");
 
 (async () => {
   const t = await open();
@@ -116,14 +116,14 @@ const { open } = require("./lib.cjs");
     check("ladder: the first step worked, the second asked", (await count(`${s} .reader-step[data-state="shown"]`)) === 1 && (await count(`${s} .reader-step[data-state="ask"]`)) === 1);
     check("ladder: nothing after the problems yet", !/In each case the method is the same/.test(await flow()));
     await shot("reader-05-ladder");
-    await page.fill(`${s} .reader-step[data-state="ask"] .input-answer`, "1/4");
+    await fillAnswer(page, `${s} .reader-step[data-state="ask"] .input-answer`, "1/4");
     await confidence(`${s} .reader-step[data-state="ask"]`, 2);
     await page.locator(`${s} .reader-step[data-state="ask"] button:has-text("Check")`).click();
     await answered(7611);
     check("ladder: step graded right", /Right/.test(await text(`${s} .reader-question[data-item-id="7611"] [data-testid="reader-result"]`)));
     await page.waitForSelector(`${s} [data-testid="reader-rung"][data-rung="1"]`);
     check("ladder: the second problem asks its first step, the next one locked", (await count(`${s} [data-rung="1"] .reader-step[data-state="ask"]`)) === 1 && (await count(`${s} [data-rung="1"] .reader-step[data-state="locked"]`)) === 1);
-    await page.fill(`${s} [data-rung="1"] .reader-step[data-state="ask"] .input-answer`, "3");
+    await fillAnswer(page, `${s} [data-rung="1"] .reader-step[data-state="ask"] .input-answer`, "3");
     await page.keyboard.press("Enter");
     await page.keyboard.press("2");
     await page.keyboard.press("Enter");
@@ -222,7 +222,7 @@ const { open } = require("./lib.cjs");
   await step("page: a section read on its own", async () => {
     check("page: titled", /6\.2 Order matters/.test(await text(".reader-title")));
     const s = stop("recall");
-    await page.fill(`${s} .input-answer`, "0.25");
+    await fillAnswer(page, `${s} .input-answer`, "0.25");
     await confidence(s, 2);
     await page.locator(`${s} button:has-text("Check")`).click();
     await answered(7621);

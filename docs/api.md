@@ -54,11 +54,12 @@ interface ItemView {                          // an item WITHOUT its answer
   figure: Figure | null;                      // a drawing shown with the question (any kind); always set for "graph"
   graph: GraphSpec | null;                    // graph items: how the learner answers on the figure
   // What the in-app calculator may do while this item is answered. "arithmetic": numbers,
-  // functions and variables, but no derivatives, integrals or equation solving (the item tests
-  // one of those). "none": no calculator. The author writes it with each problem; items stored
+  // functions and variables, but no derivatives, integrals, sums, products or equation solving
+  // (the item tests one of those). "none": no calculator. The author writes it with each problem; items stored
   // before the field existed, and material without it, are "full". Sealed items follow the
   // same rule. The calculator runs entirely in the page and never sees an answer.
   calculator: "none" | "arithmetic" | "full";
+  book_id: number;                            // the item's book: the calculator keeps one history per book
   // Only from GET /api/items/{id}, /micro and /presleep: the item's concept was placed by the
   // placement quiz and never taught, so the learner may mark it as not known
   // (POST /api/concepts/{node_id}/mark-unknown). Absent elsewhere and in offline bundles.
@@ -1227,11 +1228,17 @@ interface OfflineEvent {
 }
 ```
 
-A typed numeric answer (`util.parse_number`, ported as `lib/grading.ts::parseNumber`) may be a
-decimal, a fraction, a percentage or an expression: `+ - * / ^`, parentheses, the constants `pi`
-and `e`, and the functions `sqrt exp ln log log10 log2 sin cos tan asin acos atan abs
-factorial comb perm`. Angles are in radians; `log` is base 10 and `ln` natural, as in the
-calculator.
+A typed numeric answer (`util.parse_number`, ported as `lib/grading.ts::parseNumber`) is read
+with the calculator's own language (`margin.calc`, ported as `web/src/calc/`): a decimal, a
+fraction, a percentage or an expression with `+ - * / ^ %` (mod) `!`, parentheses, the constants
+`pi`, `e`, `tau` and `inf`, and every calculator function (`sqrt cbrt exp ln log log2 abs floor
+ceil round sin cos tan asin acos atan sinh … factorial comb perm gcd lcm hypot min max`).
+Currency signs and thousands separators (`$1,250`) are dropped. Angles are in radians; `log` is
+base 10 and `ln` natural. What an answer cannot hold: the calculator's state (`ans`, variables,
+functions) and the forms that do a question's work (`diff`, `integral`, `sum`, `prod`, `solve`).
+At most 200 characters. The UI types numeric answers in a MathLive field and sends the plain
+expression it converts to (`1/4` for a stacked fraction), so the server always receives text.
+`tests/test_calc_parity.py` holds the two readers to the same results.
 
 Offline grading rules (the same as `grading.py`): a numeric answer is right if within 2 % of
 `exact`, or equal to `exact` rounded to 2, 3 or 4 significant figures; `integer` answers must be

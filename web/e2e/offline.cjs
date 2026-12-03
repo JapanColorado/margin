@@ -14,7 +14,7 @@
 // lib.cjs) or any browser console error.
 //
 //   VIEW=phone|desktop  SCHEME=light|dark
-const { open } = require("./lib.cjs");
+const { open, fillAnswer, answerOf } = require("./lib.cjs");
 
 // Read a store of the app's IndexedDB database from the page.
 const idb = (page, store) =>
@@ -40,7 +40,7 @@ const idb = (page, store) =>
   const waitItem = (id) => page.waitForSelector(`.item-answer[data-item-id="${id}"]`);
   const numeric = async (id, answer, next = "Next question") => {
     await waitItem(id);
-    await page.fill(".input-answer", answer);
+    await fillAnswer(page, ".input-answer", answer);
     await confidence(2);
     await clickText("Check");
     await page.waitForSelector('[data-testid="answer-result"]');
@@ -104,7 +104,7 @@ const idb = (page, store) =>
     await clickText("Lock in forecast");
     await waitItem(5201);
     check("confidence taps still say what they stand for (from the bundle)", /Unsure\s*~40%/.test(await text(".confidence")), await text(".confidence"));
-    await page.fill(".input-answer", "abc");
+    await fillAnswer(page, ".input-answer", "abc");
     await confidence(2);
     await clickText("Check");
     await page.waitForSelector(".field-error");
@@ -162,14 +162,14 @@ const idb = (page, store) =>
     await page.waitForSelector(".reader-block.is-answer");
     check("prediction: the held-back passage, from the bundle", /There are three even results/.test(await text('[data-testid="reader-unit"]')) && /No answer given/.test(await text(`${q("predict")} [data-testid="reader-result"]`)));
     // One step of the faded problems, then the rest skipped.
-    await page.fill(`${q("ladder")} .reader-step[data-state="ask"] .input-answer`, "1/4");
+    await fillAnswer(page, `${q("ladder")} .reader-step[data-state="ask"] .input-answer`, "1/4");
     await page.locator(`${q("ladder")} .reader-step[data-state="ask"] .conf-btn`).nth(1).click();
     await page.locator(`${q("ladder")} .reader-step[data-state="ask"] button:has-text("Check")`).click();
     await page.waitForSelector(`${q("ladder")} [data-rung="1"]`);
     check("problems: the step graded, the next problem's question opened from the bundle", /Right/.test(await text(`${q("ladder")} [data-rung="0"]`)) && /Of the 36 equally likely rolls/.test(await text(`${q("ladder")} [data-rung="1"]`)));
     await page.locator('[data-testid="reader-ladder-skip"]').click();
     // The simulation: a prediction judged on the device, then the note on the tempting answer.
-    await page.fill(`${q("try")} .input-answer`, "1/6");
+    await fillAnswer(page, `${q("try")} .input-answer`, "1/6");
     await page.locator(`${q("try")} .conf-btn`).nth(2).click();
     await page.locator(`${q("try")} button:has-text("Lock in and see")`).click();
     await page.waitForSelector(`${q("try")} .sim[data-sim-status="done"]`, { timeout: 40000 });
@@ -185,7 +185,7 @@ const idb = (page, store) =>
     check("the answers are logged as read_answer events, the unknown one marked", events.length === 3 && events[1].unknown === true && events[1].item_id === 7602 && events[0].choice_index === 1, JSON.stringify(events));
     // The second sitting of the chapter.
     await page.waitForSelector('[data-testid="reader-unit"][data-unit="602"]');
-    await page.fill(`${q("recall")} .input-answer`, "1/2");
+    await fillAnswer(page, `${q("recall")} .input-answer`, "1/2");
     await page.locator(`${q("recall")} .conf-btn`).nth(1).click();
     await page.locator(`${q("recall")} button:has-text("Check")`).click();
     await page.waitForSelector(`${q("recall")} [data-testid="reader-result"]`);
@@ -208,7 +208,7 @@ const idb = (page, store) =>
     await page.waitForSelector('[data-testid="mission-case"][data-case="1"]');
     check("mission: pair type withheld", (await count('[data-testid="pair-type"]')) === 0);
     await page.locator('.choice:has-text("Multiply")').click();
-    await page.fill(".input-answer", "0.06");
+    await fillAnswer(page, ".input-answer", "0.06");
     await confidence(2);
     await clickText("Commit");
     await page.waitForSelector('[data-testid="mission-result"]');
@@ -216,7 +216,7 @@ const idb = (page, store) =>
     await clickText("Next situation");
     await page.waitForSelector('[data-testid="mission-case"][data-case="2"]');
     await page.locator('.choice:has-text("Multiply")').click();
-    await page.fill(".input-answer", "0.5");
+    await fillAnswer(page, ".input-answer", "0.5");
     await confidence(3);
     await clickText("Commit");
     await page.waitForSelector('[data-testid="mission-result"]');
@@ -349,7 +349,7 @@ const idb = (page, store) =>
     await page.locator('.item-answer button:has-text("Finish reviews")').click();
     await page.waitForSelector('.sim-scene[data-sim-status="done"]');
     check("scene offline: drawn in the sandbox, answer withheld", (await page.getAttribute(".sim-scene", "data-scene-withheld")) === "1");
-    await page.fill(".input-answer", "48");
+    await fillAnswer(page, ".input-answer", "48");
     await page.keyboard.press("Enter");
     await page.keyboard.press("2");
     await page.keyboard.press("Enter");

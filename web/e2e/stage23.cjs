@@ -6,7 +6,7 @@
 // lib.cjs) or any browser console error.
 //
 //   VIEW=phone|desktop  SCHEME=light|dark
-const { open } = require("./lib.cjs");
+const { open, fillAnswer, answerOf } = require("./lib.cjs");
 
 (async () => {
   const t = await open();
@@ -211,7 +211,7 @@ const { open } = require("./lib.cjs");
       await fn();
     };
     const numeric = (value) => async () => {
-      await page.fill(".input-answer", value);
+      await fillAnswer(page, ".input-answer", value);
       await page.keyboard.press("Enter");
       await page.keyboard.press("2");
       await page.keyboard.press("Enter");
@@ -519,7 +519,7 @@ const { open } = require("./lib.cjs");
   // ---------------------------------------------------------------- session edge cases
   const answerNumeric = async (id, value) => {
     await page.waitForSelector(`.item-answer[data-item-id="${id}"]`);
-    await page.fill(".input-answer", value);
+    await fillAnswer(page, ".input-answer", value);
     await page.keyboard.press("Enter");
     await page.keyboard.press("2");
     await page.keyboard.press("Enter");
@@ -652,7 +652,7 @@ const { open } = require("./lib.cjs");
     await clickText("Start the test");
     await page.waitForSelector(".test-item");
     check("cumulative: its sealed items are served", (await count(".test-item")) === 6);
-    await page.locator(".test-item .input-answer").nth(0).fill("1/15");
+    await fillAnswer(page, page.locator(".test-item .input-answer").nth(0), "1/15");
     await page.locator(".test-item").nth(0).locator(".conf-btn").nth(1).click();
     await clickText("Submit test");
     await clickText("Submit anyway");
