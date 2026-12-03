@@ -4,14 +4,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Margin is a single-user learning tool: it compiles a textbook (PDF/EPUB) into verified practice
-material and schedules daily study sessions. A Python backend (FastAPI + SQLite + the Claude Agent
+Margin is a single-user learning tool: it lays a textbook (PDF/EPUB) out for reading with
+questions between its paragraphs, compiles verified practice problems, and schedules reviews.
+Today has two doors: Read (the next section) and Practice (one question at a time). A Python backend (FastAPI + SQLite + the Claude Agent
 SDK) lives in `src/margin/`; a React + Vite + TypeScript PWA lives in `web/`.
 
 Margin was called Crucible until December 2026, and is being merged with Study Reader
 (`~/Projects/study-reader`, a desktop reader with per-passage Claude chats and Anki-style cards).
 `docs/margin-plan.md` is the plan: what is kept, what is removed, and the phases. Work that
-contradicts it (new session blocks, features it removes) needs the owner's say first.
+contradicts it (features it removes, such as a composed daily session) needs the owner's say first.
 
 Read these before non-trivial work:
 
@@ -23,16 +24,17 @@ Read these before non-trivial work:
 - `docs/design.md`: the evidence, the design as built (section 2), the reference for running and
   configuring it (section 3), and the status: what was verified, what was not, known weaknesses,
   what remains (section 4). Keep section 4 current when something is checked or found wanting.
-- `web/README.md`: detailed UI architecture (session blocks, simulation sandbox protocol, offline
-  sessions, service worker, the mock's scripted behaviours, what each e2e script walks).
+- `web/README.md`: detailed UI architecture (Today and Practice, the apprentice and missions
+  opened from a concept, the Reader, figures, offline practice, service worker, the mock's
+  scripted behaviours, what each e2e script walks).
 
 ## Commands
 
 This repository uses **pixi** (`pixi.toml`, `pixi.lock`): Python 3.13, Node and the libraries come from
 conda-forge; `fsrs`, `pywebpush`, `pymupdf` and margin itself (editable) from PyPI. `pyproject.toml`
 holds only package metadata and pytest/ruff settings. `web/` uses **npm**, run with the environment's Node
-(through the pixi tasks below, or after `pixi shell`), which the Python verifier also needs to run
-simulations. Add a dependency with `pixi add <pkg>` (or `pixi add --pypi <pkg>` when it is not on
+(through the pixi tasks below, or after `pixi shell`), which the Python verifier also needs to draw
+figures. Add a dependency with `pixi add <pkg>` (or `pixi add --pypi <pkg>` when it is not on
 conda-forge) and keep the list in `pyproject.toml` in step. `pymupdf` must stay PyPI-only: listing
 it as a conda dependency as well installs both builds over each other. `torch` (only for `margin
 fit`, fsrs's optimiser) comes from PyPI's CPU-only index (`index = ".../whl/cpu"` in `pixi.toml`);
@@ -49,10 +51,10 @@ Tests:
 
 ```bash
 pixi run pytest                                # whole suite: no model calls, but ~20 min on 4 cores (sandbox verification)
-pixi run pytest tests/test_learner.py          # learner model / scheduler / Director only: seconds
+pixi run pytest tests/test_learner.py          # learner model / scheduler / Practice's queue only: seconds
 pixi run pytest tests/test_units.py::test_name # a single test
 pixi run e2e                                   # mock build + Playwright smoke tests of every screen
-pixi run e2e session                           # only e2e scripts whose name contains "session"
+pixi run e2e practice                          # only e2e scripts whose name contains "practice"
 BASE=http://127.0.0.1:8000 CHAPTER=<id> pixi run node web/e2e/real.cjs   # UI against a running server
 ```
 
@@ -74,8 +76,10 @@ There is no lint step configured beyond `tsc --noEmit` in the web build. Ruff's 
 ### Backend flow
 
 `ingest/` (PDF/EPUB → chapters → page-anchored chunks) → `pipeline/` (author model writes
-concepts, items, scenarios; the Verifier accepts or rejects them) → SQLite → `learner/` (model,
-scheduler, plan, Director composing daily sessions) → `api/` (FastAPI routers) → `web/`.
+concepts, reading layouts, practice problems with a tempting wrong answer per concept, and on
+demand apprentice episodes and missions; the Verifier accepts or rejects them) → SQLite →
+`learner/` (model, scheduler, plan, `queue.py` ordering Practice, `reading.py` choosing what to
+read next) → `api/` (FastAPI routers) → `web/`.
 
 - **`llm.py` is the only place that calls Claude**, through the Claude Agent SDK. Calls are
   tool-less, JSON-schema structured, cached by a hash of the full input, and metered into
@@ -88,8 +92,8 @@ scheduler, plan, Director composing daily sessions) → `api/` (FastAPI routers)
   stops a runaway job. Keep new pipeline steps idempotent.
 - **The Verifier (`pipeline/verify.py`)** is the core safety property: nothing reaches the learner
   unverified. Numeric items need agreement between (1) author-written exact Python run in the
-  sandbox, (2) author-written JavaScript simulation (`trial` / `model` / `scene` forms), and
-  (3) a blind solver on a different model; scene and quantum disputes go to an adjudicator.
+  sandbox and (2) a blind solver on a different model; a choice item needs the solver's pick.
+  A concept's tempting wrong answer is kept only if its code runs and gives a wrong number.
   Free-text items are checked against a rubric that must quote the book.
   Any problem may carry a figure (`figure_js`, run by the verifier and stored as data), and a
   `graph` item is answered on it (`pipeline/figure.py` ties the key to the geometry; the solver
@@ -101,14 +105,21 @@ scheduler, plan, Director composing daily sessions) → `api/` (FastAPI routers)
   predict, faded sequences after worked examples) between its blocks. The model that lays a unit
   out only labels block numbers and writes questions; it never emits a sentence of the reading,
   and `clean_layout` holds it to that. Do not add a path by which model-written prose is shown
-  as teaching text. A session's `read` block replaced the old `concept` block; simulations are
-  offered after the passage that introduces their concept.
+  as teaching text. Today's "Continue reading" opens the next unit (`learner/reading.py`).
+- **Today and Practice (`api/learn.py`, `learner/queue.py`)**: `GET /api/today` gives each book's
+  two doors; `GET /api/practice/next` serves one question at a time (due reviews, then problems
+  on what was just read, then "prove it" pairs; a chapter or concept may be chosen), answered
+  through `POST /api/items/{id}/answer` with the entry's `context`. Nothing composes a session.
+- **The apprentice and missions** open from a concept (`api/stage3.py`, `POST
+  /api/concepts/{id}/apprentice` or `/mission`): one is written the first time it is asked for,
+  by a job of kind `apprentice` / `mission` (`pipeline/material.py`); the page polls the job and
+  opens it when ready. Missions read the learner's plain-text `interests` (Settings).
 - **`sandbox/`** runs model-written code: Python via `py_child.py`, JS via `node_runner.js`, both
   launched by `launch.py` (bubblewrap when available, plus resource limits; `MARGIN_NO_BWRAP`
   disables bwrap). In Docker, where bwrap cannot run, `MARGIN_SANDBOX_SOCKET` hands every child to
   the sandbox service (`sandbox/remote.py`), a second container with no network and no data; an
-  unreachable service raises `SandboxUnavailable`, never a `SandboxError` (which would reject the item). **`sandbox/sim_core.js` is shared with the browser**: `web/` imports that very
-  file as raw text so the verifier and the UI cannot drift. Changes to it affect both sides.
+  unreachable service raises `SandboxUnavailable`, never a `SandboxError` (which would reject the item). `sandbox/figure_core.js` validates and normalises a figure the author's
+  `figure_js` draws; the browser receives the stored result as data and runs no model-written code.
 - **`learner/model.py`** folds a replayable event log into per-node state (knowledge-tracing
   mastery, FSRS-6 memory, transfer flags). State must stay reconstructible by replay
   (`rebuild_node`), e.g. after a grade is corrected.
@@ -142,9 +153,7 @@ These are rules of the product, enforced in the API and asserted in tests. Do no
 - Sealed items are served only inside their test, never with solutions, and sealed results are
   measurement only: they never feed back into teaching or scheduling (only the transfer flags).
 - A review is a fresh surface (new verified problem), not a repeat, until stock runs out.
-- A memory export (the profile import of Claude's memory) is redacted locally (`redact.py`), and
-  only the files the learner has read and left ticked reach a model; push messages
-  carry only `{kind, n, book_id}`.
+- Push messages carry only `{kind, n, book_id}`.
 
 ### Testing seams
 
@@ -162,9 +171,9 @@ These are rules of the product, enforced in the API and asserted in tests. Do no
 ### Web UI
 
 Every screen calls the single `api` object in `web/src/api/index.ts`, which forwards to the HTTP
-client, the in-memory mock (`VITE_MOCK=1`), or an offline session's stand-in
-(`offline/api.ts`, installed with `setApiOverride`). An offline session reuses the same session
-page and blocks as an online one; `lib/grading.ts` is a port of the server's number parser and
+client, the in-memory mock (`VITE_MOCK=1`), or offline practice's stand-in
+(`offline/api.ts`, built from a stored practice batch and installed with `setApiOverride`).
+Offline practice reuses the same Practice view as online; `lib/grading.ts` is a port of the server's number parser and
 grading rules and must be kept in step with `util.parse_number` / `api/common.py::grade`
 (`tests/test_units.py` runs both parsers over the same answers).
 
@@ -176,17 +185,13 @@ field, sealed ones included, allow the full calculator. It reads `log` as base 1
 natural and angles in radians unless switched, exactly as the answer parser does: keep the two
 in step.
 
-Model-written simulation code never runs in the app's origin: page → sandboxed `srcdoc` iframe →
-Blob Web Worker built from `sim_core.js` + `web/src/sim/runner_src.js`. A scene's answer is
-withheld inside the sandbox until the prediction is committed.
-
 The e2e scripts run against the mock build, so new screens and endpoints need mock support to be
 covered. They also enforce layout and copy rules at every screenshot: nothing wider than the
 viewport, nothing tappable under 40px on a phone, no exclamation marks in interface copy, and no
 browser console errors.
 
 Interface copy uses the plain names in `web/src/lib/glossary.ts` (unseen test, concept map, recall
-chance, known / shaky / not seen yet, quick questions, …), never the server's own vocabulary
+chance, known / shaky / not seen yet, practice, …), never the server's own vocabulary
 (sealed, weather, fog, cleared, transfer). A specialised word is wrapped in `<Term>` or followed
 by a `<Hint>` (`components/help.tsx`), each screen opens with a `<ScreenIntro>`, and folds
 (`<MoreDetails>`) are kept to what is long and rarely needed: show a number outright or leave it
