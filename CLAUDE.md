@@ -147,7 +147,8 @@ cards for Practice, `reading.py` choosing what to read next) → `api/` (FastAPI
   chapter's units are written.
 - **Chats and notes (`chat.py`, `api/chat.py`, `notes.py`, `web/src/chat/`)**: design.md 2.10.
   A reply is a Claude Code session turn through `llm.chat` (streamed, free text, uncached,
-  metered as role `chat`), in its own lane (`CHAT_LANE` processes, apart from builds). Each
+  metered as role `chat` at its own tokens' list price from `pricing.py`, since Claude Code's
+  total for a resumed session includes the turns before), in its own lane (`CHAT_LANE` processes, apart from builds). Each
   (book, chapter) has a base session primed with the chapter's Reader text (`chat_bases`); new
   chats fork it, follow-ups resume, regenerate and edit fork at the reply before, and a chat
   whose session is gone (pruned, or imported) is replayed into a fresh fork. Sessions live under

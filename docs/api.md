@@ -1436,5 +1436,8 @@ interface Note {
 | DELETE | `/api/notes/{id}` | – | `{ deleted: true }` |
 
 Throwaway chats left behind by a server that stopped are deleted when it starts. Chat turns are
-metered in `llm_calls` (role `chat`, no response stored; a stopped turn has `usage = {"stopped":
-true}`) and never cached.
+metered in `llm_calls` (role `chat`, no response stored) at each turn's own cost, from its tokens
+at list prices (`pricing.py`; Claude Code's own total, which for a resumed session includes the
+turns before, is kept as `usage.sdk_total_usd`). A stopped turn reports no usage and is metered
+at nothing (`usage.stopped`). Chat turns are never cached, and count against no job's or
+preparation's budget.
