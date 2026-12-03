@@ -1,5 +1,5 @@
 #!/bin/bash
-# Pull a consistent copy of the server's Margin home (database, books, config.toml) into server-backup/ here.
+# Pull a consistent copy of the server's Margin home (database, books, card images, config.toml) into server-backup/ here.
 #
 # The server holds the live data and no backup credentials; the laptop's daily restic job runs this first
 # (ExecStartPre in ~/.config/systemd/user/restic-backup@frequent.service.d/margin-pull.conf), so the copy ends
@@ -7,7 +7,7 @@
 #
 #   scripts/pull_server_backup.sh [ssh-host]     # default: $MARGIN_SERVER, else "rdwhite-vps" (~/.ssh/config)
 #
-# Restore: on the server, `docker compose stop` in ~/margin, copy server-backup/margin.db, books/ and
+# Restore: on the server, `docker compose stop` in ~/margin, copy server-backup/margin.db, books/, media/ and
 # config.toml into ~/margin/data/, then `docker compose start`.
 set -euo pipefail
 
@@ -24,7 +24,7 @@ for attempt in 1 2 3 4 5 6; do
 done
 
 umask 077
-mkdir -p "$DEST/books"
+mkdir -p "$DEST/books" "$DEST/media"
 TMP="$(mktemp -d "$DEST/.incoming.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -45,8 +45,12 @@ CHECK="$(python3 -c 'import sqlite3, sys; print(sqlite3.connect(sys.argv[1]).exe
 
 # Books are only ever added or deleted, never changed: mirror the folder.
 rsync -a --delete -e "ssh -o BatchMode=yes" "$HOST:$REMOTE_DIR/data/books/" "$DEST/books/"
+# Card images likewise (named by their content); the folder appears with the first one.
+if "${SSH[@]}" "$HOST" "test -d $REMOTE_DIR/data/media"; then
+    rsync -a --delete -e "ssh -o BatchMode=yes" "$HOST:$REMOTE_DIR/data/media/" "$DEST/media/"
+fi
 
 mv -f "$TMP/margin.db" "$DEST/margin.db"
 mv -f "$TMP/config.toml" "$DEST/config.toml"
 date -Is > "$DEST/pulled-at"
-echo "margin backup: margin.db ($(du -h "$DEST/margin.db" | cut -f1)) and $(find "$DEST/books" -type f | wc -l) book file(s) pulled from $HOST"
+echo "margin backup: margin.db ($(du -h "$DEST/margin.db" | cut -f1)), $(find "$DEST/books" -type f | wc -l) book file(s) and $(find "$DEST/media" -type f | wc -l) image(s) pulled from $HOST"

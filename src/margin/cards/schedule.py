@@ -316,16 +316,16 @@ def _introduced(db: DB, card_id: int, at: float, new: bool) -> bool:
     return True
 
 
-def rebuild_card(db: DB, card_id: int) -> bool:
-    """Recompute a card's schedule by replaying its reviews in time order from its last
-    introduction (a review while it was new; the first review if none is marked), with the
-    parameters in use. The fuzz is seeded as `review` seeds it, so a card whose reviews were all
-    made here gets back exactly the schedule they made. False if it has no reviews (it is left
-    as it is)."""
+def replay(db: DB, card_id: int) -> dict | None:
+    """The schedule a card's reviews give, replayed in time order from its last introduction (a
+    review while it was new; the first review if none is marked) with the parameters in use, as
+    cards-table columns (schedule_columns, reps, lapses); None if it has no reviews. Nothing is
+    stored: `rebuild_card` stores it, and the import compares it with the state another app kept.
+    The fuzz is seeded as `review` seeds it, so a card whose reviews were all made here gets back
+    exactly the schedule they made."""
     rows = store.reviews(db, card_id)
-    card = store.card(db, card_id)
-    if card is None or not rows:
-        return False
+    if not rows:
+        return None
     starts = [i for i, r in enumerate(rows) if r["was_new"]]
     rows = rows[starts[-1] if starts else 0 :]
     sched = scheduler(db)
@@ -335,7 +335,16 @@ def rebuild_card(db: DB, card_id: int) -> bool:
         lapses += r["rating"] == 1 and fsrs_card.state == State.Review
         fsrs_card = _review(sched, fsrs_card, card_id, reps, r["rating"], r["reviewed_at"])
         reps += 1
-    store.update_card(db, card_id, **schedule_columns(fsrs_card), reps=reps, lapses=lapses, updated_at=clock())
+    return {**schedule_columns(fsrs_card), "reps": reps, "lapses": lapses}
+
+
+def rebuild_card(db: DB, card_id: int) -> bool:
+    """Recompute a card's schedule by replaying its reviews (`replay`) and store it. False if it
+    has no reviews (it is left as it is)."""
+    cols = replay(db, card_id) if store.card(db, card_id) is not None else None
+    if cols is None:
+        return False
+    store.update_card(db, card_id, **cols, updated_at=clock())
     return True
 
 

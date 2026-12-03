@@ -132,6 +132,12 @@ read next) → `api/` (FastAPI routers) → `web/`.
   `util.now()`); the API shows ISO times. A card's state must stay reconstructible by replay of
   `card_reviews` (`rebuild_card`). `rewards.py` replays `card_reviews` and `attempts` past a stored
   checkpoint: nothing else calls into it, so new attempt-recording code needs no hook.
+- **Imports (`imports/`) and anchors (`anchors.py`)**: `margin study-reader-pack` (laptop) and
+  `margin import-study-reader` (server) bring Study Reader's history over (design.md 2.9,
+  `docs/cutover.md`). Every imported row has a `source_ref` and the import must stay re-runnable:
+  update by `source_ref`, never insert twice. Passages and notes are anchored to Reader units by
+  their quoted text (`anchors.place`), never by page rectangles; unplaced ones are retried when a
+  chapter's units are written.
 - **`db.py`**: one short-lived SQLite connection per operation (WAL), safe from the event loop,
   job tasks and threads. Schema is `schema.sql` (`CREATE TABLE IF NOT EXISTS`); a column added to
   an existing table must also be listed in `DB._ADDED_COLUMNS`, since databases are migrated in

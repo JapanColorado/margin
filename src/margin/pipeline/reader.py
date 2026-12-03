@@ -390,6 +390,10 @@ def write_units(db, chapter_id: int) -> int:
     with db.tx() as con:
         for nid, (uid, i) in anchors.items():
             con.execute("INSERT OR REPLACE INTO reader_anchors (node_id, unit_id, after_block) VALUES (?, ?, ?)", [nid, uid, i])
+    if db.val("SELECT 1 FROM passages WHERE book_id = ? AND unit_id IS NULL UNION ALL SELECT 1 FROM notes WHERE book_id = ? AND unit_id IS NULL LIMIT 1", [book["id"]] * 2):
+        from .. import anchors as passage_anchors
+
+        passage_anchors.replace_unplaced(db, book["id"])  # passages and notes waiting for the book's text (or left by the units just replaced)
     return len(units)
 
 

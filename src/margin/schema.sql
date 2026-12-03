@@ -574,3 +574,107 @@ CREATE TABLE IF NOT EXISTS reward_events (
   payload TEXT NOT NULL DEFAULT '{}' -- JSON: what the page shows
 );
 CREATE INDEX IF NOT EXISTS reward_events_at ON reward_events(at);
+
+-- =====================================================================================
+-- Chats, the passages they quote, and notes (docs/margin-plan.md 5.1). Study Reader's are
+-- imported as transcripts (imports/study_reader.py); Phase 6 makes chats live.
+-- =====================================================================================
+-- An anchor (anchors.py) ties a passage or note to the book's text, never to a rectangle of a page:
+-- while it can be placed, the Reader unit and the blocks (their `i`) where the quote starts and
+-- ends, with character offsets into those blocks' Markdown; always the quote itself, some text
+-- before and after it, and the page (1-based) for display. unit_id NULL: unplaced (the book has no
+-- Reader units yet, or the quote is no longer found); anchors.replace_unplaced tries again.
+-- Times here are ISO 8601 in UTC, as in Margin's other own tables.
+
+CREATE TABLE IF NOT EXISTS chats (
+  id INTEGER PRIMARY KEY,
+  book_id INTEGER REFERENCES books(id) ON DELETE CASCADE,   -- NULL: about a card or problem with no book, or a book not in the library (source_book)
+  chapter_id INTEGER REFERENCES chapters(id) ON DELETE SET NULL,
+  card_id INTEGER REFERENCES cards(id) ON DELETE SET NULL,  -- started beside this card in Practice
+  item_id INTEGER REFERENCES items(id) ON DELETE SET NULL,  -- started beside this problem in Practice
+  title TEXT NOT NULL,
+  model TEXT NOT NULL DEFAULT '',    -- '' = the default
+  throwaway INTEGER NOT NULL DEFAULT 0, -- 1: not kept
+  source_book TEXT,                  -- the book in the app it came from, e.g. 'study-reader:book:3' (book_imports.source_ref)
+  source_ref TEXT,                   -- what an importer made it from, e.g. 'study-reader:chat:12'
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS chats_source ON chats(source_ref) WHERE source_ref IS NOT NULL;
+CREATE INDEX IF NOT EXISTS chats_book ON chats(book_id, throwaway);
+CREATE INDEX IF NOT EXISTS chats_card ON chats(card_id);
+
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY,
+  chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+  role TEXT NOT NULL,                -- user | assistant | error
+  text TEXT NOT NULL,
+  stopped INTEGER NOT NULL DEFAULT 0, -- a reply stopped partway: text is what arrived
+  source_ref TEXT,                   -- e.g. 'study-reader:message:40'
+  created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS messages_source ON messages(source_ref) WHERE source_ref IS NOT NULL;
+CREATE INDEX IF NOT EXISTS messages_chat ON messages(chat_id, id);
+
+-- What a message quoted from a book: a passage of its text, or an image of part of a page.
+CREATE TABLE IF NOT EXISTS passages (
+  id INTEGER PRIMARY KEY,
+  message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  book_id INTEGER REFERENCES books(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,                -- text | image
+  image TEXT,                        -- kind image: the file's name in $MARGIN_HOME/media
+  unit_id INTEGER REFERENCES reader_units(id) ON DELETE SET NULL,
+  start_block INTEGER,
+  start_offset INTEGER,
+  end_block INTEGER,
+  end_offset INTEGER,                -- just past the quote's last character
+  quote TEXT NOT NULL DEFAULT '',
+  context_before TEXT NOT NULL DEFAULT '',
+  context_after TEXT NOT NULL DEFAULT '',
+  page INTEGER,
+  source_ref TEXT,                   -- e.g. 'study-reader:snippet:7'
+  created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS passages_source ON passages(source_ref) WHERE source_ref IS NOT NULL;
+CREATE INDEX IF NOT EXISTS passages_message ON passages(message_id);
+CREATE INDEX IF NOT EXISTS passages_book ON passages(book_id, unit_id);
+
+CREATE TABLE IF NOT EXISTS notes (
+  id INTEGER PRIMARY KEY,
+  book_id INTEGER REFERENCES books(id) ON DELETE CASCADE,   -- NULL only for a note on a book not in the library (source_book)
+  body TEXT NOT NULL DEFAULT '',     -- the note, Markdown with $math$
+  unit_id INTEGER REFERENCES reader_units(id) ON DELETE SET NULL,
+  start_block INTEGER,
+  start_offset INTEGER,
+  end_block INTEGER,
+  end_offset INTEGER,
+  quote TEXT NOT NULL DEFAULT '',    -- the passage annotated
+  context_before TEXT NOT NULL DEFAULT '',
+  context_after TEXT NOT NULL DEFAULT '',
+  page INTEGER,
+  source_book TEXT,
+  source_ref TEXT,                   -- e.g. 'study-reader:note:2'
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS notes_source ON notes(source_ref) WHERE source_ref IS NOT NULL;
+CREATE INDEX IF NOT EXISTS notes_book ON notes(book_id, unit_id);
+
+-- Books another app knew, and what became of each in Margin's library (the import from Study
+-- Reader). It keeps what Margin has no column for yet: a web page's address (so a page whose
+-- snapshot is missing can be fetched again, Phase 9), the page last open, when it was finished.
+CREATE TABLE IF NOT EXISTS book_imports (
+  id INTEGER PRIMARY KEY,
+  source_ref TEXT NOT NULL UNIQUE,   -- e.g. 'study-reader:book:12'
+  book_id INTEGER REFERENCES books(id) ON DELETE SET NULL,  -- NULL: not in the library (its file was missing)
+  title TEXT NOT NULL,
+  sha256 TEXT,                       -- of the file, as the other app recorded it
+  source_url TEXT,                   -- a web page's address
+  last_page INTEGER,                 -- 1-based page last open
+  finished_at TEXT,                  -- when it was marked finished; NULL while still being read
+  matched TEXT NOT NULL,             -- hash | content | added | chosen (named on the command line) | missing
+  note TEXT,                         -- e.g. why it is not in the library, or that its chapters wait for a model
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS book_imports_book ON book_imports(book_id);
