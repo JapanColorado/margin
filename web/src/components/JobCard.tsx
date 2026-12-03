@@ -14,9 +14,8 @@ const KIND_LABEL: Record<Job["kind"], string> = {
   diagnostic_bank: "Placement quiz",
   structure: "Finding the chapters",
   prepare: "Preparing material",
-  profile: "Profile from Claude's memory",
-  cumulative_exam: "Cumulative exam",
-  capstone: "Chapter project",
+  apprentice: "Writing an apprentice exchange",
+  mission: "Writing a mission",
 };
 
 /** "chapter 3, Truth Tables", or the title alone for a chapter without a number. */
@@ -38,12 +37,10 @@ function doing(job: Job, chapters?: ChapterSummary[]): string {
       return "Working out where each chapter starts and ends";
     case "prepare":
       return "Writing and checking the next concepts for study";
-    case "profile":
-      return "Reading the memory files you ticked for your interests and background";
-    case "cumulative_exam":
-      return "Writing an exam over everything you have studied";
-    case "capstone":
-      return "Writing a project for this chapter";
+    case "apprentice":
+      return "Writing and checking a worked solution for the apprentice";
+    case "mission":
+      return "Writing and checking a mission";
     default:
       return "Working";
   }
@@ -60,8 +57,8 @@ const STAGE_WORDS: [RegExp, string][] = [
   [/^linking chapters/, "Linking the chapters"],
   [/^finding chapters/, "Finding the chapters"],
   [/^fresh review material/, "Writing fresh review questions"],
-  [/^(apprentice|mission) material/, "Writing practice for later sessions"],
-  [/^capstone/, "Writing the project"],
+  [/^apprentice episode/, "Writing and checking the apprentice's worked solution"],
+  [/^transfer mission/, "Writing and checking the mission"],
 ];
 
 /** The current stage in plain words, or null when there is nothing useful to say. */

@@ -1,4 +1,4 @@
-// The Settings screen is seven tabs under one heading, each with its own address. They share one
+// The Settings screen is five tabs under one heading, each with its own address. They share one
 // width (.settings-page), so moving between tabs never makes the page jump.
 import { ReactNode, useState } from "react";
 import { NavLink } from "react-router-dom";
@@ -10,8 +10,6 @@ export const SETTINGS_TABS = [
   { to: "/settings/claude", label: "Claude" },
   { to: "/settings/studying", label: "Studying" },
   { to: "/settings/books", label: "Books" },
-  { to: "/profile", label: "Profile" },
-  { to: "/audit", label: "Question check" },
   { to: "/settings/system", label: "System" },
 ];
 

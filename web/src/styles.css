@@ -1805,6 +1805,11 @@ details[open] > summary {
   font-size: 0.82rem;
   color: var(--muted);
 }
+.concept-actions {
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
 
 .timer-big {
   font-family: var(--font-mono);

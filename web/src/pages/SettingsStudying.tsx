@@ -1,4 +1,4 @@
-// Settings, the Studying tab (/settings/studying): how reviews and sessions work, the placement
+// Settings, the Studying tab (/settings/studying): how reviews and practice work, the placement
 // quiz, how material is prepared, and the memory model. Values are written to config.toml.
 import { ConfigCard, ConfigGate, FieldSpec, useConfig } from "../components/ConfigFields";
 import { ScreenIntro, Term } from "../components/help";
@@ -16,9 +16,8 @@ const REVIEWS: FieldSpec[] = [
       </>
     ),
   },
-  { key: "review.warm_recall", label: "Warm-up questions at the start of a session", unit: "questions" },
   { key: "review.stock", label: "Fresh questions kept ready for each concept", unit: "questions", hint: "So that a review is a question you have not seen before. More means more preparing." },
-  { key: "session.minutes", label: "Session length for a new plan", unit: "minutes", hint: "A book's plan keeps its own length; this is where a new plan starts." },
+  { key: "session.minutes", label: "Study time a day for a new plan", unit: "minutes", hint: "A book's plan keeps its own time; this is where a new plan starts. The finish date is worked out from it." },
   {
     key: "calibration.levels",
     label: "What the confidence taps stand for",
@@ -50,7 +49,16 @@ const PLACEMENT: FieldSpec[] = [
 
 const MATERIAL: FieldSpec[] = [
   { key: "stage0.target_concepts", label: "Concepts to find in a chapter", unit: "concepts" },
-  { key: "stage0.variants_per_concept", label: "Problems written for each concept", unit: "problems" },
+  {
+    key: "stage0.variants_per_concept",
+    label: "Problems written for each concept",
+    unit: "problems",
+    hint: (
+      <>
+        Every answer is <Term k="checked" /> by a model that solves the problem blind; a problem the two disagree on is dropped.
+      </>
+    ),
+  },
   {
     key: "stage0.sealed_fraction",
     label: "Share of the book's problems kept for unseen tests",
@@ -72,20 +80,6 @@ const MATERIAL: FieldSpec[] = [
     ],
     hint: "The model turns a page into text with its formulas intact. The rest are read without it.",
   },
-  {
-    key: "verify.adjudicate",
-    label: "When the writer and the checker disagree",
-    options: [
-      ["rich", "A third model decides, on the hardest simulation questions"],
-      ["all", "A third model decides, on every question"],
-      ["off", "The question is dropped"],
-    ],
-    hint: (
-      <>
-        Every answer is <Term k="checked" /> by a model that solves the problem blind.
-      </>
-    ),
-  },
 ];
 
 export function SettingsStudyingPage() {
@@ -93,13 +87,13 @@ export function SettingsStudyingPage() {
   return (
     <SettingsPage>
       <ScreenIntro id="settings-studying" title="How studying works">
-        <p>When reviews come, what a session opens with, what the confidence taps stand for, the placement quiz, and how a chapter's material is prepared.</p>
+        <p>When reviews come, what the confidence taps stand for, the apprentice, the placement quiz, and how a chapter's material is prepared.</p>
         <p>Changes apply from now on. Material already prepared stays as it is.</p>
       </ScreenIntro>
       <ConfigGate state={config}>
         {(c) => (
           <>
-            <ConfigCard title="Reviews and sessions" config={c} specs={REVIEWS} onSaved={config.setData} testid="config-reviews" />
+            <ConfigCard title="Reviews and practice" config={c} specs={REVIEWS} onSaved={config.setData} testid="config-reviews" />
             <ConfigCard
               title={
                 <>

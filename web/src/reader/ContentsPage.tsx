@@ -44,7 +44,7 @@ export function ContentsPage() {
                   <span className="reader-entry-main">
                     <span className="reader-entry-title">{u.title}</span>
                     <span className="muted small">{unitFacts({ ...u, paged: u.page_start !== null })}</span>
-                    {u.passed_over && <span className="muted small reader-entry-passed">Already known, skipped by your sessions</span>}
+                    {u.passed_over && <span className="muted small reader-entry-passed">Already known, skipped on Today</span>}
                   </span>
                   {u.read_at ? (
                     <Badge tone="ok">read {fmtDate(u.read_at)}</Badge>

@@ -8,19 +8,16 @@ import "./styles/help.css";
 import { SignInGate } from "./components/SignInGate";
 import { TokenGate } from "./components/TokenGate";
 import { loadSettings } from "./lib/settings";
-import { AuditPage } from "./pages/Audit";
 import { ChapterPage } from "./pages/Chapter";
 import { DiagnosticPage } from "./pages/Diagnostic";
 import { ExperimentPage } from "./pages/Experiment";
 import { ExperimentProperPage } from "./pages/ExperimentProper";
 import { HelpPage } from "./pages/Help";
 import { LibraryPage } from "./pages/Library";
-import { OfflineSessionPage } from "./pages/OfflineSession";
+import { OfflinePracticePage } from "./pages/OfflinePractice";
 import { PlanPage } from "./pages/Plan";
-import { ProfilePage } from "./pages/Profile";
 import { ProgressPage } from "./pages/Progress";
-import { QueuePage } from "./pages/Queue";
-import { SessionPage } from "./pages/Session";
+import { PracticePage, PractiseRedirect } from "./pages/Practice";
 import { SettingsGeneralPage } from "./pages/Settings";
 import { SettingsBooksPage } from "./pages/SettingsBooks";
 import { SettingsClaudePage } from "./pages/SettingsClaude";
@@ -28,23 +25,23 @@ import { SettingsStudyingPage } from "./pages/SettingsStudying";
 import { SettingsSystemPage } from "./pages/SettingsSystem";
 import { TestsPage, TestTakePage } from "./pages/Tests";
 import { BookRedirect, TodayPage } from "./pages/Today";
+import { ApprenticePage, MissionPage } from "./pages/ConceptActivity";
 import { WelcomePage } from "./pages/Welcome";
 import { ContentsPage } from "./reader/ContentsPage";
 import { ReaderPage } from "./reader/ReaderPage";
-import { PractisePage } from "./pages/Practise";
 
 // The knowledge map pulls in cytoscape + dagre; load it only when the map is opened.
 const GraphPage = lazy(() => import("./pages/GraphPage").then((m) => ({ default: m.GraphPage })));
 
-// Today and Progress live under a book (/books/:id/…); these patterns keep their nav entries
-// lit on every screen that belongs to them.
-const TODAY = /^\/(today$|sessions\/|books\/\d+\/(today|plan|micro|presleep|offline)$)/;
+// Progress lives under a book (/books/:id/…); these patterns keep the nav entries lit on every
+// screen that belongs to them. Practice is one of Today's two doors.
+const TODAY = /^\/(today$|practice$|books\/\d+\/(plan|offline)$)/;
 // The experiments are reached from Progress, and belong to it.
 const PROGRESS = /^\/(progress$|experiment$|books\/\d+\/(progress|experiment)$)/;
 const TESTS = /^\/tests(\/|$)/;
 
 const MAP = /^\/(map$|books\/\d+\/graph)/;
-const SETTINGS = /^\/(settings|profile|audit)(\/|$)/;
+const SETTINGS = /^\/settings(\/|$)/;
 
 /** One tap between light and dark. "Follow this device" is in Settings. */
 function ThemeToggle() {
@@ -139,21 +136,20 @@ export function App() {
       <main className={wide ? "page page-wide" : "page"}>
         <Routes>
           <Route path="/" element={<LibraryPage />} />
-          <Route path="/today" element={<BookRedirect to="today" />} />
+          <Route path="/today" element={<TodayPage />} />
+          <Route path="/practice" element={<PracticePage />} />
           <Route path="/progress" element={<BookRedirect to="progress" />} />
           <Route path="/map" element={<BookRedirect to="graph" />} />
-          <Route path="/books/:id/today" element={<TodayPage />} />
+          <Route path="/books/:id/today" element={<Navigate to="/today" replace />} />
           <Route path="/books/:id/plan" element={<PlanPage />} />
           <Route path="/books/:id/progress" element={<ProgressPage />} />
-          <Route path="/books/:id/micro" element={<QueuePage kind="micro" />} />
-          <Route path="/books/:id/presleep" element={<QueuePage kind="presleep" />} />
-          <Route path="/sessions/:dailyId" element={<SessionPage />} />
-          <Route path="/books/:id/offline" element={<OfflineSessionPage />} />
+          <Route path="/books/:id/offline" element={<OfflinePracticePage />} />
           <Route path="/chapters/:id" element={<ChapterPage />} />
-          <Route path="/concepts/:nodeId/practise" element={<PractisePage />} />
+          <Route path="/concepts/:nodeId/practise" element={<PractiseRedirect />} />
+          <Route path="/concepts/:nodeId/apprentice" element={<ApprenticePage />} />
+          <Route path="/concepts/:nodeId/mission" element={<MissionPage />} />
           <Route path="/chapters/:chapterId/read" element={<ContentsPage />} />
           <Route path="/read/:unitId" element={<ReaderPage />} />
-          <Route path="/audit" element={<AuditPage />} />
           <Route path="/tests" element={<TestsPage />} />
           <Route path="/tests/:id" element={<TestTakePage />} />
           <Route path="/experiment" element={<ExperimentPage />} />
@@ -167,7 +163,6 @@ export function App() {
             }
           />
           <Route path="/books/:id/diagnostic" element={<DiagnosticPage />} />
-          <Route path="/profile" element={<ProfilePage />} />
           <Route path="/settings" element={<SettingsGeneralPage />} />
           <Route path="/settings/claude" element={<SettingsClaudePage />} />
           <Route path="/settings/studying" element={<SettingsStudyingPage />} />

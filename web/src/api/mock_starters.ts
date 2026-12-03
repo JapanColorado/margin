@@ -191,7 +191,7 @@ export const mockStarters = {
             checks: [
               { name: "Claude Agent SDK", ok: false, detail: "not signed in: `claude` has no login on this machine" },
               { name: "auth", ok: true, detail: "subscription mode: uses the plan you are signed in to with `claude`" },
-              { name: "node", ok: true, detail: "v22.3.0 at /usr/bin/node; simulations are verified with Node's permission model" },
+              { name: "node", ok: true, detail: "v22.3.0 at /usr/bin/node; figure code is checked with Node's permission model" },
               { name: "sandbox", ok: true, detail: "bubblewrap" },
               { name: "pdf", ok: true, detail: "PyMuPDF 1.24.0" },
             ],

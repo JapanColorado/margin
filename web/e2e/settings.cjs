@@ -16,19 +16,17 @@ const { open } = require("./lib.cjs");
   const path = () => new URL(page.url()).pathname;
   const mock = (fn) => page.evaluate(fn);
 
-  await step("tabs: seven, one width", async () => {
+  await step("tabs: five, one width", async () => {
     await page.goto(BASE + "/settings");
     await page.waitForSelector('[data-testid="settings-card"]');
     const tabs = await page.$$eval('[data-testid="settings-tabs"] a', (as) => as.map((a) => a.textContent.trim()));
-    check("the tabs", tabs.join("|") === "General|Claude|Studying|Books|Profile|Question check|System", tabs.join("|"));
+    check("the tabs", tabs.join("|") === "General|Claude|Studying|Books|System", tabs.join("|"));
     const widths = {};
     for (const [label, ready] of [
       ["General", '[data-testid="settings-card"]'],
       ["Claude", '[data-testid="claude-access"]'],
       ["Studying", '[data-testid="config-reviews"]'],
       ["Books", '[data-testid="book-reset"]'],
-      ["Profile", '[data-testid="import-card"]'],
-      ["Question check", ".page-tabs a.active"],
       ["System", '[data-testid="health-card"]'],
     ]) {
       await page.click(`[data-testid="settings-tabs"] a:has-text("${label}")`);
@@ -85,7 +83,7 @@ const { open } = require("./lib.cjs");
     const locked = `${card} [data-key="limits.concurrency"]`;
     check("a value set by the environment is locked, and says by what", (await page.locator(`${locked} input`).isDisabled()) && /MARGIN_CONCURRENCY/.test(await text(`${locked} [data-testid="config-locked"]`)));
     const models = '[data-testid="config-models"]';
-    check("every role, in plain words", (await count(`${models} .role-row`)) === 10 && /Checking answers/.test(await text(models)) && !/\bsmith\b/.test(await text(models)));
+    check("every role, in plain words", (await count(`${models} .role-row`)) === 8 && /Checking answers/.test(await text(models)) && !/\bsmith\b/.test(await text(models)));
     await page.selectOption(`${models} [data-role="solver"] select >> nth=0`, "claude-sonnet-5-5");
     await page.waitForSelector('[data-testid="solver-clash"]');
     check("the checker may not be the writer's model", await page.locator(`${models} button:has-text("Save")`).isDisabled());

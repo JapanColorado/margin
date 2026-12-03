@@ -4,9 +4,7 @@ import { api, Confidence, GraphAnswer, ItemView, SealedTestSummary, TestAnswer, 
 import { AnswerInput, Badge, ChoiceList, ConfidenceTap, ErrorNote, ItemPrompt, Modal, Spinner } from "../components/controls";
 import { GraphField } from "../components/FigureView";
 import { graphMarked } from "../lib/grading";
-import { CumulativeExam } from "../components/CumulativeExam";
 import { ScreenIntro, Term } from "../components/help";
-import { lastBook } from "../lib/book";
 import { errText, fmtClock, fmtDate, fmtPct, fmtUntil } from "../lib/format";
 import { useActiveTimer, useAsync, useNow } from "../lib/hooks";
 import "../styles/learn.css";
@@ -17,8 +15,8 @@ function statusBadge(t: SealedTestSummary) {
   return <Badge>locked</Badge>;
 }
 
-/** What an unseen test covers, in a word: its chapter, or the whole book. */
-const KIND_NOTE: Record<SealedTestSummary["kind"], string> = { chapter: "", diagnostic_check: "check of the placement quiz", cumulative: "" };
+/** What an unseen test covers, in a word: its chapter, or the placement quiz. */
+const KIND_NOTE: Record<SealedTestSummary["kind"], string> = { chapter: "", diagnostic_check: "check of the placement quiz" };
 
 /** A test's name in words: the server's "+7d" becomes "7 days after study". */
 export function testName(t: Pick<SealedTestSummary, "label" | "kind">): string {
@@ -28,7 +26,6 @@ export function testName(t: Pick<SealedTestSummary, "label" | "kind">): string {
     return `${n} ${n === 1 ? "day" : "days"} after study`;
   }
   if (t.kind === "diagnostic_check") return "placement check";
-  if (t.kind === "cumulative") return "cumulative exam";
   return t.label;
 }
 
@@ -37,12 +34,7 @@ const CONDITION_NAME: Record<string, string> = { margin: "studied with Margin", 
 
 export function TestsPage() {
   const tests = useAsync(() => api.sealedTests(), []);
-  const books = useAsync(() => api.books(), []);
-  const [examBook, setExamBook] = useState<number | null>(null);
   const now = useNow(true, 30_000);
-  // The cumulative exam is written for one book: the one last worked in, unless another is picked.
-  const bookList = books.data ?? [];
-  const bookId = examBook ?? bookList.find((b) => b.id === lastBook())?.id ?? bookList[0]?.id ?? null;
 
   if (tests.loading && !tests.data) return <Spinner />;
   if (tests.error) return <ErrorNote error={tests.error} onRetry={tests.reload} />;
@@ -146,24 +138,6 @@ export function TestsPage() {
           )}
         </div>
       )}
-      {bookId !== null && (
-        <div className="card card-flat" id="cumulative" data-testid="cumulative-card">
-          <h3>Write a cumulative exam</h3>
-          {bookList.length > 1 && (
-            <label className="field" style={{ maxWidth: 420 }}>
-              <span>Book</span>
-              <select className="input" value={bookId} onChange={(e) => setExamBook(Number(e.target.value))} aria-label="Book for the cumulative exam">
-                {bookList.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <CumulativeExam key={bookId} bookId={bookId} onReady={tests.reload} />
-        </div>
-      )}
     </>
   );
 }
@@ -215,11 +189,10 @@ export function TestTakePage() {
       <div className="page-head">
         <div>
           <h1>
-            {test.chapter_title ?? test.book_title} — {test.kind === "cumulative" ? "cumulative exam" : testName(test)}
+            {test.chapter_title ?? test.book_title} — {testName(test)}
           </h1>
           <p className="muted">
             {test.book_title} · {test.n_items} questions
-            {test.kind === "cumulative" ? " · new questions across everything studied so far" : ""}
           </p>
         </div>
       </div>

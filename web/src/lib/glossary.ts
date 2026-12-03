@@ -11,7 +11,7 @@ export interface GlossaryEntry {
   short: string;
   more?: string;
   /** The heading it is filed under on the How it works page. */
-  group: "Material" | "Your knowledge" | "A session" | "Between sessions" | "Measuring" | "Behind the scenes";
+  group: "Material" | "Your knowledge" | "Reading and practice" | "Planning" | "Measuring" | "Behind the scenes";
 }
 
 export const GLOSSARY = {
@@ -35,18 +35,13 @@ export const GLOSSARY = {
   prepared: {
     name: "prepared",
     group: "Material",
-    short: "A chapter is prepared once its practice questions and simulations have been written and checked. Until then it cannot be studied.",
+    short: "A chapter is prepared once its practice questions have been written and checked. Until then it cannot be studied.",
     more: "You start preparing a chapter yourself, from the Library or the chapter's page. It takes a few minutes, uses your Claude access and runs in the background; the chapter's placement questions are written with it.",
   },
   checked: {
     name: "checked",
     group: "Material",
-    short: "Every question is solved three independent ways before you see it: exact code, a simulation, and a second model working blind. A question is only used when all three agree.",
-  },
-  simulation: {
-    name: "simulation",
-    group: "Material",
-    short: "A small interactive model of the situation in a question. You predict the result first, then run it and see how close you were.",
+    short: "Every question is solved two independent ways before you see it: exact code, and a second model working blind from the question alone. A question is only used when the two agree.",
   },
 
   // ----- your knowledge -----
@@ -107,109 +102,74 @@ export const GLOSSARY = {
     short: "Roughly how many days it takes for your recall chance to fall from 100% to 90%. It grows each time you review successfully.",
   },
 
-  // ----- a session -----
-  session: {
-    name: "session",
-    group: "A session",
-    short: "One sitting of study, sized to the minutes you chose. It mixes reviews of older concepts with the next section of your book.",
+  // ----- reading and practice -----
+  practice: {
+    name: "practice",
+    group: "Reading and practice",
+    short: "One question at a time: reviews that are due first, then problems on what you have just read. Stop whenever you like; what is left waits for next time.",
   },
   review: {
     name: "review",
-    group: "A session",
+    group: "Reading and practice",
     short: "A fresh question on a concept you learned earlier, asked just before you would forget it. It is always a new problem, never a repeat.",
   },
   due: {
     name: "due",
-    group: "A session",
+    group: "Reading and practice",
     short: "A concept is due when its recall chance has dropped far enough that reviewing it now does the most good.",
   },
   ready: {
     name: "ready to learn",
-    group: "A session",
+    group: "Reading and practice",
     short: "A new concept whose prerequisites you have already learned and whose material is prepared.",
   },
   read_book: {
     name: "read the book",
-    group: "A session",
+    group: "Reading and practice",
     short: "New material is the next section of your book, in the author's own words. Questions sit between the paragraphs, and the text goes on once you answer.",
     more: "Margin writes none of the text. It folds away passages the section can do without, asks a question on what you have just read, asks for a guess just before the book gives a result, and sets problems in the steps of the book's worked examples, with less done for you each time.",
   },
   predict: {
     name: "predict first",
-    group: "A session",
-    short: "You guess a result before you see it: before the book gives it in the reading, or before a simulation runs. Being surprised by the answer is what makes it stick.",
-  },
-  score_forecast: {
-    name: "score forecast",
-    group: "A session",
-    short: "Before a session you guess the share of questions you will get right. Comparing the guess with the result trains your sense of what you really know.",
+    group: "Reading and practice",
+    short: "In the reading, you guess a result just before the book gives it. Being surprised by the answer is what makes it stick.",
   },
   confidence: {
     name: "confidence",
-    group: "A session",
+    group: "Reading and practice",
     short: "With each answer you say how sure you are. It does not change your mark; it shows where you think you know something and do not.",
   },
   spot_mistake: {
-    name: "spot the mistake",
-    group: "A session",
-    short: "A worked solution written by a deliberately unreliable student. You find the wrong steps and say why they are wrong, or accept the solution if it is sound.",
-  },
-  explain: {
-    name: "explain it yourself",
-    group: "A session",
-    short: "You explain a concept you have read in the book, in your own words and from memory. It is marked against key points from the book, and the book's passage is shown afterwards.",
-  },
-  explain_aloud: {
-    name: "explain aloud",
-    group: "A session",
-    short: "The same as explaining in writing, but spoken. The browser turns your speech into text, which you can edit before handing it in.",
+    name: "argue with the apprentice",
+    group: "Reading and practice",
+    short: "A worked solution written by a deliberately unreliable student, the apprentice. You find the wrong steps and argue why they are wrong, or accept the solution if it is sound. Opened from a concept, on the map or its chapter's page.",
   },
   apply: {
-    name: "apply it",
-    group: "A session",
-    short: "Two unfamiliar situations where you first choose which method fits, then compute. It checks that you can use a concept outside the setting you learned it in.",
-  },
-  light_day: {
-    name: "light session",
-    group: "A session",
-    short: "A ten-minute session for a busy day: quick reviews and one apply-it exercise, nothing new.",
+    name: "mission",
+    group: "Reading and practice",
+    short: "Two unfamiliar situations, set where your interests lie, where you first choose which method fits, then compute; then you say where the idea stops applying. It checks that you can use a concept outside the setting you learned it in. Opened from a concept.",
   },
   second_look: {
     name: "second look",
-    group: "A session",
+    group: "Reading and practice",
     short: "After a model marks a written answer you can score it yourself. If you disagree with the mark, yours replaces it.",
   },
 
-  // ----- between sessions -----
-  quick_questions: {
-    name: "quick questions",
-    group: "Between sessions",
-    short: "One-tap questions on whatever you are closest to forgetting. A minute or two, any time of day.",
-  },
-  bedtime_five: {
-    name: "bedtime five",
-    group: "Between sessions",
-    short: "Five questions from the hardest material of the day, to answer shortly before sleep, when it helps memory most.",
-  },
+  // ----- planning -----
   offline: {
-    name: "offline session",
-    group: "Between sessions",
-    short: "A session downloaded to this device so it can be done without a connection. Written answers are marked when you are back online.",
+    name: "offline practice",
+    group: "Planning",
+    short: "A batch of practice questions downloaded to this device, to answer without a connection. Your answers are sent, and written ones marked, when you are back online.",
   },
   plan: {
     name: "plan",
-    group: "Between sessions",
+    group: "Planning",
     short: "Your goal (the whole book or some chapters), minutes a day and days a week. Margin uses it to estimate when you will finish.",
   },
   placement: {
     name: "placement quiz",
-    group: "Between sessions",
+    group: "Planning",
     short: "A short adaptive quiz that finds out what you already know, so you are not taught it again.",
-  },
-  project: {
-    name: "chapter project",
-    group: "Between sessions",
-    short: "A larger task at the end of a chapter that uses several of its concepts together: a model to write, a memo, or a derivation.",
   },
 
   // ----- measuring -----
@@ -218,16 +178,6 @@ export const GLOSSARY = {
     group: "Measuring",
     short: "A test made of questions that were set aside and never used for practice. You take it once and see only the score.",
     more: "Because nothing in an unseen test is ever taught from, its score is an honest measure of what you learned. The result never changes what you are taught or when.",
-  },
-  cumulative_exam: {
-    name: "cumulative exam",
-    group: "Measuring",
-    short: "An unseen test covering everything you have studied so far in the book, written on request.",
-  },
-  question_check: {
-    name: "question check",
-    group: "Measuring",
-    short: "You solve a random sample of questions by hand and say whether Margin's answer is right. It measures how often the material itself is wrong.",
   },
   link_check: {
     name: "link check",
@@ -243,11 +193,6 @@ export const GLOSSARY = {
     name: "textbook only",
     group: "Measuring",
     short: "A chapter set aside for the experiment. You study it from the book alone, timing yourself, and Margin prepares only its unseen tests.",
-  },
-  ab: {
-    name: "spot-the-mistake trial",
-    group: "Measuring",
-    short: "After you read a new concept it gets one of two follow-ups, chosen at random: spotting the mistakes in a worked solution, or explaining the concept in your own words. Later results show which helps you more.",
   },
   pilot: {
     name: "pilot",
@@ -292,21 +237,21 @@ export const GLOSSARY = {
     group: "Behind the scenes",
     short: "Work Margin does on its own, such as reading a book or writing questions. It can take minutes, and it picks up where it left off if interrupted.",
   },
-  profile: {
-    name: "profile",
+  interests: {
+    name: "interests",
     group: "Behind the scenes",
-    short: "Your interests and background. Margin uses them to choose examples you will care about. Everything here is optional.",
+    short: "A few lines on your work and what you care about. Missions are set in situations from them. Optional, and only ever sent with a request to write a mission.",
   },
   usage: {
     name: "usage",
     group: "Behind the scenes",
-    short: "How much model time Margin has used. Writing and checking material is the expensive part; a study session costs very little.",
+    short: "How much model time Margin has used. Writing and checking material is the expensive part; reading and practice cost very little.",
   },
 } satisfies Record<string, GlossaryEntry>;
 
 export type TermKey = keyof typeof GLOSSARY;
 
-export const GLOSSARY_GROUPS: GlossaryEntry["group"][] = ["Material", "Your knowledge", "A session", "Between sessions", "Measuring", "Behind the scenes"];
+export const GLOSSARY_GROUPS: GlossaryEntry["group"][] = ["Material", "Your knowledge", "Reading and practice", "Planning", "Measuring", "Behind the scenes"];
 
 // ----- the plain names for the server's own vocabulary -----
 

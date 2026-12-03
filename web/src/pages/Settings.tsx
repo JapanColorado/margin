@@ -18,7 +18,7 @@ function plainProblem(c: HealthCheck): { what: string; fix: string } {
   if (name === "auth")
     return { what: "Margin is set to use an API key, but it has none, so no new material can be prepared.", fix: "On the Claude tab of Settings, paste a key or switch back to your Claude plan." };
   if (name === "node")
-    return { what: "Node is missing, so simulations cannot be checked and no new simulation questions can be prepared.", fix: "Run pixi install in the Margin folder (it brings Node), then restart Margin." };
+    return { what: "Node is missing, so the drawings that come with some questions cannot be checked, and no new question with a drawing can be prepared.", fix: "Run pixi install in the Margin folder (it brings Node), then restart Margin." };
   if (/sandbox/.test(name))
     return { what: "Code written by the model is not fully isolated: it runs with resource limits only.", fix: "Install bubblewrap on the machine Margin runs on (for example sudo apt install bubblewrap), then restart Margin." };
   if (name === "pdf") return { what: "PDF books cannot be read.", fix: "Run pixi install in the Margin folder to restore PyMuPDF, then restart Margin." };
@@ -71,9 +71,9 @@ export function SettingsGeneralPage() {
     <SettingsPage>
       <ScreenIntro id="settings" title="Your settings">
         <p>
-          Here: the theme, when <Term k="quick_questions" /> and the <Term k="bedtime_five" /> are offered, whether this device gets a notification, and your time zone.
+          Here: the theme, your <Term k="interests" /> (where missions are set), whether this device gets a notification, and your time zone.
         </p>
-        <p>The other tabs hold how Margin uses Claude and what it may spend, how studying works, resetting a book, your profile, and the system itself.</p>
+        <p>The other tabs hold how Margin uses Claude and what it may spend, how studying works, resetting a book, and the system itself.</p>
       </ScreenIntro>
 
       <HealthProblems />

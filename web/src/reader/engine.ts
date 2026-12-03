@@ -1,11 +1,10 @@
 // The Reader's rules without a server: how a unit reads given the answers so far (what a predict
 // stop holds back, which step of a faded problem is asked, which are locked), and how one answer
 // is graded. The server does this in api/reader.py; this is a port of it, used by the mock
-// (api/mock_reader.ts) and by an offline session, which rebuilds the whole unit from a bundle's
-// view and its sealed key (`fullFromBundle`).
+// (api/mock_reader.ts).
 import type { GraphAnswer, ItemView } from "../api";
 import { graphCorrect, isCorrect, parseAnswer } from "../lib/grading";
-import type { ReaderAnswerBody, ReaderAnswerKey, ReaderResult, ReaderStop, ReaderTextBlock, ReaderUnit, ReaderUnitKey } from "../api";
+import type { ReaderAnswerBody, ReaderAnswerKey, ReaderResult, ReaderStop, ReaderTextBlock, ReaderUnit } from "../api";
 
 // ---------- a unit with nothing held back ----------
 
@@ -25,15 +24,7 @@ export interface FullLadderStop {
   from_block: number;
   rungs: { title: string; setup_md: string; steps: { name: string; work_md: string | null; item: ItemView | null }[] }[];
 }
-export interface FullTryStop {
-  id: null;
-  kind: "try";
-  after_block: number;
-  node_id: number;
-  node_name: string;
-  item_id: number;
-}
-export type FullStop = FullQuestionStop | FullLadderStop | FullTryStop;
+export type FullStop = FullQuestionStop | FullLadderStop;
 
 /** Everything the server keeps for a unit: every block, every step's working, every key. */
 export interface FullUnit {
@@ -47,14 +38,10 @@ export interface FullUnit {
 export type Results = ReadonlyMap<number, ReaderResult>;
 
 /** The unit as the learner may see it now: the server's `unit_view`. */
-export function viewOf(full: FullUnit, results: Results, tryDone: (itemId: number) => boolean): ReaderUnit {
+export function viewOf(full: FullUnit, results: Results): ReaderUnit {
   const hidden = new Map<number, number>();
   const stops: ReaderStop[] = [];
   for (const s of full.stops) {
-    if (s.kind === "try") {
-      stops.push({ id: null, kind: "try", after_block: s.after_block, reveal_to: null, node_id: s.node_id, node_name: s.node_name, item_id: s.item_id, done: tryDone(s.item_id) });
-      continue;
-    }
     if (s.kind === "ladder") {
       const rungs = s.rungs.map((rung) => {
         let open = true;
@@ -78,51 +65,10 @@ export function viewOf(full: FullUnit, results: Results, tryDone: (itemId: numbe
     if (s.reveal_to !== null && result === null) for (let i = s.after_block + 1; i <= s.reveal_to; i++) hidden.set(i, s.id);
     stops.push({ id: s.id, kind: s.kind, after_block: s.after_block, reveal_to: s.reveal_to, node_id: s.node_id, item: s.item, result });
   }
-  // The server's order: by block, a simulation after anything else placed at the same block.
-  stops.sort((a, b) => a.after_block - b.after_block || Number(a.kind === "try") - Number(b.kind === "try"));
+  // The server's order: by block.
+  stops.sort((a, b) => a.after_block - b.after_block);
   const blocks = full.blocks.map((b) => (hidden.has(b.i) ? { i: b.i, type: "hidden" as const, stop_id: hidden.get(b.i) as number } : b));
   return { ...full.base, blocks, stops };
-}
-
-/** Rebuild the whole unit on the device from an offline bundle's view and its decoded key. */
-export function fullFromBundle(view: ReaderUnit, key: ReaderUnitKey): FullUnit {
-  const { blocks: _b, stops: _s, ...base } = view;
-  const blocks = view.blocks.map((b) => {
-    if (b.type !== "hidden") return b;
-    const held = key.blocks[String(b.i)];
-    if (!held) throw new Error(`The bundle holds no text for block ${b.i}.`);
-    return held;
-  });
-  const stops: FullStop[] = view.stops.map((s) => {
-    if (s.kind === "try") return { id: null, kind: "try", after_block: s.after_block, node_id: s.node_id, node_name: s.node_name, item_id: s.item_id };
-    if (s.kind === "ladder") {
-      const keyed = key.ladders[String(s.id)] ?? [];
-      return {
-        id: s.id,
-        kind: "ladder",
-        after_block: s.after_block,
-        node_id: s.node_id,
-        from_block: s.from_block,
-        rungs: s.rungs.map((rung, r) => ({
-          title: rung.title,
-          setup_md: rung.setup_md,
-          steps: rung.steps.map((st, k) => ({ name: st.name, work_md: keyed[r]?.[k]?.work_md ?? st.work_md, item: keyed[r]?.[k]?.item ?? st.item })),
-        })),
-      };
-    }
-    return { id: s.id, kind: s.kind, after_block: s.after_block, reveal_to: s.reveal_to, node_id: s.node_id, item: s.item };
-  });
-  return { base, blocks, stops, keys: key.answers };
-}
-
-/** The answers a view already carries (given before the bundle was made). */
-export function resultsOfView(view: ReaderUnit): Map<number, ReaderResult> {
-  const out = new Map<number, ReaderResult>();
-  for (const s of view.stops) {
-    if ((s.kind === "recall" || s.kind === "predict") && s.result) out.set(s.item.item_id, s.result);
-    if (s.kind === "ladder") for (const r of s.rungs) for (const st of r.steps) if (st.item && st.result) out.set(st.item.item_id, st.result);
-  }
-  return out;
 }
 
 /** Every question of a unit (stops and the asked steps of its faded problems), by item id. */

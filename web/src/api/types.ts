@@ -1,7 +1,6 @@
 // Mirrors docs/api.md exactly. Keep the two in sync.
 
 export type Confidence = 1 | 2 | 3;
-export type Verdict = "hit" | "near" | "miss";
 export type JobStatus = "queued" | "running" | "paused" | "done" | "error" | "cancelled";
 export type BuildStatus = "none" | "building" | "ready" | "error";
 export type Condition = "margin" | "baseline";
@@ -22,26 +21,12 @@ export interface AnswerSpec {
   hint: string | null;
 }
 
-export interface Param {
-  name: string;
-  label: string;
-  min: number;
-  max: number;
-  step: number;
-  default: number;
-  integer: boolean;
-}
-
 export type ItemRole =
-  | "prediction"
   | "variant"
   | "diagnostic"
   | "sealed_test"
   | "sealed_check"
-  // Stage 2+
   | "recall"
-  | "micro"
-  | "oral"
   | "mission"
   | "apprentice"
   // The Reader: a stop's question or a faded problem's step
@@ -54,12 +39,12 @@ export interface ItemView {
   /** "free": free text, graded by a model against a rubric; "graph": answered on the figure. */
   kind: "numeric" | "choice" | "free" | "graph";
   title: string | null;
-  setup_md: string; // may be "" (recall prompts, one-tap questions)
+  setup_md: string; // may be "" (recall prompts)
   question_md: string;
   answer: AnswerSpec | null; // numeric items
   options_md: string[] | null; // choice items
-  /** Free items: suggested speaking time (oral: 90) and whether the answer is meant to be spoken. */
-  free: { seconds: number | null; spoken: boolean } | null;
+  /** Free items: a suggested time, if any. */
+  free: { seconds: number | null } | null;
   /**
    * A drawing shown with the question (any kind); always set for "graph". Missing (older
    * bundles, fixtures) means none.
@@ -74,16 +59,13 @@ export interface ItemView {
   calculator?: CalculatorLevel;
   /**
    * The item's concept was placed by the placement quiz and never taught, so the learner may say
-   * the quiz was wrong (Api.markUnknown). Set by the item, quick-question and bedtime endpoints;
-   * absent in offline bundles.
+   * the quiz was wrong (Api.markUnknown). Set by the item and Practice endpoints; absent in
+   * offline bundles.
    */
   can_mark_unknown?: boolean;
 }
 
 export type CalculatorLevel = "none" | "arithmetic" | "full";
-
-/** GET /api/concepts/{node_id}/variants: a practice problem, and whether it has been attempted before. */
-export type PracticeItem = ItemView & { seen: boolean };
 
 // ---- figures and graph questions ----
 
@@ -123,34 +105,12 @@ export interface GraphAnswer {
   y?: number;
 }
 
-/** Comes back only with the graded answer (never for a sealed item), inside an offline bundle's `sealed`, and in the audit view. */
+/** Comes back only with the graded answer (never for a sealed item), and inside an offline bundle's `sealed`. */
 export interface GraphReveal {
   /** The right marks; for "place", where the point belongs. */
   correct: GraphAnswer;
   /** shift: the figure with the curve moved (the old curve dashed); place: the figure with the point marked; else null. */
   figure_after: Figure | null;
-}
-
-export interface SimSpec {
-  js: string;
-  /**
-   * "trial": js defines trial(params, rng), one random trial; the harness averages many.
-   * "model": js defines model(params), a deterministic model returning one number; the harness
-   *          sweeps `sweep_param` across its slider range to draw a response curve.
-   * "scene": js defines scene(params), which returns a drawing (a Scene, see below); the page
-   *          draws it and redraws it as the sliders move. outcome is "deterministic".
-   * Scenarios stored before this field existed omit it: a missing kind means "trial".
-   */
-  kind?: "trial" | "model" | "scene";
-  estimand: "mean" | "variance"; // trial only
-  outcome: "bernoulli" | "numeric" | "deterministic"; // "deterministic" iff kind is "model"
-  sweep_param?: string | null; // model only: the Param.name to sweep
-}
-
-export interface ScenarioView extends ItemView {
-  params: Param[];
-  sim: SimSpec;
-  tolerance: { abs: number; rel: number };
 }
 
 // ---- system ----
@@ -314,7 +274,10 @@ export interface OnboardingBody {
 }
 
 /** "profile" jobs have book_id 0. */
-export type JobKind = "chapter" | "graph" | "diagnostic_bank" | "structure" | "prepare" | "profile" | "cumulative_exam" | "capstone";
+/** How close a numeric guess came (lib/grading.ts::predictionVerdict). */
+export type Verdict = "hit" | "near" | "miss";
+
+export type JobKind = "chapter" | "graph" | "diagnostic_bank" | "structure" | "prepare" | "apprentice" | "mission";
 
 export interface Job {
   id: number;
@@ -361,7 +324,7 @@ export interface ConceptSummary {
 
 export interface SealedTestSummary {
   id: number;
-  kind: "chapter" | "diagnostic_check" | "cumulative";
+  kind: "chapter" | "diagnostic_check"; // (an old cumulative exam is never listed)
   book_id: number;
   book_title: string;
   chapter_id: number | null;
@@ -381,24 +344,6 @@ export interface ChapterDetail extends ChapterSummary {
   book_title: string;
   concepts: ConceptSummary[];
   sealed_tests: SealedTestSummary[];
-}
-
-export interface PredictResult {
-  attempt_id: number;
-  value: number;
-  exact: number;
-  verdict: Verdict;
-  abs_error: number;
-  confident_miss: boolean;
-  /**
-   * Set for the first prediction on an item only: an ordinary answer on the concept (event
-   * source `try`), a hit counting as right.
-   */
-  learner: LearnerDelta | null;
-  /** One note, only when the prediction is the scenario's tempting wrong answer. */
-  misconception_md: string | null;
-  /** The concept's passages in the book: all that follows a prediction. */
-  citations: Citation[];
 }
 
 export interface RubricMark {
@@ -447,19 +392,18 @@ export interface AnswerResult {
   note_md?: string | null;
 }
 
-export type AnswerContext = "practice" | "review" | "prove" | "micro" | "presleep";
+/** What Practice served the item as (PracticeEntry.context); "practice" when answered elsewhere. */
+export type AnswerContext = "practice" | "review" | "prove";
 
 export interface AnswerBody {
-  /** May be omitted for the micro and pre-sleep queues. */
+  /** Omitted in Practice: the server logs the answer under the day's ambient session. */
   session_id?: number;
   text?: string;
   choice_index?: number;
   graph?: GraphAnswer;
-  /** Omitted for `context: "micro"`: a micro answer states no confidence (the server ignores one). */
   confidence?: Confidence;
   latency_ms: number;
   context?: AnswerContext;
-  spoken?: boolean;
   /** "I have no idea": an answer, counted wrong; nothing is graded and no note is given. */
   unknown?: boolean;
 }
@@ -528,60 +472,6 @@ export interface ExperimentReport {
 
 // ---- audit ----
 
-export interface VerificationCheck {
-  name: string;
-  ok: boolean;
-  detail: string;
-}
-
-export interface AuditItem {
-  item_id: number;
-  book_id?: number;
-  role: string;
-  kind: "numeric" | "choice" | "graph";
-  concept: string | null;
-  chapter_title: string;
-  title: string | null;
-  setup_md: string;
-  question_md: string;
-  /** Absent on older servers. */
-  figure?: Figure | null;
-  graph?: GraphSpec | null;
-  /** Graph items only: the key, with the figure to show afterwards. */
-  graph_key?: GraphReveal | null;
-  answer: AnswerSpec | null;
-  options_md: string[] | null;
-  exact: number | null;
-  correct_index: number | null;
-  params: Param[];
-  exact_py: string | null;
-  sim_js: string | null;
-  /** The author's figure code (`function figure(params)`); null without a figure. Absent on older servers. */
-  figure_js?: string | null;
-  /** How to run `sim_js`. Absent on older servers; see simSpec() in pages/Audit.tsx. */
-  sim?: Partial<Omit<SimSpec, "js">>;
-  solution_md: string | null;
-  citations: Citation[];
-  verification: { checks: VerificationCheck[] };
-}
-
-export interface AuditStats {
-  target: number;
-  audited: number;
-  correct: number;
-  wrong: number;
-  unclear: number;
-  error_rate: number | null;
-  ci_low: number | null;
-  ci_high: number | null;
-  by_category: Record<string, number>;
-}
-
-export type AuditVerdict = "correct" | "wrong" | "unclear";
-export type AuditCategory = "wrong_answer" | "ambiguous" | "bad_sim" | "bad_explanation" | "off_topic" | "other";
-
-// ---- graph ----
-
 export interface GraphNode {
   id: number;
   chapter_id: number;
@@ -642,6 +532,11 @@ export interface NodeDetail {
   edges_out: GraphEdge[];
   /** The reader unit that introduces it (null until the chapter's units exist). */
   unit_id: number | null;
+  /** Its verified practice problems (Practice scoped to the concept). Missing offline. */
+  n_practice?: number;
+  /** "Argue with the apprentice" and "Try a mission": can they be opened. Missing offline. */
+  apprentice?: MaterialBrief;
+  mission?: MaterialBrief;
 }
 
 export interface ReviewStats {
@@ -735,114 +630,51 @@ export interface PlanBody {
   exam_date?: string | null;
 }
 
-export type BlockType = "forecast" | "recall" | "read" | "apprentice" | "self_explain" | "practice" | "mission" | "oral" | "close";
-
-export type BlockReason = "due" | "shaky" | "overconfident" | "prove" | "new" | "contrast" | "not due";
-
-/** One retrieval inside a recall / practice block. */
-export interface BlockItem {
-  item_id: number;
-  node_id: number;
-  node_name: string;
-  kind: "numeric" | "choice" | "free" | "graph";
-  role: "variant" | "recall";
-  repeat: boolean; // true only when no unseen surface was in stock
-  reason: BlockReason;
-  done: boolean;
-  /** Left unanswered: its concept was marked as not known during the session. */
-  dropped?: boolean;
-}
-
-/** What marking a concept as not known, or taking the mark back, returns: the concept as it now stands, and today's session after the change. */
+/** What marking a concept as not known, or taking the mark back, returns: the concept as it now stands. */
 export interface MarkUnknownResult {
   node: GraphNode;
-  daily_session: DailySession | null;
 }
 
-export interface Block {
-  type: BlockType;
-  /** Generic ("Read", "Flawed Apprentice"): never names the concept. */
-  title: string;
-  est_minutes: number;
-  done: boolean;
-  items?: BlockItem[]; // recall, practice
-  /** read: the reader unit (GET /api/reader/units/{id}). */
-  unit_id?: number;
-  /** read: the section's title in the book. */
-  unit_title?: string;
-  /** read: the concepts this unit introduces that are new to the learner ... */
-  node_ids?: number[];
-  /** ... and their names, in the same order. */
-  node_names?: string[];
-  node_id?: number; // apprentice, self_explain, mission, oral
-  /** ... and its name; for mission and apprentice show it only afterwards. */
-  node_name?: string;
-  chapter_id?: number; // read
-  episode_id?: number; // apprentice
-  item_id?: number; // self_explain (its prompt), oral
-  mission_id?: number; // mission
-  /** mission, oral: skipped because its concept was marked as not known during the session. */
-  dropped?: boolean;
-}
+// ---- Today: two doors (Read, Practice) ----
 
-export interface SessionSummary {
-  n_graded: number;
-  n_correct: number;
-  score: number | null;
-  forecast: number | null;
-  n_concepts: number;
-  n_retrievals: number;
-  newly_mastered: string[]; // node names
-  missed: string[]; // node names
-  due_tomorrow: number;
-  presleep: number;
-  plan: PlanForecast;
-}
-
-export interface DailySession {
-  id: number;
-  book_id: number;
-  /** Pass this as session_id to predict / answer / etc. */
-  session_id: number;
-  day: string;
-  status: "active" | "done" | "abandoned";
-  minutes: number;
-  light: boolean;
-  blocks: Block[];
-  forecast: number | null;
-  actual: number | null;
-  n_graded: number | null;
-  summary: SessionSummary | null; // set when done
-  started_at: string | null;
-  ended_at: string | null;
-}
-
-export interface FrontierOption {
-  node_id: number;
-  name: string;
-  description: string;
+/** "Continue reading": the next unit of the book (with the short units that lead into it). */
+export interface TodayRead {
+  /** The unit to open (GET /api/reader/units/{id}). */
+  unit_id: number;
+  unit_title: string;
   chapter_id: number;
   chapter_title: string;
   chapter_number: number | null;
-  /** The section of the book that introduces it: choosing the concept means reading that section. */
-  unit_id: number | null;
-  unit_title: string | null;
-  /** That section's reading time. */
-  minutes: number;
+  /** Reading time of this unit and of any that lead into the next new concept. */
+  est_minutes: number;
+  n_units: number;
+  /** The concepts it introduces that are new to the learner. */
+  new_concepts: string[];
 }
 
-export interface Today {
+/** What Practice has waiting (also the `counts` of GET /api/practice/next). */
+export interface PracticeCounts {
+  /** Concepts with a review due now. */
+  due: number;
+  /** Concepts read and not yet known (problems on what was just read). */
+  practice: number;
+  /** Concepts the placement quiz left borderline: a two-question check. */
+  prove: number;
+  /** With a chapter or concept chosen: its unanswered problems beyond the queue. */
+  extra: number;
+  /** Questions answered in Practice today, in this book. */
+  answered_today: number;
+}
+
+export interface TodayBook {
   book_id: number;
-  day: string;
+  title: string;
+  /** null when every unit has been read, or nothing new can be read yet. */
+  read: TodayRead | null;
+  practice: PracticeCounts;
+  concepts: { total: number; learned: number; mastered: number };
   plan: Plan;
-  counts: { total: number; learned: number; mastered: number; due: number; prove: number; learnable: number; waiting_for_material: number };
-  session: DailySession | null; // the session in progress, if any
-  done_today: DailySession | null;
-  /** What a session started with the chosen options would contain; `minutes` says what it was composed for. */
-  preview: { minutes: number; est_minutes: number; blocks: { type: BlockType; title: string; est_minutes: number; n_items: number | null }[] };
-  frontier: FrontierOption[]; // 2-3 choices of what to learn next
-  micro: { n: number };
-  presleep: { n: number };
+  due_forecast: { date: string; n_due: number }[]; // the next 7 days (today includes the overdue)
   stock: {
     review_needed: number;
     study_needed: number;
@@ -852,29 +684,68 @@ export interface Today {
     spent_today_usd: number;
     auto: boolean;
   };
-  sealed_available: number;
-  week: { sessions: number; minutes: number };
-  due_forecast: { date: string; n_due: number }[]; // the next 7 days (today includes the overdue)
 }
 
-/** The three optional query parameters of GET today: they only shape `preview`. */
-export interface TodayOptions {
-  minutes?: number;
-  light?: boolean;
-  prefer_node_id?: number;
+/** GET /api/today: every book in progress, the most recently used first. */
+export interface TodayView {
+  day: string;
+  books: TodayBook[];
 }
 
-export interface StartDailyBody {
-  minutes?: number;
-  light?: boolean;
-  prefer_node_id?: number;
+// ---- Practice: one question at a time ----
+
+export type PracticeReason = "due" | "overconfident" | "shaky" | "new" | "borderline" | "extra";
+
+/** One thing to do in Practice. `kind` says what it is; only "item" exists so far. */
+export interface PracticeEntry {
+  kind: "item";
+  /** Pass as `context` when answering. */
+  context: AnswerContext;
+  reason: PracticeReason;
+  /** A question seen before, served because no unseen one was left. */
+  repeat: boolean;
+  node_id: number;
+  node_name: string;
+  chapter_id: number;
+  item: ItemView;
 }
 
-export interface EndDailyBody {
-  active_seconds: number;
-  want_to_return?: 1 | 2 | 3 | 4 | 5;
-  note?: string;
-  tomorrow_forecast?: number;
+/** GET /api/practice/next */
+export interface PracticeNext {
+  next: PracticeEntry | null;
+  counts: PracticeCounts;
+  /** The book practised (given, or found from the chapter or concept). */
+  book_id: number;
+}
+
+/**
+ * What Practice is scoped to (query parameters of /practice and GET /api/practice/next). The book
+ * may be left out when a chapter or concept is given.
+ */
+export interface PracticeScope {
+  book_id?: number;
+  chapter_id?: number;
+  node_id?: number;
+}
+
+/**
+ * POST /api/concepts/{node_id}/apprentice (and /mission): `id` set when there is one to open;
+ * otherwise `job_id`, the job writing it (open again once that job is done).
+ */
+export interface OpenMaterial {
+  id: number | null;
+  job_id: number | null;
+}
+
+/** On a concept: can its apprentice episode (or mission) be opened, and is it instant. */
+export interface MaterialBrief {
+  available: boolean;
+  /** One exists: opening it is instant. */
+  ready: boolean;
+  /** One is being written now. */
+  writing: boolean;
+  /** Why it cannot be had (available false). */
+  reason: string | null;
 }
 
 export interface FreeGrade {
@@ -887,33 +758,17 @@ export interface FreeGrade {
   model_answer_md: string;
 }
 
-/** POST /api/concepts/{node_id}/self-explain: checked against the book (model_answer_md is ""; the passage is `citations`). */
-export type SelfExplainResult = FreeGrade & { citations: Citation[] };
-
-/**
- * GET /api/concepts/{node_id}/self-explain: the prompt to explain a concept, read earlier in the
- * book, in the learner's own words (404 if none is written). No answer comes with it.
- */
-export interface SelfExplainContext {
-  item_id: number;
-  node_name: string;
-  prompt_md: string;
-  /** About how long it should take. */
-  seconds: number;
-}
-
 export interface Settings {
   timezone: string; // IANA name; "" = the server machine's zone
-  micro_times: string[]; // "HH:MM" local times of micro-retrieval pings
-  bedtime: string; // "HH:MM"; the pre-sleep five is offered 30 min before
   push: boolean;
-  redact_names: string[]; // extra names stripped from a memory import
+  /** A few lines on the learner's work and interests: where transfer missions are set. */
+  interests: string;
   calibration_levels: [number, number, number]; // what confidence taps 1 / 2 / 3 stand for
   target_retention: number; // from config.toml (changed through /api/config)
   prepare_auto: boolean; // from config.toml (changed through /api/config)
 }
 
-export type SettingsBody = Partial<Pick<Settings, "timezone" | "micro_times" | "bedtime" | "push" | "redact_names">>;
+export type SettingsBody = Partial<Pick<Settings, "timezone" | "push" | "interests">>;
 
 // ---- configuration (config.toml, edited from the Settings page) ----
 
@@ -1036,11 +891,6 @@ export interface CalibrationLedger {
   levels: CalibrationLevel[];
   by_topic: { chapter_id: number; title: string; number: number | null; n: number; brier: number | null; overconfidence: number | null; accuracy: number }[];
   trend: { week: string; n: number; brier: number | null; overconfidence: number | null }[];
-  /** Pre-instruction predictions, kept apart. */
-  predictions: { levels: CalibrationLevel[]; n: number; brier: number | null };
-  forecasts: { daily_session_id: number; day: string; forecast: number; actual: number; n_graded: number }[];
-  forecast_bias: number | null;
-  forecast_mae: number | null;
 }
 
 // ---- stage 3: Flawed Apprentice ----
@@ -1084,7 +934,8 @@ export interface ApprenticeEpisode {
 }
 
 export interface ApprenticeTurnBody {
-  session_id: number;
+  /** Omitted: the day's ambient session. */
+  session_id?: number;
   flagged_steps: number[];
   no_bug: boolean;
   argument: string;
@@ -1138,7 +989,8 @@ export interface Mission {
 }
 
 export interface MissionCaseBody {
-  session_id: number;
+  /** Omitted: the day's ambient session. */
+  session_id?: number;
   tool_index: number;
   text: string;
   confidence: Confidence;
@@ -1149,117 +1001,7 @@ export type MissionCaseAnswer = MissionCaseResult & { learner: LearnerDelta | nu
 
 // ---- stage 3: profile and the import of Claude's memory ----
 
-export interface ProfileClaim {
-  id: number;
-  kind: "interest" | "competence" | "confusion";
-  text: string;
-  evidence: string | null;
-  source: "manual" | "import";
-}
-
-export interface ProfilePrior {
-  node_id: number;
-  node_name: string;
-  book_id: number;
-  prior: number; // capped at 0.6
-  evidence: string | null;
-}
-
-/** One file of Claude's memory export, redacted, as it would be sent. */
-export interface MemoryFile {
-  path: string; // within the export, top folder stripped, redacted ("topics/probability.md")
-  name: string; // frontmatter `name` (redacted)
-  description: string; // frontmatter `description` (redacted)
-  text: string; // the redacted body, exactly as it would be sent
-  chars: number; // characters this file adds to what is sent (a heading with path and description, then the body)
-  relevance: number; // how much it bears on the library's books (0 = not at all)
-  relevant: boolean; // relevance high enough to say so
-  selected: boolean; // ticked: would be sent
-  /** Why it was left unticked by default: notes about another person (a people/ folder), a
-   *  sensitive category in its path or name (health, money, politics, ...), or the limit. */
-  held_back: "people" | "sensitive" | "cap" | null;
-}
-
-export interface ProfileImport {
-  id: number;
-  filename: string;
-  status: "redacted" | "extracting" | "done";
-  stats: {
-    files: number; // memory files found
-    selected_files: number; // ticked
-    chars_selected: number; // what the ticked files come to
-    max_chars: number; // at most this much can be sent
-    skipped: number; // entries that are not memory files (not .md, binary, oversized)
-    redactions: Record<string, number>;
-    names_redacted: string[]; // Settings.redact_names and the holder's name from profile.md
-    extracted?: { interest: number; competence: number; confusion: number; dropped: number; priors: number };
-  };
-  created_at: string;
-  /** The extraction job, once started. */
-  job_id: number | null;
-  /** While "redacted": every file in full, ticked or not. */
-  files?: MemoryFile[];
-}
-
-export interface Profile {
-  interests: string[]; // typed by the learner
-  background_md: string;
-  projects: string[];
-  claims: ProfileClaim[];
-  priors: ProfilePrior[];
-  imports: ProfileImport[];
-}
-
-export interface ProfileBody {
-  interests: string[];
-  background_md: string;
-  projects: string[];
-}
-
-// ---- stage 3: in-app A/B (apprentice vs self-explanation) ----
-
-export interface AbOutcome {
-  n_items: number;
-  n_nodes: number;
-  correct: number;
-  rate: number | null;
-  ci_low: number | null;
-  ci_high: number | null;
-}
-
-export interface AbArm {
-  n_assigned: number;
-  n_exposed: number;
-  mean_seconds: number | null;
-  sealed: AbOutcome;
-  mission: AbOutcome;
-}
-
-export interface AbDifference {
-  difference: number | null;
-  ci_low: number | null;
-  ci_high: number | null;
-}
-
-export interface AbReport {
-  arms: { apprentice: AbArm; self_explain: AbArm };
-  /** apprentice minus self_explain; bootstrap over concepts. */
-  difference: Record<"sealed" | "mission", AbDifference>;
-  note: string;
-}
-
 // ---- stage 4 and the self-experiment proper ----
-
-export interface Scene {
-  answer: number;
-  x: { label: string; min: number; max: number };
-  y: { label: string; min: number; max: number };
-  curves: { id: string; label: string; points: [number, number][]; style: "solid" | "dashed"; group: string | null }[];
-  points: { id: string; label: string; x: number; y: number; on: string[] }[]; // marked points; `on` = curve ids
-  regions: { id: string; label: string; polygon: [number, number][] }[]; // shaded areas
-  answer_from: { point: string; coord: "x" | "y" } | { region: string } | { curve: string; at_x: number } | null;
-  derived: { from_picture: number | null; on: { point: string; curve: string; distance: number }[] };
-}
 
 /** GET /api/grading: how often the learner agreed with the model's free-text grades. */
 export interface GradingStats {
@@ -1271,104 +1013,52 @@ export interface GradingStats {
   n_self_graded: number;
 }
 
-export interface Capstone {
-  id: number;
-  chapter_id: number;
-  kind: "sim" | "memo" | "derivation";
-  title: string | null;
-  brief_md: string;
-  params: Param[]; // sim: sliders the model must be right across
-  starter_js: string | null; // sim: working code for the original situation
-  n_points: number | null; // memo / derivation: size of the rubric
-  submissions: { id: number; ts: string; score: number | null; passed: boolean }[];
-  best_score: number | null;
-}
-
-export type CapstoneResult =
-  | {
-      kind: "sim";
-      score: number;
-      passed: boolean;
-      checks: { params: Record<string, number>; expected: number | null; got: number | null; ok: boolean; error: string | null }[];
-      hint_md: string | null;
-    }
-  | {
-      kind: "memo" | "derivation";
-      score: number;
-      passed: boolean;
-      points: RubricMark[];
-      wrong_claims: string[];
-      feedback_md: string;
-      model_answer_md: string;
-      citations: Citation[];
-    };
-
 /** Payload of a push message (JSON): never any content. */
 export interface PushPing {
-  kind: "micro" | "presleep" | "test";
+  /** "test" only, for now: the daily reminder comes later. */
+  kind: string;
   n: number;
   book_id: number | null;
 }
 
+/** GET /api/books/{id}/offline-bundle: a batch of Practice's questions to answer without the server. */
 export interface OfflineBundle {
   book_id: number;
   generated_at: string;
   calibration_levels: [number, number, number];
-  sessions: {
-    minutes: number;
-    /** true for sessions after the first: composed as if the earlier ones went well. */
-    provisional: boolean;
-    blocks: Block[]; // no "apprentice" blocks (they need the referee model)
-    // `sealed` is base64(JSON); decode it only after the learner has committed the attempt.
-    items: Record<string, { view: ItemView; sealed: string }>; // by item id
-    scenarios: Record<string, { view: ScenarioView; sealed: string }>; // by node id
-    missions: Record<string, { view: Mission; sealed: string }>; // by mission id
-    nodes: Record<string, { name: string; description: string; citations: Citation[]; explain?: { item_id: number; prompt_md: string; seconds: number } }>; // explain: self_explain blocks
-    units: Record<string, OfflineReaderUnit>; // by unit id, for "read" blocks
-  }[];
+  /** In the order Practice would serve them if every answer were right; no question twice. */
+  batch: (PracticeEntry & { sealed: string })[]; // sealed: base64(JSON) answer; decode it only after the attempt is committed
 }
 
+/** One answer given offline, replayed through the item-answer endpoint on sync. */
 export interface OfflineEvent {
-  type: "forecast" | "predict" | "answer" | "read_answer" | "self_explain" | "mission_case" | "mission_boundary" | "block_done";
+  type: "answer";
   ts: string; // when it happened on the phone
-  item_id?: number;
-  node_id?: number;
-  mission_id?: number;
-  block?: number; // block_done: index into blocks
+  item_id: number;
   text?: string;
   choice_index?: number;
-  tool_index?: number;
   graph?: GraphAnswer;
   confidence?: Confidence;
   latency_ms?: number;
-  seconds?: number;
-  score?: number; // forecast
-  params?: Record<string, number>; // predict
-  context?: string; // answer
-  spoken?: boolean; // answer
-  unknown?: boolean; // answer, read_answer: "I have no idea"
+  context?: AnswerContext;
+  unknown?: boolean; // "I have no idea"
 }
 
-export interface OfflineSessionLog {
-  started_at: string; // identifies the session (re-sending is a no-op)
+/** A run of offline practice, as POST /offline-sync takes it. */
+export interface OfflineRunLog {
+  started_at: string; // identifies the run (re-sending is a no-op)
   ended_at?: string;
-  minutes: number;
-  blocks: Block[]; // as received in the bundle
   events: OfflineEvent[]; // in the order they happened
-  active_seconds: number;
-  want_to_return?: number;
 }
 
-/** One replayed event in the response to offline-sync. */
+/** One replayed answer in the response to offline-sync. */
 export interface OfflineSyncEvent {
-  type: OfflineEvent["type"] | string;
+  type: string;
   item_id?: number | null;
   ok: boolean;
   error?: string;
   attempt_id?: number;
   correct?: boolean | null;
-  /** mission_case only (the server sends it; the contract's list leaves it out). */
-  tool_correct?: boolean;
   score?: number | null;
   points?: RubricMark[];
   feedback_md?: string;
@@ -1377,10 +1067,9 @@ export interface OfflineSyncEvent {
 
 export interface OfflineSyncSession {
   started_at: string;
-  /** This session had already been synced: nothing was replayed. */
+  /** This run had already been synced: nothing was replayed. */
   duplicate: boolean;
-  daily_session_id?: number;
-  summary?: SessionSummary;
+  session_id: number | null;
   events: OfflineSyncEvent[];
 }
 
@@ -1391,7 +1080,7 @@ export interface OfflineSyncResult {
 /** `GET /api/push/due`: for a client that polls instead of receiving Web Push (the Android app). */
 export interface PushDue {
   /** The slots whose time has come; n 0 means nothing waits (show nothing). Show each slot once. */
-  due: { kind: "micro" | "presleep"; slot: string; n: number; book_id: number | null }[];
+  due: { kind: string; slot: string; n: number; book_id: number | null }[];
   /** UTC instant the next slot starts; null with no times set. */
   next_at: string | null;
 }
@@ -1477,16 +1166,7 @@ export interface Api {
   chunk(id: number): Promise<ChunkView>;
 
   chapter(id: number): Promise<ChapterDetail>;
-  scenario(nodeId: number): Promise<ScenarioView>;
-  predict(
-    itemId: number,
-    /** session_id: the daily session's; omitted outside a sitting (the Reader's page of its own). */
-    body: { session_id?: number; text: string; confidence: Confidence; params: Record<string, number>; latency_ms: number },
-  ): Promise<PredictResult>;
-  exact(itemId: number, body: { session_id?: number; params: Record<string, number> }): Promise<{ exact: number }>;
-  /** The concept's practice problems, the never-attempted ones first. */
-  variants(nodeId: number): Promise<PracticeItem[]>;
-  /** Any unsealed item with role variant, recall, micro or oral. */
+  /** Any unsealed item with role variant or recall. */
   item(itemId: number): Promise<ItemView>;
   answer(itemId: number, body: AnswerBody): Promise<AnswerResult>;
 
@@ -1496,7 +1176,7 @@ export interface Api {
   /** Builds a URL, no request: the book's own drawing for a figure block with `image: true`. */
   readerFigureUrl(unitId: number, block: number): string;
   readerAnswer(itemId: number, body: ReaderAnswerBody): Promise<ReaderAnswerResponse>;
-  /** Marks the unit read when it is read outside a daily session. */
+  /** Marks the unit read: its concepts count as studied, so Practice has problems on them. */
   readerDone(unitId: number, seconds: number): Promise<ReaderUnit>;
   spotCheck(attemptId: number, body: SpotCheckBody): Promise<SpotCheckResult>;
   reportItem(itemId: number, body: { reason: string; note?: string }): Promise<{ ok: true }>;
@@ -1509,24 +1189,17 @@ export interface Api {
   submitTest(id: number, body: { session_id: number; seconds: number; answers: TestAnswer[] }): Promise<TestResult>;
   experiments(): Promise<ExperimentReport>;
 
-  auditNext(bookId?: number): Promise<{ item: AuditItem | null; stats: AuditStats }>;
-  auditSubmit(
-    itemId: number,
-    body: { verdict: AuditVerdict; category?: AuditCategory; note?: string },
-  ): Promise<AuditStats>;
-  auditStats(bookId?: number): Promise<AuditStats>;
-
   graph(bookId: number): Promise<Graph>;
   node(id: number): Promise<NodeDetail>;
   /**
    * The placement quiz was wrong about this concept: drop its estimate and review schedule, so it
-   * is taught as a new concept, and take it out of what is left of today's session. 409 unless
-   * the quiz placed it and no lesson has taught it.
+   * is taught as a new concept (and Practice stops serving it until then). 409 unless the quiz
+   * placed it and no lesson has taught it.
    */
   markUnknown(nodeId: number): Promise<MarkUnknownResult>;
   /**
    * Take that mark back, while no lesson has taught the concept since (409 otherwise): it stands
-   * as before the mark, and what the mark dropped from the session in progress returns.
+   * as before the mark.
    */
   unmarkUnknown(nodeId: number): Promise<MarkUnknownResult>;
   patchNode(id: number, body: { name?: string; description?: string; kind?: NodeKind }): Promise<GraphNode>;
@@ -1545,19 +1218,13 @@ export interface Api {
   diagnosticAnswer(runId: number, body: DiagnosticAnswerBody): Promise<{ progress: DiagnosticProgress }>;
   diagnosticFinish(runId: number): Promise<{ progress: DiagnosticProgress; check_test_id: number | null }>;
 
-  // Stage 2: plan, daily session, queues
-  today(bookId: number, opts?: TodayOptions): Promise<Today>;
+  // Today and Practice
+  /** Every book in progress, with its two doors. */
+  today(): Promise<TodayView>;
+  /** The next question in Practice; answer it with `answer(item_id, {context})`, then ask again. */
+  practiceNext(scope: PracticeScope): Promise<PracticeNext>;
   plan(bookId: number): Promise<Plan>;
   savePlan(bookId: number, body: PlanBody): Promise<Plan>;
-  startDaily(bookId: number, body: StartDailyBody): Promise<DailySession>;
-  dailySession(id: number): Promise<DailySession>;
-  dailyForecast(id: number, body: { score: number }): Promise<DailySession>;
-  blockDone(id: number, index: number, body: { seconds: number; item_id?: number }): Promise<DailySession>;
-  endDaily(id: number, body: EndDailyBody): Promise<DailySession>;
-  selfExplainContext(nodeId: number): Promise<SelfExplainContext>;
-  selfExplain(nodeId: number, body: { session_id: number; text: string; seconds: number; item_id?: number }): Promise<SelfExplainResult>;
-  micro(bookId: number): Promise<{ items: ItemView[] }>;
-  presleep(bookId: number): Promise<{ items: (ItemView & { repeat: boolean })[] }>;
   prepare(bookId: number): Promise<{ job_id: number | null }>;
   settings(): Promise<Settings>;
   saveSettings(body: SettingsBody): Promise<Settings>;
@@ -1565,37 +1232,22 @@ export interface Api {
   saveConfig(body: ConfigBody): Promise<ConfigView>;
   resetBook(bookId: number, body: BookResetBody): Promise<BookResetResult>;
 
-  // Stage 2: measures
+  // Measures
   memory(bookId: number): Promise<MemoryReport>;
   calibration(bookId?: number): Promise<CalibrationLedger>;
 
-  // Stage 3: Flawed Apprentice, missions
+  // Flawed Apprentice, missions: opened from a concept, written the first time
+  /** `fresh`: a new episode rather than the last one. */
+  openApprentice(nodeId: number, fresh?: boolean): Promise<OpenMaterial>;
+  openMission(nodeId: number, fresh?: boolean): Promise<OpenMaterial>;
   apprentice(episodeId: number): Promise<ApprenticeEpisode>;
   apprenticeTurn(episodeId: number, body: ApprenticeTurnBody): Promise<ApprenticeTurnResult>;
   mission(id: number): Promise<Mission>;
   missionCase(id: number, itemId: number, body: MissionCaseBody): Promise<MissionCaseAnswer>;
-  missionBoundary(id: number, body: { session_id: number; text: string }): Promise<BoundaryResult>;
+  missionBoundary(id: number, body: { session_id?: number; text: string }): Promise<BoundaryResult>;
 
-  // Stage 3: profile and the import of Claude's memory
-  profile(): Promise<Profile>;
-  saveProfile(body: ProfileBody): Promise<Profile>;
-  importProfile(file: File): Promise<ProfileImport>;
-  importDetail(importId: number): Promise<ProfileImport>;
-  /** Replace the ticked files; 422 over the limit, 409 once sent or discarded. */
-  setImportSelection(importId: number, paths: string[]): Promise<ProfileImport>;
-  extractImport(importId: number): Promise<{ job_id: number }>;
-  deleteImport(importId: number): Promise<{ ok: true }>;
-  deleteClaim(claimId: number): Promise<Profile>;
-
-  // Stage 3: in-app A/B
-  abReport(bookId?: number): Promise<AbReport>;
-
-  // Stage 4: grading record, capstones, the cumulative exam
+  // The grading record
   grading(): Promise<GradingStats>;
-  capstone(chapterId: number): Promise<{ capstone: Capstone | null; job_id: number | null }>;
-  buildCapstone(chapterId: number): Promise<{ job_id: number }>;
-  submitCapstone(capstoneId: number, body: { js?: string; text?: string }): Promise<CapstoneResult>;
-  cumulativeExam(bookId: number, body: { n_items?: number }): Promise<{ job_id: number }>;
 
   // Stage 4: push notifications, the access token, offline
   pushKey(): Promise<PushKey>;
@@ -1605,8 +1257,9 @@ export interface Api {
   pushDue(): Promise<PushDue>;
   authState(): Promise<AuthState>;
   auth(token: string): Promise<{ ok: true; required: boolean }>;
-  offlineBundle(bookId: number, sessions?: number): Promise<OfflineBundle>;
-  offlineSync(bookId: number, sessions: OfflineSessionLog[]): Promise<OfflineSyncResult>;
+  /** A batch of up to `n` (20) Practice questions to answer offline. */
+  offlineBundle(bookId: number, n?: number): Promise<OfflineBundle>;
+  offlineSync(bookId: number, runs: OfflineRunLog[]): Promise<OfflineSyncResult>;
 
   // The self-experiment proper
   /** The book's newest experiment, or null. */
@@ -1752,20 +1405,7 @@ export interface ReaderLadderStop {
   rungs: LadderRung[];
 }
 
-export interface ReaderTryStop {
-  id: null;
-  kind: "try";
-  after_block: number;
-  reveal_to: null;
-  node_id: number;
-  node_name: string;
-  /** The concept's verified scenario: GET /api/concepts/{node_id}/scenario. */
-  item_id: number;
-  /** A prediction has been committed for it. */
-  done: boolean;
-}
-
-export type ReaderStop = ReaderQuestionStop | ReaderLadderStop | ReaderTryStop;
+export type ReaderStop = ReaderQuestionStop | ReaderLadderStop;
 
 export interface ReaderUnit extends ReaderUnitSummary {
   book_id: number;
@@ -1799,9 +1439,9 @@ export interface ReaderAnswerResponse {
   unit: ReaderUnit;
 }
 
-// ---- inside an offline bundle: OfflineBundle.sessions[].units[unitId] ----
+// ---- a reader question's key (reader/engine.ts grades with it; the mock holds one per question) ----
 
-/** One question's key, decoded from a unit's `sealed` blob (choice indices are display indices). */
+/** One question's key (choice indices are display indices). */
 export interface ReaderAnswerKey {
   kind: ItemView["kind"];
   exact: number | null;
@@ -1810,22 +1450,4 @@ export interface ReaderAnswerKey {
   solution_md: string;
   mistakes: { option: number | null; value: number | null; why_md: string }[];
   graph: GraphReveal | null;
-}
-
-/**
- * A unit's `sealed` blob, decoded. Reveal a held block, a step's work_md or a later step's item
- * only once the question before it has been answered.
- */
-export interface ReaderUnitKey {
-  /** The blocks a predict stop holds back, by block index. */
-  blocks: Record<string, ReaderTextBlock>;
-  /** By item id. */
-  answers: Record<string, ReaderAnswerKey>;
-  /** By ladder stop id: per problem, per step. */
-  ladders: Record<string, { work_md: string | null; item: ItemView | null }[][]>;
-}
-
-export interface OfflineReaderUnit {
-  view: ReaderUnit;
-  sealed: string;
 }

@@ -8,8 +8,8 @@ import { Api, ApiError } from "./types";
 export const MOCK = import.meta.env.VITE_MOCK === "1";
 
 let impl: Api = httpApi;
-// A stand-in for the server while a session runs from an offline bundle (src/offline/api.ts).
-// It implements only what a session needs; anything else answers "not available offline".
+// A stand-in for the server while practice runs from an offline batch (src/offline/api.ts).
+// It implements only what Practice needs; anything else answers "not available offline".
 let override: Partial<Api> | null = null;
 
 export async function initApi(): Promise<void> {
@@ -22,7 +22,7 @@ export async function initApi(): Promise<void> {
 
 /**
  * Route every `api.x()` call to `o` instead of the server (null: back to the server). Used by
- * the offline session, which runs the same components against an Api built from the bundle.
+ * offline practice, which runs the same components against an Api built from the batch.
  */
 export function setApiOverride(o: Partial<Api> | null): void {
   override = o;

@@ -92,15 +92,15 @@ const { open } = require("./lib.cjs");
     await shot("welcome-3-chosen");
   });
 
-  // ---------------------------------------------------------------- about you
-  await step("you: optional, skipped", async () => {
+  // ---------------------------------------------------------------- interests
+  await step("you: interests, optional, skipped", async () => {
     await nav("Continue").click();
     await at("you");
-    await page.waitForSelector('[data-testid="about-card"]');
-    check("why it is asked", /Apply-it exercises/.test(await text("main")));
-    check("the Profile is pointed to for later", (await count('main a[href="/profile"]')) === 1);
+    await page.waitForSelector('[data-testid="welcome-interests"]');
+    check("why it is asked", /Missions/.test(await text("main")));
+    check("Settings is pointed to for later", (await count('main a[href="/settings"]')) === 1);
     check("no memory import here", !/Choose a file|\.zip/i.test(await text("main")));
-    check("the save button moves on", /Save and continue/.test(await text('[data-testid="about-card"]')));
+    check("the save button moves on", /Save and continue/.test(await text('[data-testid="welcome-interests-save"]')));
     await shot("welcome-4-you");
     await nav("Skip for now").click();
   });
@@ -117,7 +117,7 @@ const { open } = require("./lib.cjs");
     await page.click('.days-pick button:has-text("4")');
     await page.click('button:has-text("Save plan")');
     await page.waitForSelector("text=Plan saved.");
-    check("the forecast after saving", /sessions? left/.test(await text('[data-testid="plan-forecast"]')), await text('[data-testid="plan-forecast"]'));
+    check("the forecast after saving", /study days? left/.test(await text('[data-testid="plan-forecast"]')), await text('[data-testid="plan-forecast"]'));
     check("Continue once saved", (await nav("Continue without saving").count()) === 0 && (await nav("Continue").count()) === 1);
     await shot("welcome-5-plan");
     await nav("Continue").click();
@@ -134,12 +134,12 @@ const { open } = require("./lib.cjs");
     check("no Skip setup on the last step", (await page.locator("button", { hasText: "Skip setup" }).count()) === 0);
     await shot("welcome-6-start");
     await page.click('button:has-text("Open Today")');
-    await page.waitForURL(/\/books\/\d+\/today$/);
-    await page.waitForSelector('[data-testid="today-counts"]');
-    check("Today of the chosen book", path() === `/books/${bookId}/today`, path());
+    await page.waitForURL(/\/today$/);
+    await page.waitForSelector(`section[data-book-id="${bookId}"] [data-testid="door-read"]`);
+    check("Today, with the chosen book's two doors", path() === "/today" && (await count(`section[data-book-id="${bookId}"] [data-testid="door-practice"]`)) === 1, path());
     const g = await guide();
     check("the guide is finished", g.completed_at !== null && g.show === false, JSON.stringify(g));
-    check("something is ready to learn", /ready to learn/.test(await text('[data-testid="today-counts"]')));
+    check("something is ready to read", (await count('[data-testid="continue-reading"]')) === 1);
     await shot("welcome-7-today");
   });
 

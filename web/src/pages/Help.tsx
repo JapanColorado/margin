@@ -14,22 +14,22 @@ const STEPS: { title: string; text: string; where?: { to: string; label: string 
   },
   {
     title: "Prepare a chapter",
-    text: "Press Prepare on a chapter. Margin writes the questions set between its paragraphs, its practice questions, small interactive simulations and placement questions. Every question is solved three independent ways before you see it, and thrown away unless all three agree. It takes a few minutes per chapter, uses model time and runs in the background. After each session, Margin also writes material for the next few concepts by itself, within a daily budget.",
+    text: "Press Prepare on a chapter. Margin writes the questions set between its paragraphs, practice problems for each concept and placement questions. Every answer is worked out two independent ways before you see it, and the question is thrown away unless both agree. It takes a few minutes per chapter, uses model time and runs in the background. As you read on, Margin also writes material for the next few concepts by itself, within a daily budget.",
     where: { to: "/", label: "Library" },
   },
   {
     title: "Say what you already know (optional)",
-    text: "A short placement quiz finds the concepts you already have, so the sessions start where you actually are. A book offers it once its first chapter is ready, and a short top-up for each chapter you prepare later.",
+    text: "A short placement quiz finds the concepts you already have, so that reading starts where you actually are. A book offers it once its first chapter is ready, and a short top-up for each chapter you prepare later.",
     where: { to: "/", label: "Library" },
   },
   {
-    title: "Do one session a day",
-    text: "A session is sized to the minutes you choose. It starts with reviews of older concepts, then you read the next section of your book in the author's own words, answering questions as you go: one on what you have just read, a guess just before the book gives a result, problems in the steps of its worked examples. Practice on what you read follows.",
+    title: "Read, then practise",
+    text: "Today has two doors. Continue reading opens the next section of your book in the author's own words, with questions as you go: one on what you have just read, a guess just before the book gives a result, problems in the steps of its worked examples. Start practice asks one question at a time: reviews that are due, then problems on what you have just read. From a concept on the map you can also argue with the apprentice or try a mission.",
     where: { to: "/today", label: "Today" },
   },
   {
     title: "Reviews come back just before you forget",
-    text: "Margin estimates, for every concept, the chance you could still answer a question on it. When that chance drops, the concept is due and returns in your next session as a fresh question. Each successful review pushes the next one further away.",
+    text: "Margin estimates, for every concept, the chance you could still answer a question on it. When that chance drops, the concept is due and comes back in Practice as a fresh question. Each successful review pushes the next one further away.",
     where: { to: "/progress", label: "Progress" },
   },
   {
@@ -40,17 +40,15 @@ const STEPS: { title: string; text: string; where?: { to: string; label: string 
 ];
 
 const SCREENS: { to: string; name: string; text: string }[] = [
-  { to: "/today", name: "Today", text: "Start or continue today's session. Also the quick questions and the bedtime five." },
+  { to: "/today", name: "Today", text: "Continue reading, or start practice. Also the plan's finish date and the reviews coming due this week." },
   { to: "/", name: "Library", text: "Your books and their chapters. Add a book, prepare a chapter." },
   { to: "/progress", name: "Progress", text: "How much you have learned, what you are about to forget, and how well you judge your own answers. Unseen tests and the experiments are here too." },
   { to: "/map", name: "Map", text: "The concept map: every concept in the book, chapter by chapter, and what each one builds on." },
   { to: "/tests", name: "Unseen tests", text: "Tests on questions you have never practised. Taken once, score only." },
-  { to: "/settings", name: "Settings", text: "The cog in the top bar: theme, reminder times, notifications and time zone." },
+  { to: "/settings", name: "Settings", text: "The cog in the top bar: theme, notifications, time zone and your interests (for the missions)." },
   { to: "/settings/claude", name: "Claude", text: "In Settings. Your Claude plan or an API key, what preparing may spend, which model does which job, and usage so far." },
-  { to: "/settings/studying", name: "Studying", text: "In Settings. When reviews come, what the confidence taps stand for, the placement quiz, how material is prepared, and the memory model." },
+  { to: "/settings/studying", name: "Studying", text: "In Settings. When reviews come, what the confidence taps stand for, the apprentice, the placement quiz, how material is prepared, and the memory model." },
   { to: "/settings/books", name: "Books", text: "In Settings. Start a book, or some of its chapters, over." },
-  { to: "/profile", name: "Profile", text: "In Settings. Your interests and background, used to choose examples. Optional." },
-  { to: "/audit", name: "Question check", text: "In Settings. Check a sample of the questions by hand. Optional; it measures how reliable the material is." },
   { to: "/settings/system", name: "System", text: "In Settings. Health checks, where the data is kept, the access token, and background jobs." },
 ];
 
@@ -69,7 +67,7 @@ export function HelpPage() {
       <div className="page-head">
         <div>
           <h1>How Margin works</h1>
-          <p className="muted">Margin turns a textbook into daily study sessions, and keeps track of what you know so that you do not have to.</p>
+          <p className="muted">Margin teaches from your textbook: you read it with questions along the way, and practise what you read. It keeps track of what you know so that you do not have to.</p>
         </div>
       </div>
 

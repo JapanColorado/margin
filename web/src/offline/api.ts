@@ -1,51 +1,20 @@
-// An Api built from an offline bundle. The session page and its blocks run against it exactly
-// as they run against the server (index.ts routes `api.x()` here while an offline session is
-// on screen), so there is one set of session components, not two.
+// An Api built from an offline batch. The Practice page runs against it exactly as it runs
+// against the server (index.ts routes `api.x()` here while offline practice is on screen), so
+// there is one Practice page, not two.
 //
 // What it does in the server's place:
-//   - serves items, scenarios, missions and node descriptions from the bundle
-//   - grades numeric and choice answers, and predictions, by the server's rules (lib/grading.ts)
+//   - serves the batch's questions in order, skipping those answered on this device
+//   - grades numeric, choice and graph answers by the server's rules (lib/grading.ts)
 //   - cannot grade free text: it answers `pending`, with the model answer and the rubric
 //     points, and the learner's own score is kept as provisional until the sync
-//   - reads a "read" block's sitting from the bundle, and grades and reveals its questions by
-//     the server's rules (reader/engine.ts)
-//   - records every event in the contract's OfflineEvent form, written to IndexedDB before
+//   - records every answer in the contract's OfflineEvent form, written to IndexedDB before
 //     the call answers, so a closed tab loses nothing
 //
-// The bundle's `sealed` blobs hold the answers (encoded, not encrypted). A blob is decoded only
+// The batch's `sealed` blobs hold the answers (encoded, not encrypted). A blob is decoded only
 // after the attempt it belongs to has been committed to the log; nothing here reads one earlier.
-import {
-  Api,
-  ApiError,
-  AnswerResult,
-  Block,
-  GraphReveal,
-  BoundaryResult,
-  Citation,
-  DailySession,
-  ItemView,
-  Mission,
-  MissionCaseResult,
-  NodeDetail,
-  OfflineBundle,
-  OfflineEvent,
-  PredictResult,
-  ReaderAnswerResponse,
-  ReaderUnit,
-  ReaderUnitKey,
-  RubricMark,
-  SelfExplainContext,
-  Settings,
-} from "../api/types";
-import { graphCorrect, graphMarked, isCorrect, NumberParseError, parseAnswer, predictionVerdict } from "../lib/grading";
-import { askable, fullFromBundle, gradeReaderAnswer, resultsOfView, viewOf } from "../reader/engine";
-import { defaultsOf, sameParams } from "../lib/params";
-import { FreeNote, OfflineSessionState } from "./store";
-
-/** The id the offline session goes by on the session page (no server id exists for it). */
-export const OFFLINE_DAILY_ID = -1;
-
-type SessionData = OfflineBundle["sessions"][number];
+import { Api, ApiError, AnswerResult, Citation, GraphReveal, ItemView, OfflineEvent, PracticeEntry, PracticeNext, RubricMark, Settings } from "../api/types";
+import { graphCorrect, graphMarked, isCorrect, NumberParseError, parseAnswer } from "../lib/grading";
+import { FreeNote, OfflineRun, StoredBundle } from "./store";
 
 // ---- the sealed blobs ----
 interface ItemKey {
@@ -60,19 +29,6 @@ interface ItemKey {
   graph?: GraphReveal;
   /** Numeric and choice items: wrong answers the author foresaw (option: a display index). */
   mistakes?: { option: number | null; value: number | null; why_md: string }[];
-}
-interface ScenarioKey {
-  exact: number;
-  answer: { kind?: "probability" | "number"; unit?: string | null; integer?: boolean };
-  naive: { value: number; why_md: string | null } | null;
-  // explanation_md and worked_example_md travel too; nothing model-written is shown after a prediction.
-  citations: Citation[];
-}
-interface MissionKey {
-  cases: Record<string, { exact: number; correct_tool_index: number; solution_md: string }>;
-  pair_type: Mission["pair_type"];
-  boundary_model_answer_md: string;
-  boundary_points: string[];
 }
 
 /** base64(JSON), UTF-8. Call it only once the attempt it answers is in the log. */
@@ -92,37 +48,31 @@ const excerpt = (md: string) => {
   return flat.length > 90 ? `${flat.slice(0, 89)}…` : flat;
 };
 
-export function createOfflineApi(state: OfflineSessionState, persist: () => Promise<void>): Partial<Api> {
-  const data: SessionData = state.data;
+function noteOf(v: ItemView, key: ItemKey, correct: boolean, value: number | null, choice: number | undefined): string | null {
+  if (correct) return null;
+  for (const m of key.mistakes ?? []) {
+    if (v.kind === "choice" && choice !== undefined && m.option === choice) return m.why_md;
+    if (v.kind === "numeric" && value !== null && m.value !== null && isCorrect(value, m.value, !!key.integer)) return m.why_md;
+  }
+  return null;
+}
+
+export function createOfflineApi(stored: StoredBundle, run: OfflineRun, persist: () => Promise<void>): Partial<Api> {
+  const batch = stored.bundle.batch;
   const stamp = () => new Date().toISOString();
 
-  /** Write an event to the log, and the log to the device, before anything is revealed. */
+  /** Write an answer to the log, and the log to the device, before anything is revealed. */
   async function commit(ev: Omit<OfflineEvent, "ts">, free?: FreeNote): Promise<number> {
-    state.events.push({ ts: stamp(), ...ev });
-    const index = state.events.length - 1;
-    if (free) state.free[String(index)] = free;
+    run.events.push({ ts: stamp(), ...ev });
+    run.answered.push(ev.item_id);
+    const index = run.events.length - 1;
+    if (free) run.free[String(index)] = free;
     await persist();
     return index;
   }
   const attemptOf = (eventIndex: number) => -(eventIndex + 1);
   const eventOf = (attemptId: number) => -attemptId - 1;
-
-  const view = (): DailySession => ({
-    id: OFFLINE_DAILY_ID,
-    book_id: state.book_id,
-    session_id: OFFLINE_DAILY_ID,
-    day: state.started_at.slice(0, 10),
-    status: state.status,
-    minutes: state.minutes,
-    light: false,
-    blocks: structuredClone(state.blocks),
-    forecast: state.forecast,
-    actual: null,
-    n_graded: null,
-    summary: null,
-    started_at: state.started_at,
-    ended_at: state.ended_at ?? null,
-  });
+  const entryOf = (itemId: number) => batch.find((e) => e.item.item_id === itemId) ?? fail(404, "This question is not in the offline batch.");
 
   const number = (text: string | undefined, kind: "probability" | "number" | null | undefined): number => {
     try {
@@ -132,95 +82,24 @@ export function createOfflineApi(state: OfflineSessionState, persist: () => Prom
     }
   };
 
-  const scenarioByItem = (itemId: number) => Object.values(data.scenarios).find((s) => s.view.item_id === itemId) ?? fail(404, "This scenario is not in the offline bundle.");
-  const scenarioByNode = (nodeId: number) => data.scenarios[String(nodeId)] ?? fail(404, "No scenario for this concept in the offline bundle.");
-
-  const missionData = (id: number) => data.missions[String(id)] ?? fail(404, "This mission is not in the offline bundle.");
-  function missionView(id: number): Mission {
-    const m = missionData(id);
-    const mine = state.missions[String(id)] ?? { cases: {}, boundary: null };
-    const cases = m.view.cases.map((c) => ({ ...c, result: mine.cases[String(c.item_id)] ?? null }));
-    const both = cases.every((c) => c.result !== null);
-    // What kind of pair it was is told once both situations are answered, as on the server.
-    const key = both ? unseal<MissionKey>(m.sealed) : null;
-    const block = state.blocks.find((b) => b.type === "mission" && b.mission_id === id);
-    return { ...m.view, cases, boundary: { question_md: m.view.boundary.question_md, result: mine.boundary }, pair_type: key ? key.pair_type : null, node_id: both ? (block?.node_id ?? null) : null, done: both && mine.boundary !== null };
-  }
-
-  /** The note on a wrong answer, only for a mistake the author foresaw (the server's rule). */
-  function noteOf(v: ItemView, key: ItemKey, correct: boolean, value: number | null, choice: number | undefined): string | null {
-    if (correct) return null;
-    for (const m of key.mistakes ?? []) {
-      if (v.kind === "choice" && choice !== undefined && m.option === choice) return m.why_md;
-      if (v.kind === "numeric" && value !== null && m.value !== null && isCorrect(value, m.value, !!key.integer)) return m.why_md;
-    }
-    return null;
-  }
-
-  const unitData = (id: number) => data.units?.[String(id)] ?? fail(404, "This section of the book is not in the offline bundle.");
-  /**
-   * The sitting as it reads now. Until one of its questions has been answered on this device,
-   * the bundle's view stands as it is; after that, the key is read to show what the answers
-   * opened (a held-back passage, a step's working, the next step's question), and nothing more.
-   */
-  function unitNow(unitId: number): ReaderUnit {
-    const u = unitData(unitId);
-    const mine = state.reader ?? {};
-    const tryDone = (itemId: number) => !!state.predicted[String(itemId)];
-    // The first answer in a sitting is always to a question its bundled view already shows.
-    const answeredHere = Object.keys(mine).some((id) => askable(u.view, Number(id)));
-    if (!answeredHere) return { ...structuredClone(u.view), stops: u.view.stops.map((s) => (s.kind === "try" ? { ...s, done: s.done || tryDone(s.item_id) } : s)) };
-    const key = unseal<ReaderUnitKey>(u.sealed);
-    const results = resultsOfView(u.view);
-    for (const [id, r] of Object.entries(mine)) if (id in key.answers) results.set(Number(id), r);
-    return viewOf(fullFromBundle(u.view, key), results, (itemId) => tryDone(itemId) || u.view.stops.some((s) => s.kind === "try" && s.item_id === itemId && s.done));
-  }
-  /** A question of the sitting that may be answered now (a stop's, or the step being asked). */
-  function questionIn(view: ReaderUnit, itemId: number): ItemView | null {
-    for (const s of view.stops) {
-      if ((s.kind === "recall" || s.kind === "predict") && s.item.item_id === itemId) return s.result ? null : s.item;
-      if (s.kind === "ladder") for (const r of s.rungs) for (const st of r.steps) if (st.state === "ask" && st.item?.item_id === itemId) return st.item;
-    }
-    return null;
-  }
-
   const api: Partial<Api> = {
-    // ---------- the session itself ----------
-    dailySession: async () => view(),
-    dailyForecast: async (_id, body) => {
-      const score = Math.min(1, Math.max(0, body.score));
-      state.forecast = score;
-      for (const b of state.blocks) if (b.type === "forecast") b.done = true;
-      await commit({ type: "forecast", score });
-      return view();
-    },
-    blockDone: async (_id, index, body) => {
-      const b: Block = state.blocks[index] ?? fail(404, "No such block");
-      if (body.item_id !== undefined && b.items) {
-        const it = b.items.find((x) => x.item_id === body.item_id) ?? fail(404, "That item is not in this block.");
-        it.done = true;
-        b.done = b.items.every((x) => x.done);
-      } else {
-        b.done = true;
-        for (const it of b.items ?? []) it.done = true;
+    practiceNext: async (): Promise<PracticeNext> => {
+      const done = new Set(run.answered);
+      const left = batch.filter((e) => !done.has(e.item.item_id));
+      const nodes = (ctx: string) => new Set(left.filter((e) => e.context === ctx).map((e) => e.node_id)).size;
+      const first = left[0];
+      let next: PracticeEntry | null = null;
+      if (first) {
+        const { sealed: _sealed, ...entry } = first;
+        next = { ...entry, item: { ...entry.item, can_mark_unknown: false } };
       }
-      await commit({ type: "block_done", block: index, seconds: Math.max(0, body.seconds), ...(body.item_id !== undefined ? { item_id: body.item_id } : {}) });
-      return view();
+      return { next, counts: { due: nodes("review"), practice: nodes("practice"), prove: nodes("prove"), extra: 0, answered_today: run.events.length }, book_id: stored.book_id };
     },
-    endDaily: async (_id, body) => {
-      state.status = "done";
-      state.ended_at = stamp();
-      state.active_seconds = Math.max(0, body.active_seconds);
-      if (body.want_to_return) state.want_to_return = body.want_to_return;
-      await persist();
-      return view();
-    },
-
-    // ---------- items ----------
-    item: async (itemId) => (data.items[String(itemId)] ?? fail(404, "This question is not in the offline bundle.")).view,
+    item: async (itemId) => entryOf(itemId).item,
     answer: async (itemId, body): Promise<AnswerResult> => {
-      const entry = data.items[String(itemId)] ?? fail(404, "This question is not in the offline bundle.");
-      const v = entry.view;
+      const entry = entryOf(itemId);
+      const v = entry.item;
+      if (run.answered.includes(itemId)) fail(409, "This question has been answered on this device already.");
       // What can be refused is refused before anything is logged: an unreadable number is not an attempt.
       // "I have no idea" is an answer too: counted wrong, nothing to grade, no note.
       const unknown = !!body.unknown;
@@ -237,32 +116,30 @@ export function createOfflineApi(state: OfflineSessionState, persist: () => Prom
           ...(body.graph !== undefined ? { graph: body.graph } : {}),
           ...(body.confidence !== undefined ? { confidence: body.confidence } : {}),
           latency_ms: body.latency_ms,
-          context: body.context ?? "practice",
-          ...(v.kind === "free" ? { spoken: !!body.spoken } : {}),
+          context: body.context ?? entry.context,
           ...(unknown ? { unknown: true } : {}),
         },
-        v.kind === "free" && !unknown ? { kind: "answer", label: excerpt(v.question_md), self_score: null } : undefined,
+        v.kind === "free" && !unknown ? { label: excerpt(v.question_md), self_score: null } : undefined,
       );
       const key = unseal<ItemKey>(entry.sealed); // the attempt is committed: the answer may be read
       const base = { attempt_id: attemptOf(index), solution_md: key.solution_md, citations: key.citations ?? [], learner: null };
       if (v.kind === "free") {
         if (unknown) {
-          state.tally.graded++;
+          run.tally.graded++;
           await persist();
           return { ...base, correct: false, value: null, exact: null, correct_index: null, score: 0, points: (key.points ?? []).map((point_md) => ({ point_md, met: false, note: "" })), wrong_claims: [], feedback_md: "", pending: false };
         }
         return { ...base, correct: null, value: null, exact: null, correct_index: null, score: null, points: open(key.points ?? []), wrong_claims: [], feedback_md: "", pending: true };
       }
-      const correct =
-        unknown
-          ? false
-          : v.kind === "choice"
+      const correct = unknown
+        ? false
+        : v.kind === "choice"
           ? body.choice_index === key.correct_index
           : v.kind === "graph"
             ? !!key.graph && !!v.graph && !!v.figure && graphCorrect(v.graph, v.figure, key.graph.correct, body.graph)
             : isCorrect(value as number, key.exact as number, !!key.integer);
-      state.tally.graded++;
-      if (correct) state.tally.correct++;
+      run.tally.graded++;
+      if (correct) run.tally.correct++;
       await persist();
       return {
         ...base,
@@ -274,144 +151,15 @@ export function createOfflineApi(state: OfflineSessionState, persist: () => Prom
         note_md: unknown ? null : noteOf(v, key, correct, value, body.choice_index),
       };
     },
-
-    // ---------- reading the book ----------
-    readerUnit: async (unitId) => unitNow(unitId),
-    readerAnswer: async (itemId, body): Promise<ReaderAnswerResponse> => {
-      const found = Object.keys(data.units ?? {})
-        .map(Number)
-        .map((id) => ({ id, view: unitNow(id) }))
-        .find((u) => askable(u.view, itemId)) ?? fail(404, "This question is not in the offline bundle.");
-      const item = questionIn(found.view, itemId) ?? fail(409, "Answer the step before this one first.");
-      // What can be refused is refused before anything is logged.
-      if (!body.unknown) {
-        if (item.kind === "numeric") number(body.text, item.answer?.kind);
-        if (item.kind === "choice" && body.choice_index === undefined) fail(422, "Choose an option.");
-        if (item.kind === "graph" && !(item.graph && graphMarked(item.graph, body.graph))) fail(422, "Mark your answer on the graph.");
-      }
-      const index = await commit({
-        type: "read_answer",
-        item_id: itemId,
-        ...(body.unknown ? { unknown: true } : {}),
-        ...(body.text !== undefined ? { text: body.text } : {}),
-        ...(body.choice_index !== undefined ? { choice_index: body.choice_index } : {}),
-        ...(body.graph !== undefined ? { graph: body.graph } : {}),
-        ...(body.confidence !== undefined ? { confidence: body.confidence } : {}),
-        latency_ms: body.latency_ms ?? 0,
-      });
-      const key = unseal<ReaderUnitKey>(unitData(found.id).sealed); // the answer is committed
-      const ansKey = key.answers[String(itemId)] ?? fail(404, "This question has no key in the offline bundle.");
-      const result = gradeReaderAnswer(item, ansKey, body, attemptOf(index));
-      (state.reader ??= {})[String(itemId)] = result;
-      state.tally.graded++;
-      if (result.correct) state.tally.correct++;
-      await persist();
-      return { result, learner: null, unit: unitNow(found.id) };
-    },
-    /** The learner's own score for a free-text answer: provisional, kept on the device. */
     spotCheck: async (attemptId, body) => {
-      const note = state.free[String(eventOf(attemptId))] ?? fail(400, "Only free-text answers can be scored.");
+      const note = run.free[String(eventOf(attemptId))] ?? fail(400, "Only free-text answers can be scored.");
       if (body.score === undefined) fail(422, "Give your own score.");
       note.self_score = Math.min(1, Math.max(0, body.score as number));
       await persist();
       return { ok: true as const, score: note.self_score, learner: null };
     },
-    reportItem: async () => fail(0, "Reporting an item needs the server. Note it down and report it once you are back online."),
-
-    // ---------- a new concept ----------
-    scenario: async (nodeId) => scenarioByNode(nodeId).view,
-    node: async (id): Promise<NodeDetail> => {
-      const n = data.nodes[String(id)] ?? fail(404, "This concept is not in the offline bundle.");
-      const block = state.blocks.find((b) => b.node_id === id);
-      const read = state.blocks.find((b) => b.type === "read" && b.node_ids?.includes(id));
-      return {
-        node: { id, chapter_id: block?.chapter_id ?? read?.chapter_id ?? 0, chapter_number: null, name: n.name, kind: "concept", description: n.description, p_mastery: null, state: "unknown", n_items: 0, studied_at: null, learner: null },
-        citations: n.citations ?? [],
-        edges_in: [],
-        edges_out: [],
-        unit_id: read?.unit_id ?? null,
-      };
-    },
-    predict: async (itemId, body): Promise<PredictResult> => {
-      const sc = scenarioByItem(itemId);
-      const value = number(body.text, sc.view.answer?.kind);
-      // The bundle knows the exact value at the starting slider values only.
-      if (!sameParams(body.params, defaultsOf(sc.view.params))) fail(422, "Offline, a prediction can only be checked at the starting values of the sliders.");
-      const index = await commit({ type: "predict", item_id: itemId, ...(sc.view.node_id !== null ? { node_id: sc.view.node_id } : {}), text: body.text, confidence: body.confidence, latency_ms: body.latency_ms, params: body.params });
-      const key = unseal<ScenarioKey>(sc.sealed); // the prediction is committed
-      const verdict = predictionVerdict(value, key.exact, sc.view.tolerance, sc.view.answer?.kind);
-      state.predicted[String(itemId)] = { value, exact: key.exact, verdict, event: index };
-      await persist();
-      // The note on the tempting answer only when the prediction is it, as online (the bundle holds the starting values only).
-      const tol = sc.view.tolerance;
-      const tempted = !!key.naive && verdict !== "hit" && Math.abs(value - key.naive.value) <= Math.max(tol.abs, tol.rel * Math.abs(key.naive.value), 1e-9);
-      return {
-        attempt_id: attemptOf(index),
-        value,
-        exact: key.exact,
-        verdict,
-        abs_error: Math.abs(value - key.exact),
-        confident_miss: verdict === "miss" && body.confidence === 3,
-        learner: null,
-        misconception_md: tempted ? (key.naive?.why_md ?? null) : null,
-        citations: key.citations ?? [],
-      };
-    },
-    exact: async (itemId, body) => {
-      const sc = scenarioByItem(itemId);
-      const p = state.predicted[String(itemId)] ?? fail(403, "Make a prediction before exploring.");
-      if (sameParams(body.params, defaultsOf(sc.view.params))) return { exact: p.exact };
-      return fail(0, "The exact value at other slider settings needs the server.");
-    },
-    // ---------- self-explanation ----------
-    selfExplainContext: async (nodeId): Promise<SelfExplainContext> => {
-      const n = data.nodes[String(nodeId)];
-      const p = n?.explain ?? fail(404, "This prompt is not in the offline bundle.");
-      return { item_id: p.item_id, node_name: n.name, prompt_md: p.prompt_md, seconds: p.seconds };
-    },
-    /** Graded when the session is synced; meanwhile the book's passage, and the learner's own provisional score. */
-    selfExplain: async (nodeId, body) => {
-      const n = data.nodes[String(nodeId)];
-      const p = n?.explain ?? fail(404, "This prompt is not in the offline bundle.");
-      const index = await commit(
-        { type: "self_explain", node_id: nodeId, item_id: body.item_id ?? p.item_id, text: body.text, seconds: body.seconds },
-        { kind: "self_explain", label: `Explain it yourself: ${n.name}`, self_score: null },
-      );
-      return { attempt_id: attemptOf(index), pending: true, score: null, points: [], wrong_claims: [], feedback_md: "", model_answer_md: "", citations: n.citations ?? [] };
-    },
-
-    // ---------- transfer mission ----------
-    mission: async (id) => missionView(id),
-    missionCase: async (id, itemId, body) => {
-      const m = missionData(id);
-      const c = m.view.cases.find((x) => x.item_id === itemId) ?? fail(404, "That situation is not part of this mission.");
-      const mine = (state.missions[String(id)] ??= { cases: {}, boundary: null });
-      if (mine.cases[String(itemId)]) fail(409, "This situation has already been answered.");
-      if (!(body.tool_index >= 0 && body.tool_index < m.view.tools.length)) fail(422, "Choose which idea applies.");
-      const value = number(body.text, c.answer?.kind);
-      await commit({ type: "mission_case", mission_id: id, item_id: itemId, tool_index: body.tool_index, text: body.text, confidence: body.confidence, latency_ms: body.latency_ms });
-      const key = unseal<MissionKey>(m.sealed).cases[String(itemId)]; // this situation is committed
-      const result: MissionCaseResult = { tool_correct: body.tool_index === key.correct_tool_index, correct_tool_index: key.correct_tool_index, chosen_tool_index: body.tool_index, correct: isCorrect(value, key.exact), value, exact: key.exact, solution_md: key.solution_md };
-      mine.cases[String(itemId)] = result;
-      state.tally.graded++;
-      if (result.tool_correct && result.correct) state.tally.correct++;
-      await persist();
-      return { ...result, learner: null, mission: missionView(id) };
-    },
-    missionBoundary: async (id, body): Promise<BoundaryResult> => {
-      const m = missionData(id);
-      const mine = (state.missions[String(id)] ??= { cases: {}, boundary: null });
-      if (m.view.cases.some((c) => !mine.cases[String(c.item_id)])) fail(403, "Answer both situations first.");
-      const index = await commit({ type: "mission_boundary", mission_id: id, text: body.text }, { kind: "mission_boundary", label: `Apply it: ${excerpt(m.view.boundary.question_md)}`, self_score: null });
-      const key = unseal<MissionKey>(m.sealed);
-      const result: BoundaryResult = { attempt_id: attemptOf(index), pending: true, score: null, points: open(key.boundary_points ?? []), wrong_claims: [], feedback_md: "", model_answer_md: key.boundary_model_answer_md };
-      mine.boundary = result;
-      await persist();
-      return result;
-    },
-
-    // ---------- what the shared controls ask for ----------
-    settings: async (): Promise<Settings> => ({ timezone: "", micro_times: [], bedtime: "", push: false, redact_names: [], calibration_levels: state.calibration_levels, target_retention: 0.9, prepare_auto: false }),
+    reportItem: async () => fail(0, "Reporting a question needs the server. Note it down and report it once you are back online."),
+    settings: async (): Promise<Settings> => ({ timezone: "", push: false, interests: "", calibration_levels: run.calibration_levels, target_retention: 0.9, prepare_auto: false }),
   };
   return api;
 }

@@ -240,46 +240,6 @@ def answer(item_id: int, body: ReaderAnswer) -> dict:
     return out
 
 
-def offline_unit(d, unit_id: int) -> tuple[dict, dict]:
-    """A unit to read offline: (its view as it stands, what the phone needs to grade and reveal
-    without the server). The second part is encoded by the caller like every other answer that
-    travels offline. Not in the offline bundle at present (it holds a practice batch); kept for
-    reading offline, with web/src/reader/engine.ts."""
-    view = unit_view(d, unit_id)
-    u = d.one("SELECT blocks FROM reader_units WHERE id = ?", [unit_id])
-    blocks = {b["i"]: b for b in jload(u["blocks"], [])}
-    held = {str(b["i"]): {"i": b["i"], "type": blocks[b["i"]]["type"], "md": blocks[b["i"]]["md"], "page": blocks[b["i"]].get("page"), "level": blocks[b["i"]].get("level"), "role": "body", "label": blocks[b["i"]].get("label"), "image": bool(blocks[b["i"]].get("figure"))} for b in view["blocks"] if b["type"] == "hidden"}
-    answers: dict[str, dict] = {}
-    ladders: dict[str, list] = {}
-
-    def key_of(item_id: int) -> None:
-        row = d.one("SELECT * FROM items WHERE id = ?", [item_id])
-        p = jload(row["payload"], {})
-        order = option_order(row["id"], len(p.get("options_md") or [])) if row["kind"] == "choice" else []
-        answers[str(item_id)] = {
-            "kind": row["kind"], "exact": row["exact"], "integer": bool((p.get("answer") or {}).get("integer")),
-            "correct_index": order.index(row["correct_index"]) if row["correct_index"] in order else None,
-            "solution_md": p.get("solution_md") or "",
-            "mistakes": [{"option": order.index(m["option"]) if m.get("option") in order else None, "value": m.get("value"), "why_md": m["why_md"]} for m in p.get("mistakes") or []],
-            "graph": graph_reveal(p) if row["kind"] == "graph" else None,
-        }
-
-    for s in d.all("SELECT * FROM reader_stops WHERE unit_id = ?", [unit_id]):
-        if s["kind"] != "ladder":
-            key_of(s["item_id"])
-            continue
-        rungs = []
-        for rung in jload(s["payload"], {}).get("rungs") or []:
-            steps = []
-            for st in rung["steps"]:
-                if st["item_id"] is not None:
-                    key_of(st["item_id"])
-                steps.append({"work_md": st["work_md"], "item": item_view(d.one("SELECT * FROM items WHERE id = ?", [st["item_id"]])) if st["item_id"] is not None else None})
-            rungs.append(steps)
-        ladders[str(s["id"])] = rungs
-    return view, {"blocks": held, "answers": answers, "ladders": ladders}
-
-
 class ReadDone(BaseModel):
     seconds: float = 0
 

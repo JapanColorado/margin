@@ -63,22 +63,6 @@ require("fs").mkdirSync(OUT, { recursive: true });
     await page.waitForSelector("text=Prepare this chapter");
   });
 
-  await step("audit", async () => {
-    await page.goto(BASE + "/audit");
-    await page.waitForSelector("[data-audit-item]");
-    await page.click("text=Run the simulation");
-    await page.waitForSelector('.sim[data-sim-status="done"]', { timeout: 30000 });
-    await shot("audit");
-    await page.keyboard.press("c"); // correct -> next item
-    await page.waitForSelector("[data-audit-item='1101']");
-    await page.click("button:has-text('Wrong')");
-    await page.selectOption("[data-audit-item] select", "ambiguous");
-    await page.click("text=Record as wrong and retire the question");
-    await page.waitForSelector("[data-audit-item='1002']");
-    console.log("    stats:", (await page.textContent(".stats")).replace(/\s+/g, " ").slice(0, 160));
-    await shot("audit-2", false);
-  });
-
   await step("tests list + take early", async () => {
     await page.goto(BASE + "/tests");
     await page.waitForSelector("table");

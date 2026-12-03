@@ -1,95 +1,8 @@
-/* The daily session and the small queues. Phone first. */
+/* Practice, and the apprentice and missions opened from a concept. Phone first. */
 
-.session,
-.queue {
+.activity,
+.practice {
   max-width: 760px;
-}
-
-/* ---------- the slim bar with the progress strip ---------- */
-
-.session-bar {
-  margin-bottom: 16px;
-}
-.session-bar-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 14px;
-  flex-wrap: wrap;
-  margin-bottom: 8px;
-}
-.session-where {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0 10px;
-}
-.session-name {
-  display: inline-flex;
-  align-items: center;
-  min-width: 0;
-}
-.session-name > b {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.session-count {
-  font-size: 0.86rem;
-  white-space: nowrap;
-}
-.session-tools {
-  gap: 6px;
-  flex-wrap: nowrap;
-}
-.strip {
-  display: flex;
-  gap: 3px;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.strip li {
-  flex: 1;
-  min-width: 0;
-}
-.strip-track {
-  display: block;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--border);
-  overflow: hidden;
-}
-.strip-fill {
-  display: block;
-  height: 100%;
-  background: color-mix(in srgb, var(--accent) 50%, var(--border));
-  transition: width 0.3s ease;
-}
-.strip li.is-current .strip-track {
-  background: color-mix(in srgb, var(--accent) 30%, var(--border));
-  box-shadow: 0 0 0 1px var(--accent);
-}
-.strip li.is-current .strip-fill {
-  background: var(--accent);
-}
-.strip-label {
-  display: block;
-  margin-top: 5px;
-  font-size: 0.7rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.strip li.is-done .strip-label {
-  color: var(--text);
-}
-.strip li.is-current .strip-label {
-  color: var(--accent);
 }
 
 .block-head {
@@ -275,103 +188,25 @@
   padding: 4px 0;
 }
 
-/* ---------- close and summary ---------- */
-
-.summary-score {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  flex-wrap: wrap;
-  margin: 12px 0 18px;
-}
-.plan-line {
-  margin: 0 0 6px;
-}
-.plan-ok {
-  color: var(--ok);
-}
-.plan-late {
-  color: var(--warn);
-}
-
-/* ---------- the queues ---------- */
-
-.queue-lead {
-  margin: 0 0 12px;
-}
-.micro-question {
-  margin: 4px 0 14px;
-}
-.micro-question .prose {
-  font-size: 1.2rem;
-  font-weight: 500;
-}
-.micro-choices .choice {
-  min-height: 56px;
-  align-items: center;
-  font-size: 1.05rem;
-}
-.micro-why {
-  padding: 10px 14px;
-  border-radius: var(--radius);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-}
+/* ---------- Practice ---------- */
 
 .block-detail:empty {
   display: none;
 }
-.session .result-line,
-.queue .result-line {
+.activity .result-line,
+.practice .result-line {
   flex-wrap: wrap;
   gap: 2px 10px;
 }
 
 @media (max-width: 640px) {
-  .wide-only {
-    display: none;
-  }
-  .session-bar-top {
-    flex-wrap: nowrap;
-  }
-  /* The part's name over "part 3 of 10", so both fit beside the tools. */
-  .session-where {
-    flex-direction: column;
-    align-items: flex-start;
-    flex-wrap: nowrap;
-  }
-  .session-name {
-    max-width: 100%;
-  }
-  .session-count {
-    font-size: 0.76rem;
-    line-height: 1.2;
-  }
-  .session-tools {
-    flex-shrink: 0;
-    gap: 2px;
-  }
-  .session .actions > .btn-large,
-  .queue .actions > .btn-large {
+  .activity .actions > .btn-large,
+  .practice .actions > .btn-large {
     flex: 1 1 auto;
     justify-content: center;
     min-height: 46px;
   }
-  .strip-label {
-    display: none;
-  }
-  .strip-track {
-    height: 5px;
-  }
-  .session-bar-top {
-    margin-bottom: 6px;
-  }
   .bubble {
     max-width: 100%;
-  }
-  .micro-next {
-    width: 100%;
-    justify-content: center;
-    min-height: 48px;
   }
 }

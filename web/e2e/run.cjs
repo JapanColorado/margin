@@ -37,24 +37,15 @@ function waitFor(url, tries = 60) {
   let code = 0;
   try {
     await waitFor(BASE + "/");
-    // The model (response-curve) flow runs in both colour schemes: its chart reads theme colours.
-    // The Stage 2-3 scripts take a viewport as well (VIEW=phone|desktop): the daily session is
-    // walked on a phone and on a desktop, the other new screens in both schemes and both sizes.
+    // pages.cjs runs in both colour schemes; the others take a viewport as well
+    // (VIEW=phone|desktop), each once at each size and in each scheme.
     const runs = [
-      ["model.cjs", "light"],
-      ["model.cjs", "dark"],
       ["pages.cjs", "light"],
-      ["session.cjs", "light", "phone"],
-      ["session.cjs", "dark", "desktop"],
+      // Today's two doors, Practice, and the apprentice and missions opened from a concept.
+      ["practice.cjs", "light", "phone"],
+      ["practice.cjs", "dark", "desktop"],
       ["stage23.cjs", "light", "desktop"],
       ["stage23.cjs", "dark", "phone"],
-      // Stage 4: every new screen in both schemes, once at each size.
-      ["scene.cjs", "light", "desktop"],
-      ["scene.cjs", "dark", "phone"],
-      ["oral.cjs", "light", "phone"],
-      ["oral.cjs", "dark", "desktop"],
-      ["capstone.cjs", "light", "desktop"],
-      ["capstone.cjs", "dark", "phone"],
       ["experiment.cjs", "light", "phone"],
       ["experiment.cjs", "dark", "desktop"],
       ["pwa.cjs", "light", "phone"],
@@ -75,14 +66,14 @@ function waitFor(url, tries = 60) {
       ["graph.cjs", "dark", "desktop"],
       ["graph.cjs", "dark", "phone"],
       ["graph.cjs", "light", "desktop"],
-      // The Reader: a session's read block, a chapter's sections, a section on its own page.
+      // The Reader: a chapter's sections, a section on its own page.
       ["reader.cjs", "light", "phone"],
       ["reader.cjs", "dark", "desktop"],
       // Settings: the tabs at one width, the plan / API switch, configuration, a book reset, the token.
       ["settings.cjs", "light", "phone"],
       ["settings.cjs", "dark", "desktop"],
     ];
-    // `npm run e2e -- session` runs only the scripts whose name contains "session".
+    // `npm run e2e -- practice` runs only the scripts whose name contains "practice".
     const only = process.argv[2];
     const results = [];
     for (const [script, scheme, view] of runs) {

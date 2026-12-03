@@ -257,7 +257,7 @@ def _reset(con: sqlite3.Connection, book_id: int, chapter_ids: list[int] | None)
 
     if cleared:
         # A chapter's tests unlock again when the chapter is next marked as studied
-        # (POST /chapters/{id}/study-complete); a cumulative exam stays available.
+        # (POST /chapters/{id}/study-complete); a placement check stays available.
         con.execute(
             f"""UPDATE sealed_tests SET session_id = NULL, score = NULL, n_correct = NULL, seconds = NULL, taken_at = NULL,
                     available_at = CASE WHEN kind = 'chapter' THEN NULL ELSE available_at END

@@ -326,9 +326,6 @@ details.more-card > summary {
 details.more-card[open] > summary {
   margin-bottom: 10px;
 }
-.cumulative-size select.input {
-  width: auto;
-}
 
 /* ---------- small things ---------- */
 

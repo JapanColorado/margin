@@ -1,11 +1,12 @@
-// The whole in-memory API (VITE_MOCK=1): Stages 0-1 from mock.ts, Stage 2 from mock_learn.ts,
-// Stage 3 from mock_stage3.ts, the Reader from mock_reader.ts, Stage 4 and the experiment from mock_stage4.ts, the offline
-// bundle and its sync from mock_offline.ts, the starter textbooks and the first-run guide from
-// mock_starters.ts, the memory model's parameters from mock_memory.ts.
+// The whole in-memory API (VITE_MOCK=1): books, the map and items from mock.ts; Today, Practice,
+// the plan and settings from mock_learn.ts; the apprentice and missions from mock_stage3.ts; the
+// Reader from mock_reader.ts; unseen tests and the experiment from mock_stage4.ts; the offline
+// batch and its sync from mock_offline.ts; the starter textbooks and the first-run guide from
+// mock_starters.ts; the memory model's parameters from mock_memory.ts.
 import { SignedOutError } from "./auth";
 import { Api, ApiError } from "./types";
 import { mockCore } from "./mock";
-import { mockConfig, mockLearn, withSessionBookkeeping } from "./mock_learn";
+import { mockConfig, mockLearn, withPracticeBookkeeping } from "./mock_learn";
 import { mockStage3 } from "./mock_stage3";
 import { mockStage4, tokenHeld, tokenRequired } from "./mock_stage4";
 import { mockOffline } from "./mock_offline";
@@ -13,7 +14,7 @@ import { mockStarters } from "./mock_starters";
 import { mockMemory } from "./mock_memory";
 import { mockReader } from "./mock_reader";
 
-const online = { ...mockCore, ...mockLearn, ...mockConfig, ...mockStage3, ...mockStage4, ...mockStarters, ...mockMemory, ...mockReader, ...withSessionBookkeeping({ ...mockCore, ...mockStage3 }) };
+const online = { ...mockCore, ...mockLearn, ...mockConfig, ...mockStage3, ...mockStage4, ...mockStarters, ...mockMemory, ...mockReader, ...withPracticeBookkeeping(mockCore) };
 const assembled: Api = { ...online, ...mockOffline(online as unknown as Api) };
 
 // The fixtures signal an error by throwing on the spot. The HTTP client never does that: it

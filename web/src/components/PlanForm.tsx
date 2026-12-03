@@ -201,7 +201,7 @@ export function PlanForm({
               <dd>{f.minutes_per_concept.toFixed(1)} min of reading per new concept (your median so far)</dd>
               <dt>Time left</dt>
               <dd>
-                {fmtMinutes(f.minutes_left)} of new material, plus about {fmtMinutes(f.review_minutes_per_session)} of review in each session
+                {fmtMinutes(f.minutes_left)} of new material, plus about {fmtMinutes(f.review_minutes_per_session)} of review on each study day
               </dd>
             </dl>
           </div>

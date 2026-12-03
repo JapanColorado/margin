@@ -10,7 +10,7 @@ import { Hint } from "../components/help";
 import { Markdown } from "../components/Markdown";
 import { errText, fmtNum, fmtPct, plural } from "../lib/format";
 import { useActiveTimer, useAsync } from "../lib/hooks";
-import { BlockError, BlockHead, BlockProps, useBlockDone } from "./common";
+import { BlockError, BlockHead } from "./common";
 
 const VERDICT: Record<ApprenticeVerdict, { tone: "ok" | "warn" | "bad"; text: string }> = {
   convinced: { tone: "ok", text: "Your argument holds. The student gives up that step. There is more to find." },
@@ -22,9 +22,12 @@ const VERDICT: Record<ApprenticeVerdict, { tone: "ok" | "warn" | "bad"; text: st
   agreed_clean: { tone: "ok", text: "The solution was correct, and you accepted it." },
 };
 
-export function ApprenticeBlock(props: BlockProps) {
-  const { session, block } = props;
-  const loaded = useAsync(() => api.apprentice(block.episode_id as number), [block.episode_id]);
+/**
+ * One exchange, opened from a concept ("Argue with the apprentice"). Answers go to the day's
+ * ambient session. `onFinished` is the "Continue" after the reveal.
+ */
+export function ApprenticeView({ episodeId, nodeName, onFinished }: { episodeId: number; nodeName: string | null; onFinished: () => void }) {
+  const loaded = useAsync(() => api.apprentice(episodeId), [episodeId]);
   const [episode, setEpisode] = useState<ApprenticeEpisode | null>(null);
   const [flagged, setFlagged] = useState<number[]>([]);
   const [argument, setArgument] = useState("");
@@ -35,14 +38,13 @@ export function ApprenticeBlock(props: BlockProps) {
   const [conceded, setConceded] = useState<number[] | null>(null);
   const [learner, setLearner] = useState<LearnerDelta | null>(null);
   const turnTimer = useActiveTimer();
-  const { done, busy: saving, error: saveError } = useBlockDone(props);
 
   useEffect(() => {
     if (loaded.data) setEpisode(loaded.data);
   }, [loaded.data]);
 
   if (loaded.loading && !episode) return <Spinner label="Loading the worked solution…" />;
-  if (loaded.error || !episode) return <BlockError error={loaded.error} what="this exchange" onRetry={loaded.reload} onSkip={() => void done(turnTimer.read()).catch(() => undefined)} busy={saving} />;
+  if (loaded.error || !episode) return <BlockError error={loaded.error} what="this exchange" onRetry={loaded.reload} onSkip={onFinished} busy={false} />;
   const ep = episode;
 
   // Which steps the apprentice has given up: the latest turn response says so, and on a resume
@@ -60,7 +62,6 @@ export function ApprenticeBlock(props: BlockProps) {
     setRetryable(null);
     try {
       const r: ApprenticeTurnResult = await api.apprenticeTurn(ep.id, {
-        session_id: session.session_id,
         flagged_steps: noBug ? [] : flagged,
         no_bug: noBug,
         argument: noBug ? "" : argument.trim(),
@@ -96,7 +97,7 @@ export function ApprenticeBlock(props: BlockProps) {
   return (
     <>
       {/* The concept's name would point at the planted error, so it is shown only afterwards. */}
-      <BlockHead detail={ep.done ? `exchange over${block.node_name ? ` · ${block.node_name}` : ""}` : `${plural(ep.turns_left, "turn")} left`} />
+      <BlockHead detail={ep.done ? `exchange over${nodeName ? ` · ${nodeName}` : ""}` : `${plural(ep.turns_left, "turn")} left`} />
       <div className="card apprentice" data-testid="apprentice" data-done={ep.done}>
         <ItemPrompt item={ep} />
         <p className="muted small apprentice-brief">
@@ -171,7 +172,7 @@ export function ApprenticeBlock(props: BlockProps) {
             </div>
           </div>
         ) : (
-          <Reveal episode={ep} learner={learner} busy={saving} error={saveError} onContinue={() => void done(turnTimer.read()).catch(() => undefined)} />
+          <Reveal episode={ep} learner={learner} busy={false} error={null} onContinue={onFinished} />
         )}
       </div>
     </>

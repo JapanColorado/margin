@@ -11,8 +11,6 @@ import {
   AnswerResult,
   Api,
   ApiError,
-  AuditItem,
-  AuditStats,
   Book,
   ChapterDetail,
   ChapterSummary,
@@ -33,19 +31,18 @@ import {
   LearnerDelta,
   LearnerView,
   MasteryState,
+  MaterialBrief,
   NodeDetail,
   ReviewStats,
   RubricMark,
-  ScenarioView,
   SealedTestSummary,
-  Verdict,
   Weather,
 } from "./types";
-import { graphCorrect, graphMarked, isCorrect, parseAnswer as parseTyped, predictionVerdict } from "../lib/grading";
+import { graphCorrect, graphMarked, isCorrect, parseAnswer as parseTyped } from "../lib/grading";
 import { unitFor } from "./mock_reader";
-import { CROSS_FIGURE, ELASTIC_FIGURE, FIGURE_JS, PLACE_REVEAL, POINTS_FIGURE, SHIFT_REVEAL, TAX_FIGURE } from "./mock_figures";
+import { CROSS_FIGURE, ELASTIC_FIGURE, PLACE_REVEAL, POINTS_FIGURE, SHIFT_REVEAL, TAX_FIGURE } from "./mock_figures";
 
-/** 0 while an offline session is being replayed (mock_offline.ts): its many calls should not each wait. */
+/** 0 while offline answers are being replayed (mock_offline.ts): their many calls should not each wait. */
 export const pace = { scale: 1 };
 export const delay = <T>(v: T, ms = 110): Promise<T> => new Promise((r) => setTimeout(() => r(structuredClone(v)), ms * pace.scale));
 export const fail = (status: number, detail: string): never => {
@@ -113,346 +110,14 @@ export function noteFor(item: MockItem, correct: boolean, value: number | null, 
   return null;
 }
 
-export interface MockScenario extends MockItem {
-  scenario: ScenarioView;
-  misconception?: { value: (p: Record<string, number>) => number; md: string };
-  exact_py: string;
-}
-
 // Fixtures are written without the `free` field; it is filled in here.
 type ViewInput = Omit<ItemView, "free"> & { free?: ItemView["free"] };
-type ScenarioInput = Omit<ScenarioView, "free"> & { free?: ItemView["free"] };
 
-export const scenarios: Record<number, MockScenario> = {};
 export const items: Record<number, MockItem> = {};
 
-export function addScenario(nodeId: number, s: Omit<MockScenario, "view" | "sealed" | "scenario"> & { scenario: ScenarioInput }) {
-  const scenario: ScenarioView = { ...s.scenario, free: s.scenario.free ?? null };
-  const full: MockScenario = { ...s, scenario, view: scenario, sealed: false };
-  scenarios[nodeId] = full;
-  items[scenario.item_id] = full;
-}
 export function addItem(it: Omit<MockItem, "view"> & { view: ViewInput }) {
   items[it.view.item_id] = { ...it, view: { ...it.view, free: it.view.free ?? null } };
 }
-
-addScenario(101, {
-  scenario: {
-    item_id: 1001,
-    node_id: 101,
-    role: "prediction",
-    kind: "numeric",
-    title: "Switching doors",
-    setup_md:
-      "A game show has **{{doors}}** doors. Behind one is a car; behind the others, goats. You pick a door. The host, who knows where the car is, opens one of the *other* doors to reveal a goat. You then switch to one of the remaining closed doors, chosen at random.",
-    question_md: "What is the probability that you win the car by switching?",
-    answer: { kind: "probability", unit: null, hint: null },
-    options_md: null,
-    params: [{ name: "doors", label: "Number of doors", min: 3, max: 10, step: 1, default: 3, integer: true }],
-    sim: {
-      estimand: "mean",
-      outcome: "bernoulli",
-      js: `function trial(params, rng) {
-  const n = params.doors;
-  const car = rng.int(0, n - 1);
-  const pick = rng.int(0, n - 1);
-  const goats = [];
-  for (let d = 0; d < n; d++) if (d !== pick && d !== car) goats.push(d);
-  const opened = rng.choice(goats);
-  const rest = [];
-  for (let d = 0; d < n; d++) if (d !== pick && d !== opened) rest.push(d);
-  const final = rng.choice(rest);
-  return { value: final === car, label: "car " + (car + 1) + ", picked " + (pick + 1) + ", host opened " + (opened + 1) + ", switched to " + (final + 1) };
-}`,
-    },
-    tolerance: { abs: 0.02, rel: 0 },
-  },
-  exact: (p) => (p.doors - 1) / (p.doors * (p.doors - 2)),
-  exact_py: "from sympy import Rational\n\ndef exact(params):\n    n = params['doors']\n    return Rational(n - 1, n * (n - 2))",
-  misconception: {
-    value: () => 0.5,
-    md: "You answered $\\tfrac12$: two closed doors, so it *looks* like a coin flip. But the host's choice was not random — he can never open the car door — so the two remaining doors are not equally likely.",
-  },
-  solution_md: "",
-  citations: [cite(11, 12, "1.2 The Monty Hall problem", "The host's choice is constrained by where the prize is, so his opening a door carries information.")],
-});
-
-addScenario(102, {
-  scenario: {
-    item_id: 1002,
-    node_id: 102,
-    role: "prediction",
-    kind: "numeric",
-    title: "Two children",
-    setup_md: "A family has two children. You learn that **at least one of them is a boy**. Assume each child is a boy or a girl with probability $\\tfrac12$, independently.",
-    question_md: "What is the probability that both children are boys?",
-    answer: { kind: "probability", unit: null, hint: null },
-    options_md: null,
-    params: [],
-    sim: {
-      estimand: "mean",
-      outcome: "bernoulli",
-      js: `function trial(params, rng) {
-  const a = rng.bernoulli(0.5), b = rng.bernoulli(0.5);
-  const kids = (a ? "B" : "G") + (b ? "B" : "G");
-  if (!a && !b) return { value: null, label: kids + " — no boy" };
-  return { value: a && b, label: kids };
-}`,
-    },
-    tolerance: { abs: 0.02, rel: 0 },
-  },
-  exact: () => 1 / 3,
-  exact_py: "from sympy import Rational\n\ndef exact(params):\n    return Rational(1, 3)",
-  misconception: {
-    value: () => 0.5,
-    md: "You answered $\\tfrac12$, which is the answer to a different question: “the *older* child is a boy — is the younger one too?” Knowing only that *at least one* is a boy rules out one family type, not two.",
-  },
-  solution_md: "",
-  citations: [cite(21, 58, "6.1 Conditional probability", "Pr(A | B) = Pr(A & B) / Pr(B): restrict attention to the cases where B is true.")],
-});
-
-addScenario(103, {
-  scenario: {
-    item_id: 1003,
-    node_id: 103,
-    role: "prediction",
-    kind: "numeric",
-    title: "Waiting for a particular face",
-    setup_md: "You roll a fair **{{sides}}**-sided die again and again until it first shows its highest face.",
-    question_md: "On average, how many rolls does this take (counting the successful roll)?",
-    answer: { kind: "number", unit: "rolls", hint: null },
-    options_md: null,
-    params: [{ name: "sides", label: "Sides on the die", min: 2, max: 20, step: 1, default: 6, integer: true }],
-    sim: {
-      estimand: "mean",
-      outcome: "numeric",
-      js: `function trial(params, rng) {
-  let rolls = 0;
-  while (true) {
-    rolls++;
-    if (rng.int(1, params.sides) === params.sides) return rolls;
-  }
-}`,
-    },
-    tolerance: { abs: 0, rel: 0.03 },
-  },
-  exact: (p) => p.sides,
-  exact_py: "def exact(params):\n    return params['sides']",
-  solution_md: "",
-  citations: [cite(31, 121, "11.3 Expected waiting time", "If each trial succeeds with probability p, the expected number of trials until the first success is 1/p.")],
-});
-
-// A deterministic scenario (sim.kind "model"): no randomness, drawn as a response curve.
-addScenario(105, {
-  scenario: {
-    item_id: 1005,
-    node_id: 105,
-    role: "prediction",
-    kind: "numeric",
-    title: "A tax collected from sellers",
-    setup_md:
-      "In a competitive market, buyers demand $Q = 100 - {{b}}\\,p$ units when they pay a price of $p$ dollars, and sellers supply $Q = 10 + 2\\,p_s$ units when they receive $p_s$ dollars per unit.\n\nThe government introduces a tax of **{{t}}** dollars per unit, collected from **sellers**, so sellers keep $p_s = p - {{t}}$.",
-    question_md: "By how many dollars does the price that buyers pay rise?",
-    answer: { kind: "number", unit: "dollars", hint: null },
-    options_md: null,
-    params: [
-      { name: "b", label: "Demand slope b", min: 0.2, max: 6, step: 0.2, default: 1, integer: false },
-      { name: "t", label: "Tax per unit", min: 0, max: 6, step: 0.5, default: 3, integer: false },
-    ],
-    sim: {
-      kind: "model",
-      estimand: "mean",
-      outcome: "deterministic",
-      sweep_param: "b",
-      // Finds each equilibrium by bisection on excess demand, rather than using the formula.
-      js: `function model(params) {
-  function buyersPrice(tax) {
-    let lo = 0, hi = 500;
-    for (let i = 0; i < 80; i++) {
-      const p = (lo + hi) / 2;
-      const demanded = 100 - params.b * p;
-      const supplied = 10 + 2 * (p - tax);
-      if (demanded > supplied) lo = p; else hi = p;
-    }
-    return (lo + hi) / 2;
-  }
-  return buyersPrice(params.t) - buyersPrice(0);
-}`,
-    },
-    tolerance: { abs: 0, rel: 0.05 },
-  },
-  exact: (p) => (2 * p.t) / (p.b + 2),
-  exact_py: "from sympy import Rational, nsimplify\n\ndef exact(params):\n    b = nsimplify(params['b'])\n    t = nsimplify(params['t'])\n    return 2 * t / (b + 2)",
-  misconception: {
-    value: (p) => p.t,
-    md: "You answered the full tax: the picture in which sellers simply add the tax to the price. They would if buyers bought just as much at any price. Here a higher price loses sales, so sellers end up absorbing part of the tax in the price they keep.",
-  },
-  solution_md: "",
-  citations: [cite(41, 62, "2.6 Effects of a sales tax", "The incidence of a tax on consumers is the share of the tax that falls on them, which depends on the elasticities of supply and demand.")],
-});
-
-// Two edge cases of the model contract, reachable by node id (?node=106 / ?node=107) but not
-// listed in any chapter: a curve with a gap (the model has no answer at one setting) over an
-// integer parameter, and a model with no parameters at all (a single value, no curve).
-addScenario(106, {
-  scenario: {
-    item_id: 1006,
-    node_id: 106,
-    role: "prediction",
-    kind: "numeric",
-    title: "Spreading a fixed cost",
-    setup_md: "A workshop pays 120 dollars a day in rent whatever it makes, plus 3 dollars in materials for each chair. Today it makes **{{q}}** chairs.",
-    question_md: "What is its average cost per chair, in dollars?",
-    answer: { kind: "number", unit: "dollars", hint: null },
-    options_md: null,
-    params: [{ name: "q", label: "Chairs made", min: 0, max: 40, step: 1, default: 10, integer: true }],
-    sim: {
-      kind: "model",
-      estimand: "mean",
-      outcome: "deterministic",
-      sweep_param: "q",
-      js: `function model(params) {
-  let total = 120;
-  for (let i = 0; i < params.q; i++) total += 3;
-  return total / params.q;
-}`,
-    },
-    tolerance: { abs: 0, rel: 0.05 },
-  },
-  exact: (p) => (120 + 3 * p.q) / p.q,
-  exact_py: "from sympy import Rational\n\ndef exact(params):\n    q = params['q']\n    return Rational(120 + 3 * q, q)",
-  solution_md: "",
-  citations: [cite(42, 236, "7.2 Short-run costs", "Average cost is total cost divided by the units of output produced.")],
-});
-
-addScenario(107, {
-  scenario: {
-    item_id: 1007,
-    node_id: 107,
-    role: "prediction",
-    kind: "numeric",
-    title: "Covering the rent",
-    setup_md: "The same workshop pays 120 dollars a day in rent and 3 dollars in materials per chair, and sells each chair for 9 dollars.",
-    question_md: "How many chairs must it sell in a day to break even?",
-    answer: { kind: "number", unit: "chairs", hint: null },
-    options_md: null,
-    params: [],
-    sim: {
-      kind: "model",
-      estimand: "mean",
-      outcome: "deterministic",
-      sweep_param: null,
-      js: `function model(params) {
-  let q = 0;
-  while (9 * q < 120 + 3 * q) q++;
-  return q;
-}`,
-    },
-    tolerance: { abs: 0, rel: 0 },
-  },
-  exact: () => 20,
-  exact_py: "def exact(params):\n    return 120 // (9 - 3)",
-  solution_md: "",
-  citations: [cite(42, 236, "7.2 Short-run costs", "Fixed cost does not vary with the level of output.")],
-});
-
-// A drawn scenario (sim.kind "scene"): a supply-and-demand cross with a per-unit tax. The answer
-// is the height of a marked point, so the drawing withholds that point until the prediction is in.
-export const SCENE_JS = `function scene(params) {
-  const t = params.t;
-  const qMax = 50;
-  const demand = (q) => 100 - 2 * q;
-  const supply = (q) => 10 + q;
-  const q0 = 30;                 // 100 - 2q = 10 + q
-  const q1 = (90 - t) / 3;       // 100 - 2q = 10 + t + q
-  const buyers = demand(q1);
-  const sellers = buyers - t;
-  return {
-    answer: buyers,
-    x: { label: "Quantity (units)", min: 0, max: qMax },
-    y: { label: "Price (dollars)", min: 0, max: 110 },
-    curves: [
-      { id: "demand", label: "Demand", points: [[0, demand(0)], [qMax, demand(qMax)]] },
-      { id: "supply", label: "Supply before the tax", points: [[0, supply(0)], [qMax, supply(qMax)]], style: "dashed", group: "supply" },
-      { id: "supply_tax", label: "Supply with the tax", points: [[0, supply(0) + t], [qMax, supply(qMax) + t]], group: "supply" },
-    ],
-    points: [
-      { id: "before", label: "Before the tax", x: q0, y: demand(q0), on: ["demand", "supply"] },
-      { id: "after", label: "Buyers pay", x: q1, y: buyers, on: ["demand", "supply_tax"] },
-      { id: "keep", label: "Sellers keep", x: q1, y: sellers, on: ["supply"] },
-    ],
-    regions: [
-      { id: "revenue", label: "Tax revenue", polygon: [[0, sellers], [q1, sellers], [q1, buyers], [0, buyers]] },
-    ],
-    answer_from: { point: "after", coord: "y" },
-  };
-}`;
-
-addScenario(108, {
-  scenario: {
-    item_id: 1008,
-    node_id: 108,
-    role: "prediction",
-    kind: "numeric",
-    title: "A tax in the supply-and-demand diagram",
-    setup_md:
-      "Buyers demand $Q = 50 - \\tfrac12 p$ units at a price of $p$ dollars, and sellers supply $Q = p_s - 10$ units when they keep $p_s$ dollars per unit. Without a tax the market clears at 30 units and a price of 40 dollars.\n\nA tax of **{{t}}** dollars per unit is now collected from sellers. In the diagram the supply curve moves up by the tax.",
-    question_md: "What price do buyers pay once the market has settled, in dollars?",
-    answer: { kind: "number", unit: "dollars", hint: null },
-    options_md: null,
-    params: [{ name: "t", label: "Tax per unit", min: 0, max: 30, step: 3, default: 12, integer: false }],
-    sim: { kind: "scene", estimand: "mean", outcome: "deterministic", sweep_param: null, js: SCENE_JS },
-    tolerance: { abs: 0, rel: 0.02 },
-  },
-  exact: (p) => 40 + (2 * p.t) / 3,
-  exact_py: "from sympy import Rational, nsimplify\n\ndef exact(params):\n    t = nsimplify(params['t'])\n    return 40 + Rational(2, 3) * t",
-  misconception: {
-    value: (p) => 40 + p.t,
-    md: "You added the whole tax to the old price. That is where the price would land if buyers bought the same 30 units at any price. They do not: at a higher price they buy less, the market slides back along the demand curve, and sellers end up absorbing part of the tax.",
-  },
-  solution_md: "",
-  citations: [cite(41, 62, "2.6 Effects of a sales tax", "A specific tax shifts the supply curve up by the amount of the tax; the new equilibrium lies where it crosses the demand curve.")],
-});
-
-// An edge case of the scene contract, reachable by node id (?node=109) but not listed in any
-// chapter: the code throws at some slider settings, and the answer is a region's area.
-addScenario(109, {
-  scenario: {
-    item_id: 1009,
-    node_id: 109,
-    role: "prediction",
-    kind: "numeric",
-    title: "The area under a price line",
-    setup_md: "A stall sells **{{q}}** jars of honey at 6 dollars each.",
-    question_md: "What is its revenue, in dollars?",
-    answer: { kind: "number", unit: "dollars", hint: null },
-    options_md: null,
-    params: [{ name: "q", label: "Jars sold", min: 1, max: 12, step: 1, default: 5, integer: true }],
-    sim: {
-      kind: "scene",
-      estimand: "mean",
-      outcome: "deterministic",
-      sweep_param: null,
-      js: `function scene(params) {
-  const q = params.q;
-  if (q > 9) throw new Error("the stall only has 9 jars");
-  return {
-    answer: 6 * q,
-    x: { label: "Jars", min: 0, max: 12 },
-    y: { label: "Price (dollars)", min: 0, max: 10 },
-    curves: [{ id: "price", label: "Price", points: [[0, 6], [12, 6]] }],
-    regions: [{ id: "revenue", label: "Revenue", polygon: [[0, 0], [q, 0], [q, 6], [0, 6]] }],
-    answer_from: { region: "revenue" },
-  };
-}`,
-    },
-    tolerance: { abs: 0, rel: 0 },
-  },
-  exact: (p) => 6 * p.q,
-  exact_py: "def exact(params):\n    return 6 * params['q']",
-  solution_md: "",
-  citations: [cite(42, 236, "7.2 Short-run costs", "Revenue is the price multiplied by the quantity sold.")],
-});
 
 // practice variants
 addItem({
@@ -500,8 +165,8 @@ addItem({
 });
 
 // Graph questions (answered on the figure) and a numeric item that carries a figure: the
-// practice of "The tax wedge" in the daily session (PRACTICE in mock_learn.ts), one in an
-// unseen test, one in the placement quiz, one in the second offline session.
+// practice of "The tax wedge" (PRACTICE in mock_learn.ts), one in an unseen test, one in the
+// placement quiz, one in the offline batch.
 const econCite = [cite(490, 232, "12.5 A tax in the diagram", "…a specific tax shifts the supply curve up by the amount of the tax…")];
 const graphItem = (
   id: number,
@@ -585,7 +250,7 @@ addItem({
   citations: econCite,
   sealed: false,
 });
-// The second offline session's review: the place question, answered on the device.
+// A review the offline batch carries last: the place question, answered on the device.
 graphItem(5607, 49, "variant", "Demand is $P = 100 - 2Q$ and supply is $P = 10 + Q$.", "Put a point where the market clears.", CROSS_FIGURE, { mode: "place", directions: null }, PLACE_REVEAL, "Set the two prices equal: $100 - 2Q = 10 + Q$, so $Q = 30$ and $P = 40$.");
 
 // sealed + diagnostic items (never shown with solutions)
@@ -665,7 +330,7 @@ chapters[1].condition = "baseline";
 chapters[1].stage0 = { status: "ready", n_concepts: 0, n_items: 6, n_rejected: 0 };
 chapters[1].study = { total_seconds: 3120, completed_at: iso(-6 * DAY), running_since: null };
 chapters[3].stage0 = { status: "error", n_concepts: 0, n_items: 0, n_rejected: 0 };
-// Two more chapters built for Margin study: the capstone fixtures of mock_stage4.ts live on them.
+// Two more chapters built for Margin study.
 for (const i of [5, 6]) {
   chapters[i].condition = "margin";
   chapters[i].stage0 = { status: "ready", n_concepts: 4, n_items: 14, n_rejected: 0 };
@@ -807,17 +472,21 @@ export const graphs: Record<number, MockGraph> = { 1: buildGraph(1), 2: buildGra
 function chapterConcepts(bookId: number, chapterId: number): ConceptSummary[] {
   return (graphs[bookId]?.nodes ?? [])
     .filter((n) => n.chapter_id === chapterId)
-    .map((n, i) => ({
+    .map((n, i) => {
+      const nVariants = Object.values(items).filter((it) => it.view.node_id === n.id && it.view.role === "variant" && !it.sealed).length;
+      return {
       node_id: n.id,
       name: n.name,
       description: n.description,
       kind: n.kind,
       order: i + 1,
-      ready: !!scenarios[n.id],
-      n_variants: Object.values(items).filter((it) => it.view.node_id === n.id && it.view.role === "variant" && !it.sealed).length,
+      // Prepared: its practice problems are written and checked.
+      ready: nVariants > 0,
+      n_variants: nVariants,
       studied_at: n.studied_at,
       study_seconds: 0,
-    }));
+      };
+    });
 }
 export const graphOfNode = (id: number) => Object.values(graphs).find((g) => g.nodes.some((n) => n.id === id)) ?? fail(404, "Node not found");
 const graphOfEdge = (id: number) => Object.values(graphs).find((g) => g.edges.some((e) => e.id === id)) ?? fail(404, "Edge not found");
@@ -840,8 +509,20 @@ function nodeDetail(id: number): NodeDetail {
     edges_out: g.edges.filter((e) => e.src === id),
     // The sitting that introduces it (mock_reader.ts; asked at call time, the modules import each other).
     unit_id: unitFor(id)?.unit_id ?? null,
+    n_practice: Object.values(items).filter((it) => it.view.node_id === id && it.view.role === "variant" && !it.sealed && !retired.has(it.view.item_id)).length,
+    apprentice: materialOf.brief("apprentice", id),
+    mission: materialOf.brief("mission", id),
   };
 }
+
+/** Set by mock_stage3.ts: whether a concept's apprentice episode or mission can be opened. */
+export const materialOf: { brief: (kind: "apprentice" | "mission", nodeId: number) => MaterialBrief } = {
+  brief: () => ({ available: false, ready: false, writing: false, reason: null }),
+};
+
+/** Set by mock_learn.ts: start the background prepare when the reading has used up the material. A
+ * hook rather than an import, because mock_reader.ts is loaded while this module is. */
+export const preparing: { maybe: (bookId: number) => void } = { maybe: () => {} };
 function wouldCycle(g: MockGraph, src: number, dst: number): boolean {
   // adding src -> dst closes a cycle if src is reachable from dst
   const seen = new Set<number>();
@@ -936,8 +617,8 @@ function viewOfLearner(st: MockLearner): LearnerView {
 
 /**
  * Concepts the placement quiz placed and no lesson has taught: the ones a learner may mark as
- * not known. 26 has only the quiz's estimate; 18 has been reviewed since, and is in the bedtime
- * five. One leaves the set when it is marked.
+ * not known. 26 has only the quiz's estimate; 18 has been reviewed since. One leaves the set
+ * when it is marked.
  */
 export const placedUntaught = new Set<number>([18, 26]);
 export function canMarkUnknown(nodeId: number | null): boolean {
@@ -997,18 +678,15 @@ export function nodeName(id: number): string {
   return findGraphNode(id)?.name ?? Object.values(concepts).flat().find((c) => c.node_id === id)?.name ?? "Concept";
 }
 
-// P(outcome | has the component), P(outcome | lacks it) for a pre-instruction prediction.
-const PREDICT_LIK: Record<Verdict, [number, number]> = { hit: [0.5, 0.04], near: [0.2, 0.12], miss: [0.3, 0.84] };
-
 /**
  * Every graded interaction goes through here. `outcome` is a boolean, or a 0..1 score for
- * model-graded text; for a prediction pass the verdict instead.
+ * model-graded text.
  */
 export function recordLearner(
   nodeId: number | null,
-  source: "predict" | "practice" | "review" | "recall" | "micro" | "presleep" | "mission" | "apprentice" | "oral" | "read",
+  source: "practice" | "review" | "recall" | "mission" | "apprentice" | "read",
   outcome: boolean | number | null,
-  opts: { confidence?: number; verdict?: Verdict; transfer?: boolean } = {},
+  opts: { confidence?: number; transfer?: boolean } = {},
 ): LearnerDelta | null {
   if (nodeId === null) return null;
   const now = Date.now();
@@ -1020,11 +698,7 @@ export function recordLearner(
   const pBefore = st.p;
   const recallBefore = recallOf(st, now);
   const wasMastered = isMastered(st);
-  if (source === "predict") {
-    const [has, lacks] = PREDICT_LIK[opts.verdict ?? "miss"];
-    st.p = (st.p * has) / (st.p * has + (1 - st.p) * lacks);
-    st.p += (1 - st.p) * 0.25; // the collision and the instruction that follow teach
-  } else if (outcome !== null) {
+  if (outcome !== null) {
     const ok = typeof outcome === "number" ? outcome >= PASS_SCORE : outcome;
     const slip = 0.1;
     const guess = 0.1;
@@ -1102,7 +776,7 @@ export function recordLearner(
     n.state = stateOf(st.p);
     n.studied_at = iso(-(6 + (n.id % 9)) * DAY);
   }
-  // The nodes today's session leans on get known, unremarkable states.
+  // The nodes Practice leans on get known, unremarkable states.
   const pin = (id: number, p: number, stability: number, ratio: number, over: number) => {
     const st = learners.get(id) as MockLearner;
     Object.assign(st, { p, stability, lastReview: now - ratio * stability * DAY, firstCorrect: now - (ratio * stability + 4) * DAY, spacedOk: true, reps: 4, lapses: 1, calibN: 4, calibHit: 3, calibConf: 3 + over * 4 });
@@ -1173,31 +847,14 @@ export const freeAttempts = new Map<
   }
 >();
 
-/** Graded outcomes per session, for the end-of-session summary. */
-export const sessionLog = new Map<number, { nodeId: number | null; correct: boolean; attemptId: number; retrieval: boolean }[]>();
-export function logGraded(sessionId: number | null | undefined, nodeId: number | null, correct: boolean, attemptId: number, retrieval = false) {
-  if (sessionId === null || sessionId === undefined) return;
-  const list = sessionLog.get(sessionId) ?? [];
-  const prev = list.find((x) => x.attemptId === attemptId);
-  if (prev) prev.correct = correct;
-  else list.push({ nodeId, correct, attemptId, retrieval });
-  sessionLog.set(sessionId, list);
-}
-
-// ---------- mutable session state ----------
+// ---------- mutable state ----------
 
 let nextId = 9000;
 export const newId = () => nextId++;
 /** Items answered at least once, anywhere (a practice problem is "seen" after its first attempt). */
 export const everAnswered = new Set<number>();
 export const sessions = new Set<number>();
-const predicted = new Map<string, { attemptId: number; value: number; exact: number; verdict: Verdict }>(); // `${session}:${item}`
-/** Items that have had a prediction in any session (self-explanation unlocks on this). */
-export const predictedEver = new Set<number>();
-const attempts = new Map<number, { itemId: number; value: number }>();
 export const retired = new Set<number>();
-const audits: Record<number, { verdict: string; category?: string }> = {};
-const auditSample = [1001, 1101, 1002, 1102, 1202, 1003, 1301, 1201, 1005, 1008, 5601, 5605];
 export type MockJob = Job & { startedAt: number; durationMs: number; onDone?: () => void; stages?: string[]; serial?: boolean; baseline?: boolean; onStart?: () => void };
 export const jobs: MockJob[] = [
   {
@@ -1208,11 +865,11 @@ export const jobs: MockJob[] = [
     status: "error",
     progress: { stage: "verify items", done: 9, total: 15, detail: "concept 9 of 15" },
     cost_usd: 1.42,
-    error: "3 scenarios failed verification twice; rerun to regenerate them.",
+    error: "3 problems failed verification twice; rerun to regenerate them.",
     resume_at: null,
     created_at: iso(-3 * 3600_000),
     updated_at: iso(-3 * 3600_000 + 9 * 60_000),
-    log_tail: ["transcribed 10 pages", "extracted 15 concepts", "verify: scenario 'Independent flips' sim 0.2491±0.0019 vs exact 0.25 ok", "verify: scenario 'Streaks' blind solver disagrees (0.3125 vs 0.34375) — rejected"],
+    log_tail: ["transcribed 10 pages", "extracted 15 concepts", "verify: problem 'Independent flips' exact 0.25, solver 0.25 ok", "verify: problem 'Streaks' blind solver disagrees (0.3125 vs 0.34375) — rejected"],
     startedAt: 0,
     durationMs: 0,
   },
@@ -1304,69 +961,6 @@ export function grade(item: MockItem, body: { text?: string; choice_index?: numb
   const value = parseAnswer(body.text, item.view.answer?.kind);
   const exact = (item.exact as (p: Record<string, number>) => number)(params);
   return { correct: isCorrect(value, exact, !!item.integer), value, exact };
-}
-
-function auditStats(): AuditStats {
-  const vs = Object.values(audits);
-  const wrong = vs.filter((v) => v.verdict === "wrong").length;
-  const correct = vs.filter((v) => v.verdict === "correct").length;
-  const decided = wrong + correct;
-  const [lo, hi] = wilson(wrong, decided);
-  const by_category: Record<string, number> = {};
-  for (const v of vs) if (v.category) by_category[v.category] = (by_category[v.category] ?? 0) + 1;
-  return { target: auditSample.length, audited: vs.length, correct, wrong, unclear: vs.length - decided, error_rate: decided ? wrong / decided : null, ci_low: lo, ci_high: hi, by_category };
-}
-
-function auditItem(id: number): AuditItem {
-  const it = items[id];
-  const sc = it as MockScenario;
-  const isScenario = "scenario" in it;
-  const params = isScenario ? sc.scenario.params : [];
-  const defaults = Object.fromEntries(params.map((p) => [p.name, p.default]));
-  const exact = it.exact ? it.exact(defaults) : null;
-  return {
-    item_id: id,
-    role: it.view.role,
-    kind: it.view.kind === "choice" ? "choice" : it.view.kind === "graph" ? "graph" : "numeric",
-    concept: concepts[1].find((c) => c.node_id === it.view.node_id)?.name ?? (it.view.node_id === 49 ? "The tax wedge" : null),
-    chapter_title: chapterTitles[0],
-    title: it.view.title,
-    setup_md: it.view.setup_md,
-    question_md: it.view.question_md,
-    answer: it.view.answer,
-    options_md: it.view.options_md,
-    figure: it.view.figure ?? null,
-    graph: it.view.graph ?? null,
-    graph_key: it.graphKey ?? null,
-    figure_js: it.view.figure ? FIGURE_JS : null,
-    exact,
-    correct_index: it.correctIndex ?? null,
-    params,
-    exact_py: isScenario ? sc.exact_py : it.view.kind === "numeric" ? `def exact(params):\n    return ${exact}` : null,
-    sim_js: isScenario ? sc.scenario.sim.js : null,
-    book_id: 1,
-    // Scenario 1001 is served the way an older server would: code only, no sim spec.
-    ...(isScenario && id !== 1001 ? { sim: { kind: sc.scenario.sim.kind ?? "trial", estimand: sc.scenario.sim.estimand, outcome: sc.scenario.sim.outcome, sweep_param: sc.scenario.sim.sweep_param ?? null } } : {}),
-    solution_md: it.solution_md || null,
-    citations: it.citations,
-    verification: {
-      checks: [
-        ...(it.view.kind === "numeric" ? [{ name: "exact code runs", ok: true, detail: `exact = ${exact} at default parameters` }] : []),
-        ...(isScenario
-          ? [
-              sc.scenario.sim.kind === "scene"
-                ? { name: "scene agrees", ok: true, detail: "scene().answer equals exact() at 11 parameter settings; the answer read off the drawing matches; every marked point lies on its curves" }
-                : sc.scenario.sim.kind === "model"
-                ? { name: "model agrees", ok: true, detail: "model() equals exact() at 14 parameter settings, largest relative gap 3e-13" }
-                : { name: "simulation agrees", ok: true, detail: `estimand=mean; 5 parameter settings, max |z| = 1.7 (200,000 trials each)` },
-            ]
-          : []),
-        ...(it.view.figure ? [{ name: "figure code runs", ok: true, detail: "figure() returns a valid drawing; every mark the key names is in it" }] : []),
-        { name: "independent solver", ok: true, detail: it.view.kind === "choice" ? "blind solver chose the same option" : it.view.kind === "graph" ? "blind solver marked the same answer" : "blind solver within tolerance" },
-        { name: "citations found", ok: true, detail: `${it.citations.length} quote(s) located in the cited text` },
-      ],
-    },
-  };
 }
 
 // ---------- the placement quiz: which chapters have questions, which a finished quiz placed ----------
@@ -1490,11 +1084,11 @@ function diagProgress(r: DiagRun): DiagnosticProgress {
 
 // ---------- the API ----------
 
-const ANSWERABLE: ItemView["role"][] = ["variant", "recall", "micro", "oral"];
+const ANSWERABLE: ItemView["role"][] = ["variant", "recall"];
 
 function sourceFor(role: ItemView["role"], context: AnswerContext): Parameters<typeof recordLearner>[1] {
-  if (role === "recall" || role === "micro" || role === "oral") return context === "presleep" ? "presleep" : role;
-  return context === "review" || context === "prove" ? "review" : context === "presleep" ? "presleep" : context === "micro" ? "micro" : "practice";
+  if (role === "recall") return "recall";
+  return context === "review" || context === "prove" ? "review" : "practice";
 }
 
 const graderWasDown = new Set<number>();
@@ -1508,7 +1102,7 @@ export const mockCore = {
       data_dir: "~/.local/share/margin",
       checks: [
         { name: "claude login", ok: true, detail: "signed in with a Claude plan; no ANTHROPIC_API_KEY in the environment" },
-        { name: "node", ok: true, detail: "v22.3.0 — used to verify simulations headlessly" },
+        { name: "node", ok: true, detail: "v22.3.0 — used to check figure code headlessly" },
         { name: "python sandbox", ok: false, detail: "bubblewrap not found; generated code runs with resource limits only" },
         { name: "web build", ok: true, detail: "web/dist present" },
       ],
@@ -1703,43 +1297,6 @@ export const mockCore = {
     };
     return delay(detail);
   },
-  scenario: (nodeId) => {
-    const s = scenarios[nodeId];
-    if (!s || retired.has(s.scenario.item_id)) fail(404, "No verified scenario for this concept");
-    return delay(s.scenario);
-  },
-  predict: (itemId, body) => {
-    const s = items[itemId] as MockScenario;
-    if (!s || !("scenario" in s)) fail(404, "Item not found");
-    const value = parseAnswer(body.text, s.scenario.answer?.kind);
-    const exact = (s.exact as (p: Record<string, number>) => number)(body.params);
-    const abs_error = Math.abs(value - exact);
-    const verdict: Verdict = predictionVerdict(value, exact, s.scenario.tolerance, s.scenario.answer?.kind);
-    const attempt_id = nextId++;
-    // Only the first, uninstructed prediction on an item is evidence about the learner.
-    const first = !predictedEver.has(itemId);
-    predicted.set(`${body.session_id}:${itemId}`, { attemptId: attempt_id, value, exact, verdict });
-    predictedEver.add(itemId);
-    attempts.set(attempt_id, { itemId, value });
-    const learner = first ? recordLearner(s.scenario.node_id, "predict", null, { verdict, confidence: body.confidence }) : null;
-    // The note on the tempting answer, only when the prediction is it (at the starting values).
-    const defaults = Object.fromEntries(s.scenario.params.map((x) => [x.name, x.default]));
-    const atDefaults = s.scenario.params.every((x) => body.params[x.name] === undefined || Math.abs(body.params[x.name] - x.default) < 1e-12);
-    const tempted = verdict !== "hit" && atDefaults && !!s.misconception && Math.abs(value - s.misconception.value(defaults)) < 0.011;
-    return delay({ attempt_id, value, exact, verdict, abs_error, confident_miss: verdict === "miss" && body.confidence === 3, learner, misconception_md: tempted ? (s.misconception as { md: string }).md : null, citations: s.citations });
-  },
-  exact: (itemId, body) => {
-    if (!predicted.has(`${body.session_id}:${itemId}`)) fail(403, "Make a prediction before exploring.");
-    const s = items[itemId];
-    return delay({ exact: (s.exact as (p: Record<string, number>) => number)(body.params) }, 350);
-  },
-  // The concept's practice problems, the never-attempted ones first.
-  variants: (nodeId) => {
-    const list = Object.values(items)
-      .filter((it) => it.view.node_id === nodeId && it.view.role === "variant" && !it.sealed && !retired.has(it.view.item_id))
-      .map((it) => ({ ...it.view, seen: everAnswered.has(it.view.item_id) }));
-    return delay([...list.filter((v) => !v.seen), ...list.filter((v) => v.seen)]);
-  },
   item: (itemId) => {
     const it = items[itemId];
     if (!it || it.sealed || retired.has(itemId) || !ANSWERABLE.includes(it.view.role)) fail(404, "Item not found");
@@ -1752,9 +1309,7 @@ export const mockCore = {
     if (body.session_id !== undefined && !sessions.has(body.session_id)) fail(404, "Session not found");
     const context: AnswerContext = body.context ?? "practice";
     const source = sourceFor(it.view.role, context);
-    // A micro answer states no confidence: whatever is sent is ignored, and it stays out of
-    // the calibration ledger.
-    const confidence = context === "micro" ? undefined : (body.confidence ?? 2);
+    const confidence = body.confidence ?? 2;
     const attempt_id = nextId++;
     everAnswered.add(itemId);
     if (it.view.kind === "free") {
@@ -1764,13 +1319,9 @@ export const mockCore = {
       if (down) graderWasDown.add(itemId);
       const g = gradeFree(it.rubric ?? { points: [] }, body.unknown ? "" : (body.text ?? ""), down);
       freeAttempts.set(attempt_id, { nodeId: it.view.node_id, source, score: g.score, modelScore: g.score, pending: g.pending, sessionId: body.session_id ?? null });
-      const correct = g.score === null ? null : g.score >= PASS_SCORE;
-      if (correct !== null) {
-        logGraded(body.session_id, it.view.node_id, correct, attempt_id, true);
-      }
       const res: AnswerResult = {
         attempt_id,
-        correct,
+        correct: g.score === null ? null : g.score >= PASS_SCORE,
         value: null,
         exact: null,
         correct_index: null,
@@ -1788,7 +1339,6 @@ export const mockCore = {
     if (!body.unknown && it.view.kind === "choice" && body.choice_index === undefined) fail(422, "Choose an option.");
     if (!body.unknown && it.view.kind === "graph" && !(it.view.graph && graphMarked(it.view.graph, body.graph))) fail(422, "Mark your answer on the graph.");
     const g = body.unknown ? { correct: false, value: null, exact: it.exact ? it.exact({}) : null } : grade(it, body);
-    logGraded(body.session_id, it.view.node_id, g.correct, attempt_id, source !== "practice");
     const res: AnswerResult = {
       attempt_id,
       correct: g.correct,
@@ -1817,7 +1367,6 @@ export const mockCore = {
       // boundary answers (no node) are never evidence for it.
       if (att.nodeId !== null) {
         recordLearner(att.nodeId, att.source, score);
-        logGraded(att.sessionId, att.nodeId, (score as number) >= PASS_SCORE, attemptId, true);
         const st = learners.get(att.nodeId);
         if (st) learner = { node_id: att.nodeId, ...viewOfLearner(st) };
       }
@@ -1907,17 +1456,6 @@ export const mockCore = {
     };
     return delay(rep);
   },
-
-  auditNext: () => {
-    const next = auditSample.find((id) => !(id in audits) && !retired.has(id));
-    return delay({ item: next !== undefined ? auditItem(next) : null, stats: auditStats() });
-  },
-  auditSubmit: (itemId, body) => {
-    audits[itemId] = { verdict: body.verdict, category: body.category };
-    if (body.verdict === "wrong") retired.add(itemId);
-    return delay(auditStats());
-  },
-  auditStats: () => delay(auditStats()),
 
   graph: (bookId) => delay(graphView(bookId), 200),
   node: (id) => delay(nodeDetail(id)),

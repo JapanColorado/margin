@@ -13,7 +13,7 @@ import { useAsync } from "../lib/hooks";
 
 const SPENDING: FieldSpec[] = [
   { key: "limits.max_job_usd", label: "Most one job may spend", as: "usd", hint: "A job (preparing a chapter, a book's placement questions) stops when its cost passes this. Raise it and resume the job to go on." },
-  { key: "prepare.auto", label: "Prepare material automatically", hint: "After a session, upcoming material is written in the background when the stock of fresh questions runs low. Off: use Prepare now on the Today page." },
+  { key: "prepare.auto", label: "Prepare material automatically", hint: "When you finish reading a section, or run out of practice, upcoming material is written in the background if the stock of fresh questions is low. Off: use Prepare now on the Today page." },
   { key: "prepare.max_usd_per_day", label: "Most background preparing may spend a day", as: "usd" },
   { key: "prepare.lookahead_days", label: "Prepare this far ahead", unit: "days" },
   { key: "limits.concurrency", label: "Model calls at the same time", unit: "at once", hint: "More finishes a chapter sooner, and reaches your plan's limits sooner." },
@@ -24,13 +24,11 @@ const ROLES: Record<string, [string, string]> = {
   structure: ["Finding chapters", "Finds the chapters of a PDF that has no bookmarks."],
   transcribe: ["Reading pages", "Turns pages with formulas or tables into text."],
   cartographer: ["Mapping concepts", "Finds a chapter's concepts and how they build on each other."],
-  smith: ["Writing material", "Writes the questions, problems and simulations."],
+  smith: ["Writing material", "Writes the questions and problems, the apprentice's worked solutions and the missions."],
   solver: ["Checking answers", "Solves every problem blind, to check the written answer. Must be a different model from Writing material."],
   grader: ["Marking written answers", "Marks short written answers against the book."],
-  examiner: ["Examining explanations", "Reads your explanations and capstone answers."],
+  examiner: ["Judging arguments", "Decides whether an argument you put to the apprentice holds."],
   apprentice: ["The apprentice", "Plays the learner whose mistakes you find."],
-  profiler: ["Reading your memory", "Reads a Claude memory import you approved, for your profile."],
-  adjudicator: ["Settling disputes", "Decides when the writer and the checker disagree on a simulation question."],
 };
 
 export function SettingsClaudePage() {
