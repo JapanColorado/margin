@@ -450,12 +450,15 @@ def finished(db: DB, caught_up: bool, quick: bool, now: float | None = None) -> 
 def set_baseline(
     db: DB, *, xp: int = 0, days: dict[str, int] | None = None, freezes: int | None = None, frozen: list[str] | None = None,
     achievements: dict[str, float] | None = None, goals: int = 0, events: list[dict] | None = None,
+    goal_day: str | None = None, freeze_earned: str | None = None,
 ) -> dict:
     """What another app earned before (Study Reader's rewards, Phase 4), added to Margin's: its XP,
     its practice days ({"2026-11-30": attempts}: only those not imported as card reviews, which
     count already), its freezes (replacing Margin's count), frozen days, achievements ({id: when}),
     daily goals met, and its history of rewards ([{kind, at, xp, ...}], stored as reward events
-    without being shown as new). Setting it again replaces the earlier baseline."""
+    without being shown as new). goal_day / freeze_earned: the last day (ISO) it met the daily goal
+    and earned a freeze, so that day's goal or freeze is not earned again here. Setting it again
+    replaces the earlier baseline."""
     load(db)
     with _lock:
         state = _read(db)
@@ -465,6 +468,8 @@ def set_baseline(
         if freezes is not None:
             state["freezes"] = min(max(int(freezes), 0), MAX_FREEZES)
         state["frozen"] = sorted(set(state["frozen"]) | set(frozen or []))
+        state["goal_day"] = max(state["goal_day"], goal_day or "")
+        state["freeze_earned"] = max(state["freeze_earned"], freeze_earned or "")
         for k, at in (achievements or {}).items():
             k = achievement_key(k)
             state["achievements"][k] = min(at, state["achievements"].get(k, at))
