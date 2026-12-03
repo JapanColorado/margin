@@ -50,7 +50,7 @@ def practise(client, db, book_id: int, n: int, wrong_last: bool = False, **scope
     """Answer up to n questions from Practice, each as it is served. Returns the entries served."""
     served = []
     for k in range(n):
-        nxt = client.get("/api/practice/next", params={"book_id": book_id, **scope}).json()["next"]
+        nxt = client.get("/api/practice/next", params={"book": book_id, **scope}).json()["next"]
         if nxt is None:
             break
         served.append(nxt)
@@ -71,7 +71,7 @@ async def test_read_then_practise_then_spaced_reviews(graph_book):
     t = today_book(client, book_id)
     assert t["concepts"]["total"] == 6 and t["read"] is not None and t["read"]["chapter_id"] == ch1
     assert t["practice"]["due"] == 0 and t["practice"]["practice"] == 0 and t["stock"]["study_needed"] >= 1 and t["plan"]["is_default"]
-    assert client.get("/api/practice/next", params={"book_id": book_id}).json()["next"] is None, "nothing to practise before anything is read"
+    assert client.get("/api/practice/next", params={"book": book_id}).json()["next"] is None, "nothing to practise before anything is read"
     assert db.val("SELECT COUNT(*) FROM reader_units WHERE chapter_id = ? AND status = 'text'", [ch1]) >= 1, "the plain text is there before any model call"
 
     await run_job(create_job(db, "prepare", book_id, force=True))
@@ -109,21 +109,25 @@ async def test_read_then_practise_then_spaced_reviews(graph_book):
     for e in served:
         per_node[e["node_id"]] = per_node.get(e["node_id"], 0) + 1
     assert max(per_node.values()) <= 3
-    nxt = client.get("/api/practice/next", params={"book_id": book_id}).json()
+    nxt = client.get("/api/practice/next", params={"book": book_id}).json()
     assert nxt["next"] is None and nxt["counts"]["answered_today"] == len(served)
     st = lm.get_state(db, first)
     assert st.learned and not st.mastered and st.stability is not None
 
     # Extra practice on one concept, asked for by name, goes past the queue to its unanswered problems.
-    extra = client.get("/api/practice/next", params={"book_id": book_id, "node_id": first}).json()
+    extra = client.get("/api/practice/next", params={"node": first}).json()
     left = db.val("SELECT COUNT(*) FROM items i WHERE node_id = ? AND role = 'variant' AND status = 'verified' AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.item_id = i.id)", [first])
     assert (extra["next"] is None) == (left == 0)
     if extra["next"]:
         assert extra["next"]["reason"] == "extra" and extra["next"]["node_id"] == first and extra["counts"]["extra"] == left
-    # The book can be left out when a concept is named; it comes back with the answer.
-    alone = client.get("/api/practice/next", params={"node_id": first}).json()
-    assert alone["book_id"] == book_id and alone["counts"] == extra["counts"]
-    assert client.get("/api/practice/next").status_code == 422
+    # The concept's book comes back with the answer; naming its book as well widens the scope to the whole book.
+    assert extra["book_id"] == book_id
+    whole = client.get("/api/practice/next", params={"book": book_id, "node": first}).json()
+    assert whole["counts"]["extra"] == 0 and whole["next"] is None
+    # No scope at all is everything: this book's concepts and every card.
+    everything = client.get("/api/practice/next").json()
+    assert everything["book_id"] is None and everything["next"] is None and everything["counts"]["answered_today"] == len(served)
+    assert client.get("/api/practice/next", params={"chapter": 99999}).status_code == 404
 
     # ---- three days later: the concept is due, and reviews need fresh surfaces
     util.shift_clock(timedelta(days=3))
@@ -138,7 +142,7 @@ async def test_read_then_practise_then_spaced_reviews(graph_book):
     hard = db.one("SELECT difficulty FROM items WHERE node_id = ? AND role = 'variant' ORDER BY id DESC LIMIT 1", [short[0]])
     assert hard["difficulty"] == 0.5
 
-    nxt = client.get("/api/practice/next", params={"book_id": book_id}).json()
+    nxt = client.get("/api/practice/next", params={"book": book_id}).json()
     assert nxt["next"]["context"] == "review" and nxt["counts"]["due"] >= 1, "due reviews come first"
     reviews = practise(client, db, book_id, 10)
     mine = [e for e in reviews if e["node_id"] == first and e["context"] == "review"]

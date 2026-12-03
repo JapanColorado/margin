@@ -140,7 +140,7 @@ def test_import_into_another_library(exported, tmp_path, monkeypatch, epub_path)
         # The concept's tempting wrong answer came along, pointing at the imported problem.
         mis = jload(db.val("SELECT misconception FROM nodes WHERE id = ?", [var["node_id"]]))
         assert src_mis and mis["value"] == src_mis["value"] and db.val("SELECT book_id FROM items WHERE id = ?", [mis["item_id"]]) == book_id
-        nxt = client.get("/api/practice/next", params={"book_id": book_id, "node_id": var["node_id"]}).json()
+        nxt = client.get("/api/practice/next", params={"node": var["node_id"]}).json()
         assert nxt["next"]["item"]["item_id"] == var["id"]
         today = client.get("/api/today")
         assert today.status_code == 200 and any(b["book_id"] == book_id for b in today.json()["books"])

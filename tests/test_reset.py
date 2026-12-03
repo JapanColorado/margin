@@ -198,7 +198,7 @@ def test_a_chapter_reset_leaves_the_other_chapter_exactly_as_it_was(book, reset_
     assert d.val("SELECT COUNT(*) FROM learner_events WHERE session_id IS NOT NULL AND session_id NOT IN (SELECT id FROM sessions)") == 0
     # The session that spans both chapters is kept: it holds the other chapter's answers.
     assert d.one("SELECT id FROM sessions WHERE id = ?", [book["s1"]]) is not None
-    assert client.get("/api/today").status_code == 200 and client.get("/api/practice/next", params={"book_id": bid}).status_code == 200
+    assert client.get("/api/today").status_code == 200 and client.get("/api/practice/next", params={"book": bid}).status_code == 200
 
 
 def test_resetting_chapter_two(book):

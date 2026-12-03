@@ -19,6 +19,13 @@ from ..util import now as _now
 from . import model
 
 DEFAULT_DECK = "Default"
+# A card is in a chapter (id ?) when it is linked to one of the chapter's concepts, or, linked to
+# none, when it is about the chapter's book and draws on a page in the chapter's range (cards keep
+# 0-based pages, chapters 1-based ones). {c} qualifies the cards table.
+IN_CHAPTER = (
+    "EXISTS (SELECT 1 FROM chapters ch WHERE ch.id = ? AND ({c}node_id IN (SELECT n.id FROM nodes n WHERE n.chapter_id = ch.id) "
+    "OR ({c}node_id IS NULL AND {c}book_id = ch.book_id AND {c}page + 1 BETWEEN ch.page_start AND ch.page_end)))"
+)
 # The deck with id ? and every deck under it.
 SUBTREE = (
     "SELECT d2.id FROM decks d1 JOIN decks d2 ON d2.id = d1.id OR substr(d2.name, 1, length(d1.name) + 2) = d1.name || '::' "
@@ -56,24 +63,29 @@ def _marks(n: int) -> str:
 @dataclass
 class Scope:
     """What a practice session (or a count) covers: the union of decks (with their subdecks),
-    books, tags (a tag and the tags under it, e.g. a section tag Book::Chapter::Section), concepts
-    and explicit card ids. Empty: every card."""
+    books, tags (a tag and the tags under it, e.g. a section tag Book::Chapter::Section), concepts,
+    explicit card ids and chapters of a book (`IN_CHAPTER`). Empty: every card."""
 
     decks: list[int] = field(default_factory=list)
     books: list[int] = field(default_factory=list)
     tags: list[str] = field(default_factory=list)
     nodes: list[int] = field(default_factory=list)
     cards: list[int] = field(default_factory=list)
+    chapters: list[int] = field(default_factory=list)
 
     def empty(self) -> bool:
-        return not (self.decks or self.books or self.tags or self.nodes or self.cards)
+        return not (self.decks or self.books or self.tags or self.nodes or self.cards or self.chapters)
 
     def sql(self, alias: str = "") -> tuple[str, tuple]:
-        """A SQL condition on cards (with `alias`, e.g. "c.") and its arguments."""
+        """A SQL condition on cards (with `alias`, e.g. "c."; none means the table `cards`) and its
+        arguments."""
         if self.empty():
             return "1", ()
         parts: list[str] = []
         args: list = []
+        for ch in self.chapters:
+            parts.append(IN_CHAPTER.format(c=alias or "cards."))
+            args.append(ch)
         for d in self.decks:
             parts.append(f"{alias}deck_id IN ({SUBTREE})")
             args.append(d)

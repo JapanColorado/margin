@@ -258,3 +258,24 @@ def test_media(client):
     assert "sandbox" in c.get(svg["url"]).headers["content-security-policy"]
     for bad in ("..%2Fmargin.db", "nope.png", ".hidden"):
         assert c.get(f"/api/media/{bad}").status_code == 404
+
+
+def test_fitting_the_fsrs_parameters(client, monkeypatch):
+    from margin.cards import schedule
+
+    c, db, _ = client
+    st = c.get("/api/cards/fsrs").json()
+    assert st["custom"] is False and len(st["parameters"]) == 21 and st["optimizable_reviews"] == 0 and st["min_optimize_reviews"] == schedule.MIN_OPTIMIZE_REVIEWS
+    r = c.post("/api/cards/fsrs/optimize")
+    assert r.status_code == 409 and "at least" in r.json()["detail"], "too few reviews: nothing is fitted"
+    monkeypatch.setattr(schedule, "MIN_OPTIMIZE_REVIEWS", 0)
+    import margin.api.cards as cards_api
+
+    monkeypatch.setattr(cards_api, "fsrs_status", lambda d, real=cards_api.fsrs_status: {**real(d), "can_optimize": True})
+    fitted = [w * 1.01 for w in schedule.parameters(None)]
+    monkeypatch.setattr(schedule, "fit", lambda logs: fitted)
+    r = c.post("/api/cards/fsrs/optimize").json()
+    assert r["changed"] and r["custom"] and r["parameters"] == pytest.approx(fitted)
+    assert c.post("/api/cards/fsrs/optimize").json()["changed"] is False, "the same fit again changes nothing"
+    back = c.post("/api/cards/fsrs/reset").json()
+    assert back["custom"] is False and back["parameters"] == pytest.approx(list(schedule.parameters(None)))

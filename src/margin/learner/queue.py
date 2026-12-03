@@ -33,16 +33,33 @@ CONTEXTS = ("review", "practice", "prove")
 
 @dataclass
 class Scope:
+    """One book's concepts in Practice: the whole book, or the union of some of its chapters and
+    concepts (chapter_id / node_id name one; chapter_ids / node_ids several)."""
+
     book_id: int
     chapter_id: int | None = None
     node_id: int | None = None
+    chapter_ids: frozenset[int] = frozenset()
+    node_ids: frozenset[int] = frozenset()
+
+    @property
+    def chapters(self) -> set[int]:
+        return set(self.chapter_ids) | ({self.chapter_id} if self.chapter_id is not None else set())
+
+    @property
+    def nodes(self) -> set[int]:
+        return set(self.node_ids) | ({self.node_id} if self.node_id is not None else set())
+
+    @property
+    def narrowed(self) -> bool:
+        """Some chapters or concepts are chosen, not the whole book."""
+        return bool(self.chapters or self.nodes)
 
     def holds(self, g: sch.Graph, nid: int) -> bool:
-        if self.node_id is not None:
-            return nid == self.node_id
-        if self.chapter_id is not None:
-            return g.nodes[nid]["chapter_id"] == self.chapter_id
-        return True
+        chapters, nodes = self.chapters, self.nodes
+        if not chapters and not nodes:
+            return True
+        return nid in nodes or g.nodes[nid]["chapter_id"] in chapters
 
 
 @dataclass
@@ -51,6 +68,8 @@ class Slot:
     node_id: int
     reason: str  # due | overconfident | shaky | new | borderline | extra
     left: int  # how many more times today it may be served
+    recall: float | None = None  # a due review: the concept's recall chance now
+    studied: str = ""  # practice on what was just read: when it was read
 
 
 def _day_start(when: datetime) -> datetime:
@@ -98,10 +117,10 @@ def slots(db: DB, scope: Scope, when: datetime | None = None) -> tuple[list[Slot
             if c.reason == "shaky":
                 if left(nid, "practice") > 0:
                     studied = g.nodes[nid]["studied_at"] or st.first_studied_at or ""
-                    fresh.append((studied, Slot("practice", nid, "new" if st.stability is None else "shaky", left(nid, "practice"))))
+                    fresh.append((studied, Slot("practice", nid, "new" if st.stability is None else "shaky", left(nid, "practice"), studied=studied)))
             elif left(nid, "review") > 0:
                 overdue = (when - st.due_at).total_seconds() if st.due_at is not None else (1 - (c.recall or 0)) * 86400
-                due.append((overdue, Slot("review", nid, c.reason, left(nid, "review"))))
+                due.append((overdue, Slot("review", nid, c.reason, left(nid, "review"), recall=c.recall)))
         elif c.kind == "prove" and left(nid, "prove") > 0:
             prove.append(Slot("prove", nid, "borderline", left(nid, "prove")))
     # A prove-it pair begun today is finished, even if its first answer already moved the concept
@@ -114,15 +133,16 @@ def slots(db: DB, scope: Scope, when: datetime | None = None) -> tuple[list[Slot
     out = [s for _, s in due] + [s for _, s in fresh] + prove
     counts = {"due": len(due), "practice": len(fresh), "prove": len(prove), "extra": 0, "answered_today": n_today, "last_node_id": last}
 
-    if scope.chapter_id is not None or scope.node_id is not None:
+    if scope.narrowed:
         # Extra practice: the rest of the unanswered problems in what was chosen. A whole chapter
-        # offers only the concepts already read or known; a single concept offers its own.
+        # offers only the concepts already read or known; a concept chosen offers its own.
         taken = {s.node_id for s in out}
         pool = sch.unseen_items(db, scope.book_id, ("variant",))
+        chosen = scope.nodes
         for nid in g.order:
             if nid in taken or not scope.holds(g, nid) or nid in g.excluded:
                 continue
-            if scope.node_id is None and g.nodes[nid]["studied_at"] is None and not states[nid].learned:
+            if nid not in chosen and g.nodes[nid]["studied_at"] is None and not states[nid].learned:
                 continue
             n = len(pool.get(nid, {}).get("variant", []))
             if n:

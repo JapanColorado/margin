@@ -220,7 +220,7 @@ async def test_graph_items_through_the_api(graph_book):
     assert view["answer"] is None and view["options_md"] is None
     _no_key(view)
     # Practice on the concept, asked for by name, offers its problems: the three graph items among them.
-    assert client.get("/api/practice/next", params={"node_id": node["id"]}).json()["counts"]["extra"] >= 3
+    assert client.get("/api/practice/next", params={"node": node["id"]}).json()["counts"]["extra"] >= 3
 
     # Nothing marked is not an answer.
     assert client.post(f"/api/items/{regions}/answer", json={"session_id": sid, "graph": {"marks": []}, "confidence": 2, "latency_ms": 10}).status_code == 422

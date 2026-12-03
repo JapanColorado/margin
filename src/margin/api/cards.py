@@ -310,6 +310,63 @@ def card_stats(
     return stats_mod.compute(db(), scope_of(deck, book, tag, node, card))
 
 
+# ---------------------------------------------------------------- the cards' FSRS parameters
+
+
+def fsrs_status(d) -> dict:
+    import importlib.util
+
+    custom = bool(d.kv_get(schedule.PARAMETERS_KEY))
+    return {
+        "custom": custom, "parameters": list(schedule.parameters(d)), "optimizable_reviews": schedule.optimizable_reviews(d),
+        "min_optimize_reviews": schedule.MIN_OPTIMIZE_REVIEWS, "can_optimize": importlib.util.find_spec("torch") is not None,
+    }  # fmt: skip
+
+
+@router.get("/cards/fsrs")
+def get_fsrs() -> dict:
+    """The FSRS weights cards are scheduled with: fitted (or imported) ones, or FSRS's defaults."""
+    return fsrs_status(db())
+
+
+def _optimize(d) -> dict:
+    n = schedule.optimizable_reviews(d)
+    if n < schedule.MIN_OPTIMIZE_REVIEWS:
+        raise HTTPException(409, f"There are {n} reviews to learn from; fitting needs at least {schedule.MIN_OPTIMIZE_REVIEWS} (reviews of cards after their first). Until then FSRS's defaults are a better bet.")
+    if not fsrs_status(d)["can_optimize"]:
+        raise HTTPException(409, "Fitting needs PyTorch, which is not installed on this server (pixi installs it; the Docker image leaves it out).")
+    old = schedule.parameters(d)
+    try:
+        weights = schedule.fit(schedule.review_logs(d))
+    except Exception as e:  # the optimiser's own failures, reported as they are
+        raise HTTPException(500, f"Fitting failed: {e}") from e
+    changed = max(abs(a - b) for a, b in zip(old, weights)) >= 1e-4 if len(old) == len(weights) else True
+    if changed:
+        try:
+            schedule.set_parameters(d, weights)
+        except ValueError as e:
+            raise HTTPException(422, f"These parameters cannot be used: {e}") from e
+    return {**fsrs_status(d), "changed": changed}
+
+
+@router.post("/cards/fsrs/optimize")
+async def optimize_fsrs() -> dict:
+    """Fit FSRS's weights to the card reviews and use them from now on (cards keep their memory
+    state; later intervals follow the new weights). Takes seconds to minutes of PyTorch, off the
+    event loop."""
+    import asyncio
+
+    return await asyncio.to_thread(_optimize, db())
+
+
+@router.post("/cards/fsrs/reset")
+def reset_fsrs() -> dict:
+    """Back to FSRS's default weights."""
+    d = db()
+    schedule.set_parameters(d, None)
+    return {**fsrs_status(d), "changed": True}
+
+
 @router.get("/cards/tags")
 def card_tags() -> list[str]:
     return store.all_tags(db())

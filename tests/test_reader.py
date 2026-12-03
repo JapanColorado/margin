@@ -136,7 +136,7 @@ def test_continue_reading_opens_the_next_unit_then_practice_follows(graph_book):
     unit = client.get(f"/api/reader/units/{read['unit_id']}").json()
     taught = [c["node_id"] for c in unit["concepts"]]
     assert read["n_units"] >= 1 and all(db.val("SELECT studied_at FROM nodes WHERE id = ?", [n]) is None for n in taught)
-    assert client.get("/api/practice/next", params={"book_id": book_id}).json()["counts"]["practice"] == 0
+    assert client.get("/api/practice/next", params={"book": book_id}).json()["counts"]["practice"] == 0
 
     done = client.post(f"/api/reader/units/{read['unit_id']}/done", json={"seconds": 300}).json()
     u = db.one("SELECT * FROM reader_units WHERE id = ?", [read["unit_id"]])
@@ -145,7 +145,7 @@ def test_continue_reading_opens_the_next_unit_then_practice_follows(graph_book):
     assert studied
     # Practice on what was read is waiting now, if those concepts have problems.
     with_problems = [n for n in studied if db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'variant' AND status = 'verified'", [n])]
-    nxt = client.get("/api/practice/next", params={"book_id": book_id}).json()
+    nxt = client.get("/api/practice/next", params={"book": book_id}).json()
     assert nxt["counts"]["practice"] == len(with_problems)
     if with_problems:
         assert nxt["next"]["context"] == "practice" and nxt["next"]["node_id"] in with_problems

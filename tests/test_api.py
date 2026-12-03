@@ -65,7 +65,7 @@ def test_study_flow_enforces_attempt_before_answer(built):
 
     # Practising one concept: its problems one at a time, nothing revealed before an answer.
     def next_for(n):
-        return client.get("/api/practice/next", params={"book_id": book_id, "node_id": n}).json()
+        return client.get("/api/practice/next", params={"node": n}).json()
 
     nxt = next_for(node)
     assert nxt["next"]["reason"] == "extra" and nxt["counts"]["extra"] == 3, "not read yet: extra practice, asked for by name"
