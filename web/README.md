@@ -1,7 +1,7 @@
 # Margin web UI
 
 React + Vite + TypeScript single-page app for Stages 0 to 4, installable as a phone app (a
-PWA) that can run the next sessions without a connection. It talks to the Python server
+PWA) that can practise a stored batch of questions without a connection. It talks to the Python server
 through the contract in [`../docs/api.md`](../docs/api.md); `src/api/types.ts` mirrors that file
 type for type.
 
@@ -14,7 +14,7 @@ npm run dev        # http://localhost:5173, proxies /api to http://127.0.0.1:800
 npm run dev:mock   # same UI on in-memory fixtures; no backend needed
 npm run build      # typecheck + production build into dist/ (served by `margin serve`)
 npm run e2e        # mock build + browser smoke tests of every screen (Playwright is a dev dependency; once: `npx playwright install chromium`)
-npm run e2e -- session   # only the scripts whose name contains "session"
+npm run e2e -- practice  # only the scripts whose name contains "practice"
 E2E_PORT=4199 npm run e2e   # serve the mock build on another port (default 4173)
 node scripts/make-icons.cjs   # redraw public/icons/*.png (only when the mark or colours change)
 ```
@@ -26,16 +26,15 @@ bundled, so the UI works offline.
 
 | Path | What |
 |---|---|
-| `src/api/` | `types.ts` (the contract), `client.ts` (HTTP), `index.ts` (the `api` object every screen calls: it forwards to the HTTP client, the mock, or an offline session's stand-in, and retries after the access-token prompt), `auth.ts` (that prompt's state), and the in-memory mock (`VITE_MOCK=1` only): `mock.ts` (Stages 0-1, plus the items, learner model, stand-in grader and jobs every stage shares), `mock_learn.ts` (Stage 2), `mock_stage3.ts` (Stage 3), `mock_stage4.ts` (capstones, cumulative exam, grading record, token, push, the experiment), `mock_offline.ts` (bundle and sync), `mock_starters.ts` (starter textbooks and the setup guide), `mock_reader.ts` (the Reader's sittings), `mock_cards.ts` (decks, cards of every type, card practice, rewards and card statistics; no screen uses it yet), `mock_api.ts` (assembles them) |
-| `src/sim/` | Simulation sandbox: `sandbox.ts` (iframe + worker plumbing), `runner_src.js` (trial batching and pacing; model sweeps; scenes, and withholding a scene's answer) |
-| `src/components/` | `SimView` (random trials: convergence chart, tally/histogram), `CurveView` (deterministic models: response curve), `SceneView` (drawn scenes), `FigureView` (a question's figure, and a graph question answered on it: see "Figures and graph questions"), `drawing.ts` (the canvas pieces scenes and figures share: axes, regions, curves, labels placed off the ink, hit testing), `chart.ts` (shared canvas helpers), `plots.tsx` (the Progress charts), `GraphCanvas` (cytoscape: chapter tiles, or one chapter's concepts), `help.tsx` (`Term`, `Hint`, `ScreenIntro`, `MoreDetails`: see "Built-in explanations"), `Markdown`, form controls (`controls.tsx`), `concept.tsx` (one concept's simulation on the Reader's "Try it" card: Predict → See what happens → explore it; what follows the prediction, the note on a tempting answer, comes with the predict result), `BookPassage` in `controls.tsx` (the book's own words beside an answer: the first passage quoted, every source as a chip), `answer.tsx` (answering one item; rubric marks, spot-check, the note on what an answer did to the learner model), `transcript.tsx` (where a free-text answer comes from: typed, or spoken and transcribed by the browser), `Capstone`, `CumulativeExam`, `PushSetting`, `TokenGate`, `SignInGate`, `summary.tsx`, `SettingsCard`, `ConfigFields` (a card of config.toml values on a Settings tab: typed inputs, percentages, back to the default, environment locks), `SettingsHead` (`SettingsPage`: the Settings heading, tabs and shared width), `JobCard`, `StarterShelf` (a card per starter textbook: licence and credit line, what is prebuilt, import and retry; the Library and the setup guide), `BookUpload` (the Library's drop zone, also in the guide), `ProfileAbout` (interests, projects, background: Profile and the guide), `PlanForm` (goal, minutes, days, exam date and the forecast: the Plan page and the guide) |
-| `src/reader/` | The Reader (see "The Reader"): `UnitView` (one sitting: the book's blocks and the questions between them), `Question.tsx` (a question asked in the reading, and its result), `TryScenario` (the concept's simulation after its passage), `ReadBlock` (the session's `read` block), `ReaderPage` (`/read/:unitId`), `ContentsPage` (`/chapters/:id/read`), `engine.ts` (the server's rules for a sitting and for grading its answers, used by the mock and by an offline session) |
-| `src/session/` | The blocks of a daily session: `blocks.tsx` (recall/practice, concept, self-explanation, oral), `Apprentice.tsx`, `Mission.tsx`, `common.tsx` |
-| `src/offline/` | Offline sessions: `idb.ts` (a promise wrapper over IndexedDB), `store.ts` (what the device keeps), `api.ts` (an `Api` built from the bundle, with local grading and the event log), `OfflinePanel.tsx` (the Today page's side: download, stored, start, sync) |
+| `src/api/` | `types.ts` (the contract), `client.ts` (HTTP), `index.ts` (the `api` object every screen calls: it forwards to the HTTP client, the mock, or offline practice's stand-in, and retries after the access-token prompt), `auth.ts` (that prompt's state), and the in-memory mock (`VITE_MOCK=1` only): `mock.ts` (Stages 0-1, plus the items, learner model, stand-in grader and jobs every stage shares), `mock_learn.ts` (Stage 2: Today, Practice's queue, plan, settings, measures), `mock_stage3.ts` (the apprentice and missions, opened and written on demand), `mock_stage4.ts` (grading record, token, push, the experiment), `mock_offline.ts` (the practice batch and its sync), `mock_starters.ts` (starter textbooks and the setup guide), `mock_reader.ts` (the Reader's sittings), `mock_cards.ts` (decks, cards of every type, card practice, rewards and card statistics; no screen uses it yet), `mock_figures.ts` (the figure fixtures), `mock_api.ts` (assembles them) |
+| `src/components/` | `FigureView` (a question's figure, and a graph question answered on it: see "Figures and graph questions"), `drawing.ts` (the canvas pieces of a figure: axes, regions, curves, labels placed off the ink, hit testing), `chart.ts` (shared canvas helpers), `plots.tsx` (the Progress charts), `GraphCanvas` (cytoscape: chapter tiles, or one chapter's concepts), `help.tsx` (`Term`, `Hint`, `ScreenIntro`, `MoreDetails`: see "Built-in explanations"), `Markdown`, form controls (`controls.tsx`), `BookPassage` in `controls.tsx` (the book's own words beside an answer: the first passage quoted, every source as a chip), `answer.tsx` (`ItemAnswer`: answering one item; rubric marks, spot-check, the note on what an answer did to the learner model), `Calculator` and `CalcImport` (see "The calculator"), `PushSetting`, `TokenGate`, `SignInGate`, `summary.tsx` (the plan's forecast in a line), `SettingsCard` (time zone, interests, push), `ConfigFields` (a card of config.toml values on a Settings tab: typed inputs, percentages, back to the default, environment locks), `SettingsHead` (`SettingsPage`: the Settings heading, tabs and shared width), `MemoryModelCard`, `JobCard`, `StarterShelf` (a card per starter textbook: licence and credit line, what is prebuilt, import and retry; the Library and the setup guide), `BookUpload` (the Library's drop zone, also in the guide), `PlanForm` (goal, minutes, days, exam date and the forecast: the Plan page and the guide) |
+| `src/reader/` | The Reader (see "The Reader"): `UnitView` (one sitting: the book's blocks and the questions between them), `Question.tsx` (a question asked in the reading, and its result), `ReaderPage` (`/read/:unitId`), `ContentsPage` (`/chapters/:id/read`), `engine.ts` (the server's rules for a sitting and for grading its answers, used by the mock) |
+| `src/session/` | What is opened from a concept: `Apprentice.tsx` (the Flawed Apprentice exchange), `Mission.tsx` (a transfer mission), `common.tsx` (their shared pieces); `pages/ConceptActivity.tsx` opens them |
+| `src/offline/` | Offline practice: `idb.ts` (a promise wrapper over IndexedDB), `store.ts` (what the device keeps), `api.ts` (an `Api` built from the batch, with local grading and the answer log), `OfflinePanel.tsx` (Today's offline dialog: download, stored, start, sync) |
 | `src/pwa/` | `register.ts` (registers `public/sw.js`, production builds only) |
-| `src/lib/` | `sim.ts` (which contract a scenario uses, which parameter to sweep, the one-sentence description of a curve), `grading.ts` (the server's number parser and grading rules, `graphMarked` / `graphCorrect` for graph answers, for offline grading), `settings.ts` (settings fetched once and shared), `online.ts`, `mode.ts` (is this an offline session), `book.ts` (the last-used book), `format.ts`, `hooks.ts`, `params.ts` |
+| `src/lib/` | `grading.ts` (the server's number parser and grading rules, `graphMarked` / `graphCorrect` for graph answers, for offline grading), `settings.ts` (settings fetched once and shared), `online.ts`, `mode.ts` (is this offline practice), `book.ts` (the last-used book), `glossary.ts`, `unknown.ts` (the last concept marked as not known), `native.ts` (the Android app's bridge), `theme.ts`, `format.ts`, `hooks.ts` |
 | `src/pages/` | One file per route |
-| `src/styles.css`, `src/styles/` | The base stylesheet, and one file per group of screens (`learn.css` shared idioms, `session.css`, `today.css`, `progress.css`, `profile.css`, `capstone.css`, `experiment.css`, `offline.css`, `welcome.css` (the setup guide and the starter shelf)), each imported by the pages that use it |
+| `src/styles.css`, `src/styles/` | The base stylesheet, and one file per group of screens (`learn.css` shared idioms, `session.css` (Practice, the apprentice and missions), `today.css` (Today's doors and the plan editor), `reader.css`, `progress.css`, `experiment.css`, `offline.css`, `calculator.css`, `settings.css`, `library.css`, `help.css`, `welcome.css` (the setup guide and the starter shelf)), each imported by the pages that use it |
 | `public/` | Served as it is from the site root: `manifest.webmanifest`, `sw.js` (the service worker, plain JS), `icons/` |
 | `scripts/` | `make-icons.cjs` (draws the icons with Playwright) |
 | `e2e/` | Playwright smoke tests against the mock build (see "Smoke tests"); `lib.cjs` is their shared plumbing and layout checks; `real.cjs` runs against a live server |
@@ -45,39 +44,38 @@ bundled, so the UI works offline.
 | Route | Screen |
 |---|---|
 | `/` | Library: upload; the chapter list leaves out covers, contents and indexes, and shows appendices on request; each book card has a progress trail (added, mapped, first chapter ready, placement quiz (optional), studying), exactly one primary next step, a button under the Map and Progress links (Map its concepts, Prepare chapter N, Take the placement quiz with Skip, or Study today; a running build's job card takes its place until a chapter is ready), top-up offers for chapters prepared after the quiz, the chapter table, links to the map and Progress, and Manage this book (map again, placement questions for the rest, retake, delete). Starter textbooks open in a dialog from a Choose starter button beside Choose file (the main button while the library is empty), listing those not imported yet. A first visit is sent to `/welcome` (see below) |
-| `/welcome` | The setup guide: Setup (what Margin is, the health checks, with the fix for a missing Claude sign-in or Node) → Book (a starter, an upload, or a book already in the library) → You (interests, projects, background; optional) → Plan (minutes, days, goal: the chapters that are ready by default; the forecast once saved) → Start (summary, Open Today, the diagnostic and the map). The server remembers the step and the book; "Skip setup" and finishing end it |
-| `/today`, `/progress`, `/map` | Redirect to the last-used book (kept in `localStorage`), or the only book; otherwise a short list to pick from |
-| `/books/:id/today` | Today: what is due / learnable / learned / mastered, the plan's forecast, start or continue the daily session (the card reads top to bottom: its title with the session's length, "What to read next" offering two or three sections of the book, each named by its chapter, its title, the concept it introduces when the title does not already say it, and its reading time; "In this session", the outline of the one chosen, each part with its colour and icon from the session strip; then Start session, for the plan's minutes a day, and Light session, the ten-minute one), under a rule, six tiles each pressed as a whole (quick questions, bedtime five, unseen tests, offline sessions in a dialog, Prepare now (counting what is still needed, the questions for the next sections of the book among it: `stock.read_needed`), and the way to the Tests page for a cumulative exam), then the plan beside the week's reviews; the "have to be prepared first" card takes the session's place when nothing can start, and the offline card appears on the page itself only when a session waits to be synced or is in progress. Without a connection: what is stored on the device, and "Start the offline session" |
-| `/books/:id/offline` | A session run from the offline bundle: the same page and blocks as `/sessions/:dailyId`, talking to `offline/api.ts` |
-| `/books/:id/plan` | Plan editor: whole book or chosen chapters, minutes a day, days a week, exam date; shows the resulting forecast |
-| `/sessions/:dailyId` | The daily session: walks the blocks in order and resumes at the first one not done (see below) |
-| `/books/:id/micro`, `/books/:id/presleep` | Micro-retrieval (one tap per question) and the pre-sleep five |
-| `/books/:id/progress` | Progress: Memory, Self-judgement and Experiments tabs (`?tab=calibration`, `?tab=experiments`). Memory: how much is learned (four tiles and a bar), recall chance by band beside the unseen-test scores, then the memory model's own track record. The calibration curve of the learner's confidence is on Self-judgement only. Experiments holds the self-experiment's state with its way in, and the spot-the-mistake trial. Nothing on the page is folded |
-| `/profile` | Settings → Profile: interests, projects, background; the staged import of Claude's memory (every redacted file in full, grouped by folder, each with a tick; files under `people/` and private topics start unticked; "would be sent" counts follow the ticks); derived claims and priors |
-| `/chapters/:id` | Chapter: "Read the chapter" first (the primary way in, except for a textbook-only chapter of the experiment); the concepts as a status list (known, read, not read yet, from `ChapterDetail.concepts` and the map's `state`) with one action each: "Practise" once read or known, otherwise "Read its section" (the sitting whose `node_ids` include it, from `readerContents`); baseline timer, mark complete, the capstone (write one; a model to code against checks, or a memo / derivation graded against a rubric), sealed tests |
-| `/chapters/:id/read` | The chapter's sittings in order: minutes and questions for each, a read mark, "Already known, skipped by your sessions" for one whose concepts are all known |
-| `/read/:unitId` | One sitting read outside a session (see "The Reader"); finishing it marks it read, then offers the next one |
-| `/concepts/:nodeId/practise` | Practise one concept on demand: `variants` one at a time with `ItemAnswer` (`context: "practice"`, no session id, logged like the quick questions), never-attempted problems first; says plainly when only problems seen before are left, and when there are none; back to the chapter after the last |
-| `/audit` | Settings → Question check: the item audit (error-rate measure) |
-| `/tests`, `/tests/:id` | Sealed tests (chapter, diagnostic check, cumulative): list, "Write a cumulative exam", take once, score only |
+| `/welcome` | The setup guide: Setup (what Margin is, the health checks, with the fix for a missing Claude sign-in or Node) → Book (a starter, an upload, or a book already in the library) → You (interests, a few lines that missions are set in; optional) → Plan (minutes, days, goal: the chapters that are ready by default; the forecast once saved) → Start (summary, "Your first day": the two doors, then Open Today, the diagnostic and the map). The server remembers the step and the book; "Skip setup" and finishing end it |
+| `/today` | Today: for every book in progress (most recently used first, each under its title when there are several), two doors. **Read** names the next section of the book (chapter, title, reading time, the concepts new in it) with "Continue reading" to `/read/:unitId`; when the next section's questions are not written yet, the "have to be prepared first" card takes its place. **Practice** says how many concepts wait (due for review, just read, to confirm) with "Start practice" to `/practice?book=ID`. Under the doors: the plan's finish date and pace, the week's reviews coming due, Prepare now when material is still needed, and a tile for practising offline (a dialog). No streaks, cards or rewards. Without a connection: what is stored on the device, and "Start practice" from it |
+| `/books/:id/today` | Redirects to `/today` (old links) |
+| `/practice` | Practice (`?book=ID`, `?chapter=ID` or `?node=ID`): one question at a time from `GET /api/practice/next`, answered with `ItemAnswer` (confidence taps, the calculator, "I have no idea", the spot-check of a model grade, "Report error"), sent with the entry's `context` and no session id; the reason tag (due, overconfident, shaky, new, borderline, extra) and a repeat tag; a concept just read is named above its problem, a review is not. When nothing is left: how many were answered, and back to Today (or the chapter) |
+| `/books/:id/offline` | Practice from the batch stored on the device: the same Practice view, talking to `offline/api.ts` |
+| `/progress`, `/map` | Redirect to the last-used book (kept in `localStorage`), or the only book; otherwise a short list to pick from |
+| `/books/:id/plan` | Plan editor: whole book or chosen chapters, minutes a day, days a week, exam date; shows the resulting forecast (finish date, study days left) |
+| `/books/:id/progress` | Progress: Memory, Self-judgement and Experiments tabs (`?tab=calibration`, `?tab=experiments`). Memory: how much is learned (four tiles and a bar), recall chance by band beside the unseen-test scores, then the memory model's own track record. The calibration curve of the learner's confidence is on Self-judgement only, with the record of checks on the grader. Experiments holds the self-experiment's state with its way in, and the pilot report. Nothing on the page is folded |
+| `/chapters/:id` | Chapter: "Read the chapter" first (the primary way in, except for a textbook-only chapter of the experiment); "Practise this chapter" (`/practice?chapter=ID`) once something in it is read or known; the concepts as a status list (known, read, not read yet, from `ChapterDetail.concepts` and the map's `state`): one read or known, with practice problems, has "Practise this concept", "Argue with the apprentice" and "Try a mission"; one not read yet has "Read its section" (the sitting whose `node_ids` include it); baseline timer, mark complete, sealed tests |
+| `/concepts/:nodeId/apprentice`, `/concepts/:nodeId/mission` | The concept's apprentice exchange or transfer mission (`ConceptActivity`): opened with `POST /api/concepts/{id}/apprentice` (or `/mission`); when none exists yet, "Being written" with the job's progress, and it opens by itself when the job is done. When it is over: "Another one" (a fresh one, written if needed) and the way back to the concept. A concept with no practice problems says why nothing can be opened |
+| `/concepts/:nodeId/practise` | Redirects to `/practice?node=ID` (old links) |
+| `/chapters/:id/read` | The chapter's sittings in order: minutes and questions for each, a read mark, "Already known, skipped on Today" for one whose concepts are all known |
+| `/read/:unitId` | One sitting (see "The Reader"); finishing it marks it read, then offers the next one |
+| `/tests`, `/tests/:id` | Unseen tests (chapter, placement check): list, take once, score only |
 | `/experiment` | The pilot report (every chapter built for either arm); links to each book's experiment proper |
 | `/books/:id/experiment` | The self-experiment proper: protocol and pair builder, the draft (pairs, pre-registration with preview), registration behind a confirmation, then the frozen text, the builds, the units by pair with their tests, speed-ups by delay, the kill rule, exclusions |
 | `/books/:id/graph` | Concept map, at two levels so it never draws a whole book: one tile per chapter, then one chapter's concepts (`?chapter=ID`, `&node=ID`); Options: colours by status or by recall chance, other kinds of link, the plan's goal; the link check (`?check=1`) |
 | `/books/:id/diagnostic` | Placement quiz (adaptive); `?chapters=<ids>` is a top-up over those chapters only |
 | `/help` | How it works: the loop in six steps, what each screen is for, and every term in plain words (the glossary the popovers read from) |
-| `/settings` | Settings → General (the cog in the top bar): theme (Auto / Light / Dark), time zone, micro-retrieval times, bedtime, push notifications for this device, "Run the setup guide again"; a failing health check in plain words. `/system` redirects here |
+| `/settings` | Settings → General (the cog in the top bar): theme (Auto / Light / Dark), time zone, interests (read when a mission is written), push notifications for this device, "Run the setup guide again"; a failing health check in plain words. `/system` redirects here |
 | `/settings/claude` | Settings → Claude: the one switch between the Claude plan and an API key (and the key: from the environment, or pasted and saved on the server, shown only by its last four characters), spending and preparing, the model and effort of each role (refusing a solver equal to the author), usage so far |
-| `/settings/studying` | Settings → Studying: reviews and sessions (target retention, warm-up, stock, confidence levels, the apprentice), the placement quiz, preparing material, the memory model (fit / defaults) |
+| `/settings/studying` | Settings → Studying: reviews and practice (target retention, stock, confidence levels, study time a day for a new plan, the apprentice), the placement quiz, preparing material, the memory model (fit / defaults) |
 | `/settings/books` | Settings → Books: reset a book's progress, or chosen chapters' (a dry run counts what would go, then typed confirmation); material is kept |
 | `/settings/system` | Settings → System: health checks, version, data directory, the config file's path, the access token (set, change, remove), background jobs |
 
 ## Navigation and built-in explanations
 
 The top bar has five destinations (Today, Library, Progress, Map, Tests); on a phone they are a
-tab bar at the bottom. At its right-hand end are a light/dark switch, a cog for **Settings** (seven
+tab bar at the bottom. At its right-hand end are a light/dark switch, a cog for **Settings** (five
 tabs, every one at the same 860px width (`SettingsPage` in `components/SettingsHead.tsx`): General,
-Claude, Studying, Books, Profile, Question check and System), and
-**About** (`/help`). Both experiments are reached from Progress.
+Claude, Studying, Books and System), and
+**About** (`/help`). The self-experiment and the pilot report are reached from Progress.
 
 The interface explains itself in four ways, all in `components/help.tsx`:
 
@@ -110,7 +108,9 @@ levels and `GraphCanvas` never holds more than a few dozen boxes:
 
 The side panel is the same content as a list (it is the way in on a phone): chapters with their
 bars, a chapter's concepts, or one concept (description, sources, what it needs and opens the way
-to, and "Read its section" to the Reader and "Practise" once it has been read or is known). The learner's numbers are shown; the tools for correcting the map are folded. Search opens the
+to, "Read its section" to the Reader, and once it has been read or is known "Practise this
+concept", "Argue with the apprentice" and "Try a mission", each said to be unavailable, with the
+reason, when it cannot be had). The learner's numbers are shown; the tools for correcting the map are folded. Search opens the
 match inside its chapter. The place is in the address, so the browser's Back works.
 
 ## The setup guide
@@ -129,44 +129,58 @@ server downloads the PDF. A failed download still imports the book (`file: "miss
 says that pages of the book cannot be shown and offers "Try the download again", which is the same
 request (it is idempotent).
 
-## The daily session
+## Today and Practice
 
-`pages/Session.tsx` follows "How a client walks a `DailySession`" in the contract. The block on
-screen is always the first one that is not `done` (inside a recall or practice block, the first
-item that is not done), so leaving and coming back resumes in the right place; the server holds
-the state, the page holds none that matters. "End session" jumps to the close block.
+Today (`pages/Today.tsx`) composes nothing: it shows `GET /api/today` as two doors per book and
+links out. Read is `/read/:unitId` for `TodayRead.unit_id`; Practice is `/practice?book=ID`. The
+plan's finish date (`PlanForecastLine`), the week's reviews (`DueStrip`), the material card and
+the offline tile sit under the doors. Unseen tests and the placement quiz are reached from the
+book's own pages, not from Today.
 
-| Block | What the page does |
-|---|---|
-| `forecast` | 0-100% → `dailyForecast` |
-| `recall`, `practice` | per item: `item` → `answer` (`context` is `practice` when `reason` is `new`, else `review`) → `blockDone` with `item_id` when the learner moves on. The concept's name is shown before the answer only for `new` items. Beside Check, "I have no idea" sends `{unknown: true}` (counted wrong, nothing graded). The result shows the note on a foreseen wrong answer (`note_md`, under "About this answer") when there is one, the working, and the book's passage quoted in full under "From the book" |
-| `read` | `reader/ReadBlock.tsx`: the sitting `block.unit_id` (its title in the block head), read with its questions (see "The Reader") with the daily `session_id`, then `blockDone` with the active time. This is how new material comes in |
-| `self_explain` | `selfExplainContext` (a prompt to explain, in your own words, a concept read earlier in the book, and about how long it takes), a timed textarea → `selfExplain` with the prompt's `item_id`, then the marking against the key points, the book's passage (`citations`; there is no model answer) and the spot-check → `blockDone`. Nothing to predict first. Offline the prompt comes in the bundle (`nodes[id].explain`) and the answer is graded on sync |
-| `apprentice` | `session/Apprentice.tsx`: flag steps and argue, or accept the solution; 422 and 503 leave the turn unused; the conversation is rebuilt from `ApprenticeEpisode.turns` on resume |
-| `mission` | `session/Mission.tsx`: two situations (tool, number, confidence), then the boundary question; the pair type is shown only when the server sends it |
-| `oral` | a free-text item spoken aloud: the browser's speech recognition (`SpeechRecognition` / `webkitSpeechRecognition`, continuous, interim results, `navigator.language`) fills an editable transcript; a countdown from `item.free.seconds` starts with the speech and counts overtime instead of cutting off; typing is always possible. Sent with `context: "review"` and `spoken: true` only when recognition produced the text. No API (Firefox, most desktop Safari) or a refused microphone: it says so and the field is typed into |
-| `close` | "want to come back?" 1-5, optional forecast of tomorrow's recall → `endDaily`, then the summary |
+`pages/Practice.tsx` (`PracticeView`, shared with offline practice) asks
+`api.practiceNext(scope)` for one entry, shows it with `ItemAnswer`, and asks again after
+"Next question". The server decides the order (`learner/queue.py`); the page keeps no queue of
+its own, so leaving and coming back simply asks again. Each answer goes to `api.answer` with the
+entry's `context` and no session id. The head shows the counts (`practice-counts`); each entry
+has its reason tag and, for a repeat, a repeat tag; a concept just read is named above its
+problem, a review is not (the question is its only cue). "I have no idea" sends
+`{unknown: true}` (counted wrong, nothing graded); marking a placed concept as not known
+(`can_mark_unknown`) asks for the next entry at once. When `next` is null the page says how many
+were answered and what is left in the scope, with the way back.
 
-Time: each item and block reports its own active seconds to `blockDone`. Apprentice turns and
-mission situations already carry their time in their own calls, so those two blocks report only
-what is left over. The whole session's active time survives a reload (`localStorage`) and goes to
-`endDaily`.
+The result shows the note on a foreseen wrong answer (`note_md`, under "About this answer") when
+there is one, the working, and the book's passage quoted in full under "From the book".
 
-Block titles are generic ("Read", "Flawed Apprentice"); the concept's name is
-`Block.node_name` and is shown only where it cannot give the method away: after the prediction
-for a new concept, after the exchange for the apprentice, after both situations of a mission,
-with the result of a review.
+Everything a model grades (free-text items, the mission's boundary answer) is shown through
+`FreeGradeView` in `components/answer.tsx`: score, rubric marks, wrong claims, feedback, the
+model answer, and a spot-check. When the grader was unreachable (`pending`) the spot-check is
+required before moving on. A spot-check that changes a grade comes back with the node's state in
+the learner model, which is shown with it.
 
-Everything a model grades (free-text items, self-explanations, the mission's boundary answer)
-is shown through `FreeGradeView` in `components/answer.tsx`: score, rubric marks, wrong claims,
-feedback, the model answer, and a spot-check. When the grader was unreachable (`pending`) the
-spot-check is required before moving on. A spot-check that changes a grade comes back with the
-node's state in the learner model, which is shown with it.
+## The apprentice and missions, opened from a concept
+
+`pages/ConceptActivity.tsx` serves `/concepts/:nodeId/apprentice` and `/mission`. It calls
+`api.openApprentice(nodeId, fresh)` (or `openMission`): an `id` opens the episode or mission at
+once; a `job_id` shows "Being written" with the job's progress (`JobCard`), polls the job, and
+asks again when it is done, so the page opens by itself. A 409 shows the server's reason (most
+often: the concept has no practice problems yet). When the exchange or mission is over,
+"Another exchange" / "Another mission" asks again with `fresh: true`, which writes a new one if
+every one has been used.
+
+- `session/Apprentice.tsx`: flag steps and argue, or accept the solution; 422 and 503 leave the
+  turn unused; the conversation is rebuilt from `ApprenticeEpisode.turns` when the page is opened
+  again, so leaving in the middle loses nothing. The concept is not named above the solution.
+- `session/Mission.tsx`: two situations (tool, number, confidence), then the boundary question;
+  the pair type and the concept are shown only when the server sends them.
+
+Both send no session id (the server logs them under the day's ambient session) and carry their
+own study time (turn `seconds`, case `latency_ms`).
 
 ## The Reader
 
 New material is read in the book's own text, one sitting (`ReaderUnit`, a section or part of one)
-at a time: a daily session's `read` block, or `/read/:unitId` outside a session. Nothing a model
+at a time, at `/read/:unitId` (Today's "Continue reading", the chapter's contents, a concept's
+"Read its section"). Nothing a model
 wrote is shown as reading; the model only labels blocks and places questions between them.
 
 - `UnitView` renders the blocks in order with `Markdown`: headings by level (the section's own
@@ -176,29 +190,24 @@ wrote is shown as reading; the model only labels blocks and places questions bet
   `aside` are folded to one quiet line ("Left out as filler" / "Aside" and the first words).
 - The reading stops at the first question not yet dealt with: nothing after it is rendered. A
   question card is dealt with once answered; the faded problems once no step is `ask` (or "Skip
-  these problems"); the simulation once a prediction was made (or "Skip the simulation"). Skips
-  are remembered on the device (`margin.reader.<unitId>.passed`).
+  these problems"). Skips are remembered on the device (`margin.reader.<unitId>.passed`).
 - The book's text is set as a page (a book face, about 68 characters a line) on the paper
   background; every question is a card of its own with a named tag, so what is the author's and
   what is the app's is never in doubt: "Check yourself" (a question on what was just read),
   "Before you read on" (a guess before the book gives a result: the passage that gives it is
   held back until the answer, then shown, marked as the book's answer), "Your turn" (problems
   built like the book's worked example, one at a time, with less done for you each time: steps
-  worked for you, the step asked, steps answered with their working, steps still locked), "Try
-  it" (the concept's simulation: `TryScenario`, the concept core without the book's passage; a
-  page read outside a session predicts without a session id).
+  worked for you, the step asked, steps answered with their working, steps still locked).
 - A question (`reader/Question.tsx`) has a confidence tap, "Check" and "I have no idea"; the
   answer call returns the unit as it now reads, which replaces the page's copy. The result says
   right, not right or no answer given, the answer against the exact one (or the right option
   marked), a note only for a mistake the author foresaw, and the working. It praises nothing and
   never guesses at what the learner thought.
-- Finishing: the session block's `blockDone` (which marks the sitting read and its concepts
-  studied), or `readerDone` on the page of its own, then "Read the next section".
+- Finishing: `readerDone` (which marks the sitting read and its concepts studied, so Practice has
+  their problems next), then "Read the next section".
 - `reader/engine.ts` is the server's rules without the server: how a sitting reads given the
   answers so far, and how one answer is graded (with the note on a foreseen mistake). The mock
-  and an offline session both use it; an offline session rebuilds the whole sitting from the
-  bundle's view and its sealed key, reads the key only after an answer is in the log, and logs
-  each answer as a `read_answer` event.
+  uses it. Reading needs a connection: offline there is only practice.
 
 ## The calculator
 
@@ -233,109 +242,11 @@ Sealed tests follow the same field.
   `visualViewport`) and sits beside the page on a wide screen. Keystrokes in it do not reach
   the page's shortcuts. History, variables and functions last for the visit, not longer.
 
-## How simulations are isolated
-
-Simulation code is written by a model, so it never runs in the app's origin:
-
-```
-app page ──postMessage──▶ <iframe sandbox="allow-scripts" srcdoc> ──▶ Blob Web Worker
-```
-
-- The iframe has an opaque origin: no cookies, no storage, no access to the page, and no
-  credentialed access to `/api`.
-- Inside it, a Web Worker built from `sim_core.js` + `runner_src.js` runs the trials, so a slow
-  or runaway simulation cannot freeze the UI. Cancelling a run destroys the iframe.
-- `sim_core.js` is imported as raw text from `../src/margin/sandbox/sim_core.js` — the very file
-  the Node verifier runs before an item ships — so the browser and the verifier cannot drift.
-- If a browser refuses a Worker inside the sandboxed frame, the runner falls back to time-sliced
-  execution in the frame itself (same code, same messages).
-
-## Three kinds of simulation
-
-`ScenarioView.sim.kind` says which contract the model-written code follows (a missing `kind`,
-as in scenarios stored before the field existed, means `"trial"`):
-
-| | `"trial"` | `"model"` | `"scene"` |
-|---|---|---|---|
-| Code defines | `trial(params, rng)`: one random trial | `model(params)`: one number, no randomness | `scene(params)`: a drawing (curves, marked points, shaded regions) whose answer is a feature of it |
-| Shown by | `SimView`: the running estimate settling as trials accumulate | `CurveView`: a response curve, revealed left to right | `SceneView`: the drawing itself, redrawn as the sliders move |
-| Sandbox message | `run` → `progress`… `done` | `sweep` → `curve` | `scene` → `scene` |
-
-For a model, the curve is the model's value as one parameter (`sim.sweep_param`, else the first
-slider) sweeps its slider range with the others held fixed: every integer when the parameter is
-an integer with at most 80 values, otherwise about 60 evenly spaced points, always including
-the current value. The learner's prediction is a point at the setting it was made for; the true
-value appears on the curve only when the reveal finishes. In the Explore step, moving the swept
-slider travels along the curve already drawn; moving any other slider redraws it. A setting
-where the model has no answer (it throws, or returns a non-finite number) is a gap in the curve.
-
-A scene is part of the question, so unlike the other two it is on screen **before** the
-prediction. Its answer must not be: the sandbox is asked with `withhold: true`, and
-`withholdAnswer()` in `runner_src.js` removes the answer from the scene before it is posted to
-the page (so the page does not hold it early, not even in memory): `answer` and
-`derived.from_picture` are null; when the answer is a marked point's coordinate, that point,
-every other point sharing one of its coordinates, and every region with a corner at the
-answer's coordinate are left out; when it is a region's area the region is drawn but its size
-is not stated; when it is a curve's height, points standing at that x are left out. After the
-prediction the full scene is asked for, what was held back fades in, and the prediction is
-drawn as a dashed line against the true value. In the Explore step every slider movement
-re-evaluates the scene (at most once per animation frame, one request in flight) over a faint
-ghost of the drawing at the starting values; the number shown is `api.exact`'s once it
-arrives, the scene's own until then. A scene that throws shows the same error line as the
-other two forms. The canvas has a text alternative (`aria-label`) and a visible key under it
-that lists the marked points and shaded areas with their numbers; both list only what is drawn.
-Curve colours are four fixed hues (`--scene-1..4` in `styles.css`), checked pairwise for
-colour-vision deficiency and contrast in both schemes; curves of the same `group` share a hue.
-
-When the answer is a marked point's coordinate, the withheld frame also carries
-`mark: {coord: "x" | "y"}` (which axis the answer is read on, nothing else; `null` otherwise).
-In the predict step (`components/concept.tsx`) the learner can then tap or drag on the drawing:
-a dashed guide follows the pointer on that axis, the value (rounded to a tenth of the tick
-spacing) is written into the prediction box, and it is sent as the prediction's `text` like a
-typed number. The box stays, and a number typed into it moves the guide.
-
-### Message protocol
-
-Page → frame:
-
-```ts
-{ type: "run", runId, code, params, seed, estimand: "mean" | "variance",
-  outcome: "bernoulli" | "numeric", totalTrials, statBatches, pace?: { early, late } }
-{ type: "sweep", runId, code, params, name, values }      // name: the parameter swept, or null
-{ type: "scene", runId, code, params, withhold }          // withhold: keep the answer in the sandbox
-```
-
-Frame → page:
-
-```ts
-{ type: "ready", mode: "worker" | "inline" }            // once, after the worker probe
-{ type: "progress" | "done", runId,
-  n, accepted,                 // trials run / trials not rejected by the condition
-  estimate, se,                // SimCore.summarise over equal-size batches (batch-means SE)
-  min, max, batches, total,
-  samples: { value, label }[], // the first 12 trials
-  tally: { success, fail } | null,                                   // bernoulli outcomes
-  hist: { lo, hi, bins, counts, integer } | null }                    // numeric outcomes
-{ type: "curve", runId, xs, ys, value }                  // a sweep: ys[i] null where the model fails
-{ type: "scene", runId, scene, withheld,                // SimCore.evaluateScene(SimCore.compileScene(code), params),
-  hidden: { points, regions },                          // minus the answer when withheld; how much was left out
-  mark }                                                // withheld and the answer is a point's coordinate: {coord}; else null
-{ type: "error", runId, message }
-```
-
-A `run` or `sweep` always gets a fresh worker (terminating it is the only way to stop a tight
-loop). A `scene` reuses the worker when it is idle, and the compiled function with it, because
-a slider drag asks for the same code at many settings.
-
-Trials are grouped into `statBatches` equal batches for the statistics. Only the first batch is
-split into small growing chunks (10, 20, 50, … trials, ~260 ms apart) so the learner watches the
-estimate settle; the rest arrive ~45 ms apart. A 200,000-trial run takes about 4–5 seconds.
-
 ## Figures and graph questions
 
 Any item may carry a `figure` (`ItemView.figure`): the textbook's diagram for the situation, as
-data the server already validated, drawn by `components/FigureView.tsx` with the same canvas
-pieces as a scene (`components/drawing.ts`). A figure states no values: no number tags on the
+data the server already validated, drawn by `components/FigureView.tsx` with the canvas pieces
+in `components/drawing.ts`. A figure states no values: no number tags on the
 drawing, no table of coordinates or areas, and its text alternative (`aria-label`) names the
 curves, points and areas without coordinates, because reading them off may be the question.
 `ItemPrompt` draws a figure under the setup text for every kind except `graph`.
@@ -359,16 +270,15 @@ The canvas alone is neither accessible nor easy to hit on a phone, so under it i
 buttons, one per selectable mark (`aria-pressed`, at least 40px tall), kept in step with taps on
 the drawing; `shift` adds the two direction buttons, `place` two number boxes labelled with the
 axis names and the point in words. Hand-in stays disabled until enough is marked
-(`lib/grading.ts::graphMarked`). With `reveal` (the `GraphReveal` of a graded answer, or the
-audit's `graph_key`) nothing responds to the pointer: right marks are drawn in the key's colour
+(`lib/grading.ts::graphMarked`). With `reveal` (the `GraphReveal` of a graded answer) nothing
+responds to the pointer: right marks are drawn in the key's colour
 and labelled "right answer", a wrong pick is hatched and dashed and labelled "your answer", and
 `shift` / `place` draw `figure_after` (the moved curve with its old place dashed; the point where
 it belongs). Unseen tests and the placement quiz send `graph` and show no reveal.
 
-`GraphField` (the same component) is the answer field in the session's item card
-(`ItemAnswer`, also on the practise page), the queues, unseen tests (`Tests`), the placement
-quiz (`Diagnostic`) and the question check (`Audit`, with the key and the figure code). An
-offline session grades a graph answer from the sealed key with `graphCorrect`, the server's rule
+`GraphField` (the same component) is the answer field in Practice's item card (`ItemAnswer`),
+unseen tests (`Tests`) and the placement quiz (`Diagnostic`). Offline practice grades a graph
+answer from the sealed key with `graphCorrect`, the server's rule
 (sets equal for regions; the one id for a point or a curve; curve and direction for a shift; for
 a place, within 6% of the plot, each axis scaled by its range), and logs it in the `answer`
 event's `graph`.
@@ -379,36 +289,30 @@ State lives in memory and is lost on a full page load, so follow links rather th
 
 - The Reader: chapter 6 of book 1 ("Conditional Probability") has three sittings. 6.1 has every
   kind of question (a choice whose option B has a note on it, a guess before the book's result
-  with two blocks held back, two faded problems of two steps, and the simulation of "Conditional
-  probability" at the end), filler, an aside, a figure described in words and one drawn; 6.2 has
-  a question whose foreseen wrong answer (1/4) has a note, and a table; 6.3 is plain text and
-  passed over by the sessions. Every other chapter has one plain sitting per concept, with the
-  concept's simulation at its end when it has one. A session reads the sitting that introduces
-  the concept chosen on Today (6.1, then 6.2 in a long session; "The tax wedge" is read with its
-  drawn scene).
+  with two blocks held back, two faded problems of two steps), filler, an aside, a figure
+  described in words and one drawn; 6.2 has a question whose foreseen wrong answer (1/4) has a
+  note, and a table; 6.3 is plain text and passed over by Today. Every other chapter has one
+  plain sitting per concept. Today's Read door offers 6.1 first.
+- **Odds & Ends** (book 1) is mid-course: a saved plan, reports with data, and four reviews due
+  in Practice: a numeric one (the marbles, with a note on 0.4), a choice (the roulette wheel,
+  with a note on its first option), a written one, and a written one whose first answer finds
+  the grader unreachable (the self-scoring path). Reading 6.1 puts two problems on "Conditional
+  probability" into Practice; "Expected waiting time" has one.
+- Opened from a concept: "Conditional probability" has a Flawed Apprentice episode with two
+  planted errors, "Expected waiting time" one with none, and "Multiplication rule" a mission. Any other
+  concept with practice problems gets one "written" on first open (a job of about 2.5 seconds that
+  copies one of those), as does "Another exchange" / "Another mission" once every one is used.
+  "Base rates" has no practice problems, so nothing can be opened for it.
+- Graph questions: Practice on "The tax wedge" (`/practice?node=49`) gives graph questions in
+  every mode (`regions` on a tax diagram lettered A-D, `point`, `curve`, `shift`, `place`) and a
+  numeric question with a figure (`mock_figures.ts`). The chapter 1 unseen test ends with a graph
+  question, the placement quiz's third question is one, and the offline batch ends with a
+  `place` question.
 - Cards (`mock_cards.ts`, no screen yet): decks `Odds and Ends::Chapter 2`, `Physics::Electrostatics`,
   `Biology::Anatomy` and `Languages::Japanese` (with their parents) hold cards of all eight types:
   new ones, a learning card due now, learned ones due today and later, one flagged and one
   suspended. Book 1's cards carry a section tag. A calculation card gets a new version after any
   answer. Rewards start at level 8 on a five-day streak with today's goal not yet met.
-- Ordinary questions: the second review question (the roulette wheel) has a note on its first
-  option, and the first (the marbles) on 0.4.
-- **Odds & Ends** (book 1) is mid-course: a saved plan, queues with questions, reports with data.
-  Its session contains every block type. The suggested concept ("Conditional probability") comes
-  with a Flawed Apprentice episode that has two planted errors; picking "Expected waiting time"
-  on the Today page gives one with none; picking "The tax wedge" gives a sitting whose
-  simulation is a drawn scene (also at `/read/1205`). Chapter 12 has four more sittings for the
-  other simulations of the fixtures: `/read/1206` a response curve (tax incidence), `/read/1207`
-  a curve with a gap, `/read/1208` a model with no sliders, `/read/1209` a scene that throws at
-  some slider values and whose answer is an area.
-- Graph questions: choosing "The tax wedge" on Today gives a practice block of graph
-  questions in every mode (`regions` on a tax diagram lettered A-D, `point`, `curve`, `shift`,
-  `place`) and a numeric question with a figure (`mock_figures.ts`). The chapter 1 unseen test
-  ends with a graph question, the placement quiz's third question is one, the question check
-  ends with two, and the second offline session has a `place` question.
-- Capstones: chapter 1 has a model to write (the starter fails four of its five checks),
-  chapter 6 has none until "Write the capstone" has run (then a memo whose examiner is
-  unreachable the first time, 503), chapter 7 a derivation with an earlier attempt.
 - The experiment: book 1 has none. `localStorage["margin.mock.experiment"] = "partial"` or
   `"complete"` (then reload) starts it with one registered weeks ago, to see the later states.
 - `?mocktoken=1` makes the mock demand an access token (`let-me-in`) like a server with
@@ -424,7 +328,7 @@ State lives in memory and is lost on a full page load, so follow links rather th
   check saying Claude is not signed in. `?mockwelcome=started` keeps the books and leaves the
   guide at the book step; `?mockwelcome=0` goes back to the default. Three starter textbooks;
   "Calculus Volume 1" fails its download the first time.
-- **A Large Synthetic Textbook** (book 2) is brand new: empty reports, and nothing to learn
+- **A Large Synthetic Textbook** (book 2) is brand new: empty reports, and nothing to read
   until "Prepare now" has run.
 - Builds started from the Library run one at a time per book, as on the server: a chapter
   whose job waits shows "Waiting to prepare", and asking for it again returns the same job.
@@ -432,52 +336,44 @@ State lives in memory and is lost on a full page load, so follow links rather th
   chapter 1 (its placement questions come with it), the placement quiz, then a later chapter's
   top-up offer (`?chapters=` on the quiz page). Chapters of an experiment and textbook-only
   chapters never get placement questions (`deriveBook` in `mock.ts`).
-- The stand-in grader marks a key point as met when the answer contains certain words. Three
+- The stand-in grader marks a key point as met when the answer contains certain words. Two
   phrases reach the failure paths by hand: an answer containing `grader offline` comes back
-  ungraded (`pending`), an apprentice argument containing `referee offline` gets a 503, and a
-  capstone text containing `examiner offline` gets a 503.
-  The third question of the pre-sleep five is always ungraded the first time.
+  ungraded (`pending`), and an apprentice argument containing `referee offline` gets a 503.
 - Two concepts of book 1 stand on the placement quiz alone and offer "Mark as not known"
-  (`placedUntaught` in `mock.ts`): the fourth question of the pre-sleep five, and "General
-  addition rule" in the map. Marking one sends it back to not seen yet; the undo (offered on the
-  spot, and on the concept in the map) restores it.
-- Profile import: any `.zip` gives the same redacted preview. It contains a name ("Priya") that
-  no rule catches; add it under "Names to strip", upload again, and it is replaced. A second
-  uncued name ("Tomasz") is only in the full text, not in the sample.
-- `window.__marginMock` is the mock API itself, for the smoke tests (fast-forwarding a
-  session, seeing what a screen sent).
+  (`placedUntaught` in `mock.ts`), among them "General addition rule" in the map. Marking one
+  sends it back to not seen yet; the undo (offered on the spot, and on the concept in the map)
+  restores it.
+- `window.__marginMock` is the mock API itself, for the smoke tests (seeing what a screen sent,
+  reading the mock's state).
 
 ## Smoke tests
 
 `npm run e2e` builds the mock bundle, serves it, and runs every script (the list is in
-`e2e/run.cjs`). All but the three oldest take `VIEW=phone|desktop` and `SCHEME=light|dark`,
+`e2e/run.cjs`). All but `pages.cjs` take `VIEW=phone|desktop` and `SCHEME=light|dark`,
 and at every screenshot check that nothing is wider than the viewport, that on a phone nothing
 tappable is under 40px tall, and that the interface copy has no exclamation marks. Any browser
 console error fails a script. Screenshots go to `e2e/shots/`, named after the viewport and scheme.
 
 | Script | What it walks |
 |---|---|
-| `model.cjs`, `pages.cjs` | the response-curve simulation on a sitting's "Try it" card (reveal, sliders along and across the curve, a gap, a single value, the audit view), every other screen |
-| `session.cjs` | a whole daily session, every block type: a review's foreseen mistake with its note, the working and the book's passage; the book's section read with its questions and simulation (and a second sitting in the long session); "I have no idea" on a practice question |
-| `reader.cjs` | the Reader: a session's read block (the text up to the first question and no further, filler folded, a foreseen mistake with its note, "I have no idea" on a prediction and the held-back passage appearing, two problems step by step, the simulation skipped, the book's drawing, finishing), the chapter page's concept list (status, "Read its section", "Practise") and practising one concept twice (the second time every problem has been seen), a chapter's sittings (read mark, minutes, passed over), a sitting on its own page and the next one |
-| `stage23.cjs` | Today (and its outline following the options), plan, Progress (with the grading record), queues, Profile with the import and its full view, settings, the map, the cumulative exam |
-| `scene.cjs` | a drawn scene: the answer withheld before the prediction (in the DOM, in the canvas's text alternative, and in what the sandbox posts), predicting by marking the drawing (a tap and a drag fill the box, nothing more is revealed), the reveal, sliders, a scene that throws, offered after a sitting of the book in a session, in the audit |
-| `graph.cjs` | graph questions in a session's practice: each mode chosen on the drawing and with its buttons, the key absent before the answer, what is sent, the reveal (a wrong pick set apart, the figure afterwards); a numeric question with a figure; an unseen test and the placement quiz (sent, nothing revealed); the question check with the key marked |
-| `oral.cjs` | the oral block with a scripted fake `SpeechRecognition`: live transcript, an edit, `spoken: true`, spot-check; a refused microphone with overtime and a self-scored answer; no speech API at all |
-| `capstone.cjs` | model capstone fail → fix → pass, code kept over a reload; writing a capstone; memo with a 503, then graded; derivation history |
+| `pages.cjs` | every other screen loads, in both schemes |
+| `practice.cjs` | Today's two doors (what Read offers, what waits in Practice, the plan's finish date, the week's reviews, no streaks or session cards); Practice through the reviews (a numeric one with its foreseen mistake and the book's passage, a wrong choice, a written answer with the spot-check, "I have no idea"), then nothing left; "Continue reading" through a section with its questions; practice on what was just read; a chapter's practice and a concept's three actions; the apprentice opened from the chapter page (wrong step, 422s, a 503, convinced, the reveal), another one written and opened when ready, a clean one accepted; a mission opened from the map's panel, one written on first open; a concept with nothing to open |
+| `reader.cjs` | the Reader from Today's "Continue reading" (the text up to the first question and no further, filler folded, a foreseen mistake with its note, "I have no idea" on a prediction and the held-back passage appearing, two problems step by step, the book's drawing, finishing), the chapter page's concept list (status, "Read its section", "Practise this concept") and practising one concept until nothing is waiting, the map's concept panel with its actions, a chapter's sittings (read mark, minutes, passed over), a sitting on its own page and the next one |
+| `stage23.cjs` | navigation, Today with every book on one page, plan, Progress (with the grading record, data and empty), settings with the interests field, the map, a new book's material prepared and its first plain sitting read, an apprentice exchange left in the middle and resumed |
+| `graph.cjs` | graph questions in Practice on "The tax wedge": each mode chosen on the drawing and with its buttons, the key absent before the answer, what is sent, the reveal (a wrong pick set apart, the figure afterwards); a numeric question with a figure; an unseen test and the placement quiz (sent, nothing revealed) |
 | `experiment.cjs` | create (and a refused unit) → edit text and pairs → register behind the confirmation → the report while building, empty, partial and complete |
-| `pwa.cjs` | manifest and icons; the service worker registering and caching; starting offline; the token prompt; the push toggle, a test ping, and the worker's notifications |
-| `welcome.cjs` | the setup guide on a first visit (a deep link left alone, the checks with the sign-in fix, importing a starter, "About you" skipped, a plan for the ready chapters, the summary, Today); the Library's starter dialog with a failed download and its retry; resuming, Back and focus, "Skip setup"; an empty library's shelf; "Run the setup guide again" |
+| `pwa.cjs` | manifest and icons; the service worker registering and caching; starting offline; the token prompt; the signed-out notice; the push toggle, a test ping, and the worker's notifications |
+| `welcome.cjs` | the setup guide on a first visit (a deep link left alone, the checks with the sign-in fix, importing a starter, interests saved, a plan for the ready chapters, the summary, Today's two doors); the Library's starter dialog with a failed download and its retry; resuming, Back and focus, "Skip setup"; an empty library's shelf; "Run the setup guide again" |
 | `calculator.cjs` | the calculator opened from a sealed test: the level each item allows (arithmetic only refuses derivatives and solving; the full one differentiates, solves, integrates), the question's givens as chips and as one-click buttons beside the formulas, degrees, a result put into the item's own answer box, the sheet on a phone, and the answer box reading `comb(6, 2)/6^2` |
 | `placement.cjs` | a book from upload to study: the progress trail and the one primary step at each stage, the job card naming the chapter and its stage, the placement quiz (Resume and "Discard and start again" for a run in progress, the summary's copy, Back), a chapter queued behind another job and not queued twice, the top-up offer on the card and the chapter page, the top-up quiz scoped to that chapter |
 | `settings.cjs` | every Settings tab at one width; the plan / API switch refused without a key, a key pasted (only its end shown) and forgotten; a spending value saved and back to its default; a value locked by an environment variable; the models card's solver guard; the Studying tab's percentages refused out of order, then saved; a chapter reset (counted, typed confirmation, done); the access token; `/system` redirecting |
 | `cards.cjs` | the cards mock driven through `window.__marginMock` as the Practice page will drive it (no screen yet): decks with their parents, every card type, a prompt with no answer in it, a derived rating then a changed one, a self-rated card revealed then rated, a wrong calculation Missed whatever the tap and a new version after it, an unreadable answer refused, rewards and statistics, a fill-in making one card per blank |
-| `offline.cjs` | download the bundle, go offline, a whole session (with a reload in the middle; a sitting of the book graded and opened on the device, its answers logged as `read_answer`), sync with the real grades beside the provisional ones, a duplicate sync, the provisional second session with a graph question graded on the device and a scene |
+| `offline.cjs` | download the practice batch, go offline, practise from it (numeric, choice, a written answer scored by the learner, a reload in the middle, a `place` question graded on the device), sync with the real grades beside the provisional ones, a used-up batch not stored again, a duplicate sync |
 
-What the tests fake, because a headless browser cannot do the real thing: speech recognition
-(a scripted stand-in), the push subscription (`PushManager.subscribe` returns a made-up one)
-and push delivery (the worker's `push` handler is driven through the DevTools protocol, not by
-a push service), and "offline" (the browser's offline mode). Nothing is installed. `pwa.cjs`
+What the tests fake, because a headless browser cannot do the real thing: the push subscription
+(`PushManager.subscribe` returns a made-up one) and push delivery (the worker's `push` handler
+is driven through the DevTools protocol, not by a push service), and "offline" (the browser's
+offline mode). Nothing is installed. `pwa.cjs`
 launches the full Chromium build (`channel: "chromium"`), because the default headless shell
 refuses notification permission whatever is granted; if that build is missing it falls back
 and prints `SKIP push`.
@@ -528,9 +424,9 @@ worker's scope is the whole app. It is registered by production builds only (not
   shell and caches what the shell refers to: the entry script and stylesheet, the chunks named
   in the entry script, the `woff2` fonts named in the stylesheet. One online visit is enough
   to start offline;
-- `push`: a notification with fixed text from `{kind, n}` alone ("3 quick questions are due",
-  "Tonight's five are ready", "Test notification"); `notificationclick` focuses an open window
-  and routes it (or opens one) to `/books/{book_id}/micro`, `/presleep`, or `/today`;
+- `push`: a notification with fixed text from `{kind}` alone ("Test notification"; any other
+  kind, should the server send one later, "Something is waiting on Today"); `notificationclick`
+  focuses an open window and routes it (or opens one) to `/today`;
 - the cache is versioned (`VERSION` in `sw.js`); older versions are deleted on activation.
 
 Limits: assets of earlier deployments stay in the cache until `VERSION` is bumped. A page
@@ -543,52 +439,46 @@ context, a service worker and Web Push, and says which is missing; then it asks 
 notification permission, subscribes with the server's VAPID key (`api.pushKey()`), sends the
 subscription (`api.pushSubscribe`) and sets `Settings.push`. Switching it off unsubscribes this
 device and sets `push: false`. A ping carries only `{kind, n, book_id}`, and passes through the
-browser vendor's push service.
+browser vendor's push service. The server schedules no pings at present (the quick questions and
+the bedtime five are gone); the toggle and the test ping are kept for a later reminder.
 
-### Offline sessions
+### Offline practice
 
-On Today, "Make the next two sessions available offline" stores `api.offlineBundle(bookId, 2)`
-in IndexedDB (`margin-offline`, stores `bundles` and `sessions`). Without a connection
-(`navigator.onLine` false, or a request that got no answer at all), Today shows what is stored
-and "Start the offline session".
+On Today, the "Practise offline" tile opens a dialog: "Download practice for offline use" stores
+`api.offlineBundle(bookId, 20)` (the next questions of Practice's queue, each with its answer
+encoded) in IndexedDB (`margin-offline`, stores `bundles` and `sessions`). A batch with nothing
+in it is not stored. Without a connection (`navigator.onLine` false, or a request that got no
+answer at all), Today shows what is stored and "Start practice".
 
-An offline session runs on the **same** session page and blocks as an online one.
-`pages/OfflineSession.tsx` builds an `Api` from the bundle (`offline/api.ts`) and installs it
-with `setApiOverride`: while it is on screen, every `api.x()` call is answered on the device.
-That stand-in:
+Offline practice runs on the **same** Practice view as online. `pages/OfflinePractice.tsx` builds
+an `Api` from the batch (`offline/api.ts`) and installs it with `setApiOverride`: while it is on
+screen, every `api.x()` call is answered on the device. That stand-in:
 
-- serves items, scenarios, missions, node descriptions and the sittings of `read` blocks from the
-  bundle (no apprentice blocks: they need the referee);
-- reads a `sealed` blob (base64 of JSON: encoded, not encrypted) only after the attempt it
-  answers has been written to the log;
+- serves the batch's questions in order, skipping those already answered on the device;
+- reads a `sealed` blob (base64 of JSON: encoded, not encrypted) only after the answer it
+  belongs to has been written to the log;
 - grades numeric, choice and graph answers (and "I have no idea", logged as `unknown: true`, with
-  the note on a foreseen mistake from the sealed `mistakes`), a sitting's questions
-  (`reader/engine.ts`) and predictions by the server's rules, ported in
+  the note on a foreseen mistake from the sealed `mistakes`) by the server's rules, ported in
   `lib/grading.ts` (the number parser; within 2%, or the exact value rounded to 2-4 significant
-  figures; whole numbers exact; hit / near / miss by the scenario's tolerance);
-- answers free text, self-explanations and mission boundary answers as `pending`, with the
-  model answer and the rubric points; the existing "score yourself" path then collects a
-  provisional score, which stays on the device;
-- has no learner-model notes, and no exact value away from the default slider
-  settings (the explore step shows the simulation's own number and says so);
-- writes every event, in the contract's `OfflineEvent` form with its time, to IndexedDB before
-  the call answers. A reload or a closed tab resumes at the first block that is not done.
+  figures; whole numbers exact; `graphCorrect`);
+- answers free text as `pending`, with the model answer and the rubric points; the existing
+  "score yourself" path then collects a provisional score, which stays on the device;
+- has no learner-model notes;
+- writes every answer, in the contract's `OfflineEvent` form with its time, to IndexedDB before
+  the call answers. A reload or a closed tab resumes where it was.
 
-Back online, Today shows "1 offline session to sync" → `api.offlineSync`. The report shows the
-server's summary and, for each written answer, the grader's score beside the provisional one.
-If the grader was unreachable during the sync too (`pending`), the provisional score is sent
-through the spot-check for that attempt and stands as the grade. The synced log is deleted
-(a `duplicate` answer is treated the same), and refreshing the stored sessions is suggested,
-because the second one was composed before the sync.
+Back online, Today's tile reads "Offline answers to sync" → `api.offlineSync`. The report says how
+many answers were sent and how many of the graded ones were right and, for each written answer,
+the grader's score beside the provisional one. If the grader was unreachable during the sync too
+(`pending`), the provisional score is sent through the spot-check for that attempt and stands as
+the grade. The synced run is deleted (a `duplicate` run is treated the same), and downloading a
+fresh batch is offered, because the stored one was chosen before those answers counted.
 
-Limits: speech recognition generally needs the network, so offline the oral block is typed; an
-offline session's log has no place for the note or the forecast of tomorrow, so the close block
-does not ask for them; reporting an item needs the server.
+Limits: reading, the apprentice and missions need the server (they are not in the batch);
+reporting an item needs the server.
 
 ## Rules the UI relies on the server for
 
 Online, the UI never grades anything and never holds an answer early: exact values,
-explanations and solutions only arrive in responses to a committed prediction or answer (a
-scene's answer is stripped inside the sandbox until then). Offline it grades only from the
-bundle, and only after the attempt is in the log. Scenario text may contain `{{name}}`
-placeholders, which the UI fills with the current slider values (`src/lib/params.ts`).
+explanations and solutions only arrive in responses to a committed answer. Offline it grades
+only from the batch, and only after the answer is in the log.

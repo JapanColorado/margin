@@ -63,8 +63,8 @@ BOOK = {"source": "own", "chunk": None, "quote": None}
 
 def problem(question: str, figure_js: str, graph: dict | None, **over) -> dict:
     return {
-        "kind": "graph", "title": "A Tax on Sellers", "setup_md": SETUP, "question_md": question, "answer": None, "exact_py": None, "sim_js": None,
-        "estimand": "mean", "options_md": None, "correct_index": None, "solution_md": "Region A lies under demand and above the price buyers pay.",
+        "kind": "graph", "title": "A Tax on Sellers", "setup_md": SETUP, "question_md": question, "answer": None, "exact_py": None,
+        "options_md": None, "correct_index": None, "solution_md": "Region A lies under demand and above the price buyers pay.",
         "calculator": "none", "figure_js": figure_js, "graph": graph, "diagram": BOOK, **over,
     }
 
@@ -130,7 +130,7 @@ async def test_a_key_that_the_figure_contradicts_is_rejected(p, needle):
 async def test_any_problem_may_carry_a_figure():
     numeric = {
         "kind": "numeric", "title": "Tax Revenue", "setup_md": SETUP, "question_md": "How much revenue does the tax raise?", "answer": {"kind": "number", "unit": "dollars", "integer": False},
-        "exact_py": "def exact(params):\n    return 15 * 15\n", "sim_js": None, "estimand": "mean", "figure_js": TAX_FIGURE,
+        "exact_py": "def exact(params):\n    return 15 * 15\n", "figure_js": TAX_FIGURE,
     }
     rep, f = await verify.verify_local(numeric)
     assert rep.ok and f["exact"] == 225 and len(f["figure"]["regions"]) == 4 and "graph" not in f, rep.failures()
@@ -219,7 +219,8 @@ async def test_graph_items_through_the_api(graph_book):
     assert view["kind"] == "graph" and view["graph"] == {"mode": "regions", "directions": None} and len(view["figure"]["regions"]) == 4
     assert view["answer"] is None and view["options_md"] is None
     _no_key(view)
-    assert regions in [v["item_id"] for v in client.get(f"/api/concepts/{node['id']}/variants").json()]
+    # Practice on the concept, asked for by name, offers its problems: the three graph items among them.
+    assert client.get("/api/practice/next", params={"node_id": node["id"]}).json()["counts"]["extra"] >= 3
 
     # Nothing marked is not an answer.
     assert client.post(f"/api/items/{regions}/answer", json={"session_id": sid, "graph": {"marks": []}, "confidence": 2, "latency_ms": 10}).status_code == 422
@@ -266,8 +267,6 @@ async def test_graph_items_through_the_api(graph_book):
     _no_key(served)
     res = client.post(f"/api/sealed-tests/{t['id']}/submit", json={"session_id": started["session_id"], "seconds": 5, "answers": [{"item_id": held, "graph": {"marks": ["E1"]}, "confidence": 2, "latency_ms": 5}]}).json()
     assert {"item_id": held, "correct": True} in res["per_item"] and "graph" not in json.dumps(res)
-    audit = stage_audit(db, held)
-    assert audit["graph_key"]["correct"] == {"marks": ["E1"]} and audit["figure"]["points"]
 
     # The placement quiz reads a graph item as a choice among its marks, and a blank as wrong.
     from margin.api.common import grade_lenient
@@ -276,12 +275,6 @@ async def test_graph_items_through_the_api(graph_book):
     assert service._kind_opts(db.one("SELECT * FROM items WHERE id = ?", [held])) == ("choice", 3)
     row = db.one("SELECT * FROM items WHERE id = ?", [held])
     assert grade_lenient(row, None, None, None)["correct"] is False and grade_lenient(row, None, None, {"marks": ["E1"]})["correct"] is True
-
-
-def stage_audit(db, item_id: int) -> dict:
-    from margin.api.tests import _audit_item
-
-    return _audit_item(db, db.one("SELECT * FROM items WHERE id = ?", [item_id]))
 
 
 def test_describing_a_figure_reads_like_the_picture():
@@ -299,13 +292,10 @@ def test_describing_a_figure_reads_like_the_picture():
 async def test_a_concept_build_checks_its_graph_variants(env):
     from margin.pipeline.build import Builder, JobCtx
 
-    from .conftest import PREDICTION
-
     _s, db, script = env
-    mat = {"prediction": PREDICTION, "variants": [REGIONS, {**CURVE, "setup_md": SETUP + " UNLIKE-THE-BOOK"}]}
+    mat = {"variants": [REGIONS, {**CURVE, "setup_md": SETUP + " UNLIKE-THE-BOOK"}], "misconception": None}
     res = await Builder(JobCtx(db, None))._verify_material(mat, "# chapter", {})
-    pred_rep, _ = res["prediction"]
-    assert pred_rep.ok, pred_rep.failures()  # a chance simulation draws nothing: no claim about a diagram is asked of it
+    assert res["misconception"] is None
     (ok_rep, ok_facts), (bad_rep, _) = res["variants"]
     assert ok_rep.ok and ok_facts["graph_key"] == {"marks": ["A"]}, ok_rep.failures()
     assert not bad_rep.ok and "does not find this drawing in the chapter" in bad_rep.failures()

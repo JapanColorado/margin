@@ -1,6 +1,5 @@
-// Settings the learner changes at run time, in the order they are most often changed: when the
-// quick questions come, bedtime (the bedtime five is offered half an hour before), notifications
-// on this device, and the time zone. Shown on the General tab of Settings (/settings).
+// Settings the learner changes at run time: their interests (read when a mission is written),
+// notifications on this device, and the time zone. Shown on the General tab of Settings (/settings).
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, Settings } from "../api";
@@ -9,6 +8,9 @@ import { loadSettings, setSettings, useSettings } from "../lib/settings";
 import { ErrorNote, Spinner } from "./controls";
 import { Hint, Term } from "./help";
 import { PushSetting } from "./PushSetting";
+
+/** The server's limit (api/learn.py MAX_INTERESTS). */
+const INTERESTS_MAX = 2000;
 
 const browserZone = (): string => {
   try {
@@ -32,25 +34,22 @@ export function SettingsCard() {
 
 function SettingsForm({ settings }: { settings: Settings }) {
   const [timezone, setTimezone] = useState(settings.timezone);
-  const [times, setTimes] = useState(settings.micro_times);
-  const [bedtime, setBedtime] = useState(settings.bedtime);
+  const [interests, setInterests] = useState(settings.interests);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const zone = browserZone();
-  const dirty = timezone !== settings.timezone || bedtime !== settings.bedtime || times.join(",") !== settings.micro_times.join(",");
+  const dirty = timezone !== settings.timezone || interests !== settings.interests;
   const touch = () => setSaved(false);
 
   const save = async () => {
     setBusy(true);
     setError(null);
     try {
-      const s = await api.saveSettings({ timezone: timezone.trim(), micro_times: times.filter(Boolean), bedtime });
+      const s = await api.saveSettings({ timezone: timezone.trim(), interests });
       setSettings(s);
-      // The server sorts and de-duplicates the times: show what it kept.
       setTimezone(s.timezone);
-      setTimes(s.micro_times);
-      setBedtime(s.bedtime);
+      setInterests(s.interests);
       setSaved(true);
     } catch (e) {
       setError(errText(e));
@@ -62,69 +61,25 @@ function SettingsForm({ settings }: { settings: Settings }) {
   return (
     <div className="card" data-testid="settings-card">
       <div className="settings-grid">
-        <div className="field">
+        <label className="field">
           <span>
-            Quick-question times
-            <Hint k="quick_questions" />
+            Interests
+            <Hint k="interests" />
           </span>
-          <ul className="time-list" data-testid="micro-times">
-            {times.map((t, i) => (
-              <li key={i}>
-                <input
-                  className="input"
-                  type="time"
-                  value={t}
-                  aria-label={`Quick-question time ${i + 1}`}
-                  onChange={(e) => {
-                    setTimes(times.map((x, k) => (k === i ? e.target.value : x)));
-                    touch();
-                  }}
-                />
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-small"
-                  aria-label={`Remove ${t}`}
-                  onClick={() => {
-                    setTimes(times.filter((_x, k) => k !== i));
-                    touch();
-                  }}
-                >
-                  Remove
-                </button>
-              </li>
-            ))}
-          </ul>
-          <button
-            type="button"
-            className="btn btn-small"
-            disabled={times.length >= 6}
-            onClick={() => {
-              setTimes([...times, "12:00"]);
-              touch();
-            }}
-          >
-            Add a time
-          </button>
-          <div className="field-hint">Two or three one-tap questions at each time, up to six times a day.</div>
-        </div>
-
-        <div className="field">
-          <span>Bedtime</span>
-          <input
+          <textarea
             className="input"
-            type="time"
-            value={bedtime}
-            style={{ width: 150 }}
-            aria-label="Bedtime"
+            rows={4}
+            maxLength={INTERESTS_MAX}
+            value={interests}
+            placeholder="For example: I work in hospital logistics, and I follow football and cooking."
+            data-testid="interests"
             onChange={(e) => {
-              setBedtime(e.target.value);
+              setInterests(e.target.value);
               touch();
             }}
           />
-          <div className="field-hint">
-            The <Term k="bedtime_five" /> is offered half an hour before.
-          </div>
-        </div>
+          <div className="field-hint">A few lines on your work and what you care about. Missions are set in situations from them. Optional.</div>
+        </label>
 
         <PushSetting settings={settings} />
 

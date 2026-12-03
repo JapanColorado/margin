@@ -1,55 +1,51 @@
-// The Reader against the MOCK build (see run.cjs): a daily session's read block (the book's
-// text up to the first question and no further; a question on what was just read, answered
-// with the mistake the author foresaw; "I have no idea" on a prediction, and the held-back
-// passage appearing; two problems worked step by step; the simulation skipped; finishing), the
-// chapter page's concept list and practising one concept (twice: the second time every problem
-// has been seen), then the chapter's sections and one read on its own page. Screenshots into e2e/shots/. Exits
-// non-zero on a failed check, a layout problem (see lib.cjs) or any browser console error.
+// The Reader against the MOCK build (see run.cjs): Today's "Continue reading" (the book's text
+// up to the first question and no further; a question on what was just read, answered with the
+// mistake the author foresaw; "I have no idea" on a prediction, and the held-back passage
+// appearing; two problems worked step by step; finishing), the chapter page's concept list and
+// practising one concept, then the chapter's sections and one read on its own page.
+// Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see lib.cjs)
+// or any browser console error.
 //
 //   VIEW=phone|desktop  SCHEME=light|dark
 const { open } = require("./lib.cjs");
 
+// What the page sends to the reader-answer endpoint is kept in window.__readerAnswers: the mock
+// API is wrapped as it is installed (it is assigned to window.__marginMock once loaded).
+const TAP = () => {
+  window.__readerAnswers = [];
+  Object.defineProperty(window, "__marginMock", {
+    configurable: true,
+    get: () => undefined,
+    set(api) {
+      const answer = api.readerAnswer;
+      api.readerAnswer = (itemId, body) => {
+        window.__readerAnswers.push({ itemId, ...body });
+        return answer(itemId, body);
+      };
+      Object.defineProperty(window, "__marginMock", { value: api, writable: true, configurable: true });
+    },
+  });
+};
+
 (async () => {
-  const t = await open();
+  const t = await open({ init: [TAP] });
   const { page, BASE, check, text, count, shot, step } = t;
   const stop = (kind) => `[data-testid="reader-stop"][data-kind="${kind}"]`;
   const flow = () => text('[data-testid="reader-unit"]');
   const confidence = (scope, n) => page.locator(`${scope} .conf-btn`).nth(n - 1).click();
   const answered = (itemId) => page.waitForSelector(`.reader-question[data-item-id="${itemId}"][data-answered="1"]`);
 
-  // ---------------------------------------------------------------- into the read block
-  await step("session: to the read block", async () => {
-    await page.goto(BASE + "/books/1/today");
-    await page.waitForSelector('[data-testid="today-counts"]');
-    await page.locator('button:has-text("Start session")').first().click();
-    await page.waitForSelector('[data-testid="forecast-block"]');
-    // Every block before the read block is marked done through the mock; the page resumes at the first one not done.
-    const found = await page.evaluate(async () => {
-      const id = Number(location.pathname.split("/").pop());
-      const api = window.__marginMock;
-      const s = await api.dailySession(id);
-      await api.dailyForecast(id, { score: 0.6 });
-      const at = s.blocks.findIndex((b) => b.type === "read");
-      for (let i = 1; i < at; i++) await api.blockDone(id, i, { seconds: 0 });
-      // What the page sends.
-      window.__readerAnswers = [];
-      const answer = api.readerAnswer;
-      api.readerAnswer = (itemId, body) => {
-        window.__readerAnswers.push({ itemId, ...body });
-        return answer(itemId, body);
-      };
-      return at;
-    });
-    check("session: has a read block", found > 0, `index ${found}`);
-    await page.click('.session-tools a:has-text("Leave")');
-    await page.waitForSelector("text=Session in progress");
-    await page.locator('button:has-text("Continue session")').click();
+  // ---------------------------------------------------------------- from Today
+  await step("today: Continue reading opens the next section", async () => {
+    await page.goto(BASE + "/today");
+    await page.click('section[data-book-id="1"] [data-testid="continue-reading"]');
+    await page.waitForURL(/\/read\/601$/);
     await page.waitForSelector('[data-testid="reader-unit"]');
   });
 
   // ---------------------------------------------------------------- the text up to the first question
   await step("read: the book's text, up to the first question", async () => {
-    check("read: the section is named in the block head", /6\.1 Conditional probability/.test(await text('[data-testid="read-block-head"]')), await text('[data-testid="read-block-head"]'));
+    check("read: the section is named in the title", /6\.1 Conditional probability/.test(await text(".reader-title")), await text(".reader-title"));
     check("read: the book's own text is there", /Sometimes we learn something that bears on a question/.test(await flow()));
     check("read: the section's heading is not repeated", (await count('.reader-h:has-text("6.1 Conditional probability")')) === 0);
     check("read: a subsection heading", (await count('.reader-h3:has-text("The definition")')) === 1);
@@ -82,7 +78,7 @@ const { open } = require("./lib.cjs");
     check("recall: no praise, no guessing at a thought", !/great|well done|you (probably|must have) thought/i.test(r));
     check("read: the text goes on to the next question", /Take a fair six-sided die/.test(await flow()) && (await count(stop("predict"))) === 1);
     const sent = await page.evaluate(() => window.__readerAnswers[0]);
-    check("recall: sends the choice, the confidence and the session", sent.choice_index === 1 && sent.confidence === 3 && typeof sent.session_id === "number" && !sent.unknown, JSON.stringify(sent));
+    check("recall: sends the choice and the confidence, no session", sent.choice_index === 1 && sent.confidence === 3 && sent.session_id === undefined && !sent.unknown, JSON.stringify(sent));
     await shot("reader-02-recall");
   });
 
@@ -137,20 +133,16 @@ const { open } = require("./lib.cjs");
     await shot("reader-06-ladder-done");
   });
 
-  // ---------------------------------------------------------------- the simulation, skipped; the end
-  await step("try: skipped; the section finished", async () => {
-    const s = stop("try");
-    await page.waitForSelector(s);
-    check("try: at the end of the reading", /Figure 6\.2/.test(await flow()));
+  // ---------------------------------------------------------------- the end
+  await step("end: the book's drawing; the section finished", async () => {
+    await page.waitForSelector('[data-testid="reader-end"]');
+    check("read: the text runs to the end of the section", /Figure 6\.2/.test(await flow()));
     const img = await page.$eval(".reader-figure:not(.is-described) img", (el) => ({ ok: el.complete && el.naturalWidth > 0, alt: el.alt }));
     check("read: the book's drawing, its description as the text alternative", img.ok && /A rectangle standing for all the cases/.test(img.alt), JSON.stringify(img));
-    check("read: no finish before the simulation is dealt with", (await count('[data-testid="reader-end"]')) === 0);
-    await page.locator(`${s} [data-testid="reader-try-skip"]`).click();
-    await page.waitForSelector('[data-testid="reader-end"]');
-    check("try: marked skipped", (await count('[data-testid="reader-try-skipped"]')) === 1);
+    check("read: no simulation to try", (await count(stop("try"))) === 0);
     await shot("reader-07-end");
     await page.locator('[data-testid="reader-end"] button:has-text("Finished reading")').click();
-    await page.waitForFunction(() => !document.querySelector('[data-testid="reader-unit"]'));
+    await page.waitForSelector('[data-testid="reader-next"]');
   });
 
   // ---------------------------------------------------------------- the chapter page, and practising one concept
@@ -164,29 +156,24 @@ const { open } = require("./lib.cjs");
     const row = (n) => `[data-testid="concept-list"] li[data-node="${n}"]`;
     check("chapter: reading the chapter is the main way in", (await count('[data-testid="chapter-read"] a.btn-primary')) === 1);
     check("chapter: no second way of studying it", (await count('a[href*="/study"], button:has-text("Start studying")')) === 0);
-    check("chapter: the concepts read in the session", (await page.getAttribute(row(21), "data-status")) === "read" && (await page.getAttribute(row(22), "data-status")) === "read");
+    check("chapter: the concepts just read", (await page.getAttribute(row(21), "data-status")) === "read" && (await page.getAttribute(row(22), "data-status")) === "read");
     check("chapter: a concept not read yet links to the section that introduces it", (await page.getAttribute(row(23), "data-status")) === "unread" && (await page.getAttribute(`${row(23)} a`, "href")) === "/read/602" && /Read its section/.test(await text(`${row(23)} a`)));
     check("chapter: the tally", /2 read · 2 not read yet/.test(await text('[data-testid="concept-tally"]')), await text('[data-testid="concept-tally"]'));
     await shot("reader-08a-chapter");
-    await page.click(`${row(21)} a:has-text("Practise")`);
-    await page.waitForSelector('[data-testid="practise-count"]');
-    check("practise: the concept named, problems counted", /Practise: Conditional probability/.test(await text("h1")) && /2 problems, none answered before/.test(await text('[data-testid="practise-count"]')), await text('[data-testid="practise-count"]'));
-    await page.waitForSelector('.crumbs a:has-text("Conditional Probability")');
-    check("practise: back to the chapter in the crumbs", (await page.getAttribute('.crumbs a:has-text("Conditional Probability")', "href")) === "/chapters/6");
+    await page.click(`${row(21)} a:has-text("Practise this concept")`);
+    await page.waitForURL(/\/practice\?node=21$/);
+    await page.waitForSelector(".item-answer");
+    check("practise: the concept named, what is waiting counted", /Conditional probability/.test(await text("h1")) && /Waiting: 1 to practise/.test(await text('[data-testid="practice-counts"]')), await text('[data-testid="practice-counts"]'));
     await shot("reader-08b-practise");
-    for (const [label, done] of [["Next problem", false], ["Finish", true]]) {
+    for (let i = 0; i < 2; i++) {
       await page.locator('[data-testid="no-idea"]').click();
       await page.waitForSelector('[data-testid="answer-result"]');
-      await page.locator(`.item-answer button:has-text("${label}")`).click();
-      if (!done) await page.waitForFunction(() => !document.querySelector('[data-testid="answer-result"]'));
+      await page.locator('.item-answer button:has-text("Next question")').click();
+      await page.waitForSelector('[data-testid="answer-result"]', { state: "detached" });
     }
-    await page.waitForSelector('[data-testid="practise-done"]');
-    await page.click('[data-testid="practise-done"] a:has-text("Back to the chapter")');
-    await page.waitForSelector(`${row(21)} a:has-text("Practise")`);
-    await page.click(`${row(21)} a:has-text("Practise")`);
-    await page.waitForSelector('[data-testid="practise-seen-note"]');
-    check("practise again: says plainly that every problem has been seen", /answered every one of these problems before/.test(await text('[data-testid="practise-seen-note"]')) && /seen before/.test(await text(".item-head")));
-    await shot("reader-08c-practise-seen");
+    await page.waitForSelector('[data-testid="practice-done"]');
+    check("practise: done, the concept still named", /No problem on Conditional probability is waiting/.test(await text('[data-testid="practice-done"]')), await text('[data-testid="practice-done"]'));
+    await shot("reader-08c-practise-done");
   });
 
   await step("map: a concept leads into its section and its practice", async () => {
@@ -196,7 +183,8 @@ const { open } = require("./lib.cjs");
     });
     await page.waitForSelector('[data-testid="node-actions"]');
     check("map: read its section", (await page.getAttribute('[data-testid="node-actions"] a:has-text("Read its section")', "href")) === "/read/601");
-    check("map: practise, once read", (await page.getAttribute('[data-testid="node-actions"] a:has-text("Practise")', "href")) === "/concepts/21/practise");
+    check("map: practise, once read", (await page.getAttribute('[data-testid="node-actions"] a:has-text("Practise")', "href")) === "/practice?node=21");
+    check("map: the apprentice and a mission", (await count('[data-testid="node-actions"] [data-testid="open-apprentice"]')) === 1 && (await count('[data-testid="node-actions"] [data-testid="open-mission"]')) === 1);
   });
 
   // ---------------------------------------------------------------- the chapter's sections
@@ -209,9 +197,9 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector('[data-testid="reader-contents"]');
     const rows = await page.$$eval('[data-testid="reader-contents"] li', (els) => els.map((e) => e.textContent.replace(/\s+/g, " ").trim()));
     check("contents: three sections in order", rows.length === 3 && /^6\.1/.test(rows[0]) && /^6\.2/.test(rows[1]) && /^6\.3/.test(rows[2]), rows.join(" | "));
-    check("contents: the section read in the session is marked", /read /.test(rows[0]), rows[0]);
+    check("contents: the section just read is marked", /read /.test(rows[0]), rows[0]);
     check("contents: minutes for each", rows.every((r) => /about \d+ min/.test(r)), rows.join(" | "));
-    check("contents: a known section is passed over by the sessions", /Already known, skipped by your sessions/.test(rows[2]) && !/Already known/.test(rows[1]), rows[2]);
+    check("contents: a known section is passed over by Today", /Already known, skipped on Today/.test(rows[2]) && !/Already known/.test(rows[1]), rows[2]);
     check("contents: opens with an introduction", (await count('[data-testid="screen-intro"][data-intro="reader"]')) === 1);
     await shot("reader-08-contents");
     await page.click('[data-unit="602"] a');

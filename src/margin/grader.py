@@ -1,8 +1,8 @@
 """Grading free-text answers against a rubric, by a model that sees nothing but the question,
 the rubric and the answer (no learner state, no experiment condition: grading is blind).
 
-Used for recall prompts, self-explanations, "when would this not apply" answers, oral
-explanations and written capstones. Numeric and multiple-choice answers never come here;
+Used for recall prompts, the Reader's written stops, the apprentice's arguments and missions'
+"when would this not apply" answers. Numeric and multiple-choice answers never come here;
 they are graded by code (grading.py).
 """
 

@@ -46,9 +46,9 @@ def health_checks() -> list[dict]:
         perm = "with Node's permission model" if jsrunner._permission_flags() else "without Node's permission model (older Node)"
         old = ver[1:].split(".")[0].isdigit() and int(ver[1:].split(".")[0]) < 20
         note = "; older than Node 20, which building the web UI (`npm run build`) needs" if old else ""
-        checks.append({"name": "node", "ok": True, "detail": f"{ver} at {node}; simulations are verified {perm}{note}"})
+        checks.append({"name": "node", "ok": True, "detail": f"{ver} at {node}; figures are drawn {perm}{note}"})
     else:
-        checks.append({"name": "node", "ok": False, "detail": "node not found: simulations cannot be verified, so no Predict-then-Run scenario will pass"})
+        checks.append({"name": "node", "ok": False, "detail": "node not found: figures cannot be drawn, so no problem with a figure or a graph question will pass"})
 
     checks.append({"name": "sandbox", "ok": launch.service_ok(), "detail": launch.describe()})
 
@@ -80,7 +80,7 @@ def health_checks() -> list[dict]:
         {
             "name": "prepare",
             "ok": True,
-            "detail": (f"automatic after sessions, up to ${s.prepare_max_usd_per_day:.2f} a day (list-price equivalent)" if s.prepare_auto else "manual only (`margin prepare`, or the Prepare button)"),
+            "detail": (f"automatic after reading a section, up to ${s.prepare_max_usd_per_day:.2f} a day (list-price equivalent)" if s.prepare_auto else "manual only (`margin prepare`, or the Prepare button)"),
         }
     )
     checks.append({"name": "push", "ok": True, "detail": f"{n_dev} device(s) subscribed" + ("" if n_dev else "; subscribe from the installed app on your phone (needs HTTPS)")})

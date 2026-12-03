@@ -1,7 +1,7 @@
 """Which part of the book to read next, and what reading it records.
 
-New material is met by reading the book's own text (pipeline/reader.py), one unit a session,
-in the book's order. A unit is due when it introduces a concept on the learning frontier, so
+New material is met by reading the book's own text (pipeline/reader.py), one unit at a sitting,
+in the book's order (Today's "Continue reading"). A unit is due when it introduces a concept on the learning frontier, so
 sections whose concepts the placement quiz found known are passed over (they stay readable
 from the chapter's contents). Short units that introduce no concept (a chapter's opening)
 are read on the way to the unit they lead into.
@@ -22,13 +22,7 @@ def _unit_stats(db: DB, unit_ids: list[int]) -> dict[int, dict]:
     for uid in unit_ids:
         n_ladder = db.val("SELECT COUNT(*) FROM reader_stops WHERE unit_id = ? AND kind = 'ladder'", [uid], 0)
         n_stops = db.val("SELECT COUNT(*) FROM reader_stops WHERE unit_id = ? AND kind != 'ladder'", [uid], 0)
-        n_try = db.val(
-            """SELECT COUNT(*) FROM reader_anchors a WHERE a.unit_id = ?
-               AND EXISTS (SELECT 1 FROM items i WHERE i.node_id = a.node_id AND i.role = 'prediction' AND i.status = 'verified')""",
-            [uid],
-            0,
-        )
-        out[uid] = {"n_stops": n_stops + n_ladder, "n_try": n_try, "stop_load": n_stops + 5 * n_ladder}
+        out[uid] = {"n_stops": n_stops + n_ladder, "stop_load": n_stops + 5 * n_ladder}
     return out
 
 
@@ -45,7 +39,7 @@ def unit_summary(db: DB, u: Any, stats: dict | None = None) -> dict:
         "status": u["status"],
         "read_at": u["read_at"],
         "n_stops": st["n_stops"],
-        "est_minutes": reader.unit_minutes(u["n_words"], st["stop_load"], st["n_try"]),
+        "est_minutes": reader.unit_minutes(u["n_words"], st["stop_load"]),
     }
 
 

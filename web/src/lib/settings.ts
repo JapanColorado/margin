@@ -32,7 +32,7 @@ export function setSettings(s: Settings): void {
 }
 
 /**
- * Forget what was loaded. An offline session answers `settings()` from its bundle (only the
+ * Forget what was loaded. Offline practice answers `settings()` from its batch (only the
  * confidence levels are real there); when it ends, the next screen asks the server again.
  */
 export function forgetSettings(): void {

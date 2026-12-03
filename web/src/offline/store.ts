@@ -1,118 +1,85 @@
-// What the device keeps for offline sessions (IndexedDB, see idb.ts):
+// What the device keeps for offline practice (IndexedDB, see idb.ts):
 //
-//   bundles   the bundle downloaded for a book: the next sessions with their questions,
-//             simulations and (encoded) answers
-//   sessions  every session run from a bundle: its event log in the contract's OfflineEvent
-//             form, written as each thing happens, plus what the page needs to resume it
+//   bundles   the batch downloaded for a book: practice questions in the order Practice would
+//             serve them, each with its (encoded) answer
+//   sessions  every run of offline practice: its answers in the contract's OfflineEvent form,
+//             written as each is given, plus what the page needs to show and resume it
 //
-// A finished session waits here until it is synced; then it is deleted.
-import type { Block, BoundaryResult, MissionCaseResult, OfflineBundle, OfflineEvent, OfflineSessionLog, ReaderResult, Verdict } from "../api/types";
+// A finished run waits here until it is synced; then it is deleted. Records left by earlier
+// versions (a bundle of whole sessions, a session with blocks) are ignored.
+import type { OfflineBundle, OfflineEvent, OfflineRunLog } from "../api/types";
 import { idbAll, idbDelete, idbGet, idbPut } from "./idb";
 
 export interface StoredBundle {
   book_id: number;
   stored_at: string;
   bundle: OfflineBundle;
-  /** How many of its sessions have been started on this device. */
-  used: number;
 }
 
 /** A free-text answer the device could not grade: what it was, and the learner's own score. */
 export interface FreeNote {
-  kind: "answer" | "self_explain" | "mission_boundary";
   label: string;
   /** The learner's provisional score (0..1), once given. */
   self_score: number | null;
 }
 
-export interface OfflineSessionState {
+export interface OfflineRun {
   id: string; // `${book_id}:${started_at}`
   book_id: number;
-  /** Which session of the bundle this is, and which bundle. */
-  index: number;
-  bundle_generated_at: string;
-  provisional: boolean;
   status: "active" | "done";
   started_at: string;
   ended_at?: string;
-  minutes: number;
-  /**
-   * The session's own material, copied out of the bundle when it started, so that refreshing
-   * or removing the bundle does not pull a session in progress out from under the learner.
-   */
-  data: OfflineBundle["sessions"][number];
   calibration_levels: [number, number, number];
-  /** The blocks with their progress (what the page walks). */
-  blocks: Block[];
-  /** The blocks exactly as the bundle had them (what the sync sends). */
-  sent_blocks: Block[];
   events: OfflineEvent[];
-  forecast: number | null;
-  active_seconds: number;
-  want_to_return?: number;
   // ---- kept for the page only; the server never sees these ----
-  /** Predictions committed in this session, by scenario item id. */
-  predicted: Record<string, { value: number; exact: number; verdict: Verdict; event: number }>;
-  /** Mission progress, by mission id. */
-  missions: Record<string, { cases: Record<string, MissionCaseResult>; boundary: BoundaryResult | null }>;
+  /** Items answered in this run (they are not served again). */
+  answered: number[];
   /** Free-text answers by the index of their event. */
   free: Record<string, FreeNote>;
   /** Answers the device graded itself. */
   tally: { graded: number; correct: number };
-  /** Answers to the questions of the sittings read, by item id (absent in sessions stored before the Reader). */
-  reader?: Record<string, ReaderResult>;
 }
 
-export const getBundle = (bookId: number) => idbGet<StoredBundle>("bundles", bookId);
+const isBatch = (b: StoredBundle | undefined): b is StoredBundle => !!b && Array.isArray(b.bundle?.batch);
+const isRun = (r: unknown): r is OfflineRun => !!r && Array.isArray((r as OfflineRun).answered);
+
+export const getBundle = async (bookId: number): Promise<StoredBundle | undefined> => {
+  const b = await idbGet<StoredBundle>("bundles", bookId);
+  return isBatch(b) ? b : undefined;
+};
 export const saveBundle = (b: StoredBundle) => idbPut("bundles", b);
 export const removeBundle = (bookId: number) => idbDelete("bundles", bookId);
+export const allBundles = async (): Promise<StoredBundle[]> => (await idbAll<StoredBundle>("bundles")).filter(isBatch);
 
-export const saveSession = (s: OfflineSessionState) => idbPut("sessions", s);
-export const deleteSession = (id: string) => idbDelete("sessions", id);
-export async function sessionsOf(bookId: number): Promise<OfflineSessionState[]> {
-  const all = await idbAll<OfflineSessionState>("sessions");
-  return all.filter((s) => s.book_id === bookId).sort((a, b) => a.started_at.localeCompare(b.started_at));
+export const saveRun = (r: OfflineRun) => idbPut("sessions", r);
+export const deleteRun = (id: string) => idbDelete("sessions", id);
+export async function runsOf(bookId: number): Promise<OfflineRun[]> {
+  const all = (await idbAll<unknown>("sessions")).filter(isRun);
+  return all.filter((r) => r.book_id === bookId).sort((a, b) => a.started_at.localeCompare(b.started_at));
 }
 
-/** Start the next unused session of the bundle. Null when every stored session has been used. */
-export async function startSession(stored: StoredBundle): Promise<OfflineSessionState | null> {
-  const data = stored.bundle.sessions[stored.used];
-  if (!data) return null;
+/** Questions of the batch not answered in any run kept on the device. */
+export function leftIn(stored: StoredBundle, runs: OfflineRun[]): number {
+  const done = new Set(runs.flatMap((r) => r.answered));
+  return stored.bundle.batch.filter((e) => !done.has(e.item.item_id)).length;
+}
+
+/** Resume the run in progress, or start a new one. */
+export async function openRun(stored: StoredBundle): Promise<OfflineRun> {
+  const runs = await runsOf(stored.book_id);
+  const active = runs.find((r) => r.status === "active");
+  if (active) return active;
   const started_at = new Date().toISOString();
-  const state: OfflineSessionState = {
-    id: `${stored.book_id}:${started_at}`,
-    book_id: stored.book_id,
-    index: stored.used,
-    bundle_generated_at: stored.bundle.generated_at,
-    provisional: data.provisional,
-    status: "active",
-    started_at,
-    minutes: data.minutes,
-    data: structuredClone(data),
-    calibration_levels: stored.bundle.calibration_levels,
-    blocks: structuredClone(data.blocks),
-    sent_blocks: structuredClone(data.blocks),
-    events: [],
-    forecast: null,
-    active_seconds: 0,
-    predicted: {},
-    missions: {},
-    free: {},
-    tally: { graded: 0, correct: 0 },
-    reader: {},
-  };
-  await saveSession(state);
-  await saveBundle({ ...stored, used: stored.used + 1 });
-  return state;
+  // Questions answered in earlier runs (not yet synced) are not asked again.
+  const answered = runs.flatMap((r) => r.answered);
+  const run: OfflineRun = { id: `${stored.book_id}:${started_at}`, book_id: stored.book_id, status: "active", started_at, calibration_levels: stored.bundle.calibration_levels, events: [], answered, free: {}, tally: { graded: 0, correct: 0 } };
+  await saveRun(run);
+  return run;
 }
 
-/** The session in the form POST /offline-sync takes. */
-export const toLog = (s: OfflineSessionState): OfflineSessionLog => ({
-  started_at: s.started_at,
-  ...(s.ended_at ? { ended_at: s.ended_at } : {}),
-  minutes: s.minutes,
-  blocks: s.sent_blocks,
-  events: s.events,
-  active_seconds: Math.round(s.active_seconds),
-  ...(s.want_to_return ? { want_to_return: s.want_to_return } : {}),
+/** The run in the form POST /offline-sync takes. */
+export const toLog = (r: OfflineRun): OfflineRunLog => ({
+  started_at: r.started_at,
+  ...(r.ended_at ? { ended_at: r.ended_at } : {}),
+  events: r.events,
 });

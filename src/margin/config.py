@@ -25,13 +25,11 @@ DEFAULT_MODELS = {
     "structure": "claude-haiku-5-5",  # chapter detection when a PDF has no bookmarks
     "transcribe": "claude-haiku-5-5",  # page -> Markdown + LaTeX
     "cartographer": "claude-sonnet-5-5",  # knowledge components + edges
-    "smith": "claude-sonnet-5-5",  # scenarios, sims, items
+    "smith": "claude-sonnet-5-5",  # practice problems, review stock, apprentice episodes, missions
     "solver": "claude-opus-5-5",  # independent blind solve (must differ from smith's model)
     "grader": "claude-haiku-5-5",  # short free-text answers against a rubric
-    "examiner": "claude-sonnet-5-5",  # oral explanations, capstones, arguments put to the apprentice
+    "examiner": "claude-sonnet-5-5",  # arguments put to the apprentice
     "apprentice": "claude-sonnet-5-5",  # the Flawed Apprentice's in-character replies
-    "profiler": "claude-sonnet-5-5",  # interests and prior knowledge from a (redacted) Claude memory export
-    "adjudicator": "claude-fable-5-2",  # author vs independent solver, on scene / quantum items only
     "varier": "claude-sonnet-5-5",  # a card's new version after an attempt (cards/variants.py), checked by the solver
 }
 
@@ -44,8 +42,6 @@ DEFAULT_EFFORT = {
     "grader": "low",
     "examiner": "medium",
     "apprentice": "low",
-    "profiler": "low",
-    "adjudicator": "high",
     "varier": "medium",
 }
 
@@ -77,15 +73,14 @@ items_per_node = 2       # 1 diagnostic item + 1 sealed check item
 
 [review]
 target_retention = 0.9   # a concept comes up for review when predicted recall falls below this
-warm_recall = 5          # retrieval items that open a session
 stock = 2                # fresh, never-seen items kept in reserve for each concept you have studied
 
 [session]
-minutes = 45
+minutes = 45             # a new plan's minutes a day, and days a week
 days_per_week = 5
 
 [prepare]
-auto = true              # write tomorrow's material after a session ends, when stock runs low
+auto = true              # write upcoming material after a section is read, when stock runs low
 max_usd_per_day = 3.0    # cap on that background generation (list-price equivalent)
 lookahead_days = 3
 
@@ -95,10 +90,6 @@ max_turns = 3
 
 [calibration]
 levels = [0.4, 0.7, 0.95] # the probability each confidence tap stands for (low, medium, high)
-
-[verify]
-adjudicate = "rich"      # "rich": a third model adjudicates author-vs-solver disputes on scene and
-                         # quantum scenarios; "all": on every item; "off"
 
 [cards]
 new_per_day = 20         # new cards introduced a day, across all decks
@@ -137,7 +128,6 @@ class Settings:
     diag_items_per_node: int = 2
     # Stage 2+
     target_retention: float = 0.9
-    warm_recall: int = 5
     review_stock: int = 2
     session_minutes: int = 45
     days_per_week: int = 5
@@ -147,7 +137,6 @@ class Settings:
     apprentice_clean_share: float = 0.25
     apprentice_max_turns: int = 3
     calibration_levels: list[float] = field(default_factory=lambda: [0.4, 0.7, 0.95])
-    adjudicate: str = "rich"
     server_token: str = ""
     # Cards (cards/) and rewards (rewards.py)
     cards_new_per_day: int = 20
@@ -184,8 +173,9 @@ def load_settings(home: Path | None = None, raw: dict | None = None) -> Settings
     if raw is None:
         raw = tomllib.loads(s.config_path.read_text()) if s.config_path.exists() else {}
     s.auth_mode = raw.get("auth", {}).get("mode", s.auth_mode)
-    s.models.update(raw.get("models", {}))
-    s.effort.update(raw.get("effort", {}))
+    # Roles the code no longer has (an old file's adjudicator, profiler) are ignored.
+    s.models.update({k: v for k, v in raw.get("models", {}).items() if k in DEFAULT_MODELS})
+    s.effort.update({k: v for k, v in raw.get("effort", {}).items() if k in DEFAULT_EFFORT})
     lim = raw.get("limits", {})
     s.concurrency = int(lim.get("concurrency", s.concurrency))
     s.max_job_usd = float(lim.get("max_job_usd", s.max_job_usd))
@@ -202,7 +192,6 @@ def load_settings(home: Path | None = None, raw: dict | None = None) -> Settings
 
     rv = raw.get("review", {})
     s.target_retention = float(rv.get("target_retention", s.target_retention))
-    s.warm_recall = int(rv.get("warm_recall", s.warm_recall))
     s.review_stock = int(rv.get("stock", s.review_stock))
     se = raw.get("session", {})
     s.session_minutes = int(se.get("minutes", s.session_minutes))
@@ -217,7 +206,6 @@ def load_settings(home: Path | None = None, raw: dict | None = None) -> Settings
     levels = [float(x) for x in raw.get("calibration", {}).get("levels", s.calibration_levels)]
     if len(levels) == 3 and all(0 < x < 1 for x in levels) and levels == sorted(levels):
         s.calibration_levels = levels
-    s.adjudicate = raw.get("verify", {}).get("adjudicate", s.adjudicate)
     s.server_token = str(raw.get("server", {}).get("token", s.server_token) or "")
     cd = raw.get("cards", {})
     s.cards_new_per_day = int(cd.get("new_per_day", s.cards_new_per_day))
@@ -245,8 +233,6 @@ def load_settings(home: Path | None = None, raw: dict | None = None) -> Settings
             s.effort[role] = os.environ[f"MARGIN_EFFORT_{role.upper()}"]
     if s.auth_mode not in ("subscription", "api_key"):
         raise ValueError(f"auth.mode must be 'subscription' or 'api_key', got {s.auth_mode!r}")
-    if s.adjudicate not in ("off", "rich", "all"):
-        raise ValueError(f"verify.adjudicate must be off|rich|all, got {s.adjudicate!r}")
     if not 0.7 <= s.target_retention <= 0.97:
         raise ValueError("review.target_retention must be between 0.7 and 0.97")
     if s.transcribe not in ("auto", "all", "none"):
@@ -354,7 +340,6 @@ FIELDS: list[Field] = [
     Field("prepare.max_usd_per_day", "prepare_max_usd_per_day", "float", 0, 100),
     Field("prepare.lookahead_days", "prepare_lookahead_days", "int", 1, 14),
     Field("review.target_retention", "target_retention", "float", 0.7, 0.97),
-    Field("review.warm_recall", "warm_recall", "int", 0, 15),
     Field("review.stock", "review_stock", "int", 0, 6),
     Field("calibration.levels", "calibration_levels", "floats", 0.01, 0.99, min_len=3, max_len=3),
     Field("session.minutes", "session_minutes", "int", 10, 240),
@@ -366,7 +351,6 @@ FIELDS: list[Field] = [
     Field("stage0.variants_per_concept", "variants_per_concept", "int", 1, 6),
     Field("stage0.sealed_fraction", "sealed_fraction", "float", 0, 0.5),
     Field("stage0.sealed_delays_days", "sealed_delays_days", "ints", 1, 90, min_len=1, max_len=4),
-    Field("verify.adjudicate", "adjudicate", "enum", choices=("off", "rich", "all")),
     Field("cards.new_per_day", "cards_new_per_day", "int", 0, 500),
     Field("cards.desired_retention", "cards_desired_retention", "float", 0.7, 0.99),
     Field("cards.variants", "cards_variants", "bool"),

@@ -1,10 +1,10 @@
 """Forget what Margin knows about the learner, for a whole book or for chosen chapters of it.
 
 Progress goes: the learner model (state and its event log), answers, sessions, reading
-position, placement results, unseen-test results, head starts from the profile, study time.
-Material stays: the concept map, items, scenarios, reader units' layouts and stops, sealed test
-forms, apprentice episodes, missions, capstones; and so do the plan, the experiment's design
-and the learner's checks on the material (audits, reports, edge reviews).
+position, placement results, unseen-test results, study time.
+Material stays: the concept map, items, reader units' layouts and stops, sealed test forms,
+apprentice episodes, missions; and so do the plan, the experiment's design and the learner's
+checks on the material (reports, edge reviews).
 
 A chapter reset is scoped through the concepts (`nodes.chapter_id`): a concept of a reset chapter
 loses its state and every event in its log, and an answer goes with it when it was evidence
@@ -13,8 +13,8 @@ chapter's concepts changes, so replaying them (`model.rebuild_node`) gives the s
 before. A session is removed once nothing of another chapter is left in it; one that still
 holds another chapter's answers is kept. An unseen test of a reset chapter is cleared whole
 (and can be taken again once the chapter is marked as studied). A test across chapters (the
-cumulative exam, the placement check) is cleared only when every question in it was on the
-reset chapters; otherwise its record stays whole, only the reset concepts' events going.
+placement check) is cleared only when every question in it was on the reset chapters; otherwise
+its record stays whole, only the reset concepts' events going.
 
 Everything happens in one transaction, and a dry run is the same transaction rolled back, so
 its counts are exactly what a real reset would remove.
@@ -27,7 +27,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from ..db import DB
-from ..util import jdump, jload, now_iso
+from ..util import jdump, jload
 
 
 class ResetError(Exception):
@@ -62,16 +62,6 @@ def _covered(con: sqlite3.Connection, run) -> set[int]:
         sql += " AND i.created_at <= ?"
         args.append(run["finished_at"])
     return set(_ids(con, sql, args))
-
-
-def _block_chapters(blocks: list[dict], chapter_of: dict[int, int]) -> set[int]:
-    out: set[int] = set()
-    for b in blocks or []:
-        if b.get("chapter_id") is not None:
-            out.add(int(b["chapter_id"]))
-        nids = [b.get("node_id"), *(b.get("node_ids") or []), *(it.get("node_id") for it in b.get("items") or [])]
-        out |= {chapter_of[n] for n in nids if n in chapter_of}
-    return out
 
 
 def reset_progress(db: DB, book_id: int, chapter_ids: list[int] | None = None, dry_run: bool = False) -> dict:
@@ -117,7 +107,6 @@ def reset_progress(db: DB, book_id: int, chapter_ids: list[int] | None = None, d
 def _reset(con: sqlite3.Connection, book_id: int, chapter_ids: list[int] | None) -> tuple[dict, set[int]]:
     whole = chapter_ids is None
     chapters = set(_ids(con, "SELECT id FROM chapters WHERE book_id = ?", [book_id])) if whole else set(chapter_ids or [])
-    ts = now_iso()
     _fill(con, "_r_ch", chapters)
     _fill(con, "_r_nodes", _ids(con, "SELECT id FROM nodes WHERE book_id = ? AND chapter_id IN (SELECT id FROM _r_ch)", [book_id]))
     _fill(
@@ -129,7 +118,6 @@ def _reset(con: sqlite3.Connection, book_id: int, chapter_ids: list[int] | None)
             [book_id],
         ),
     )
-    chapter_of = {r[0]: r[1] for r in con.execute("SELECT id, chapter_id FROM nodes WHERE book_id = ?", [book_id])}
     reset_items = set(_ids(con, "SELECT id FROM _r_items"))
     removed: dict[str, int] = {}
 
@@ -250,25 +238,7 @@ def _reset(con: sqlite3.Connection, book_id: int, chapter_ids: list[int] | None)
                  WHERE t.session_id IN (SELECT id FROM _r_cand)"""
     ):
         scope[sid].add(ch)
-    daily = con.execute("SELECT id, session_id, status, blocks FROM daily_sessions WHERE book_id = ?", [book_id]).fetchall()
-    for row in daily:
-        if row["session_id"] in scope:
-            scope[row["session_id"]] |= _block_chapters(jload(row["blocks"], []), chapter_of)
     gone_sessions = {s for s in cand if s in force_sessions or (s not in still and (whole or (scope[s] and scope[s] <= chapters)))}
-    # Daily sessions in progress are dropped, so the Director composes afresh; one that holds
-    # another chapter's answers is set aside (abandoned) instead.
-    daily_gone: list[int] = []
-    daily_ended: list[int] = []
-    for row in daily:
-        if row["session_id"] is not None and row["session_id"] in gone_sessions:
-            daily_gone.append(row["id"])
-        elif row["status"] in ("planned", "active"):
-            if row["session_id"] is None or row["session_id"] not in still:
-                daily_gone.append(row["id"])
-                if row["session_id"] is not None:
-                    gone_sessions.add(row["session_id"])
-            else:
-                daily_ended.append(row["id"])
     _fill(con, "_r_sess", gone_sessions)
 
     # ---- write it
@@ -279,11 +249,6 @@ def _reset(con: sqlite3.Connection, book_id: int, chapter_ids: list[int] | None)
     removed["apprentice_turns"] = con.execute("DELETE FROM apprentice_turns WHERE id IN (SELECT id FROM _r_turns)").rowcount
     removed["apprentice_episodes"] = con.execute("UPDATE apprentice_episodes SET used_at = NULL WHERE node_id IN (SELECT id FROM _r_nodes) AND used_at IS NOT NULL").rowcount
     removed["missions"] = con.execute("UPDATE missions SET used_at = NULL WHERE node_id IN (SELECT id FROM _r_nodes) AND used_at IS NOT NULL").rowcount
-    removed["ab_exposures"] = con.execute("UPDATE ab_assignments SET exposed_at = NULL WHERE node_id IN (SELECT id FROM _r_nodes) AND exposed_at IS NOT NULL").rowcount
-    removed["capstone_submissions"] = con.execute(
-        "DELETE FROM capstone_submissions WHERE capstone_id IN (SELECT id FROM capstones WHERE book_id = ? AND chapter_id IN (SELECT id FROM _r_ch))", [book_id]
-    ).rowcount
-    removed["head_starts"] = con.execute("DELETE FROM node_priors WHERE node_id IN (SELECT id FROM _r_nodes)").rowcount
     con.execute("UPDATE nodes SET p_mastery = NULL, mastery_source = NULL, studied_at = NULL, study_seconds = 0 WHERE id IN (SELECT id FROM _r_nodes)")
     con.execute("UPDATE chapters SET study_seconds = 0, timer_started_at = NULL, study_completed_at = NULL WHERE id IN (SELECT id FROM _r_ch)")
     removed["readings"] = con.execute(
@@ -292,7 +257,7 @@ def _reset(con: sqlite3.Connection, book_id: int, chapter_ids: list[int] | None)
 
     if cleared:
         # A chapter's tests unlock again when the chapter is next marked as studied
-        # (POST /chapters/{id}/study-complete); a cumulative exam stays available.
+        # (POST /chapters/{id}/study-complete); a placement check stays available.
         con.execute(
             f"""UPDATE sealed_tests SET session_id = NULL, score = NULL, n_correct = NULL, seconds = NULL, taken_at = NULL,
                     available_at = CASE WHEN kind = 'chapter' THEN NULL ELSE available_at END
@@ -305,16 +270,9 @@ def _reset(con: sqlite3.Connection, book_id: int, chapter_ids: list[int] | None)
         marks = ",".join("?" * len(runs_gone))
         con.execute(f"DELETE FROM diagnostic_responses WHERE run_id IN ({marks})", runs_gone)
         con.execute(f"DELETE FROM diagnostic_runs WHERE id IN ({marks})", runs_gone)
-    if daily_gone:
-        con.execute(f"DELETE FROM daily_sessions WHERE id IN ({','.join('?' * len(daily_gone))})", daily_gone)
-    if daily_ended:
-        marks = ",".join("?" * len(daily_ended))
-        con.execute(f"UPDATE daily_sessions SET status = 'abandoned', ended_at = COALESCE(ended_at, ?) WHERE id IN ({marks})", [ts, *daily_ended])
-        con.execute(f"UPDATE sessions SET ended_at = COALESCE(ended_at, ?) WHERE id IN (SELECT session_id FROM daily_sessions WHERE id IN ({marks}))", [ts, *daily_ended])
-    for table in ("diagnostic_runs", "sealed_tests", "daily_sessions"):
+    for table in ("diagnostic_runs", "sealed_tests"):
         con.execute(f"UPDATE {table} SET session_id = NULL WHERE session_id IN (SELECT id FROM _r_sess)")
     removed["sessions"] = con.execute("DELETE FROM sessions WHERE id IN (SELECT id FROM _r_sess)").rowcount
-    removed["sessions_ended"] = len(daily_ended)
 
-    order = ["concepts", "answers", "sessions", "unseen_tests", "placement", "readings", "head_starts"]
+    order = ["concepts", "answers", "sessions", "unseen_tests", "placement", "readings"]
     return {k: removed[k] for k in order} | {k: v for k, v in removed.items() if k not in order}, rebuild

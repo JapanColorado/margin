@@ -1,7 +1,7 @@
-"""Stage 0 study flow: a simulation tried after its passage (predict, then run), and practice.
+"""Answering practice questions, the chapter page, reporting an item, and the baseline timer.
 
-The hard rules live here, server-side: no exact value, explanation or solution is returned
-until the learner has committed an attempt on that item in the session.
+The hard rule lives here, server-side: no exact value, explanation or solution is returned
+until the learner has committed an attempt on that item.
 """
 
 from __future__ import annotations
@@ -13,11 +13,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from .. import grader
-from ..grading import prediction_tolerance, prediction_verdict
 from ..learner import model as lm
 from ..llm import get_llm
-from ..pipeline.verify import _snap, default_params
-from ..sandbox.pyrunner import run_exact
 from ..util import jdump, jload, now, now_iso, parse_iso
 from .common import (
     chapter_summary,
@@ -28,15 +25,11 @@ from .common import (
     item_view,
     need,
     node_citations,
-    parse_answer,
-    scenario_view,
     sealed_test_view,
 )
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("margin.study")
-
-_exact_cache: dict[tuple, float] = {}
 
 
 def _item(item_id: int, roles: tuple[str, ...]):
@@ -47,8 +40,7 @@ def _item(item_id: int, roles: tuple[str, ...]):
     return row
 
 
-
-# ---------------------------------------------------------------- chapter + session
+# ---------------------------------------------------------------- chapter
 
 
 @router.get("/chapters/{chapter_id}")
@@ -59,8 +51,7 @@ def chapter_detail(chapter_id: int) -> dict:
     book = d.one("SELECT title FROM books WHERE id = ?", [c["book_id"]])
     concepts = []
     for n in d.all("SELECT * FROM nodes WHERE chapter_id = ? AND status = 'active' ORDER BY ord", [chapter_id]):
-        ready = d.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'prediction' AND status = 'verified'", [n["id"]], 0) > 0
-        nv = d.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'variant' AND status = 'verified'", [n["id"]], 0)
+        nv = d.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'variant' AND status = 'verified' AND sealed = 0", [n["id"]], 0)
         concepts.append(
             {
                 "node_id": n["id"],
@@ -68,7 +59,7 @@ def chapter_detail(chapter_id: int) -> dict:
                 "description": n["description"],
                 "kind": n["kind"],
                 "order": n["ord"],
-                "ready": ready,
+                "ready": nv > 0,
                 "n_variants": nv,
                 "studied_at": n["studied_at"],
                 "study_seconds": round(n["study_seconds"] or 0, 1),
@@ -79,166 +70,27 @@ def chapter_detail(chapter_id: int) -> dict:
     return out
 
 
-# ---------------------------------------------------------------- predict / collide
-
-
-@router.get("/concepts/{node_id}/scenario")
-def scenario(node_id: int) -> dict:
-    d = db()
-    row = d.one("SELECT * FROM items WHERE node_id = ? AND role = 'prediction' AND status = 'verified' ORDER BY id LIMIT 1", [node_id])
-    return scenario_view(need(row, "scenario"))
-
-
-def _clean_params(payload: dict, given: dict | None) -> dict:
-    out = default_params(payload.get("params") or [])
-    for p in payload.get("params") or []:
-        if given and p["name"] in given:
-            try:
-                out[p["name"]] = _snap(p, float(given[p["name"]]))
-            except (TypeError, ValueError):
-                raise HTTPException(422, f"parameter {p['name']} must be a number") from None
-    return out
-
-
-async def _exact_for(row, payload: dict, params: dict) -> float:
-    if params == default_params(payload.get("params") or []):
-        return row["exact"]
-    key = (row["id"], tuple(sorted(params.items())))
-    if key not in _exact_cache:
-        res = (await run_exact(payload["exact_py"], [params]))[0]
-        if not res.ok:
-            raise HTTPException(500, f"could not compute the exact value for these parameters: {res.error}")
-        _exact_cache[key] = res.value
-    return _exact_cache[key]
-
-
-class PredictBody(BaseModel):
-    session_id: int | None = None  # omitted outside a sitting (a simulation tried from the reader's own page)
-    text: str
-    confidence: int
-    params: dict[str, float] | None = None
-    latency_ms: int = 0
-
-
-@router.post("/items/{item_id}/predict")
-async def predict(item_id: int, body: PredictBody) -> dict:
-    d = db()
-    row = _item(item_id, ("prediction",))
-    if body.session_id is None:
-        body.session_id = ambient_session(d, row["book_id"])
-    else:
-        need(d.one("SELECT id FROM sessions WHERE id = ?", [body.session_id]), "session")
-    return await commit_prediction(d, row, body)
-
-
-async def commit_prediction(d, row, body: PredictBody, *, when=None) -> dict:
-    """Record one prediction. `when` is set by the offline sync, which replays predictions made
-    on the phone with their original timestamps."""
-    item_id = row["id"]
-    ts = when.isoformat(timespec="seconds") if when else now_iso()
-    p = jload(row["payload"], {})
-    ans = p.get("answer") or {}
-    value = parse_answer(body.text, ans)
-    params = _clean_params(p, body.params)
-    exact = await _exact_for(row, p, params)
-    verdict = prediction_verdict(value, exact, ans)
-    conf = body.confidence if body.confidence in (1, 2, 3) else 2
-    first = _predicted(d, item_id, body.session_id) is None and d.val("SELECT COUNT(*) FROM attempts WHERE item_id = ? AND phase = 'predict'", [item_id], 0) == 0
-    aid = d.insert(
-        "attempts",
-        session_id=body.session_id, item_id=item_id, phase="predict", response=body.text, value=value, params=jdump(params),
-        exact=exact, correct=int(verdict == "hit"), verdict=verdict, confidence=conf, latency_ms=body.latency_ms, ts=ts,
-    )
-    learner = None
-    tempted = verdict != "hit" and _matches_naive(p, value, params)
-    if first:
-        # The simulation is tried after its passage has been read, so the first prediction is an
-        # ordinary answer on the concept (source `try`): a hit counts as right, anything else as
-        # wrong. (Before the Reader a prediction was a cold guess, source `predict`, scored as
-        # one that was meant to be missed; those events keep that meaning on replay.)
-        err = None
-        if verdict != "hit":
-            err = "naive" if tempted else ("confident_miss" if conf == 3 and verdict == "miss" else None)
-        learner = lm.record(
-            d, row["node_id"], source="try", correct=verdict == "hit", verdict=verdict, item=row, attempt_id=aid, session_id=body.session_id,
-            confidence=conf, latency_ms=body.latency_ms, error_type=err, when=when,
-        )
-    return {
-        "attempt_id": aid, "value": value, "exact": exact, "verdict": verdict, "abs_error": abs(value - exact),
-        "confident_miss": verdict == "miss" and conf == 3, "learner": learner,
-        # One note on this answer, only when it is the scenario's tempting wrong one; and the
-        # passages of the book the concept comes from. Nothing else follows a prediction.
-        "misconception_md": (p["naive"].get("why_md") or None) if tempted else None,
-        "citations": node_citations(d, row["node_id"]),
-    }
-
-
-def _matches_naive(p: dict, value: float, params: dict) -> bool:
-    """Did the learner give the scenario's tempting wrong answer (at the default settings)?"""
-    naive = p.get("naive")
-    if not naive or params != default_params(p.get("params") or []):
-        return False
-    tol = prediction_tolerance(p.get("answer") or {})
-    return abs(value - naive["value"]) <= max(tol["abs"], tol["rel"] * abs(naive["value"]), 1e-9)
-
-
-def _predicted(d, item_id: int, session_id: int | None):
-    """The prediction committed for an item in this session; with no session given, the latest one."""
-    if session_id is None:
-        return d.one("SELECT * FROM attempts WHERE item_id = ? AND phase = 'predict' ORDER BY id DESC LIMIT 1", [item_id])
-    return d.one("SELECT * FROM attempts WHERE item_id = ? AND session_id = ? AND phase = 'predict' ORDER BY id LIMIT 1", [item_id, session_id])
-
-
-class ExactBody(BaseModel):
-    session_id: int | None = None
-    params: dict[str, float]
-
-
-@router.post("/items/{item_id}/exact")
-async def exact_value(item_id: int, body: ExactBody) -> dict:
-    d = db()
-    row = _item(item_id, ("prediction",))
-    if _predicted(d, item_id, body.session_id) is None:
-        raise HTTPException(403, "Commit a prediction first.")
-    p = jload(row["payload"], {})
-    return {"exact": await _exact_for(row, p, _clean_params(p, body.params))}
-
-
 # ---------------------------------------------------------------- practice
 
 
-@router.get("/concepts/{node_id}/variants")
-def variants(node_id: int) -> list[dict]:
-    d = db()
-    """A concept's practice problems, for practising it on demand: the ones never attempted
-    first. Each view carries `seen`."""
-    rows = d.all(
-        """SELECT i.*, EXISTS (SELECT 1 FROM attempts a WHERE a.item_id = i.id AND a.phase = 'answer') AS seen FROM items i
-           WHERE i.node_id = ? AND i.role = 'variant' AND i.status = 'verified' AND i.sealed = 0 ORDER BY seen, i.id""",
-        [node_id],
-    )
-    return [{**item_view(r), "seen": bool(r["seen"])} for r in rows]
-
-
-ANSWERABLE = ("variant", "recall", "micro", "oral")
-CONTEXTS = ("practice", "review", "prove", "micro", "presleep")
+ANSWERABLE = ("variant", "recall")
+CONTEXTS = ("practice", "review", "prove")
 
 
 class AnswerBody(BaseModel):
-    session_id: int | None = None  # omitted for the micro and pre-sleep queues
+    session_id: int | None = None  # omitted in Practice: the day's ambient session
     text: str | None = None
     choice_index: int | None = None
     graph: dict | None = None  # a graph item's answer (GraphAnswer): marks | curve + direction | x, y
     confidence: int = 2
     latency_ms: int = 0
-    context: str | None = None  # practice (default) | review | prove | micro | presleep
-    spoken: bool = False  # the text is a speech transcript
+    context: str | None = None  # practice (default) | review | prove: what Practice served it as
     unknown: bool = False  # "I have no idea": an answer, counted wrong; no grading call, no note on a mistake
 
 
 def ambient_session(d, book_id: int) -> int:
-    """The session that answers given outside a sitting (micro-retrieval, the pre-sleep five)
-    are logged under: one per book per local day."""
+    """The session that answers given outside a sitting (Practice, an apprentice episode, a
+    mission) are logged under: one per book per local day."""
     from .learn import local_day
 
     day = local_day()
@@ -256,9 +108,9 @@ def add_study_time(d, node_id: int | None, seconds: float) -> None:
 
 
 def _source_for(role: str, context: str) -> str:
-    if role in ("recall", "micro", "oral"):
-        return "presleep" if context == "presleep" else role
-    return {"review": "review", "prove": "review", "presleep": "presleep", "micro": "micro"}.get(context, "practice")
+    if role == "recall":
+        return "recall"
+    return "review" if context in ("review", "prove") else "practice"
 
 
 async def commit_answer(d, row, body: AnswerBody, *, when=None) -> dict:
@@ -269,8 +121,6 @@ async def commit_answer(d, row, body: AnswerBody, *, when=None) -> dict:
     session_id = body.session_id if body.session_id is not None else ambient_session(d, row["book_id"])
     p = jload(row["payload"], {})
     conf: int | None = body.confidence if body.confidence in (1, 2, 3) else 2
-    if context == "micro":
-        conf = None  # a one-tap answer states no confidence: it must not count in the calibration ledger
     repeat = d.val("SELECT COUNT(*) FROM attempts WHERE item_id = ? AND phase = 'answer'", [row["id"]], 0) > 0
     out: dict = {"citations": node_citations(d, row["node_id"]), "unknown": bool(body.unknown)}
 
@@ -285,11 +135,11 @@ async def commit_answer(d, row, body: AnswerBody, *, when=None) -> dict:
                 raise LookupError
             graded = await grader.grade_free(
                 get_llm(), question_md=(p.get("setup_md") or "") + "\n\n" + (p.get("question_md") or ""), points=p.get("points") or [],
-                answer=text, role="examiner" if row["role"] == "oral" else "grader",
+                answer=text, role="grader",
             )
         except LookupError:
             pass
-        except Exception as e:  # the session goes on: the learner checks their own answer against the model answer
+        except Exception as e:  # practice goes on: the learner checks their own answer against the model answer
             log.warning("grader unavailable: %s", e)
             pending = 1
         score = graded["score"] if graded else None
@@ -340,7 +190,7 @@ async def commit_answer(d, row, body: AnswerBody, *, when=None) -> dict:
         d, row["node_id"], source=_source_for(row["role"], context), correct=learner_correct, item=row, attempt_id=aid, session_id=session_id,
         confidence=conf, latency_ms=body.latency_ms, repeat=repeat, when=when,
     )
-    if context in ("micro", "presleep") or body.session_id is None:
+    if body.session_id is None:
         add_study_time(d, row["node_id"], body.latency_ms / 1000 + 8)
     return out
 
@@ -374,9 +224,9 @@ def spot_check(attempt_id: int, body: SpotCheckBody) -> dict:
     the learner model is recomputed from its log with the corrected outcome."""
     d = db()
     att = need(d.one("SELECT a.*, i.node_id, i.kind FROM attempts a JOIN items i ON i.id = a.item_id WHERE a.id = ?", [attempt_id]), "attempt")
-    # Model-graded answers: free-text items, self-explanations, and mission boundary answers
-    # (the last two hang off a numeric item, so the item's kind does not say).
-    if att["kind"] != "free" and att["phase"] not in ("self_explain", "mission_boundary"):
+    # Model-graded answers: free-text items and mission boundary answers (which hang off a
+    # numeric item, so the item's kind does not say).
+    if att["kind"] != "free" and att["phase"] != "mission_boundary":
         raise HTTPException(400, "Only model-graded answers can be spot-checked.")
     score = att["score"]
     if not body.agree or att["pending"]:
@@ -396,8 +246,8 @@ def spot_check(attempt_id: int, body: SpotCheckBody) -> dict:
             d.run("UPDATE learner_events SET correct = ?, error_type = ? WHERE id = ?", [score, None if score >= grader.PASS_SCORE else "wrong", ev["id"]])
             learner = {"node_id": att["node_id"], **lm.view(lm.rebuild_node(d, att["node_id"]))}
         elif att["phase"] == "answer" and att["node_id"] is not None:
-            # An answer the grader never saw: the learner's own score is the evidence. (Self-explanations
-            # and mission boundary answers are never evidence for the learner model, graded or not.)
+            # An answer the grader never saw: the learner's own score is the evidence. (Mission
+            # boundary answers are never evidence for the learner model, graded or not.)
             item = d.one("SELECT * FROM items WHERE id = ?", [att["item_id"]])
             lm.record(d, att["node_id"], source=_source_for(item["role"], att["context"] or "practice"), correct=score, item=item, attempt_id=attempt_id,
                       session_id=att["session_id"], confidence=att["confidence"], latency_ms=att["latency_ms"])
@@ -412,13 +262,11 @@ class ReportBody(BaseModel):
 
 @router.post("/items/{item_id}/report")
 def report(item_id: int, body: ReportBody) -> dict:
-    """"Report error": retire the item now, and put its siblings at the front of the audit queue."""
+    """"Report error": retire the item now."""
     d = db()
-    row = need(d.one("SELECT * FROM items WHERE id = ?", [item_id]), "item")
+    need(d.one("SELECT id FROM items WHERE id = ?", [item_id]), "item")
     d.insert("item_reports", item_id=item_id, reason=body.reason[:200], note=body.note, ts=now_iso())
     d.update("items", item_id, status="retired")
-    if row["node_id"] is not None:
-        d.run("UPDATE items SET audit_sample = 1 WHERE node_id = ? AND sealed = 0 AND status = 'verified'", [row["node_id"]])
     return {"ok": True}
 
 

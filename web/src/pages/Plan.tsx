@@ -30,7 +30,7 @@ export function PlanPage() {
         </div>
       </div>
       <ScreenIntro id="plan" title="Your plan" help="plan">
-        <p>Choose what you want to learn and how much time you can give it. Each day's session is sized to fit, and the finish date below follows from your own pace so far.</p>
+        <p>Choose what you want to learn and how much time you can give it. The finish date below follows from that and from your own pace so far.</p>
         <p>Changing the plan never loses anything: a missed day or a smaller goal is simply planned around.</p>
       </ScreenIntro>
       <PlanForm key={bookId} bookId={bookId} chapters={planChapters(book.data)} initial={loaded.data} />

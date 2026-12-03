@@ -167,8 +167,9 @@ RECONCILE_SCHEMA = _obj(
 CODE_RULES = """\
 ## How answers are verified (read carefully; unverifiable items are discarded)
 
-Every numeric item carries two independent computations of its answer, and a third is made by \
-a separate model that sees only your question text:
+Every numeric item carries your computation of its answer, and a second one is made by a \
+separate model that sees only your question text and writes its own code. The item is kept only \
+if the two agree.
 
 `exact_py` — Python source defining `def exact(params):` that returns the exact answer.
 - Use closed-form mathematics: `fractions.Fraction`, `math`, `itertools`, or SymPy \
@@ -176,72 +177,12 @@ a separate model that sees only your question text:
 is rational, otherwise a float. Do not simulate here.
 - Allowed imports: math, cmath, fractions, itertools, functools, collections, statistics, sympy, numpy, scipy, \
 and qutip for quantum mechanics (states, operators, expectation values, time evolution).
-- `params` is a dict of the parameter values (empty dict when the item has no parameters).
-
-`sim_js` — JavaScript source in ONE of two forms. Pick by the situation, not by preference.
-
-Form A, for situations with chance in them (dice, draws, arrivals, tests, anything random): \
-define `function trial(params, rng) { ... }` that plays out ONE random trial of the situation, \
-literally, the way you would act it out with physical dice, cards or people. It must NOT use \
-the formula from `exact_py`; its value is that it is independent.
-- Return `true`/`false` (or 1/0) for "the event happened", or a number for a numeric outcome. \
-The verifier averages many trials: the mean of 0/1 outcomes estimates a probability, the mean of \
-numbers estimates an expected value. With `"estimand": "variance"` it takes the variance instead.
-- For a conditional probability, return `null` when the condition is not met; only accepted \
-trials are averaged. Keep the acceptance rate above about 2%.
-- You may return `{value: ..., label: "..."}`; the label is a short human-readable account of \
-the trial ("drew R, B: no") that the learner sees for the first few trials. Use it for \
-prediction scenarios.
-- Randomness comes only from `rng`: `rng()` in [0,1); `rng.int(lo, hi)` inclusive integers; \
-`rng.bernoulli(p)`; `rng.choice(array)`; `rng.shuffle(array)` (returns a new array); \
-`rng.sample(array, k)` (k distinct elements); `rng.weighted(weights)` (returns an index); \
-`rng.uniform(lo, hi)`; `rng.normal(mu, sigma)`; `rng.exponential(rate)`; `rng.binomial(n, p)`; \
-`rng.geometric(p)`; `rng.poisson(lambda)`. No Math.random, no globals, no state kept between trials.
-- A trial must always terminate, quickly (it runs hundreds of thousands of times).
-
-Form B, for situations with no chance in them (a market, a budget, a cost curve, a growth path): \
-define `function model(params) { ... }` that returns the answer as ONE finite number. The \
-learner sees this as a response curve: the model is evaluated across the range of one parameter.
-- Compute the answer by a DIFFERENT ROUTE from `exact_py`. Where `exact_py` uses the solved \
-closed form, `model` works it out the long way from the situation itself: find an equilibrium \
-by bisection on excess demand instead of the solved formula; get a slope or an elasticity from a \
-central finite difference; add up an area numerically; search for an optimum. Two transcriptions \
-of the same formula check nothing.
-- The verifier requires `model` and `exact_py` to agree to within 0.01% at every parameter \
-setting, so use tight numerical tolerances (bisection to 1e-12, small central-difference steps \
-on smooth functions, fine grids refined around the optimum).
-- No randomness, no globals; it must terminate quickly.
-
-Form C, for situations with no chance in them that are really a PICTURE with moving parts: two \
-curves crossing and one of them shifting, a budget line against a curve it touches, a quantity \
-evolving in time. Use it whenever the textbook draws a diagram for this situation, or would: the \
-answer is then a feature of that diagram (an intersection, an area, a point on a path). Form B \
-is only for a relationship the book gives no diagram for, where the point is how one number \
-responds to one parameter. Define `function scene(params) { ... }` returning an object:
-- `answer`: the answer, one finite number.
-- `x`, `y`: `{label}` for each axis, optionally with `min` and `max` (fix them when the picture \
-should not rescale as a slider moves).
-- `curves`: 1 to 8 of `{id, label, points: [[x, y], ...]}` (a straight line needs two points, a \
-curve 50 to 200); optional `style: "dashed"` for the "before" version of a curve that shifts.
-- `points`: up to 12 marked points `{id, label, x, y, on: [curve ids]}`; `on` lists the curves \
-the point lies on (an equilibrium lies on both curves that cross there).
-- `regions`: optional shaded polygons `{id, label, polygon: [[x, y], ...]}` (a surplus, a tax wedge).
-- `answer_from`: where the answer is on the drawing: `{point: id, coord: "x" | "y"}`, or \
-`{region: id}` (its area), or `{curve: id, at_x: number}` (the curve's height there). Required.
-As with Form B, compute by a different route from `exact_py` (find the crossing by bisection, \
-integrate the path step by step) and to tight tolerance. The verifier checks, at every parameter \
-setting: `answer` against `exact_py`; that the answer really is where `answer_from` says; that \
-each marked point lies on the curves it names; and each marked point against closed-form \
-coordinates, so `exact_py` must ALSO define `def exact_points(params):` returning \
-`{point id: (x, y)}` for every marked point. The drawing must change when a slider moves.
-Two helpers save writing loops: `SimCore.plot(f, x0, x1, n)` returns the points of y = f(x) \
-(n + 1 of them), and `SimCore.between(a, b, x0, x1)` returns the polygon between two curves from \
-x0 to x1, each given as a function of x or as a list of points.
+- `params` is an empty dict: write every number of the problem as a literal in the code.
 
 ## Drawings are the textbook's drawings (read carefully; invented diagrams are rejected)
 
-Whenever you draw anything (a Form C scene, a Form B response curve, or a `figure_js` figure, \
-below), draw what the textbook draws for that idea, not a diagram or a model of your own:
+Whenever you draw anything (a `figure_js` figure, below), draw what the textbook draws for that \
+idea, not a diagram or a model of your own:
 - the same quantities on the same axes, the way round the book has them (if the book puts price \
 on the vertical axis and quantity on the horizontal, so do you), with the book's axis names;
 - the book's curves, called what the book calls them (demand, supply, marginal cost, the \
@@ -257,16 +198,25 @@ most 30 words, the figure caption, the description of the figure, or the equatio
 - `{"source": "own", "chunk": null, "quote": null}` only when the chapter has no figure, \
 description of a figure or equation for the situation at all. The checker rejects "own" when \
 the book does have one.
-Set `diagram` to null when the item draws nothing (Form A, or no `sim_js`, and no `figure_js`).
+Set `diagram` to null when the item draws nothing (no `figure_js`).
 
 ## Figures with questions, and questions answered on a figure
 
 Any problem may carry `figure_js`: JavaScript defining `function figure(params) { ... }` that \
-returns the drawing the learner sees with the question: the same object as a Form C scene \
-without `answer` and `answer_from` (`x`, `y`, `curves`, optional `points`, optional `regions`; \
-up to 8 curves, 12 points, 8 regions). Give a problem a figure whenever the textbook would put \
-a diagram beside it: a question about a market shows the supply-and-demand diagram. Otherwise \
-set `figure_js` to null. The learner sees the figure before answering, so:
+returns the drawing the learner sees with the question, an object with:
+- `x`, `y`: `{label}` for each axis, optionally with `min` and `max`.
+- `curves`: 1 to 8 of `{id, label, points: [[x, y], ...]}` (a straight line needs two points, a \
+curve 50 to 200); optional `style: "dashed"` for the "before" version of a curve that shifts.
+- `points`: up to 12 marked points `{id, label, x, y, on: [curve ids]}`; `on` lists the curves \
+the point lies on (an equilibrium lies on both curves that cross there), and the verifier checks \
+that it does.
+- `regions`: up to 8 shaded polygons `{id, label, polygon: [[x, y], ...]}` (a surplus, a tax wedge).
+Two helpers save writing loops: `SimCore.plot(f, x0, x1, n)` returns the points of y = f(x) \
+(n + 1 of them), and `SimCore.between(a, b, x0, x1)` returns the polygon between two curves from \
+x0 to x1, each given as a function of x or as a list of points. No randomness and no globals; \
+it must finish quickly. Give a problem a figure whenever the textbook would put a diagram beside \
+it: a question about a market shows the supply-and-demand diagram. Otherwise set `figure_js` to \
+null. The learner sees the figure before answering, so:
 - it shows no numbers beyond the axes: the app prints no coordinates and no areas;
 - label a marked point or a region with a neutral letter ("A", "B", "C") whenever its proper \
 name would answer the question; curves keep the book's names unless naming them is the question;
@@ -301,13 +251,10 @@ tap within 6% of the plot of it as right, so the position must be determined by 
 well inside the axes, and clearly apart from the other places a mistaken learner would tap. \
 `exact_py` must define `def exact_points(params):` returning `{point id: (x, y)}` for it, \
 computed in closed form.
-Unused keys of `graph` are null. For a graph problem `answer`, `sim_js`, `options_md` and \
+Unused keys of `graph` are null. For a graph problem `answer`, `options_md` and \
 `correct_index` are null, and `exact_py` is null except for "place". The independent solver \
 answers from the question text and a listing of the figure's curves, points and regions, so the \
 question must determine the marks for a reader who sees only those.
-
-If no form fits (a pure count such as "how many ways ...", or a calculation with nothing \
-to play out or cross-check), set `sim_js` to null. A prediction scenario always needs Form A, B or C.
 
 Wording
 - The question must have exactly one defensible numeric answer for a careful reader. State every \
@@ -334,8 +281,6 @@ GRAPH_SCHEMA = _obj(
     }
 )
 
-PARAM_SCHEMA = _obj({"name": STR, "label": STR, "min": NUM, "max": NUM, "step": NUM, "default": NUM, "integer": BOOL})
-
 PROBLEM_SCHEMA = _obj(
     {
         "kind": {"type": "string", "enum": ["numeric", "choice", "graph"]},
@@ -344,8 +289,6 @@ PROBLEM_SCHEMA = _obj(
         "question_md": STR,
         "answer": {"anyOf": [ANSWER_SCHEMA, {"type": "null"}]},
         "exact_py": NSTR,
-        "sim_js": NSTR,
-        "estimand": {"type": "string", "enum": ["mean", "variance"]},
         "options_md": {"anyOf": [_arr(STR), {"type": "null"}]},
         "correct_index": {"type": ["integer", "null"]},
         "solution_md": STR,
@@ -359,19 +302,17 @@ PROBLEM_SCHEMA = _obj(
 
 PROBLEM_FIELDS = """\
 Fields of a problem
-- `kind`: "numeric" (answer is one number; give `answer`, `exact_py`, `sim_js` or null; \
-`options_md` and `correct_index` null), "choice" (give `options_md` with 4 options and \
-`correct_index`, zero-based; `answer`, `exact_py`, `sim_js` null) or "graph" (answered on the \
+- `kind`: "numeric" (answer is one number; give `answer` and `exact_py`; `options_md` and \
+`correct_index` null), "choice" (give `options_md` with 4 options and `correct_index`, \
+zero-based; `answer` and `exact_py` null) or "graph" (answered on the \
 figure: give `figure_js` and `graph`, as described above). `graph` is null for the other kinds.
 - `figure_js`: the figure shown with the problem, or null. `diagram`: where the problem's \
 drawing comes from, or null when it draws nothing. Where the chapter's subject is taught \
 through diagrams, a fair share of the problems should be graph problems or carry a figure.
-- A problem has no parameters and no sliders. `exact(params)`, `trial(params, rng)` and \
-`model(params)` are always called with an EMPTY `params`, so write every number of the problem \
-as a literal in the code; never read anything from `params`.
+- A problem has no parameters. `exact(params)` is always called with an EMPTY `params`, so \
+write every number of the problem as a literal in the code; never read anything from `params`.
 - `title`: 3-6 words, must not name the method or give away the answer.
 - `setup_md`: the situation. `question_md`: the single question asked.
-- `estimand`: "mean" unless the answer is a variance.
 - `solution_md`: the bare working a learner sees after answering, in the textbook's notation: \
 the steps as equations or one short line each, ending in the answer, in at most 80 words. No \
 commentary, no praise, and no guess at what the learner did or thought: the book's own passage \
@@ -393,7 +334,7 @@ hand over the answer. Use "none" only when even evaluating an expression would g
 away (an estimate, an order-of-magnitude judgement, mental arithmetic as the skill).
 """
 
-# ------------------------------------------------------------------ Smith: concept (scenario + variants)
+# ------------------------------------------------------------------ Smith: concept (practice variants + its misconception)
 
 CONCEPT_TASK = """\
 Build the practice material for one knowledge component of this chapter.
@@ -402,64 +343,34 @@ Component: {name} ({kind})
 What it means to have it: {description}
 Other components in this chapter (for context; do not test them here): {others}
 
-Your output has two top-level fields: `prediction` and `variants`.
-
-### `prediction`: a Predict-then-Run scenario
-The learner has just read the book's passage on this component. They see a situation, commit \
-to a numeric prediction and a confidence, then watch a simulation settle on the truth. Design it \
-so that:
-- it is answerable by applying what the passage says, but the intuitive answer of someone who \
-has not taken the component in is wrong, and the gap is large enough to notice;
-- the surface is concrete and plain, in the kind of setting this chapter itself uses (for a \
-probability chapter: dice, cards, urns, tests; for an economics chapter: one specific market, a \
-household's budget, a firm's costs), and it does not name the component or the rule;
-- it has 0 to 3 `params`, each a slider the learner can move afterwards to see how the answer \
-responds. Every combination of values inside the ranges must be a valid situation for which both \
-`exact_py` and `sim_js` work. Refer to a parameter in `setup_md` / `question_md` as `{{{{name}}}}` \
-(double braces); it is replaced by the current value. Do not write any number that depends on a \
-parameter as a literal. Give each parameter a short noun-phrase `label` of at most four words \
-("Tax per unit", "Number of sides"): it is used as a slider label and a chart axis. Choose \
-ranges over which the answer stays readable on one chart: keep away from values where it blows \
-up or changes by orders of magnitude (a denominator approaching zero, for instance).
-- `sweep_param`: when `sim_js` is a `model` (Form B), the name of the ONE parameter whose \
-effect on the answer is the point of the scenario; the response curve is drawn against it, so \
-such a scenario needs at least one parameter. For a `trial` (Form A) or a `scene` (Form C) set \
-it to null. A `scene` also needs at least one parameter: the learner moves it and watches the \
-drawing respond.
-- `diagram`: where the scenario's drawing comes from (see "Drawings are the textbook's \
-drawings"); null for a Form A simulation. A scenario has no `figure_js`: its scene is its figure.
-- `naive`: the tempting wrong answer. `naive_py` defines `def naive(params):` returning it, and \
-`why_md` describes, in one or two sentences addressed to the learner ("If you ..."), the line of \
-reasoning that produces it and what it overlooks. If there is no single tempting wrong answer, \
-set `naive` to null.
+Your output has two top-level fields: `variants` and `misconception`.
 
 ### `variants`: exactly {n_variants} practice problems
-Each tests THIS component on a different surface from the scenario and from each other \
-(different objects, different numbers, different framing; at least one should be a situation \
-where the learner must first recognise that this component is what is needed). Mostly numeric. \
-No parameters: fix all numbers. Order from easier to harder.
+The learner has just read the book's passage on this component. Each problem tests THIS \
+component on a different surface from the others (different objects, different numbers, \
+different framing; at least one should be a situation where the learner must first recognise \
+that this component is what is needed). Use the kind of setting this chapter itself uses (for a \
+probability chapter: dice, cards, urns, tests; for an economics chapter: one specific market, a \
+household's budget, a firm's costs), and do not name the component or the rule in the setup. \
+Mostly numeric. Order from easier to harder.
+
+### `misconception`: the tempting wrong answer
+The line of reasoning a learner who has not taken this component in is most likely to follow, \
+shown on one of your numeric variants:
+- `variant`: the zero-based index of a numeric variant on which this reasoning gives a wrong number;
+- `wrong_py`: Python defining `def wrong(params):` that returns the number this reasoning gives \
+on that variant (called with an empty `params`, like `exact`);
+- `why_md`: one or two sentences addressed to the learner ("If you ..."): the line of \
+reasoning that produces that number and what it overlooks.
+If there is no single tempting wrong line of reasoning, set `misconception` to null.
 
 {code_rules}
 {problem_fields}"""
 
 CONCEPT_SCHEMA = _obj(
     {
-        "prediction": _obj(
-            {
-                "title": STR,
-                "setup_md": STR,
-                "question_md": STR,
-                "answer": ANSWER_SCHEMA,
-                "params": _arr(PARAM_SCHEMA),
-                "estimand": {"type": "string", "enum": ["mean", "variance"]},
-                "exact_py": STR,
-                "sim_js": STR,
-                "sweep_param": NSTR,
-                "diagram": {"anyOf": [DIAGRAM_SCHEMA, {"type": "null"}]},
-                "naive": {"anyOf": [_obj({"naive_py": STR, "why_md": STR}), {"type": "null"}]},
-            }
-        ),
         "variants": _arr(PROBLEM_SCHEMA),
+        "misconception": {"anyOf": [_obj({"variant": INT, "wrong_py": STR, "why_md": STR}), {"type": "null"}]},
     }
 )
 
@@ -472,8 +383,8 @@ Here is what you wrote (JSON):
 Verifier report:
 {report}
 
-Return the complete material again in the same format (`prediction` and `variants`), with the \
-rejected parts fixed. Leave parts that passed exactly as they are. If the report says an \
+Return the complete material again in the same format (`variants` and `misconception`), with \
+the rejected parts fixed. Leave parts that passed exactly as they are. If the report says an \
 independent solver reached a different answer, first decide which is right: if your answer is \
 wrong, fix the code; if the wording allowed the other reading, tighten the wording so only one \
 reading remains.
@@ -616,8 +527,7 @@ parameter) is faithful only if the chapter itself presents that relationship, or
 of its own for the situation.
 - `reveals_answer`: true if what the learner sees in the figure before answering hands over the \
 answer: a label that names the very mark asked for, or a marked point sitting at the value \
-asked for when reading it off is not the task. A scenario's scene is exempt (the app hides its \
-answer): always false for those.
+asked for when reading it off is not the task.
 - `reason`: one or two sentences; when you reject, say what the chapter's diagram is and where.
 
 {drawings}
@@ -649,10 +559,8 @@ REVIEW_PROBLEM_SCHEMA = _obj({**PROBLEM_SCHEMA["properties"], "difficulty": INT}
 
 FREE_SCHEMA = _obj({"prompt_md": STR, "points": _arr(STR), "model_answer_md": STR, "wrong_answer_md": STR, "citations": _arr(CITATION)})
 
-MICRO_SCHEMA = _obj({"question_md": STR, "options_md": _arr(STR), "correct_index": INT, "why_md": STR})
-
 FREE_RULES = """\
-Rules for a free-text prompt (`recall`, `oral`)
+Rules for a free-text prompt (`recall`, the boundary question of a mission)
 - `prompt_md` cannot be answered by a calculation or by parroting a definition: ask why \
 something works, when it applies and when it does not, or how it differs from what it is \
 confused with. Do not give away the points in the prompt.
@@ -681,15 +589,6 @@ must be recognised inside a longer problem), and spread them out.
 - `recall`: one free-recall prompt, answerable from memory in two to four sentences; 2 to 4 \
 `points`; a `model_answer_md` of at most 80 words.
 
-- `oral`: one prompt for a spoken explanation of about 90 seconds, addressed to the learner as \
-a task ("Explain to a sceptical colleague why ..."). It should need the whole idea, including \
-where it stops applying; 3 to 5 `points`; a `model_answer_md` of at most 160 words.
-
-- `micro`: exactly 2 one-tap questions for a phone notification. `question_md` of at most 30 \
-words, answerable in 20 seconds with nothing written down; 3 or 4 `options_md` of at most 12 \
-words each, exactly one of them correct and each of the others a specific mistake; \
-`correct_index` (zero-based); `why_md`, one sentence shown after answering.
-
 Components:
 {nodes}
 
@@ -700,7 +599,7 @@ Return `items` with `node` set to the component's key for each.
 {problem_fields}"""
 
 REVIEW_STOCK_SCHEMA = _obj(
-    {"items": _arr(_obj({"node": STR, "variants": _arr(REVIEW_PROBLEM_SCHEMA), "recall": FREE_SCHEMA, "oral": FREE_SCHEMA, "micro": _arr(MICRO_SCHEMA)}))}
+    {"items": _arr(_obj({"node": STR, "variants": _arr(REVIEW_PROBLEM_SCHEMA), "recall": FREE_SCHEMA}))}
 )
 
 # ------------------------------------------------------------------ Flawed Apprentice (Stage 3)
@@ -908,194 +807,6 @@ MISSION_SCHEMA = _obj(
     }
 )
 
-# ------------------------------------------------------------------ Profiler (Stage 3)
-
-PROFILER_SYSTEM = """\
-You read notes that an AI assistant (Claude) kept about one person across their conversations \
-with it, so that a personal learning tool can relate new material to what this person already \
-does and knows. The notes are short Markdown files, each headed by its path in the export and \
-a one-line description, written in the third person ("Is studying...", "Explored..."), with \
-[[double-bracketed]] links to other notes. Names, addresses and secrets have been removed \
-locally and appear as bracketed placeholders such as [name] or [email]; ignore them. The person \
-chose which notes to send; some of their notes are not here.
-
-Extract only what the notes support, and quote them: every item needs a short verbatim quote \
-(at most 25 words) copied exactly from the notes, character for character. An item without a \
-real quote is discarded. These are an assistant's summaries, not the person's own work, so \
-they are weak evidence at best: be conservative.
-"""
-
-PROFILER_TASK = """\
-From the notes below, extract:
-
-- `interests`: activities, projects, tools and domains this person spends time on, which could \
-serve as settings for examples ("builds Android apps in Kotlin", "plays club chess", "studies \
-economics"). Concrete, at most 8 words each. Leave out anything about other people.
-- `competences`: topics the notes say this person handles competently. `level` from 0 to 1: a \
-note that they explored a topic deeply, use it fluently to do something else, have completed a \
-course in it, or teach it is real evidence (0.5 to 1); a note that they are studying it, started \
-it, plan to learn it or asked about it is weak (0.3 at most), and having merely heard of it is \
-nothing.
-- `confusions`: topics the notes say they found hard, kept getting wrong, or misunderstood in a \
-specific way.
-
-At most 12 of each. Leave a list empty rather than guess.
-
-## Notes
-{notes}
-"""
-
-PROFILER_SCHEMA = _obj(
-    {
-        "interests": _arr(_obj({"text": STR, "quote": STR})),
-        "competences": _arr(_obj({"topic": STR, "quote": STR, "level": NUM})),
-        "confusions": _arr(_obj({"topic": STR, "quote": STR})),
-    }
-)
-
-PROFILE_MAP_SYSTEM = """\
-You match what is known about a learner's background to the knowledge components of one \
-textbook, for a personal learning tool. The matches become weak prior beliefs about what the \
-learner already knows, so be conservative: match a claim to a component only when having the \
-claim really implies having the component (same idea, same level), not when they merely share \
-a subject.
-"""
-
-PROFILE_MAP_TASK = """\
-## What the learner's history suggests
-Topics they seem competent in:
-{competences}
-
-Topics they seem confused about:
-{confusions}
-
-## Knowledge components of "{book}"
-{nodes}
-
-Return `matches`: for each component that one of the claims above bears on, its numeric id, \
-the index of the claim, `kind` ("competence" or "confusion") and `strength` from 0 to 1 (how \
-directly the claim covers the component). Most components will have no match.
-"""
-
-PROFILE_MAP_SCHEMA = _obj(
-    {"matches": _arr(_obj({"node": INT, "claim": INT, "kind": {"type": "string", "enum": ["competence", "confusion"]}, "strength": NUM}))}
-)
-
-
-# ------------------------------------------------------------------ adjudication (Stage 4)
-
-ADJUDICATOR_SYSTEM = """\
-You adjudicate a disagreement inside a learning tool's verifier. Two independent computations of \
-the answer to one problem disagree. You see the problem exactly as a learner will see it, and \
-both computations. Decide which, if either, answers the problem AS WRITTEN. Typical causes: a \
-sign convention, a normalisation, a factor of two, units, or wording that allows two readings. \
-Work the problem yourself first; then judge. If a careful reader could defensibly read the \
-problem either way, the problem is ambiguous, whichever computation you would have chosen.
-"""
-
-ADJUDICATOR_TASK = """\
-## The problem, as the learner sees it
-{problem}
-
-## First computation (result: {first_value})
-```python
-{first_code}
-```
-
-## Second computation (result: {second_value}; its author's note: {second_note})
-```python
-{second_code}
-```
-
-Return:
-- `solve_py`: your own Python defining `def solve():` that returns the answer (allowed imports: \
-math, cmath, fractions, itertools, functools, collections, statistics, sympy, numpy, scipy, qutip).
-- `verdict`: "first" or "second" if that computation answers the problem as written and the \
-wording admits no other defensible reading; "ambiguous" if the wording does; "neither" if both \
-are wrong.
-- `reason`: two or three sentences naming the exact point of disagreement.
-"""
-
-ADJUDICATOR_SCHEMA = _obj({"solve_py": STR, "verdict": {"type": "string", "enum": ["first", "second", "ambiguous", "neither"]}, "reason": STR})
-
-# ------------------------------------------------------------------ capstones and the cumulative exam (Stage 4)
-
-CAPSTONE_TASK = """\
-Design the capstone for this chapter: one piece of work, done after all its concepts have been \
-studied, that makes the learner use several of them together and leaves them with something \
-they made. Choose the ONE kind that suits this chapter best:
-
-- "sim": the learner modifies a small simulation. You give working JavaScript (`starter_js`, \
-defining `function model(params)` that returns one number) for one situation, and a brief that \
-asks for a specific change in the situation it models (a different kind of tax, a second \
-buyer group, a cap, a different starting state), so that the learner must rewrite part of the \
-model. `reference_js` is your own correct `model(params)` for the changed situation, \
-`exact_py` its closed form (`def exact(params):`), `params` 1 to 3 sliders valid for BOTH \
-versions (each with a short noun-phrase `label` of at most four words). The learner's model is accepted when it agrees with the exact answer across the \
-parameter ranges, so the brief must pin the changed situation down completely. The starter \
-must be correct for the original situation and give a different number from the reference.
-- "memo": a short memo (at most 300 words) to a named non-expert reader who must decide \
-something, in a realistic setting; it must apply at least three of the chapter's components and \
-commit to a recommendation.
-- "derivation": derive one of the chapter's central results from stated assumptions, in the \
-learner's own steps, saying where each assumption is used.
-
-Components of this chapter:
-{nodes}
-
-Return `kind`, a `title` (3 to 7 words), and `brief_md`: the task as the learner reads it, \
-complete and specific (for "sim", describe the changed situation exactly and say what the \
-function must return; do not reveal the reference).
-For "sim" also return `params`, `starter_js`, `reference_js`, `exact_py`, and `hint_md` (one \
-sentence, shown after a failed attempt); set `points`, `model_answer_md`, `wrong_answer_md` to \
-empty and `citations` to an empty list.
-For "memo" and "derivation" return the rubric as 4 to 6 `points`, a `model_answer_md`, a \
-`wrong_answer_md` and `citations` (rules below); set `params` to an empty list and the code \
-fields and `hint_md` to empty strings.
-
-{free_rules}
-{code_rules}"""
-
-CAPSTONE_SCHEMA = _obj(
-    {
-        "kind": {"type": "string", "enum": ["sim", "memo", "derivation"]},
-        "title": STR,
-        "brief_md": STR,
-        "params": _arr(PARAM_SCHEMA),
-        "starter_js": STR,
-        "reference_js": STR,
-        "exact_py": STR,
-        "hint_md": STR,
-        "points": _arr(STR),
-        "model_answer_md": STR,
-        "wrong_answer_md": STR,
-        "citations": _arr(CITATION),
-    }
-)
-
-CUMULATIVE_ITEMS_TASK = """\
-Write one far-transfer item for each knowledge component listed below, for a cumulative exam \
-taken at the end of the course. These are sealed: the learner never sees them before the exam \
-and never sees their solutions.
-
-Each item:
-- is set in a context that appears nowhere in the chapter and in none of the component's \
-existing problems (listed under it: do not reuse their settings, objects or numbers);
-- does not name the component, the rule, or the chapter's vocabulary for it: recognising that \
-the component applies is part of the task;
-- has exactly one defensible answer and needs this component to reach it;
-- is harder than a practice problem: where it is natural, the component has to be combined with \
-earlier material the book has already covered.
-Numeric where possible.
-
-Components:
-{nodes}
-
-Return one entry per component, with `node` set to its key.
-
-{code_rules}
-{problem_fields}"""
-
 # ------------------------------------------------------------------ the Reader (pipeline/reader.py)
 
 READER_PROBLEM_SCHEMA = PROBLEM_SCHEMA
@@ -1227,23 +938,3 @@ written as literals; use "choice" only when the step's result is not a number.
 {reader_rules}
 {code_rules}
 {problem_fields}"""
-
-# ------------------------------------------------------------------ the control arm of the in-app A/B
-
-EXPLAIN_TASK = """\
-Write one explain-it-yourself prompt for a knowledge component of this chapter. The learner \
-has read the book's section on it in the app. In a later part of a session they are asked to \
-explain it in their own words, for about five minutes, with the book closed; the explanation is \
-graded against your points and then shown beside the book's passage. (This is the time-matched \
-alternative to arguing with a flawed fellow student about the same component.)
-
-Component: {name} ({kind})
-What it means to have it: {description}
-
-Return one free-text prompt:
-- `prompt_md`: a task addressed to the learner, about this component as the book presents it: \
-say what it is, why it holds, and where it stops applying or what it is easily confused with. \
-It names the component; it does not pose a new problem or a scenario of your own.
-- 3 to 5 `points`, a `model_answer_md` of at most 150 words.
-
-{free_rules}"""

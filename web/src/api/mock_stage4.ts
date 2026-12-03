@@ -1,10 +1,8 @@
-// Mock of Stage 4 and the self-experiment proper: capstones, the cumulative exam, the grading
-// record, the access token, push subscriptions, and experiments (create, edit, register, report).
-// The offline bundle and its sync live in mock_offline.ts.
+// Mock of the grading record, the access token, push subscriptions, and experiments (create,
+// edit, register, report). The offline batch and its sync live in mock_offline.ts.
 
-import { Api, ApiError, BuildStatus, Capstone, CapstoneResult, ChapterSummary, Citation, Condition, Experiment, ExperimentUnitView, GradingStats, SealedTestSummary } from "./types";
-import { DAY, MockRubric, PASS_SCORE, addItem, books, chapters, cite, delay, fail, freeAttempts, gradeFree, graphs, iso, learners, newId, sealedTests, seeded, setExperimentChapters, startJob, testStatus } from "./mock";
-import { SimSandbox } from "../sim/sandbox";
+import { Api, BuildStatus, ChapterSummary, Condition, Experiment, ExperimentUnitView, GradingStats, SealedTestSummary } from "./types";
+import { DAY, addItem, books, chapters, delay, fail, freeAttempts, iso, newId, sealedTests, seeded, setExperimentChapters, startJob, testStatus } from "./mock";
 
 const flag = (name: string): string | null => {
   try {
@@ -14,131 +12,6 @@ const flag = (name: string): string | null => {
   }
 };
 
-// ================================================================ capstones
-
-interface MockCapstone {
-  view: Capstone;
-  /** sim: the exact answer the learner's model has to reproduce. */
-  exact?: (p: Record<string, number>) => number;
-  checks?: Record<string, number>[];
-  hint_md?: string;
-  /** memo / derivation */
-  rubric?: MockRubric;
-  model_answer_md?: string;
-  citations?: Citation[];
-  /** The "examiner" is unreachable the first time something is handed in. */
-  examinerDown?: boolean;
-}
-
-/** A text containing this phrase always finds the examiner unreachable (503). */
-const EXAMINER_DOWN_PHRASE = /examiner offline/i;
-
-const STARTER_JS = `// The chapter's model: how far the price buyers pay rises under a per-unit tax.
-// Demand: Q = 100 - b * p.  Supply: Q = 10 + 2 * (p - tax).
-function model(params) {
-  function buyersPrice(tax) {
-    let lo = 0, hi = 500;
-    for (let i = 0; i < 80; i++) {
-      const p = (lo + hi) / 2;
-      const demanded = 100 - params.b * p;
-      const supplied = 10 + 2 * (p - tax);
-      if (demanded > supplied) lo = p; else hi = p;
-    }
-    return (lo + hi) / 2;
-  }
-  return buyersPrice(params.t) - buyersPrice(0);
-}`;
-
-const capstones = new Map<number, MockCapstone>(); // by chapter id
-
-capstones.set(1, {
-  view: {
-    id: 9101,
-    chapter_id: 1,
-    kind: "sim",
-    title: "From the price to the revenue",
-    brief_md:
-      "The chapter's model answers one question about a per-unit tax of $t$ dollars collected from sellers: how far the price buyers pay rises. The code below is that model, and it works.\n\nChange it so that it answers a different question about the same market: **how many dollars of tax does the government collect?** That is the tax times the quantity still traded once the market has settled.\n\nYour `model(params)` is run at several settings of the two sliders and compared with the exact answer at each. It has to be right at all of them.",
-    params: [
-      { name: "b", label: "Demand slope b", min: 0.5, max: 4, step: 0.5, default: 1, integer: false },
-      { name: "t", label: "Tax per unit", min: 0, max: 6, step: 1, default: 3, integer: false },
-    ],
-    starter_js: STARTER_JS,
-    n_points: null,
-    submissions: [],
-    best_score: null,
-  },
-  exact: (p) => p.t * (100 - (p.b * (90 + 2 * p.t)) / (p.b + 2)),
-  checks: [
-    { b: 1, t: 3 },
-    { b: 0.5, t: 6 },
-    { b: 2, t: 1 },
-    { b: 4, t: 5 },
-    { b: 1, t: 0 },
-  ],
-  hint_md: "The price is only half of it. Once you have the price buyers pay under the tax, the demand curve tells you how many units are still bought at that price; the revenue is the tax on each of those units.",
-});
-
-capstones.set(7, {
-  view: {
-    id: 9103,
-    chapter_id: 7,
-    kind: "derivation",
-    title: "Derive the law of total probability",
-    brief_md:
-      "Starting from the definition of conditional probability and the addition rule for mutually exclusive events, derive\n\n$$\\Pr(A) = \\Pr(A \\mid B)\\,\\Pr(B) + \\Pr(A \\mid \\lnot B)\\,\\Pr(\\lnot B).$$\n\nState each step and the rule it uses. Then say in one sentence what goes wrong if $B$ and a second event $C$ are used in place of $B$ and $\\lnot B$ without checking anything.",
-    params: [],
-    starter_js: null,
-    n_points: 3,
-    submissions: [{ id: 1, ts: iso(-2 * DAY), score: 0.33, passed: false }],
-    best_score: 0.33,
-  },
-  rubric: {
-    points: [
-      { point_md: "Splits $A$ into the two mutually exclusive parts $A \\,\\&\\, B$ and $A \\,\\&\\, \\lnot B$ and adds their probabilities", keys: /mutually exclusive|disjoint|cannot both|split|partition|either .* or/i },
-      { point_md: "Rewrites each part with the multiplication rule, $\\Pr(A \\,\\&\\, B) = \\Pr(A \\mid B)\\Pr(B)$", keys: /multiplication|definition of conditional|P\(A\s*\|\s*B\)\s*P\(B\)|Pr\(A.*B\).*Pr\(B\)|times/i },
-      { point_md: "Says the cases must be exclusive and exhaustive: with arbitrary $B$ and $C$ some outcomes are counted twice or not at all", keys: /exhaustive|cover|overlap|twice|double|left out|not at all|partition/i },
-    ],
-  },
-  model_answer_md:
-    "Every outcome in $A$ is either in $B$ or not, and never both, so $A$ is the union of the mutually exclusive events $A \\,\\&\\, B$ and $A \\,\\&\\, \\lnot B$. By the addition rule $\\Pr(A) = \\Pr(A \\,\\&\\, B) + \\Pr(A \\,\\&\\, \\lnot B)$. By the definition of conditional probability each term is a product: $\\Pr(A \\,\\&\\, B) = \\Pr(A \\mid B)\\Pr(B)$, and likewise for $\\lnot B$. Substituting gives the result.\n\nWith two arbitrary events $B$ and $C$ the cases need not be exclusive or exhaustive: outcomes in both are counted twice and outcomes in neither are not counted at all.",
-  citations: [cite(270, 69, "7.4 The law of total probability", "If B1, ..., Bn are mutually exclusive and exhaustive, Pr(A) is the sum of Pr(A | Bi) Pr(Bi).")],
-});
-
-/** What the capstone job writes for chapter 6 (and, as a stand-in, for any other chapter). */
-function memoCapstone(chapterId: number): MockCapstone {
-  return {
-    view: {
-      id: newId(),
-      chapter_id: chapterId,
-      kind: "memo",
-      title: "A memo about the spam filter",
-      brief_md:
-        "Your team's spam filter flags 90% of spam and 5% of ordinary mail. About 2% of incoming mail is spam. In a planning meeting a colleague says: *“A flagged message is 90% likely to be spam, so we can delete flagged mail without review.”*\n\nWrite a short memo (150 to 250 words) to the team. Say whether the claim is right, give the number that matters with the working, and say what would have to change for the colleague's plan to be reasonable.",
-      params: [],
-      starter_js: null,
-      n_points: 3,
-      submissions: [],
-      best_score: null,
-    },
-    rubric: {
-      points: [
-        { point_md: "Says the 90% is $\\Pr(\\text{flagged} \\mid \\text{spam})$, not $\\Pr(\\text{spam} \\mid \\text{flagged})$", keys: /given|conditional|other way|revers|confus|not the same|wrong way|P\(|inverse/i },
-        { point_md: "Computes the chance that a flagged message is spam: about 27%", keys: /27\s?%|0\.27|0\.268|18\s*\/\s*67|about a quarter|roughly a quarter/i },
-        { point_md: "Names what would make the plan reasonable: a much lower false-positive rate, or a higher share of spam", keys: /false[- ]positive|5\s?%|base rate|more spam|share of spam|lower|rarer|prior/i },
-      ],
-      wrong: [{ re: /claim is (right|correct)|colleague is (right|correct)/i, claim: "The colleague's claim is not right: most flagged mail is ordinary mail." }],
-    },
-    model_answer_md:
-      "The 90% is the chance that spam gets flagged, not the chance that a flagged message is spam. Of 1000 messages, 20 are spam and 18 of those are flagged; 980 are ordinary and 49 of those are flagged too. So of 67 flagged messages only 18 are spam: about **27%**. Deleting flagged mail unread would throw away nearly three ordinary messages for every spam message.\n\nThe plan becomes reasonable only if flagged mail is mostly spam, which needs a far lower false-positive rate (at 0.2% the figure rises to about 90%) or a much larger share of spam in the incoming mail.",
-    citations: [cite(220, 71, "8.1 Bayes' theorem", "Pr(H | E) = Pr(E | H) Pr(H) / Pr(E).")],
-    examinerDown: true,
-  };
-}
-
-const capstoneJobs = new Map<number, number>(); // chapter id -> job id while one is being written
-const examinerWasDown = new Set<number>();
-
 function findChapter(id: number): { bookId: number; chapter: ChapterSummary } {
   for (const b of books) {
     const c = b.chapters.find((x) => x.id === id);
@@ -147,45 +20,8 @@ function findChapter(id: number): { bookId: number; chapter: ChapterSummary } {
   return fail(404, "Chapter not found");
 }
 
-/** Run the learner's model in the simulation sandbox, as the server runs it in its own. */
-function runModel(code: string, params: Record<string, number>): Promise<{ value: number | null; error: string | null }> {
-  return new Promise((resolve) => {
-    const sb = new SimSandbox();
-    const finish = (r: { value: number | null; error: string | null }) => {
-      window.clearTimeout(timer);
-      sb.dispose();
-      resolve(r);
-    };
-    const timer = window.setTimeout(() => finish({ value: null, error: "timed out" }), 4000);
-    void sb.sweep(
-      { code, params, name: null, values: [] },
-      { onCurve: (c) => finish(c.value === null ? { value: null, error: "model() did not return a finite number" } : { value: c.value, error: null }), onError: (m) => finish({ value: null, error: m }) },
-    );
-  });
-}
-
-async function submitSim(c: MockCapstone, js: string): Promise<CapstoneResult> {
-  const checks: Extract<CapstoneResult, { kind: "sim" }>["checks"] = [];
-  for (const params of c.checks ?? []) {
-    const expected = (c.exact as (p: Record<string, number>) => number)(params);
-    const got = await runModel(js, params);
-    const ok = got.value !== null && Math.abs(got.value - expected) <= Math.max(1e-6, 2e-3 * Math.abs(expected));
-    checks.push({ params, expected, got: got.value, ok, error: got.error });
-  }
-  const score = checks.length ? checks.filter((x) => x.ok).length / checks.length : 0;
-  const passed = score === 1;
-  record(c, passed ? score : Math.min(score, 0.59), passed);
-  return { kind: "sim", score, passed, checks, hint_md: passed ? null : (c.hint_md ?? null) };
-}
-
-function record(c: MockCapstone, score: number, passed: boolean) {
-  c.view.submissions.push({ id: newId(), ts: iso(), score, passed });
-  c.view.best_score = Math.max(c.view.best_score ?? 0, score);
-}
-
-// ================================================================ the cumulative exam
-
-const CUMULATIVE_ITEMS = [2301, 2302, 2303, 2304, 2305, 2306];
+// The questions every sealed form of the experiment's mock draws on.
+const SEALED_FORM_ITEMS = [2301, 2302, 2303, 2304, 2305, 2306];
 const sealed = (id: number, setup: string, question: string, exact: number, prob = true) =>
   addItem({
     view: { item_id: id, node_id: null, role: "sealed_test", kind: "numeric", title: null, setup_md: setup, question_md: question, answer: { kind: prob ? "probability" : "number", unit: null, hint: null }, options_md: null },
@@ -206,10 +42,6 @@ addItem({
   citations: [],
   sealed: true,
 });
-
-function studiedConcepts(bookId: number): number {
-  return (graphs[bookId]?.nodes ?? []).filter((n) => n.studied_at && (learners.get(n.id)?.p ?? 0) >= 0.8).length;
-}
 
 // ================================================================ the grading record
 
@@ -315,7 +147,7 @@ Within each pair, one unit is assigned to Margin and the other to the baseline b
 app's random number generator, at registration, after this text is frozen. The seed is recorded.
 
 ## Procedure
-- **Margin units**: studied in the app (daily sessions, reviews, everything it offers).
+- **Margin units**: studied in the app (reading, practice, reviews, everything it offers).
 - **Baseline units**: read the chapter, do end-of-chapter problems, self-test however I normally
   would. No AI. Time is logged with the app's timer.
 - Each unit is studied until I feel ready, then marked complete.
@@ -450,7 +282,7 @@ function sealUnit(chapterId: number, condition: Condition, nItems = 6) {
       score: null,
       n_correct: null,
       taken_at: null,
-      items: CUMULATIVE_ITEMS.slice(0, nItems),
+      items: SEALED_FORM_ITEMS.slice(0, nItems),
       delay_days: d,
     });
   }
@@ -554,62 +386,6 @@ async function sha256(text: string): Promise<string> {
 
 export const mockStage4 = {
   grading: () => delay(gradingStats()),
-
-  capstone: (chapterId) => {
-    findChapter(chapterId);
-    const c = capstones.get(chapterId);
-    const jobId = capstoneJobs.get(chapterId) ?? null;
-    return delay({ capstone: c ? c.view : null, job_id: jobId });
-  },
-  buildCapstone: (chapterId) => {
-    const { bookId, chapter } = findChapter(chapterId);
-    if (chapter.graph.n_nodes === 0) fail(409, "This chapter has no concepts yet.");
-    const job = startJob("capstone", bookId, {
-      durationMs: 5000,
-      stages: ["choose the task", "write the brief", "write and verify the checks"],
-      chapterIds: [chapterId],
-      onDone: () => {
-        capstoneJobs.delete(chapterId);
-        capstones.set(chapterId, memoCapstone(chapterId));
-      },
-    });
-    capstoneJobs.set(chapterId, job.id);
-    return delay({ job_id: job.id });
-  },
-  submitCapstone: (capstoneId, body) => {
-    const c = [...capstones.values()].find((x) => x.view.id === capstoneId) ?? fail(404, "Capstone not found");
-    if (c.view.kind === "sim") {
-      const js = (body.js ?? "").trim();
-      if (!js.includes("function model")) fail(422, "Your code must define `function model(params)`.");
-      return submitSim(c, js);
-    }
-    const text = (body.text ?? "").trim();
-    const down = (c.examinerDown && !examinerWasDown.has(capstoneId)) || EXAMINER_DOWN_PHRASE.test(text);
-    if (down) {
-      examinerWasDown.add(capstoneId);
-      return new Promise<CapstoneResult>((_r, reject) => setTimeout(() => reject(new ApiError(503, "The examiner is unavailable right now; your text was not submitted.")), 700));
-    }
-    const g = gradeFree(c.rubric ?? { points: [] }, text);
-    const score = g.score ?? 0;
-    record(c, score, score >= PASS_SCORE);
-    const result: CapstoneResult = { kind: c.view.kind, score, passed: score >= PASS_SCORE, points: g.points, wrong_claims: g.wrong_claims, feedback_md: g.feedback_md, model_answer_md: c.model_answer_md ?? "", citations: c.citations ?? [] };
-    return delay(result, 1600);
-  },
-
-  cumulativeExam: (bookId, body) => {
-    const book = books.find((b) => b.id === bookId) ?? fail(404, "Book not found");
-    if (studiedConcepts(bookId) < 4) fail(409, "A cumulative exam needs at least four studied concepts.");
-    const n = Math.max(4, Math.min(30, body.n_items ?? 12));
-    const items = CUMULATIVE_ITEMS.slice(0, Math.min(n, CUMULATIVE_ITEMS.length));
-    const job = startJob("cumulative_exam", bookId, {
-      durationMs: 5000,
-      stages: ["choose concepts", "write far-transfer items", "verify and seal"],
-      onDone: () => {
-        sealedTests.push({ id: newId(), kind: "cumulative", book_id: bookId, book_title: book.title, chapter_id: null, chapter_title: null, condition: null, label: "cumulative", n_items: items.length, available_at: iso(-1000), status: "available", score: null, n_correct: null, taken_at: null, items });
-      },
-    });
-    return delay({ job_id: job.id });
-  },
 
   pushKey: () => delay({ public_key: "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U", n_devices: devices.size }),
   pushSubscribe: (subscription) => {

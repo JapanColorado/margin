@@ -139,7 +139,7 @@ export function ExperimentPage() {
           </div>
 
           <p className="muted small" data-testid="pilot-numbers">
-            Score per hour = latest unseen-test score (0 to 1) ÷ hours of study. Study time for chapters studied with Margin is active session time; for textbook-only chapters it is the timer you ran.
+            Score per hour = latest unseen-test score (0 to 1) ÷ hours of study. Study time for chapters studied with Margin is the time spent reading and practising them; for textbook-only chapters it is the timer you ran.
           </p>
         </div>
       )}

@@ -1,8 +1,7 @@
-// Answering one item and reading what came back: used by the daily session's recall, practice
-// and oral blocks and by the pre-sleep queue. Also the pieces shared by everything a model
-// grades (rubric marks, the second look) and the quiet note on what an answer did to the
-// learner model.
-import { ReactNode, useRef, useState } from "react";
+// Answering one item and reading what came back: used by Practice (online and offline). Also the
+// pieces shared by everything a model grades (rubric marks, the second look) and the quiet note
+// on what an answer did to the learner model.
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { AnswerContext, AnswerResult, api, Confidence, FreeGrade, GraphAnswer, ItemView, LearnerDelta, LearnerView, MarkUnknownResult, RubricMark } from "../api";
 import { graphMarked } from "../lib/grading";
 import { errText, fmtDue, fmtNum, fmtPct } from "../lib/format";
@@ -13,7 +12,6 @@ import { AnswerInput, Badge, BookPassage, ChoiceList, ConfidenceTap, ItemPrompt,
 import { GraphField } from "./FigureView";
 import { Hint, Term } from "./help";
 import { Markdown } from "./Markdown";
-import { TranscriptSource, typedSource } from "./transcript";
 import "../styles/learn.css";
 
 const PASS_MARK = 0.6;
@@ -133,7 +131,7 @@ export function SpotCheck({ attemptId, pending, onDone }: { attemptId: number; p
         {saved.agree
           ? "Recorded: you agree with the grade."
           : offline
-            ? `Recorded: your own score of ${fmtPct(saved.score)}. It is provisional; the grader's score is set beside it when this session is synced.`
+            ? `Recorded: your own score of ${fmtPct(saved.score)}. It is provisional; the grader's score is set beside it when your offline answers are synced.`
             : `Recorded: your score of ${fmtPct(saved.score)} ${pending ? "is the grade" : "replaces the grade"}.`}
         {saved.learner && <LearnerStateNote state={saved.learner} />}
       </div>
@@ -308,7 +306,7 @@ export const gradeOfAnswer = (res: AnswerResult): FreeGrade => ({
 
 interface ItemAnswerProps {
   item: ItemView;
-  /** Omitted for the micro and pre-sleep queues. */
+  /** Omitted: the day's ambient session. */
   sessionId?: number;
   context: AnswerContext;
   bookId: number | null;
@@ -319,8 +317,6 @@ interface ItemAnswerProps {
   nextLabel: string;
   /** Called when the learner moves on; may save something first (a rejected promise is shown). */
   onNext: (res: AnswerResult) => void | Promise<void>;
-  /** Where a free-text answer comes from. */
-  source?: TranscriptSource;
   /**
    * The learner marked the item's concept as not known (offered only when the item allows it,
    * before or after the answer): the caller moves on without this question.
@@ -328,11 +324,9 @@ interface ItemAnswerProps {
   onUnknown?: (r: MarkUnknownResult) => void;
 }
 
-export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName, nextLabel, onNext, source = typedSource, onUnknown }: ItemAnswerProps) {
+export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName, nextLabel, onNext, onUnknown }: ItemAnswerProps) {
   const offline = useOfflineMode();
   const [text, setText] = useState("");
-  // Whether the text in the field is a speech transcript (a speech source says so as it goes).
-  const [spoken, setSpoken] = useState(false);
   const [choice, setChoice] = useState<number | null>(null);
   const [graph, setGraph] = useState<GraphAnswer | null>(null);
   const [confidence, setConfidence] = useState<Confidence | null>(null);
@@ -346,13 +340,11 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
   const [gaveUp, setGaveUp] = useState(false);
   const shownAt = useRef(performance.now());
   const kind = item.kind;
-  // A micro answer states no confidence: none is asked for and none is sent.
-  const askConfidence = context !== "micro";
   const answered = kind === "choice" ? choice !== null : kind === "graph" ? !!item.graph && graphMarked(item.graph, graph) : text.trim().length > 0;
   // A pending free-text answer has no grade until the learner gives one.
   const mustScore = !!res?.pending && !selfScored;
   // Needs the server, like reporting an item: an offline session does not offer it.
-  const unknown = onUnknown && item.can_mark_unknown && item.node_id !== null && !offline ? <MarkUnknownButton nodeId={item.node_id} onMarked={onUnknown} inSession={sessionId !== undefined} /> : null;
+  const unknown = onUnknown && item.can_mark_unknown && item.node_id !== null && !offline ? <MarkUnknownButton nodeId={item.node_id} onMarked={onUnknown} /> : null;
 
   const check = async (unknown = false) => {
     if (busy || res) return;
@@ -380,7 +372,7 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
       setError(kind === "choice" ? "Pick an option first." : kind === "free" ? "Write an answer first." : kind === "graph" ? "Mark your answer on the drawing first." : "Enter an answer first.");
       return;
     }
-    if (askConfidence && confidence === null) {
+    if (confidence === null) {
       // Leave the field so 1/2/3 pick a confidence instead of typing digits.
       (document.activeElement as HTMLElement | null)?.blur();
       setNudge(true);
@@ -393,11 +385,9 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
       const r = await api.answer(item.item_id, {
         ...(sessionId !== undefined ? { session_id: sessionId } : {}),
         ...(kind === "choice" ? { choice_index: choice as number } : kind === "graph" ? { graph: graph as GraphAnswer } : { text: text.trim() }),
-        ...(askConfidence && confidence !== null ? { confidence } : {}),
+        ...(confidence !== null ? { confidence } : {}),
         latency_ms: Math.round(performance.now() - shownAt.current),
         context,
-        // true only when the text is a speech transcript
-        ...(kind === "free" ? { spoken: source.spoken && spoken } : {}),
       });
       setRes(r);
     } catch (e) {
@@ -428,7 +418,6 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
     [res, text, choice, graph, confidence, busy, mustScore, moving],
   );
 
-  const Input = source.Input;
   return (
     <div className="card item-answer" data-item-id={item.item_id} data-item-kind={kind}>
       {head && <div className="item-head">{head}</div>}
@@ -449,17 +438,14 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
             reveal={res ? (res.graph ?? null) : null}
           />
         ) : kind === "free" ? (
-          <Input
+          <FreeTextInput
             value={text}
             onChange={(v) => {
               setText(v);
               setError(null);
             }}
             disabled={!!res || busy}
-            seconds={item.free?.seconds ?? null}
             onSubmit={() => void check()}
-            onSpoken={setSpoken}
-            autoFocus
           />
         ) : (
           <AnswerInput
@@ -476,22 +462,20 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
           />
         )}
         {kind !== "numeric" && error && !res && <div className="field-error">{error}</div>}
-        {askConfidence && (
-          <ConfidenceTap
-            value={confidence}
-            onChange={(c) => {
-              setConfidence(c);
-              setNudge(false);
-            }}
-            disabled={!!res || busy}
-            hotkeys={!res}
-          />
-        )}
+        <ConfidenceTap
+          value={confidence}
+          onChange={(c) => {
+            setConfidence(c);
+            setNudge(false);
+          }}
+          disabled={!!res || busy}
+          hotkeys={!res}
+        />
         {nudge && !res && <div className="field-hint">How sure are you? Press 1, 2 or 3, then Enter.</div>}
 
         {!res ? (
           <div className="actions">
-            <button className="btn btn-primary btn-large" disabled={busy || !answered || (askConfidence && confidence === null)} onClick={() => void check()}>
+            <button className="btn btn-primary btn-large" disabled={busy || !answered || confidence === null} onClick={() => void check()}>
               {busy ? (kind === "free" ? "Grading…" : "Checking…") : "Check"}
             </button>
             {busy && kind === "free" && !offline && (
@@ -548,6 +532,28 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+/** A written answer: a plain textarea; Ctrl/Cmd + Enter hands it in. */
+function FreeTextInput({ value, onChange, disabled, onSubmit }: { value: string; onChange: (v: string) => void; disabled: boolean; onSubmit: () => void }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => ref.current?.focus(), []);
+  return (
+    <div className="transcript">
+      <textarea
+        ref={ref}
+        className="input"
+        rows={6}
+        value={value}
+        disabled={disabled}
+        placeholder="In your own words…"
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) onSubmit();
+        }}
+      />
     </div>
   );
 }

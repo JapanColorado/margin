@@ -110,8 +110,3 @@ export const PLACE_REVEAL: GraphReveal = {
   figure_after: { ...CROSS_FIGURE, points: [{ id: "e", label: "Equilibrium", x: 30, y: 40 }] },
 };
 
-export const FIGURE_JS = `function figure(params) {
-  const D = (q) => 100 - 2 * q, S = (q) => 10 + q;
-  return { x: { label: "Quantity (units)", min: 0, max: 50 }, y: { label: "Price (dollars)", min: 0, max: 100 },
-    curves: [{ id: "d", label: "Demand", points: SimCore.plot(D, 0, 50, 2) }, { id: "s", label: "Supply", points: SimCore.plot(S, 0, 50, 2) }] };
-}`;

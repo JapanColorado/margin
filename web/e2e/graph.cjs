@@ -3,15 +3,33 @@
 // the drawing and with the buttons under it; the key absent from the page before the answer;
 // the reveal (right marks, a wrong pick set apart, the figure afterwards); a numeric question
 // with a drawing; the unseen test and the placement quiz (a graph answer sent, nothing
-// revealed); the question check with the key marked. An offline graph answer is in offline.cjs.
+// revealed). An offline graph answer is in offline.cjs.
 // Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see lib.cjs)
 // or any browser console error.
 //
 //   VIEW=phone|desktop  SCHEME=light|dark
 const { open } = require("./lib.cjs");
 
+// Every answer the page sends is kept in window.__answers: the mock API is wrapped as it is
+// installed (it is assigned to window.__marginMock once loaded).
+const TAP = () => {
+  window.__answers = [];
+  Object.defineProperty(window, "__marginMock", {
+    configurable: true,
+    get: () => undefined,
+    set(api) {
+      const answer = api.answer;
+      api.answer = (itemId, body) => {
+        window.__answers.push(body);
+        return answer(itemId, body);
+      };
+      Object.defineProperty(window, "__marginMock", { value: api, writable: true, configurable: true });
+    },
+  });
+};
+
 (async () => {
-  const t = await open();
+  const t = await open({ init: [TAP] });
   const { page, BASE, check, text, count, shot, step } = t;
   const clickText = (label) => page.locator(`button:has-text("${label}")`).first().click();
   const waitItem = (id) => page.waitForSelector(`.item-answer[data-item-id="${id}"]`);
@@ -48,32 +66,11 @@ const { open } = require("./lib.cjs");
   };
   const next = async (label = "Next question") => page.locator(`.item-answer button:has-text("${label}")`).click();
 
-  // ---------------------------------------------------------------- into the practice block
-  await step("session: to the practice of the tax wedge", async () => {
-    await page.goto(BASE + "/books/1/today");
-    await page.waitForSelector('[data-testid="today-counts"]');
-    await page.click('.frontier-card[data-node="49"]');
-    await clickText("Start session");
-    await page.waitForSelector('[data-testid="forecast-block"]');
-    // Every block before the practice is marked done through the mock; the page resumes at the first one not done.
-    await page.evaluate(async () => {
-      const id = Number(location.pathname.split("/").pop());
-      const api = window.__marginMock;
-      const s = await api.dailySession(id);
-      await api.dailyForecast(id, { score: 0.6 });
-      const at = s.blocks.findIndex((b) => b.type === "practice");
-      for (let i = 1; i < at; i++) await api.blockDone(id, i, { seconds: 0 });
-      window.__answers = [];
-      const answer = api.answer;
-      api.answer = (itemId, body) => {
-        window.__answers.push(body);
-        return answer(itemId, body);
-      };
-    });
-    await page.click('.session-tools a:has-text("Leave")');
-    await page.waitForSelector("text=Session in progress");
-    await clickText("Continue session");
+  // ---------------------------------------------------------------- Practice on the concept
+  await step("practice: the tax wedge's problems", async () => {
+    await page.goto(BASE + "/practice?node=49");
     await waitItem(5601);
+    check("practice: scoped to the concept", /The tax wedge/.test(await text("main h1")), await text("main h1"));
   });
 
   // ---------------------------------------------------------------- regions
@@ -211,8 +208,8 @@ const { open } = require("./lib.cjs");
     await page.fill(".input-answer", "375");
     const result = await commit();
     check("numeric with a figure: graded as any number", /Correct/.test(result) && /exact 375/.test(result), result);
-    await next("Finish practice");
-    await page.waitForSelector('[data-testid="mission-case"]');
+    await next();
+    await waitItem(5607);
   });
 
   // ---------------------------------------------------------------- unseen test
@@ -278,25 +275,6 @@ const { open } = require("./lib.cjs");
     const sent = await page.evaluate(() => window.__diag[window.__diag.length - 1]);
     check("placement: the point is sent as graph.marks", sent.item_id === 3007 && JSON.stringify(sent.graph) === JSON.stringify({ marks: ["p2"] }), JSON.stringify(sent));
     check("placement: no right or wrong shown", (await page.locator("text=/Correct|Not quite/").count()) === 0 && (await count(".fig-chip.is-right")) === 0);
-  });
-
-  // ---------------------------------------------------------------- the question check
-  await step("question check: the figure with the key marked", async () => {
-    await page.goto(BASE + "/audit");
-    await page.waitForSelector("[data-audit-item]");
-    for (let i = 0; i < 16 && (await page.getAttribute("[data-audit-item]", "data-audit-item")) !== "5601"; i++) {
-      const cur = await page.getAttribute("[data-audit-item]", "data-audit-item");
-      await page.keyboard.press("c");
-      await page.waitForFunction((c) => document.querySelector("[data-audit-item]")?.getAttribute("data-audit-item") !== c, cur, { timeout: 8000 });
-    }
-    check("audit: reached the graph item", (await page.getAttribute("[data-audit-item]", "data-audit-item")) === "5601");
-    await page.waitForSelector(`${canvas}[data-plot]`);
-    check("audit: the right area is marked, nothing can be changed", (await count(`${chip("r1")}.is-right`)) === 1 && (await count(".fig-chip.is-wrong")) === 0 && (await page.locator(chip("r2")).isDisabled()));
-    check("audit: the figure code is offered", /Figure code/.test(await text("[data-audit-item]")));
-    await shot("graph-12-audit");
-    await page.keyboard.press("c");
-    await page.waitForSelector("[data-audit-item='5605']");
-    check("audit: a place question shows where the point belongs", /Where it belongs: Quantity \(units\) 30, Price \(dollars\) 40/.test(await text('[data-testid="figure-readout"]')), await text('[data-testid="figure-readout"]'));
   });
 
   await t.finish("graph questions");

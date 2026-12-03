@@ -8,33 +8,33 @@ import { CalculatorSiteContext, useCalculatorSite } from "../calc/store";
 import { AnswerInput, Badge, ChoiceList, ConfidenceTap, Spinner } from "../components/controls";
 import { Markdown } from "../components/Markdown";
 import { errText, fmtNum } from "../lib/format";
-import { useActiveTimer, useAsync } from "../lib/hooks";
-import { BlockError, BlockHead, BlockProps, useBlockDone } from "./common";
+import { useAsync } from "../lib/hooks";
+import { BlockError, BlockHead } from "./common";
 
 const PAIR_WORDS: Record<NonNullable<Mission["pair_type"]>, string> = {
   same_surface: "These looked alike but needed different tools.",
   same_structure: "These looked different but needed the same tool.",
 };
 
-export function MissionBlock(props: BlockProps) {
-  const { session, block } = props;
-  const loaded = useAsync(() => api.mission(block.mission_id as number), [block.mission_id]);
+/**
+ * One mission, opened from a concept ("Try a mission"). Answers go to the day's ambient session.
+ * `onFinished` is the "Continue" once the boundary question is answered.
+ */
+export function MissionView({ missionId, nodeName, onFinished }: { missionId: number; nodeName: string | null; onFinished: () => void }) {
+  const loaded = useAsync(() => api.mission(missionId), [missionId]);
   const [mission, setMission] = useState<Mission | null>(null);
   // The case whose result is on screen (after answering it, before moving on).
   const [showing, setShowing] = useState<number | null>(null);
   const [deltas, setDeltas] = useState<Record<number, LearnerDelta | null>>({});
   const [checked, setChecked] = useState(false);
-  const blockTimer = useActiveTimer();
-  // Time on each situation is credited by the server when it is answered; only the rest of
-  // the block's time is reported when the block is marked done.
-  const credited = useRef(0);
-  const { done, busy: saving, error: saveError } = useBlockDone(props);
 
   useEffect(() => {
     if (loaded.data) setMission(loaded.data);
   }, [loaded.data]);
 
-  const finish = () => void done(Math.max(0, blockTimer.read() - credited.current)).catch(() => undefined);
+  const finish = onFinished;
+  const saving = false;
+  const saveError: string | null = null;
 
   if (loaded.loading && !mission) return <Spinner label="Loading the situations…" />;
   if (loaded.error || !mission) return <BlockError error={loaded.error} what="this exercise" onRetry={loaded.reload} onSkip={finish} busy={saving} />;
@@ -42,7 +42,7 @@ export function MissionBlock(props: BlockProps) {
   const nextOpen = m.cases.findIndex((c) => c.result === null);
   const at = showing !== null ? showing : nextOpen;
   // The concept is named once both situations are answered (the server then says which it was).
-  const head = <BlockHead detail={m.node_id !== null && block.node_name ? `${m.theme} · ${block.node_name}` : m.theme} />;
+  const head = <BlockHead detail={m.node_id !== null && nodeName ? `${m.theme} · ${nodeName}` : m.theme} />;
 
   if (at !== -1) {
     const c = m.cases[at];
@@ -54,12 +54,10 @@ export function MissionBlock(props: BlockProps) {
           mission={m}
           c={c}
           position={at + 1}
-          sessionId={session.session_id}
           delta={deltas[c.item_id] ?? null}
           // Naming the concept after the first situation would give the second one away.
           nameConcept={m.cases.every((x) => x.result !== null)}
-          onAnswered={(next, delta, seconds) => {
-            credited.current += seconds;
+          onAnswered={(next, delta) => {
             setMission(next);
             setDeltas((d) => ({ ...d, [c.item_id]: delta }));
             setShowing(at);
@@ -95,7 +93,6 @@ export function MissionBlock(props: BlockProps) {
         </ol>
         <BoundaryForm
           mission={m}
-          sessionId={session.session_id}
           onResult={(r) => setMission({ ...m, boundary: { ...m.boundary, result: r }, done: true })}
           onChecked={() => setChecked(true)}
           onStale={loaded.reload}
@@ -120,7 +117,6 @@ function CaseCard({
   mission,
   c,
   position,
-  sessionId,
   delta,
   nameConcept,
   onAnswered,
@@ -131,7 +127,6 @@ function CaseCard({
   mission: Mission;
   c: MissionCase;
   position: number;
-  sessionId: number;
   delta: LearnerDelta | null;
   nameConcept: boolean;
   onAnswered: (m: Mission, delta: LearnerDelta | null, seconds: number) => void;
@@ -156,7 +151,7 @@ function CaseCard({
     setError(null);
     const latency = Math.round(performance.now() - shownAt.current);
     try {
-      const r = await api.missionCase(mission.id, c.item_id, { session_id: sessionId, tool_index: tool, text: text.trim(), confidence, latency_ms: latency });
+      const r = await api.missionCase(mission.id, c.item_id, { tool_index: tool, text: text.trim(), confidence, latency_ms: latency });
       onAnswered(r.mission, r.learner, latency / 1000);
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) onStale(); // already answered: show what the server has
@@ -252,7 +247,7 @@ function CaseCard({
   );
 }
 
-function BoundaryForm({ mission, sessionId, onResult, onChecked, onStale }: { mission: Mission; sessionId: number; onResult: (r: BoundaryResult) => void; onChecked: () => void; onStale: () => void }) {
+function BoundaryForm({ mission, onResult, onChecked, onStale }: { mission: Mission; onResult: (r: BoundaryResult) => void; onChecked: () => void; onStale: () => void }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -263,7 +258,7 @@ function BoundaryForm({ mission, sessionId, onResult, onChecked, onStale }: { mi
     setBusy(true);
     setError(null);
     try {
-      onResult(await api.missionBoundary(mission.id, { session_id: sessionId, text: text.trim() }));
+      onResult(await api.missionBoundary(mission.id, { text: text.trim() }));
     } catch (e) {
       // 403: the server does not yet have both situations (answered in another tab?): re-read.
       if (e instanceof ApiError && e.status === 403) onStale();

@@ -1,4 +1,5 @@
-// A tiny promise wrapper over IndexedDB: just what the offline sessions need, no dependency.
+// A tiny promise wrapper over IndexedDB: just what offline practice needs, no dependency.
+// "bundles" holds a book's batch; "sessions" holds runs of offline practice until they are synced.
 // One database, two stores, both keyed by a property of the record.
 
 const NAME = "margin-offline";
@@ -12,7 +13,7 @@ function db(): Promise<IDBDatabase> {
   if (opening) return opening;
   opening = new Promise<IDBDatabase>((resolve, reject) => {
     if (typeof indexedDB === "undefined") {
-      reject(new Error("This browser has no IndexedDB, so sessions cannot be stored on the device."));
+      reject(new Error("This browser has no IndexedDB, so practice cannot be stored on the device."));
       return;
     }
     const req = indexedDB.open(NAME, VERSION);

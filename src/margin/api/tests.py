@@ -1,4 +1,4 @@
-"""Sealed tests, the experiment report, and the item audit."""
+"""Sealed tests and the experiment report."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from ..learner import model as lm
-from ..util import jdump, jload, now_iso, wilson
-from .common import answer_spec, citation_views, db, grade_lenient, graph_reveal, item_view, need, node_citations, option_order, sealed_test_view, sim_meta
+from ..util import jdump, jload, now_iso
+from .common import db, grade_lenient, item_view, need, sealed_test_view
 
 router = APIRouter(prefix="/api")
 
@@ -21,7 +21,8 @@ AUDIT_TARGET = 50
 @router.get("/sealed-tests")
 def list_tests() -> list[dict]:
     d = db()
-    return [sealed_test_view(d, t) for t in d.all("SELECT * FROM sealed_tests ORDER BY (taken_at IS NOT NULL), COALESCE(available_at, '9999'), id")]
+    # A cumulative exam (a kind of test no longer offered) is left out, taken or not.
+    return [sealed_test_view(d, t) for t in d.all("SELECT * FROM sealed_tests WHERE kind != 'cumulative' ORDER BY (taken_at IS NOT NULL), COALESCE(available_at, '9999'), id")]
 
 
 class StartBody(BaseModel):
@@ -144,134 +145,6 @@ def experiments() -> dict:
             + ("With a single pair this is a pilot reading, not an estimate: chapter difficulty alone can swing it." if min(cn, bn) < 3 else "Still few units: read the ratio with a wide margin.")
         )
     return {"units": units, "summary": {"margin_efficiency": ce, "baseline_efficiency": be, "speedup": speedup, "note": note}}
-
-
-# ---------------------------------------------------------------- audit
-
-
-def _audit_scope(book_id: int | None) -> tuple[str, list]:
-    return ("AND i.book_id = ?", [book_id]) if book_id else ("", [])
-
-
-def _top_up_sample(d, book_id: int | None) -> None:
-    """Keep a fixed random sample of unsealed, verified items flagged for audit.
-    Sealed items are never audited before their test: the auditor is the learner."""
-    where, args = _audit_scope(book_id)
-    have = d.val(f"SELECT COUNT(*) FROM items i WHERE i.audit_sample = 1 AND i.sealed = 0 {where}", args, 0)
-    if have >= AUDIT_TARGET:
-        return
-    cands = [r["id"] for r in d.all(f"SELECT i.id FROM items i WHERE i.audit_sample = 0 AND i.sealed = 0 AND i.status = 'verified' {where} ORDER BY i.id", args)]
-    random.Random(f"audit-{book_id}-{have}").shuffle(cands)
-    for i in cands[: AUDIT_TARGET - have]:
-        d.run("UPDATE items SET audit_sample = 1 WHERE id = ?", [i])
-
-
-def _audit_stats(d, book_id: int | None) -> dict:
-    where, args = _audit_scope(book_id)
-    rows = d.all(f"SELECT a.verdict, a.category FROM item_audits a JOIN items i ON i.id = a.item_id WHERE 1 = 1 {where}", args)
-    correct = sum(1 for r in rows if r["verdict"] == "correct")
-    wrong = sum(1 for r in rows if r["verdict"] == "wrong")
-    unclear = sum(1 for r in rows if r["verdict"] == "unclear")
-    judged = correct + wrong
-    lo, hi = wilson(wrong, judged)
-    cats: dict[str, int] = {}
-    for r in rows:
-        if r["verdict"] != "correct" and r["category"]:
-            cats[r["category"]] = cats.get(r["category"], 0) + 1
-    return {
-        "target": AUDIT_TARGET,
-        "audited": len(rows),
-        "correct": correct,
-        "wrong": wrong,
-        "unclear": unclear,
-        "error_rate": wrong / judged if judged else None,
-        "ci_low": lo,
-        "ci_high": hi,
-        "by_category": cats,
-    }
-
-
-def _audit_item(d, row) -> dict:
-    p = jload(row["payload"], {})
-    node = d.one("SELECT name FROM nodes WHERE id = ?", [row["node_id"]]) if row["node_id"] else None
-    ch = d.one("SELECT title FROM chapters WHERE id = ?", [row["chapter_id"]])
-    epub = d.val("SELECT format FROM books WHERE id = ?", [row["book_id"]]) == "epub"
-    opts, display_correct = None, None
-    if row["kind"] == "choice":
-        raw = p.get("options_md") or []
-        order = option_order(row["id"], len(raw))
-        opts = [raw[i] for i in order]
-        display_correct = order.index(row["correct_index"]) if row["correct_index"] in order else None
-    # A free-text prompt's rubric cites its own passages; everything else rests on its concept's.
-    cites = citation_views(d, p.get("citations") or [], epub) if p.get("citations") and row["kind"] == "free" else node_citations(d, row["node_id"])
-    return {
-        "item_id": row["id"],
-        "book_id": row["book_id"],
-        "role": row["role"],
-        "kind": row["kind"],
-        "concept": node["name"] if node else None,
-        "chapter_title": ch["title"] if ch else "",
-        "title": p.get("title"),
-        "setup_md": p.get("setup_md") or "",
-        "question_md": p.get("question_md") or "",
-        "answer": answer_spec(p.get("answer")) if row["kind"] == "numeric" else None,
-        "options_md": opts,
-        "exact": row["exact"],
-        "correct_index": display_correct,
-        "figure": p.get("figure"),
-        "graph": p.get("graph") if row["kind"] == "graph" else None,
-        "graph_key": graph_reveal(p) if row["kind"] == "graph" else None,
-        "figure_js": p.get("figure_js"),
-        "params": p.get("params") or [],
-        "exact_py": p.get("exact_py"),
-        "sim_js": p.get("sim_js"),
-        "sim": sim_meta(p),
-        "solution_md": p.get("solution_md"),
-        "citations": cites,
-        "verification": {"checks": jload(row["verification"], {}).get("checks", [])},
-    }
-
-
-@router.get("/audit/next")
-def audit_next(book_id: int | None = None) -> dict:
-    d = db()
-    _top_up_sample(d, book_id)
-    where, args = _audit_scope(book_id)
-    row = d.one(
-        f"""SELECT i.* FROM items i WHERE i.audit_sample = 1 AND i.sealed = 0 AND i.status = 'verified' {where}
-            AND NOT EXISTS (SELECT 1 FROM item_audits a WHERE a.item_id = i.id) ORDER BY i.id LIMIT 1""",
-        args,
-    )
-    return {"item": _audit_item(d, row) if row else None, "stats": _audit_stats(d, book_id)}
-
-
-@router.get("/audit/stats")
-def audit_stats(book_id: int | None = None) -> dict:
-    return _audit_stats(db(), book_id)
-
-
-class AuditBody(BaseModel):
-    verdict: str
-    category: str | None = None
-    note: str | None = None
-
-
-@router.post("/audit/{item_id}")
-def audit_item(item_id: int, body: AuditBody, book_id: int | None = None) -> dict:
-    d = db()
-    row = need(d.one("SELECT * FROM items WHERE id = ?", [item_id]), "item")
-    if row["sealed"]:
-        raise HTTPException(404, "item not found")
-    if body.verdict not in ("correct", "wrong", "unclear"):
-        raise HTTPException(400, "verdict must be correct, wrong or unclear")
-    d.run(
-        """INSERT INTO item_audits (item_id, verdict, category, note, ts) VALUES (?, ?, ?, ?, ?)
-           ON CONFLICT(item_id) DO UPDATE SET verdict = excluded.verdict, category = excluded.category, note = excluded.note, ts = excluded.ts""",
-        [item_id, body.verdict, body.category, body.note, now_iso()],
-    )
-    if body.verdict == "wrong":
-        d.update("items", item_id, status="retired")
-    return _audit_stats(d, book_id if book_id is not None else row["book_id"])
 
 
 # ---------------------------------------------------------------- the self-experiment proper

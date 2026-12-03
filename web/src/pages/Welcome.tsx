@@ -8,11 +8,11 @@ import { BookUpload } from "../components/BookUpload";
 import { Badge, ErrorNote, Spinner } from "../components/controls";
 import { Term } from "../components/help";
 import { PlanForm, planChapters } from "../components/PlanForm";
-import { AboutCard } from "../components/ProfileAbout";
 import { chapterList, StarterShelf } from "../components/StarterShelf";
 import { PlanForecastLine } from "../components/summary";
 import { plural } from "../lib/format";
 import { useAsync } from "../lib/hooks";
+import { setSettings } from "../lib/settings";
 import "../styles/today.css";
 import "../styles/welcome.css";
 
@@ -189,8 +189,8 @@ function fixFor(c: HealthCheck, h: Health): { stops: string; fix: string } | nul
     return { stops: claude, fix: "Margin reaches Claude through Claude Code. To sign in, run `claude` in a terminal on this machine, type `/login` and sign in with your Claude account, then reload this page." };
   if (name === "node")
     return {
-      stops: "Needed before Margin can write new simulations.",
-      fix: "Install Node 20 or newer (from nodejs.org or your package manager) where `margin serve` can find it, then restart the server. Without it, no simulation Margin writes can be checked, so none of them reaches you.",
+      stops: "Needed before Margin can write questions with drawings.",
+      fix: "Install Node 20 or newer (from nodejs.org or your package manager) where `margin serve` can find it, then restart the server. Without it, no drawing Margin writes can be checked, so no question with one reaches you.",
     };
   return null;
 }
@@ -224,7 +224,7 @@ function SetupStep() {
             Every question is <Term k="checked" /> before you see it.
           </li>
           <li>
-            Each day you get one <Term k="session" /> that mixes <Term k="review">reviews</Term> with new material.
+            Each day you can read the next section of your book, and <Term k="practice">practise</Term>: <Term k="review">reviews</Term> of what you learned, and problems on what you have just read.
           </li>
           <li>
             <Term k="unseen_test">Unseen tests</Term> measure what stuck.
@@ -274,7 +274,7 @@ function SetupStep() {
         )}
       </div>
       <p>
-        A starter textbook can be studied right away: its concept map, simulations, practice problems and unseen tests are already written and checked. The questions inside the reading are written on your machine as each chapter comes up, before you reach it. Anything new that Margin writes, for a book you add or for more of a starter, uses {plan}.
+        A starter textbook can be studied right away: its concept map, practice problems and unseen tests are already written and checked. The questions inside the reading are written on your machine as each chapter comes up, before you reach it. Anything new that Margin writes, for a book you add or for more of a starter, uses {plan}.
       </p>
       <p className="muted small">You can carry on whatever the checks say, and come back to them in Settings.</p>
     </>
@@ -301,7 +301,7 @@ function BookStep({ books, chosen, onChoose }: { books: Book[] | null; chosen: B
 
       <section className="section" aria-labelledby="welcome-starters">
         <h2 id="welcome-starters">Starter textbooks</h2>
-        <p className="muted small">Free textbooks that come with their concept map, simulations, practice problems and unseen tests, so you can start straight away.</p>
+        <p className="muted small">Free textbooks that come with their concept map, practice problems and unseen tests, so you can start straight away.</p>
         {starters.loading && !starters.data ? (
           <Spinner />
         ) : starters.error ? (
@@ -345,21 +345,49 @@ function BookStep({ books, chosen, onChoose }: { books: Book[] | null; chosen: B
 // ---------------------------------------------------------------- about you
 
 function YouStep({ onSaved }: { onSaved: () => void }) {
-  const profile = useAsync(() => api.profile(), []);
+  const settings = useAsync(() => api.settings(), []);
+  const [text, setText] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const value = text ?? settings.data?.interests ?? "";
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setSettings(await api.saveSettings({ interests: value }));
+      onSaved();
+    } catch (e) {
+      setError(e);
+      setBusy(false);
+    }
+  };
   return (
     <>
       <p className="welcome-lead">
-        Optional. <Term k="apply">Apply-it</Term> exercises, which ask you to use an idea outside the textbook, are set in your own interests and projects, so a little about you makes them yours.
+        Optional. <Term k="apply">Missions</Term>, which ask you to use an idea outside the textbook, are set in your own work and interests, so a few lines about you make them yours.
       </p>
-      {profile.loading && !profile.data ? (
+      {settings.loading && !settings.data ? (
         <Spinner />
-      ) : profile.error || !profile.data ? (
-        <ErrorNote error={profile.error ?? "Not found"} onRetry={profile.reload} />
+      ) : settings.error ? (
+        <ErrorNote error={settings.error} onRetry={settings.reload} />
       ) : (
-        <AboutCard profile={profile.data} title={null} saveLabel="Save and continue" alwaysSave onSaved={onSaved} />
+        <div className="card">
+          <label className="field">
+            <span>
+              Your <Term k="interests" />
+            </span>
+            <textarea className="input" rows={4} maxLength={2000} value={value} placeholder="For example: I work in hospital logistics, and I follow football and cooking." data-testid="welcome-interests" onChange={(e) => setText(e.target.value)} />
+          </label>
+          {error ? <ErrorNote error={error} /> : null}
+          <div className="actions">
+            <button className="btn btn-primary" disabled={busy} onClick={() => void save()} data-testid="welcome-interests-save">
+              Save and continue
+            </button>
+          </div>
+        </div>
       )}
       <p className="muted small">
-        You can change this, or import what Claude remembers about you, on your <Link to="/profile">Profile</Link> later.
+        You can change this later in <Link to="/settings">Settings</Link>.
       </p>
     </>
   );
@@ -429,7 +457,7 @@ function StartStep({ book, aboutSaved, plan, busy, onFinish }: { book: Book; abo
             {diagnostic
               ? book.diagnostic_bank.taken
                 ? "Taken."
-                : "Ready, and optional: take it below before your first session, or skip it."
+                : "Ready, and optional: take it below before you start reading, or skip it."
               : "Not yet. Its questions are written with each chapter you prepare, and the book’s card in the Library offers the quiz once the first chapter is ready."}
           </dd>
           <dt>Plan</dt>
@@ -446,19 +474,18 @@ function StartStep({ book, aboutSaved, plan, busy, onFinish }: { book: Book; abo
               "…"
             )}
           </dd>
-          <dt>About you</dt>
-          <dd>{aboutSaved ? "Saved." : "Skipped. Add it on your Profile whenever you like."}</dd>
+          <dt>Interests</dt>
+          <dd>{aboutSaved ? "Saved." : "Skipped. Add them in Settings whenever you like."}</dd>
         </dl>
       </div>
 
-      <h2>Your first session</h2>
+      <h2>Your first day</h2>
       <p>
-        Today puts it together for you{p ? `, sized to your ${p.daily_minutes} minutes` : ""}. It opens with a <Term k="score_forecast" />: a guess at the share of questions you will get right. Then you <Term k="read_book">read the next section of the book</Term>, in the author's own
-        words, answering questions as you go, followed by a few practice questions and a short wrap-up.
-        From the next day on, <Term k="review">reviews</Term> of what you have learned come first.
+        Today has two doors. <b>Continue reading</b> opens the next section of the book, in the author's own words, with questions between its paragraphs (<Term k="read_book">reading the book</Term>). <b>Start practice</b> asks
+        one question at a time on what you have read; from the next day on, <Term k="review">reviews</Term> of what you have learned come first.
       </p>
       <div className="actions welcome-go">
-        <button className="btn btn-primary btn-large" disabled={busy} onClick={() => onFinish(`/books/${book.id}/today`)}>
+        <button className="btn btn-primary btn-large" disabled={busy} onClick={() => onFinish("/today")}>
           Open Today
         </button>
       </div>

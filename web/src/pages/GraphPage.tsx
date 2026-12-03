@@ -594,13 +594,24 @@ function NodePanel({
                 Read its section
               </Link>
             )}
-            {canPractise && (
-              <Link className="btn btn-small" to={`/concepts/${node.id}/practise`}>
-                Practise
+            {canPractise && (detail.data.n_practice ?? 0) > 0 && (
+              <Link className="btn btn-small" to={`/practice?node=${node.id}`}>
+                Practise this concept
+              </Link>
+            )}
+            {canPractise && detail.data.apprentice?.available && (
+              <Link className="btn btn-small" to={`/concepts/${node.id}/apprentice`} data-testid="open-apprentice">
+                Argue with the apprentice
+              </Link>
+            )}
+            {canPractise && detail.data.mission?.available && (
+              <Link className="btn btn-small" to={`/concepts/${node.id}/mission`} data-testid="open-mission">
+                Try a mission
               </Link>
             )}
           </div>
         )}
+        {canPractise && detail.data.apprentice && !detail.data.apprentice.available && detail.data.apprentice.reason && <p className="muted small">{detail.data.apprentice.reason}</p>}
       </div>
 
       {needs.length > 0 && (

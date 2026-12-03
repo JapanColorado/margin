@@ -117,24 +117,7 @@ def make_epub(path: Path) -> Path:
 # ---------------------------------------------------------------------- scripted model
 
 # A registry of problems the "author" can write. `phrase` is how the "solver" recognises one.
-DICE_SIM = (
-    "function trial(params, rng) { const n = params.n; const a = rng.int(1, n), b = rng.int(1, n);"
-    " if (a !== n && b !== n) return null; return {value: a === n && b === n, label: a + ' and ' + b}; }"
-)
-PREDICTION = {
-    "title": "The Friend Behind the Screen",
-    "setup_md": "Two fair dice with {{n}} sides are rolled out of sight. A friend tells you at least one shows {{n}}.",
-    "question_md": "What is the probability that both dice show {{n}}?",
-    "answer": {"kind": "probability", "unit": None, "integer": False},
-    "params": [{"name": "n", "label": "Sides", "min": 4, "max": 8, "step": 1, "default": 6, "integer": True}],
-    "estimand": "mean",
-    "exact_py": "from fractions import Fraction\ndef exact(params):\n    n = int(params['n'])\n    return Fraction(1, 2 * n - 1)\n",
-    "sim_js": DICE_SIM,
-    "naive": {"naive_py": "from fractions import Fraction\ndef naive(params):\n    return Fraction(1, int(params['n']))\n", "why_md": "If you treat the other die as a fresh roll you get one in n."},
-}
-
-
-def _problem(title, setup, question, exact_py, sim_js, kind="probability", integer=False):
+def _problem(title, setup, question, exact_py, kind="probability", integer=False):
     return {
         "kind": "numeric",
         "title": title,
@@ -142,8 +125,6 @@ def _problem(title, setup, question, exact_py, sim_js, kind="probability", integ
         "question_md": question,
         "answer": {"kind": kind, "unit": None, "integer": integer},
         "exact_py": exact_py,
-        "sim_js": sim_js,
-        "estimand": "mean",
         "options_md": None,
         "correct_index": None,
         "solution_md": "Count the outcomes and divide.",
@@ -153,33 +134,35 @@ def _problem(title, setup, question, exact_py, sim_js, kind="probability", integ
 GOOD_A = _problem(
     "Even Then High", "A fair die is rolled and the result is even.", "What is the probability that it is greater than three?",
     "from fractions import Fraction\ndef exact(params):\n    return Fraction(2, 3)\n",
-    "function trial(p, rng) { const d = rng.int(1, 6); if (d % 2) return null; return d > 3; }",
 )
 GOOD_B = _problem(
     "Two Coins", "Two fair coins are tossed.", "What is the probability of at least one head?",
     "from fractions import Fraction\ndef exact(params):\n    return Fraction(3, 4)\n",
-    "function trial(p, rng) { return rng.bernoulli(0.5) || rng.bernoulli(0.5); }",
 )
 GOOD_C = _problem(
     "Above Four", "A fair die is rolled once.", "What is the probability of rolling a number greater than four?",
     "from fractions import Fraction\ndef exact(params):\n    return Fraction(1, 3)\n",
-    "function trial(p, rng) { return rng.int(1, 6) > 4; }",
 )
-# Wrong on purpose: the exact code says 1/2, the simulation (and the truth) say 1/4.
+# Wrong on purpose: the exact code says 1/2, the blind solver (and the truth) say 1/4.
 BAD = _problem(
     "Both Heads", "Two fair coins are tossed, a penny and a dime.", "What is the probability that both land heads?",
     "from fractions import Fraction\ndef exact(params):\n    return Fraction(1, 2)\n",
-    "function trial(p, rng) { return rng.bernoulli(0.5) && rng.bernoulli(0.5); }",
 )
 BAD_FIXED = {**BAD, "exact_py": "from fractions import Fraction\ndef exact(params):\n    return Fraction(1, 4)\n"}
+# The concept's tempting wrong answer, shown on GOOD_B ("at least one head", truly 3/4).
+MISCONCEPTION = {
+    "variant": 1,
+    "wrong_py": "from fractions import Fraction\ndef wrong(params):\n    return Fraction(1, 2)\n",
+    "why_md": "If you take the two coins as one toss, you get one half; but there are four equally likely outcomes.",
+}
 COUNT = _problem(
     "Ordered Pairs", "Two dice with six faces each are rolled.", "How many ordered pairs of faces are possible?",
-    "def exact(params):\n    return 36\n", None, kind="number", integer=True,
+    "def exact(params):\n    return 36\n", kind="number", integer=True,
 )
 CHOICE = {
     "kind": "choice", "title": "What Conditioning Does", "setup_md": "You learn that event B happened.",
     "question_md": "Which statement describes how to find the probability of A given B?",
-    "answer": None, "exact_py": None, "sim_js": None, "estimand": "mean",
+    "answer": None, "exact_py": None,
     "options_md": ["Keep only the B outcomes and take the share that are A", "Multiply the two probabilities", "Add the two probabilities", "Subtract B from A"],
     "correct_index": 0, "solution_md": "Conditioning restricts attention to the B outcomes.",
 }
@@ -188,17 +171,11 @@ CHOICE = {
 REVIEW_1 = {**_problem(
     "Three Coins", "Three fair coins are tossed.", "What is the probability that all three land heads?",
     "from fractions import Fraction\ndef exact(params):\n    return Fraction(1, 8)\n",
-    "function trial(p, rng) { return rng.bernoulli(0.5) && rng.bernoulli(0.5) && rng.bernoulli(0.5); }",
 ), "difficulty": 2}
 REVIEW_2 = {**_problem(
     "Seven Out", "Two fair six-sided dice are rolled.", "What is the probability that the faces sum to seven?",
     "from fractions import Fraction\ndef exact(params):\n    return Fraction(1, 6)\n",
-    "function trial(p, rng) { return rng.int(1, 6) + rng.int(1, 6) === 7; }",
 ), "difficulty": 4}
-MICRO = {
-    "question_md": "Two fair coins are tossed. What is the chance of two heads?", "options_md": ["One in four", "One in two", "Three in four"],
-    "correct_index": 0, "why_md": "Only one of the four equally likely outcomes is two heads.",
-}
 RECALL_POINTS = ["Conditioning keeps only the outcomes where the condition holds", "The answer is the share of those remaining outcomes that lie in the event"]
 RECALL = {
     "prompt_md": "Explain in your own words what conditioning on an event does to a probability.",
@@ -206,18 +183,9 @@ RECALL = {
     "model_answer_md": "Conditioning keeps only the outcomes where the condition holds; the probability is the share of those remaining outcomes that are in the event.",
     "wrong_answer_md": "Conditioning multiplies the two probabilities together, so the answer always gets smaller.",
 }
-ORAL = {
-    **RECALL,
-    "prompt_md": "Explain to a sceptical colleague why being told that at least one die shows a six is different from being told the first one does.",
-    "points": RECALL_POINTS + ["The two statements leave different sets of outcomes"],
-    "model_answer_md": "Conditioning keeps only the outcomes where the condition holds, and the answer is the share of those remaining outcomes in the event. The two statements leave different sets of outcomes: eleven pairs against six.",
-}
-
 SOLUTIONS = {  # phrase in the question text -> solver code / choice
     "all three land heads": "from fractions import Fraction\ndef solve():\n    return Fraction(1, 8)\n",
     "sum to seven": "from fractions import Fraction\ndef solve():\n    return Fraction(1, 6)\n",
-    "chance of two heads": 0,
-    "both dice show": "from fractions import Fraction\ndef solve():\n    return Fraction(1, 11)\n",
     "greater than three": "from fractions import Fraction\ndef solve():\n    return Fraction(2, 3)\n",
     "at least one head": "from fractions import Fraction\ndef solve():\n    return Fraction(3, 4)\n",
     "greater than four": "from fractions import Fraction\ndef solve():\n    return Fraction(1, 3)\n",
@@ -333,17 +301,6 @@ class Scripted:
         if role == "apprentice":
             self.calls.append((role, "reply"))
             return "(apprentice: " + prompt.split("## How to respond: ")[1].split("\n")[0] + ")"
-        if role == "profiler":
-            if "Knowledge components of" in prompt:
-                self.calls.append((role, "map"))
-                first = re.search(r"^- (\d+) \[ch", prompt, re.M)
-                return {"matches": [{"node": int(first.group(1)), "claim": 0, "kind": "competence", "strength": 1.0}, {"node": 999999, "claim": 0, "kind": "competence", "strength": 1.0}]}
-            self.calls.append((role, "profile"))
-            return {
-                "interests": [{"text": "builds Android apps in Kotlin", "quote": "building an Android app in Kotlin"}, {"text": "collects stamps", "quote": "this quote is not in the text at all"}],
-                "competences": [{"topic": "conditional probability by counting outcomes", "quote": "cross out the outcomes where the condition fails", "level": 1.0}],
-                "confusions": [{"topic": "independence versus exclusivity", "quote": "aren't independent events the ones that cannot both happen"}],
-            }
         if role == "solver" and "## Drawings to check" in prompt:
             # The scripted checker knows the book by two words planted in a question.
             self.calls.append((role, "diagrams"))
@@ -400,13 +357,13 @@ class Scripted:
         # smith
         if "The verifier rejected" in prompt:
             self.calls.append((role, "repair"))
-            return {"prediction": PREDICTION, "variants": [GOOD_A, GOOD_B, BAD_FIXED]}
+            return {"variants": [GOOD_A, GOOD_B, BAD_FIXED], "misconception": MISCONCEPTION}
         if "Build the practice material" in prompt:
             self.calls.append((role, "concept"))
             if self.break_first_concept:
                 self.break_first_concept = False
-                return {"prediction": PREDICTION, "variants": [GOOD_A, GOOD_B, BAD]}
-            return {"prediction": PREDICTION, "variants": [GOOD_A, GOOD_B, GOOD_C]}
+                return {"variants": [GOOD_A, GOOD_B, BAD], "misconception": MISCONCEPTION}
+            return {"variants": [GOOD_A, GOOD_B, GOOD_C], "misconception": MISCONCEPTION}
         if "List this chapter's end-of-chapter exercises" in prompt:
             self.calls.append((role, "exercises"))
             ex = [c for c in _chunks(system) if "exercises" in system.split(f"[[chunk {c[0]}")[1].split("]]")[0]]
@@ -427,24 +384,6 @@ class Scripted:
             return {"items": items}
         if "far-transfer test item" in prompt:
             self.calls.append((role, "transfer"))
-            keys = re.findall(r"^- ([a-z0-9-]+): ", prompt, re.M)
-            return {"items": [{"node": k, "problem": [GOOD_A, COUNT, GOOD_B][i % 3]} for i, k in enumerate(keys)]}
-        if "Design the capstone" in prompt:
-            self.calls.append((role, "capstone"))
-            cid, text = _chunks(system)[1]
-            blank = {"params": [], "starter_js": "", "reference_js": "", "exact_py": "", "hint_md": "", "points": [], "model_answer_md": "", "wrong_answer_md": "", "citations": []}
-            if getattr(self, "capstone_kind", "sim") == "sim":
-                return {
-                    **blank, "kind": "sim", "title": "Three Dice Instead of Two", "brief_md": "The starter counts ordered outcomes of two dice with {{n}} sides. Change it to count the outcomes of three.",
-                    "params": [{"name": "n", "label": "Sides", "min": 2, "max": 8, "step": 1, "default": 6, "integer": True}],
-                    "starter_js": "function model(params) { return params.n * params.n; }",
-                    "reference_js": "function model(params) { let c = 0; for (let a = 0; a < params.n; a++) for (let b = 0; b < params.n; b++) for (let d = 0; d < params.n; d++) c++; return c; }",
-                    "exact_py": "def exact(params):\n    return int(params['n']) ** 3\n", "hint_md": "Each extra die multiplies the count by the number of sides.",
-                }
-            return {**blank, "kind": "memo", "title": "A Memo on Conditioning", "brief_md": "Write a short memo explaining to a colleague how conditioning changes a probability.",
-                    "points": RECALL_POINTS, "model_answer_md": RECALL["model_answer_md"], "wrong_answer_md": RECALL["wrong_answer_md"], "citations": [{"chunk": cid, "quote": _quote(text)}]}
-        if "for a cumulative exam" in prompt:
-            self.calls.append((role, "cumulative"))
             keys = re.findall(r"^- ([a-z0-9-]+): ", prompt, re.M)
             return {"items": [{"node": k, "problem": [GOOD_A, COUNT, GOOD_B][i % 3]} for i, k in enumerate(keys)]}
         if "Write one Flawed Apprentice episode" in prompt:
@@ -469,7 +408,7 @@ class Scripted:
             cid, text = _chunks(system)[1]
             cite = [{"chunk": cid, "quote": _quote(text)}]
             keys = re.findall(r"^- ([a-z0-9-]+): ", prompt, re.M)
-            return {"items": [{"node": k, "variants": [REVIEW_1, REVIEW_2], "recall": {**RECALL, "citations": cite}, "oral": {**ORAL, "citations": cite}, "micro": [MICRO, MICRO]} for k in keys]}
+            return {"items": [{"node": k, "variants": [REVIEW_1, REVIEW_2], "recall": {**RECALL, "citations": cite}} for k in keys]}
         if "placement-test items" in prompt:
             self.calls.append((role, "diagnostic"))
             keys = re.findall(r"^- ([a-z0-9-]+): ", prompt, re.M)
@@ -478,10 +417,6 @@ class Scripted:
                 out.append({"node": k, "problem": [GOOD_A, CHOICE, GOOD_C][i % 3]})
                 out.append({"node": k, "problem": [GOOD_B, COUNT, GOOD_A][i % 3]})
             return {"items": out}
-        if "Write one explain-it-yourself prompt" in prompt:
-            self.calls.append((role, "explain"))
-            cid, text = _chunks(system)[1]
-            return {**RECALL, "citations": [{"chunk": cid, "quote": _quote(text)}]}
         if "Lay out one section of this chapter" in prompt:
             # The Reader's editor: the first paragraph is called filler (it holds a citation or
             # not, the code decides), a recall stop follows the second paragraph, a predict stop

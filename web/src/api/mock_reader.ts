@@ -1,19 +1,18 @@
 // Mock of the Reader (VITE_MOCK=1): chapter 6 of book 1, "Conditional Probability", in three
 // sittings. The text is written for the fixtures in the manner of a textbook. The rules (what a
 // predict stop holds back until it is answered, which step of a faded problem is asked, when a
-// note on a wrong answer is given) are reader/engine.ts, the same port the offline session uses.
+// note on a wrong answer is given) are reader/engine.ts.
 //
 //   6.1  every kind of stop: a question on what was just read (choice), a prediction before the
 //        book gives its result (numeric; two blocks held back), two faded problems after the
-//        book's worked example (two steps each), and the concept's simulation at the end; a
-//        passage folded as filler, an aside, a figure described in words and one drawn
+//        book's worked example (two steps each); a passage folded as filler, an aside, a figure
+//        described in words and one drawn
 //   6.2  one question whose foreseen wrong answer (1/4) has a note; a table; a subsection
-//   6.3  plain text not laid out yet, and passed over by the sessions (its concept is known)
+//   6.3  plain text not laid out yet, and passed over by Today (its concept is known)
 //
-// Every other chapter has one plain sitting per concept (see chapterUnits), with the concept's
-// simulation at its end when it has one: so "The tax wedge" is read with its drawn scene.
-import type { Api, Block, Book, ItemView, ReaderAnswerBody, ReaderAnswerKey, ReaderContents, ReaderResult, ReaderTextBlock, ReaderUnit, ReaderUnitKey } from "./types";
-import { books, delay, fail, graphs, logGraded, newId, predictedEver, recordLearner, scenarios } from "./mock";
+// Every other chapter has one plain sitting per concept (see chapterUnits).
+import type { Api, Book, ItemView, ReaderAnswerBody, ReaderAnswerKey, ReaderContents, ReaderResult, ReaderTextBlock, ReaderUnit } from "./types";
+import { books, delay, fail, graphs, items, newId, preparing, recordLearner } from "./mock";
 import { askable, FullStop, FullUnit, gradeReaderAnswer, questionsOf, ReaderAnswerError, viewOf } from "../reader/engine";
 
 export const READER_CHAPTER = 6;
@@ -68,7 +67,7 @@ const words = (blocks: ReaderTextBlock[]) => blocks.reduce((n, b) => n + b.md.sp
 interface MockUnit {
   full: FullUnit;
   read_at: string | null;
-  /** Every concept in it is known: the sessions pass it over until it is read. */
+  /** Every concept in it is known: Today passes it over until it is read. */
   known: boolean;
 }
 
@@ -322,26 +321,9 @@ const chapter6: MockUnit[] = [
   unit(603, 3, "6.3 Base rates", "text", b603, [], [{ node_id: 24, name: "Base rates", after_block: 1 }], true),
 ];
 
-/**
- * The concept's verified simulation, offered at the end of the subsection that introduces it
- * (node 21's scenario lives in mock_learn.ts, which is loaded before this module is used).
- */
-function tryStops(u: MockUnit): FullStop[] {
-  const out: FullStop[] = [];
-  for (const c of u.full.base.concepts) {
-    const sc = scenarios[c.node_id];
-    if (!sc) continue;
-    let at = c.after_block;
-    const blocks = u.full.blocks;
-    while (at + 1 < blocks.length && blocks[at + 1].type !== "heading") at++;
-    out.push({ id: null, kind: "try", after_block: at, node_id: c.node_id, node_name: c.name, item_id: sc.scenario.item_id });
-  }
-  return out;
-}
-
 // ----- every other chapter -----
 
-/** Simulations of the fixtures that are not on the map's nodes (their concept ids are 105-109). */
+/** Concepts of the fixtures that are not on the map's nodes (their ids are 105-109). */
 const EXTRA_12: { node: number; name: string; md: string }[] = [
   {
     node: 105,
@@ -368,7 +350,7 @@ const EXTRA_12: { node: number; name: string; md: string }[] = [
 /**
  * The real server writes a chapter's units on first use. Here every chapter but the sixth gets
  * one plain sitting per concept, made from the concept's description: the book's own text in a
- * real book. A concept with a verified simulation has it offered at the end of its sitting.
+ * real book. A concept with practice problems counts as prepared ("ready").
  */
 const generated = new Map<number, MockUnit[]>();
 
@@ -393,10 +375,10 @@ function chapterUnits(chapterId: number): MockUnit[] {
       },
     ]);
     const concepts = [{ node_id: n.id, name: n.name, after_block: 1 }];
-    return unit(ch.id * 100 + k + 1, k + 1, title, scenarios[n.id] ? "ready" : "text", blocks, [], concepts, n.state === "cleared", where);
+    const prepared = Object.values(items).some((it) => it.view.node_id === n.id && it.view.role === "variant");
+    return unit(ch.id * 100 + k + 1, k + 1, title, prepared ? "ready" : "text", blocks, [], concepts, n.state === "cleared", where);
   });
-  // Book 1's chapter 12 also carries the economics simulations of the fixtures (a response
-  // curve, two curves with gaps, a drawn area), each at the end of a sitting of its own.
+  // Book 1's chapter 12 also carries the economics concepts of the fixtures, each in a sitting of its own.
   if (book.id === READER_BOOK && ch.id === 12) {
     for (const [k, x] of EXTRA_12.entries()) {
       const ord = out.length + 1;
@@ -424,28 +406,23 @@ function unitOf(id: number): MockUnit {
 
 const allLoaded = (): MockUnit[] => [...chapter6, ...Array.from(generated.values()).flat()];
 
-function fullOf(u: MockUnit): FullUnit {
-  return { ...u.full, stops: [...u.full.stops, ...tryStops(u)] };
-}
-
 function view(u: MockUnit): ReaderUnit {
-  const v = viewOf(fullOf(u), results, (itemId) => predictedEver.has(itemId));
+  const v = viewOf(u.full as FullUnit, results);
   const nStops = u.full.stops.length;
   const stopLoad = u.full.stops.reduce((n, s) => n + (s.kind === "ladder" ? 5 : 1), 0);
-  const nTry = v.stops.filter((s) => s.kind === "try").length;
   const siblings = chapterUnits(u.full.base.chapter_id);
   const i = siblings.indexOf(u);
   return {
     ...v,
     read_at: u.read_at,
     n_stops: nStops,
-    est_minutes: Math.round((u.full.base.n_words / 180 + stopLoad + 3 * nTry) * 10) / 10,
+    est_minutes: Math.round((u.full.base.n_words / 180 + stopLoad) * 10) / 10,
     prev_unit_id: i > 0 ? siblings[i - 1].full.base.id : null,
     next_unit_id: i + 1 < siblings.length ? siblings[i + 1].full.base.id : null,
   };
 }
 
-/** Marks a unit read, and its concepts studied: the standalone page's "done", and a session's read block when it is finished. */
+/** Marks a unit read, and its concepts studied (the Reader's "done"). */
 export function markUnitRead(unitId: number): void {
   const u = unitOf(unitId);
   u.read_at ??= new Date().toISOString();
@@ -453,31 +430,6 @@ export function markUnitRead(unitId: number): void {
     const n = graphs[u.full.base.book_id]?.nodes.find((x) => x.id === c.node_id);
     if (n) n.studied_at ??= new Date().toISOString();
   }
-}
-
-/** A daily session's "read" block for one unit. */
-function readBlock(u: MockUnit): Block {
-  const v = view(u);
-  return { type: "read", title: "Read", unit_id: v.id, unit_title: v.title, chapter_id: v.chapter_id, node_ids: v.concepts.map((c) => c.node_id), node_names: v.concepts.map((c) => c.name), est_minutes: v.est_minutes, done: false };
-}
-
-/**
- * What a session reads for a concept chosen on the Today page: the sitting that introduces it,
- * and with `minutes` of 40 or more the next one in the chapter as well, when it is laid out,
- * unread, and not all known (the Director's budget, simplified).
- */
-export function readBlocksFor(nodeId: number, minutes: number): Block[] {
-  const n = Object.values(graphs)
-    .flatMap((g) => g.nodes)
-    .find((x) => x.id === nodeId);
-  if (!n) return [];
-  const list = chapterUnits(n.chapter_id);
-  const at = list.findIndex((u) => u.read_at === null && u.full.base.concepts.some((c) => c.node_id === nodeId));
-  if (at === -1) return [];
-  const out = [readBlock(list[at])];
-  const next = list[at + 1];
-  if (minutes >= 40 && next && next.read_at === null && !next.known && next.full.base.status === "ready") out.push(readBlock(next));
-  return out;
 }
 
 /** The sitting that introduces a concept (the first not read yet, else the first): for Today's choices and its stock. */
@@ -491,24 +443,6 @@ export function unitFor(nodeId: number): { unit_id: number; unit_title: string; 
   if (!u) return null;
   const v = view(u);
   return { unit_id: v.id, unit_title: v.title, minutes: v.est_minutes, plain: v.status === "text" };
-}
-
-/**
- * A unit for an offline bundle: its view as it stands, and the key the phone grades and
- * reveals from (sealed by the caller), and the scenario items of its simulations.
- */
-export function offlineUnit(unitId: number): { view: ReaderUnit; key: ReaderUnitKey; tries: number[] } {
-  const u = unitOf(unitId);
-  const v = view(u);
-  const full = fullOf(u);
-  const held: ReaderUnitKey["blocks"] = {};
-  for (const b of v.blocks) if (b.type === "hidden") held[String(b.i)] = { ...(full.blocks.find((x) => x.i === b.i) as ReaderTextBlock), role: "body" };
-  const answers: ReaderUnitKey["answers"] = {};
-  for (const id of questionsOf(full).keys()) answers[String(id)] = keys[id];
-  const ladders: ReaderUnitKey["ladders"] = {};
-  for (const s of full.stops) if (s.kind === "ladder") ladders[String(s.id)] = s.rungs.map((r) => r.steps.map((st) => ({ work_md: st.work_md, item: st.item })));
-  const tries = v.stops.flatMap((s) => (s.kind === "try" ? [s.node_id] : []));
-  return { view: v, key: { blocks: held, answers, ladders }, tries };
 }
 
 // ---------- the API ----------
@@ -550,13 +484,14 @@ export const mockReader: ReaderApi = {
     results.set(itemId, result);
     // An answer given with the text in front of you moves the mastery estimate, not the memory model.
     const learner = recordLearner(q.nodeId, "read", result.correct, body.unknown ? {} : { confidence: body.confidence ?? 2 });
-    logGraded(body.session_id, q.nodeId, result.correct, result.attempt_id);
     return delay({ result, learner, unit: view(u) });
   },
 
   readerDone: (unitId) => {
     markUnitRead(unitId);
-    return delay(view(unitOf(unitId)));
+    const u = unitOf(unitId);
+    preparing.maybe(u.full.base.book_id);
+    return delay(view(u));
   },
 };
 

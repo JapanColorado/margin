@@ -115,8 +115,7 @@ const fakePush = () => {
   });
 
   await step("offline: the app still starts", async () => {
-    await page.click('[data-pick-book="1"]');
-    await page.waitForSelector('[data-testid="today-counts"]');
+    await page.waitForSelector('[data-testid="door-read"]');
     await ctx.setOffline(true);
     await page.reload();
     await page.waitForSelector(".topbar .brand");
@@ -133,9 +132,9 @@ const fakePush = () => {
 
   // ---------------------------------------------------------------- the access token
   await step("access token: asked once, a wrong one is refused, the request is retried", async () => {
-    await page.goto(BASE + "/books/1/today?mocktoken=1");
+    await page.goto(BASE + "/today?mocktoken=1");
     await page.waitForSelector('[data-testid="token-gate"]');
-    check("one prompt, over the whole screen, nothing loaded behind it", (await count('[data-testid="token-gate"]')) === 1 && (await count('[data-testid="today-counts"]')) === 0 && /Access token/.test(await text('[data-testid="token-gate"]')));
+    check("one prompt, over the whole screen, nothing loaded behind it", (await count('[data-testid="token-gate"]')) === 1 && (await count('[data-testid="door-practice"]')) === 0 && /Access token/.test(await text('[data-testid="token-gate"]')));
     check("cannot submit an empty token", await page.locator('[data-testid="token-gate"] button[type=submit]').isDisabled());
     await page.fill('[data-testid="token-gate"] input', "nope");
     await shot("pwa-2-token");
@@ -144,8 +143,8 @@ const fakePush = () => {
     check("a wrong token says so and the prompt stays", /That is not the access token\./.test(await text('[data-testid="token-error"]')) && (await count('[data-testid="token-gate"]')) === 1);
     await page.fill('[data-testid="token-gate"] input', "let-me-in");
     await page.keyboard.press("Enter");
-    await page.waitForSelector('[data-testid="today-counts"]');
-    check("the right token closes the prompt and the page loads without a reload", (await count('[data-testid="token-gate"]')) === 0 && /reviews? due/.test(await text('[data-testid="today-counts"]')));
+    await page.waitForSelector('section[data-book-id="1"] [data-testid="door-practice"]');
+    check("the right token closes the prompt and the page loads without a reload", (await count('[data-testid="token-gate"]')) === 0 && /due for review/.test(await text('section[data-book-id="1"] [data-testid="door-practice"]')));
     await page.click('[data-testid="nav-settings"]');
     await page.waitForSelector('[data-testid="settings-card"]');
     check("not asked again on the next screen", (await count('[data-testid="token-gate"]')) === 0);
@@ -158,7 +157,7 @@ const fakePush = () => {
 
   // ---------------------------------------------------------------- signed out of Cloudflare Access
   await step("signed out: an expired login is said over the whole screen, with one way back", async () => {
-    await page.goto(BASE + "/books/1/today?mocksignedout=1");
+    await page.goto(BASE + "/today?mocksignedout=1");
     await page.waitForSelector('[data-testid="signin-gate"]');
     check("one notice, not the access-token prompt", (await count('[data-testid="signin-gate"]')) === 1 && (await count('[data-testid="token-gate"]')) === 0 && /Signed out/.test(await text('[data-testid="signin-gate"]')));
     check("its one button signs in again", /Sign in again/.test(await text('[data-testid="signin-gate"] button')));
@@ -222,14 +221,12 @@ const fakePush = () => {
       await cdp.send("ServiceWorker.deliverPushMessage", { origin: BASE, registrationId, data: JSON.stringify(ping) });
       await page.waitForTimeout(400);
     };
-    await deliver({ kind: "micro", n: 3, book_id: 1 });
-    await deliver({ kind: "presleep", n: 5, book_id: 1 });
     await deliver({ kind: "test", n: 0, book_id: null });
+    await deliver({ kind: "later_kind", n: 3, book_id: 1 });
     const list = await shown();
     const by = (tag) => list.find((n) => n.tag === tag) || {};
-    check("micro ping: a count and where a click goes, nothing else", by("margin-micro").body === "3 quick questions are due" && by("margin-micro").url === "/books/1/micro", JSON.stringify(list));
-    check("pre-sleep ping", by("margin-presleep").body === "Tonight's five are ready" && by("margin-presleep").url === "/books/1/presleep");
-    check("test ping", by("margin-test").body === "Test notification" && by("margin-test").url === "/today" && list.every((n) => n.title === "Margin"));
+    check("test ping", by("margin-test").body === "Test notification" && by("margin-test").url === "/today" && list.every((n) => n.title === "Margin"), JSON.stringify(list));
+    check("any other ping: fixed words and Today, nothing else", by("margin-later_kind").body === "Something is waiting on Today" && by("margin-later_kind").url === "/today", JSON.stringify(list));
     await page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).forEach((n) => n.close()));
     await cdp.detach();
   });

@@ -1,4 +1,4 @@
-"""The Stage 2 learner model, scheduler, plan and Director, on a hand-built graph (no model calls)."""
+"""The learner model, scheduler, plan and Practice's queue, on a hand-built graph (no model calls)."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import pytest
 from fsrs import Card, Rating, Scheduler, State
 
 from margin import util
-from margin.learner import director, plan, scheduler
+from margin.learner import plan, queue, scheduler
 from margin.learner import model as lm
 from margin.util import jdump, now_iso
 
@@ -22,7 +22,7 @@ def day(n: float) -> datetime:
 @pytest.fixture
 def book(env):
     """Two chapters. Chapter 1: a -> b -> c (prerequisites), b contrasts with c. Chapter 2: d needs c.
-    Every node has a scenario and five practice variants."""
+    Every node has five practice variants."""
     _s, d, _script = env
     bid = d.insert("books", title="T", format="pdf", source_path="/x", sha256="x", n_pages=2, created_at=now_iso())
     ch1 = d.insert("chapters", book_id=bid, number=1, ord=0, title="One", page_start=1, page_end=1)
@@ -43,8 +43,6 @@ def book(env):
     items: dict[str, list[int]] = {}
     for key, nid in ids.items():
         ch = ch1 if key != "d" else ch2
-        d.insert("items", book_id=bid, chapter_id=ch, node_id=nid, role="prediction", kind="numeric", payload=jdump({"title": f"S {key}", "answer": {"kind": "number"}}), exact=1.0, created_at=now_iso())
-        d.insert("items", book_id=bid, chapter_id=ch, node_id=nid, role="explain", kind="free", payload=jdump({"question_md": f"Explain {key}", "points": ["p1", "p2"]}), created_at=now_iso())
         items[key] = [
             d.insert("items", book_id=bid, chapter_id=ch, node_id=nid, role="variant", kind="numeric", payload=jdump({"title": f"V{k} {key}", "answer": {"kind": "number"}}), exact=2.0, created_at=now_iso())
             for k in range(5)
@@ -52,21 +50,17 @@ def book(env):
     return {"db": d, "book_id": bid, "nodes": ids, "items": items, "chapters": (ch1, ch2)}
 
 
-def answer(b, key: str, k: int, correct: bool, when: datetime, source: str = "practice", confidence: int = 2):
+def answer(b, key: str, k: int, correct: bool, when: datetime, source: str = "practice", confidence: int = 2, context: str | None = None):
     d = b["db"]
     item = d.one("SELECT * FROM items WHERE id = ?", [b["items"][key][k]])
-    sid = d.val("SELECT id FROM sessions LIMIT 1") or d.insert("sessions", kind="daily", book_id=b["book_id"], started_at=now_iso())
-    d.insert("attempts", session_id=sid, item_id=item["id"], phase="answer", correct=int(correct), confidence=confidence, latency_ms=60000, ts=when.isoformat())
+    sid = d.val("SELECT id FROM sessions LIMIT 1") or d.insert("sessions", kind="ambient", book_id=b["book_id"], started_at=now_iso())
+    d.insert("attempts", session_id=sid, item_id=item["id"], phase="answer", correct=int(correct), confidence=confidence, latency_ms=60000, ts=when.isoformat(), context=context)
     return lm.record(d, b["nodes"][key], source=source, correct=correct, item=item, confidence=confidence, latency_ms=60000, when=when)
 
 
 def study(b, key: str, when: datetime, n_correct: int = 3):
-    """A first session on a node: a missed prediction, then practice."""
+    """A first lesson on a node: its section read, then practice."""
     d = b["db"]
-    sc = d.one("SELECT * FROM items WHERE node_id = ? AND role = 'prediction'", [b["nodes"][key]])
-    lm.record(d, b["nodes"][key], source="predict", correct=None, verdict="miss", item=sc, confidence=2, when=when)
-    sid = d.val("SELECT id FROM sessions LIMIT 1") or d.insert("sessions", kind="daily", book_id=b["book_id"], started_at=now_iso())
-    d.insert("attempts", session_id=sid, item_id=sc["id"], phase="predict", correct=0, ts=when.isoformat())
     d.run("UPDATE nodes SET studied_at = ? WHERE id = ?", [when.isoformat(), b["nodes"][key]])
     out = None
     for k in range(n_correct):
@@ -136,9 +130,11 @@ def test_wrong_answers_pull_mastery_down_and_lapse_the_memory(book):
     assert 0 < ev["recall_pred"] < 1 and 0 < ev["success_pred"] < 1 and ev["elapsed_days"] == pytest.approx(4, abs=0.1)
 
 
-def test_a_missed_prediction_is_weak_evidence_and_teaches(book):
+def test_a_missed_prediction_in_an_old_log_is_weak_evidence_and_teaches(book):
+    """Predictions are no longer asked, but logs from before still hold them and replay the same."""
     d, a = book["db"], book["nodes"]["a"]
-    sc = d.one("SELECT * FROM items WHERE node_id = ? AND role = 'prediction'", [a])
+    sid = d.insert("items", book_id=book["book_id"], chapter_id=book["chapters"][0], node_id=a, role="prediction", kind="numeric", payload=jdump({"answer": {"kind": "number"}}), exact=1.0, created_at=now_iso())
+    sc = d.one("SELECT * FROM items WHERE id = ?", [sid])
     lm.record(d, a, source="predict", correct=None, verdict="miss", item=sc, confidence=3, when=day(0))
     st = lm.get_state(d, a)
     assert st.p > lm.PRIOR_DEFAULT, "the instruction that follows outweighs the miss"
@@ -326,15 +322,7 @@ def test_interleaving_puts_confusable_nodes_side_by_side(book):
     assert n["c"] in order[max(0, i - 1) : i + 2]
 
 
-def test_ab_arms_stay_balanced(book):
-    d = book["db"]
-    extra = [d.insert("nodes", book_id=book["book_id"], chapter_id=book["chapters"][0], key=f"x{i}", name=f"X{i}", kind="concept", description="", ord=10 + i) for i in range(40)]
-    arms = [scheduler.ab_arm(d, nid) for nid in extra]
-    assert abs(arms.count("apprentice") - arms.count("self_explain")) <= 6
-    assert scheduler.ab_arm(d, extra[0]) == arms[0], "assigned once"
-
-
-# ---------------------------------------------------------------- plan + director
+# ---------------------------------------------------------------- plan + Practice's queue
 
 
 def test_plan_path_and_forecast(book):
@@ -356,35 +344,74 @@ def test_plan_path_and_forecast(book):
     assert c.score == pytest.approx(c_free.score * scheduler.OFF_PATH_WEIGHT)
 
 
-def test_director_composes_a_session(book):
+def test_practice_serves_due_reviews_then_new_concepts_then_prove_pairs(book):
     d, bid, n = book["db"], book["book_id"], book["nodes"]
-    first = director.compose(d, bid, minutes=45, when=day(0))
-    types = [b["type"] for b in first["blocks"]]
-    assert types[0] == "forecast" and types[-1] == "close" and "read" in types and "concept" not in types and "recall" not in types
-    read = next(b for b in first["blocks"] if b["type"] == "read")
-    assert read["unit_title"] == "Section A" and read["node_ids"] == [n["a"]]
-    practice = next(b for b in first["blocks"] if b["type"] == "practice")
-    assert [it["reason"] for it in practice["items"]] == ["new"] * 3 and all(it["node_id"] == n["a"] for it in practice["items"])
-
+    scope = queue.Scope(bid)
+    assert queue.next_entry(d, scope, day(0)) == {"next": None, "counts": {"due": 0, "practice": 0, "prove": 0, "extra": 0, "answered_today": 0}}, "nothing read, nothing to practise"
     study(book, "a", day(0))
     study(book, "b", day(0.02))
-    later = director.compose(d, bid, minutes=45, when=day(6))
-    recall = next(b for b in later["blocks"] if b["type"] == "recall")
-    assert {it["node_id"] for it in recall["items"]} == {n["a"], n["b"]} and not any(it["repeat"] for it in recall["items"])
-    # New material is the next section of the book that holds something not yet learned.
-    assert next(b for b in later["blocks"] if b["type"] == "read")["node_ids"] == [n["c"]]
-    second = director.compose(d, bid, minutes=45, when=day(6), exclude_units={next(b for b in later["blocks"] if b["type"] == "read")["unit_id"]})
-    assert not any(b["type"] == "read" for b in second["blocks"])  # d needs c, and nothing else is on the frontier
-    ids = [it["item_id"] for b in later["blocks"] if "items" in b for it in b["items"]]
-    assert len(ids) == len(set(ids)), "no item appears twice in a session"
-    # The control arm of the in-app A/B has its prompt written (every node here has one), so a
-    # studied node in that arm gets an "argue" block.
-    assert any(b["type"] in ("self_explain", "apprentice") for b in later["blocks"]) or all(scheduler.ab_arm(d, n[k]) == "apprentice" for k in "ab")
+    lm.apply_diagnostic(d, bid, {n["c"]: 0.7}, when=day(5.9))  # borderline: a prove-it pair
+    d.run("UPDATE nodes SET studied_at = ? WHERE id = ?", [day(5.95).isoformat(), n["d"]])  # just read, not yet practised
+    assert [f["n_due"] for f in queue.due_forecast(d, bid, day(6), days=3)] == [2, 0, 0]
 
-    light = director.compose(d, bid, minutes=10, light=True, when=day(6))
-    assert [b["type"] for b in light["blocks"]] == ["forecast", "recall", "close"]
-    fc = director.due_forecast(d, bid, day(6), days=5)
-    assert fc[0]["n_due"] == 2 and len(fc) == 5
+    order, counts, _g, states = queue.slots(d, scope, day(6))
+    assert [(sl.context, sl.reason) for sl in order] == [("review", "due"), ("review", "due"), ("practice", "new"), ("prove", "borderline")]
+    assert [sl.node_id for sl in order[2:]] == [n["d"], n["c"]] and {sl.node_id for sl in order[:2]} == {n["a"], n["b"]}
+    assert states[order[0].node_id].due_at <= states[order[1].node_id].due_at, "the most overdue first"
+    assert counts == {"due": 2, "practice": 1, "prove": 1, "extra": 0, "answered_today": 0, "last_node_id": None}
+
+    # The offline batch: everything in that order, two problems a concept outside reviews, no question twice.
+    batch = queue.batch(d, scope, 10, day(6))
+    assert [e["context"] for e in batch] == ["review", "review", "practice", "practice", "prove", "prove"]
+    assert len({e["item"]["item_id"] for e in batch}) == 6 and all(e["kind"] == "item" and "exact" not in e["item"] for e in batch)
+    assert [len(queue.batch(d, queue.Scope(bid, chapter_id=book["chapters"][1]), 10, day(6)))] == [2], "a chapter's batch holds only its concepts"
+
+    # One at a time: each answer moves the queue on.
+    first = queue.next_entry(d, scope, day(6))["next"]
+    key = next(k for k, v in n.items() if v == first["node_id"])
+    assert first["context"] == "review" and first["node_id"] == order[0].node_id and not first["repeat"] and first["item"]["item_id"] in book["items"][key][3:]
+    answer(book, key, 3, True, day(6), source="review", context="review")
+    reviewed = [key]
+    second = queue.next_entry(d, scope, day(6.01))
+    assert second["counts"]["answered_today"] == 1 and second["counts"]["due"] <= 1
+    if second["next"]["context"] == "review":  # (unless b went first: its review also refreshes a, its prerequisite)
+        other = next(k for k, v in n.items() if v == second["next"]["node_id"])
+        assert other != key and second["counts"]["due"] == 1
+        answer(book, other, 3, True, day(6.01), source="review", context="review")
+        reviewed.append(other)
+    # Practice scoped to one concept serves that concept's slot: c's prove-it pair, two fresh problems.
+    for k in range(2):
+        nxt = queue.next_entry(d, queue.Scope(bid, node_id=n["c"]), day(6.02 + k / 100))["next"]
+        assert nxt["context"] == "prove" and nxt["node_id"] == n["c"] and not nxt["repeat"]
+        answer(book, "c", k, True, day(6.02 + k / 100), source="review", context="prove")
+    assert lm.get_state(d, n["c"]).learned
+    # A new concept is served up to three times a day, then waits for tomorrow whatever the answers.
+    for k in range(3):
+        nxt = queue.next_entry(d, scope, day(6.1 + k / 100))["next"]
+        assert nxt["context"] == "practice" and nxt["reason"] == ("new" if k == 0 else "shaky") and nxt["node_id"] == n["d"]
+        answer(book, "d", k, False, day(6.1 + k / 100), context="practice")
+    done = queue.next_entry(d, scope, day(6.2))
+    assert done["next"] is None and done["counts"]["answered_today"] == len(reviewed) + 5
+    # Asked for by name, a concept offers the rest of its problems as extra practice.
+    extra = queue.next_entry(d, queue.Scope(bid, node_id=n["a"]), day(6.2))
+    unanswered = [i for i in book["items"]["a"] if not d.one("SELECT 1 FROM attempts WHERE item_id = ?", [i])]
+    assert extra["next"]["reason"] == "extra" and extra["next"]["item"]["item_id"] == unanswered[0] and extra["counts"]["extra"] == len(unanswered) == 3 - len(reviewed)
+    # The next day the new concept is back.
+    assert queue.next_entry(d, scope, day(7.1))["next"]["node_id"] == n["d"]
+
+
+def test_the_concept_answered_last_waits_for_another_in_its_tier(book):
+    d, bid, n = book["db"], book["book_id"], book["nodes"]
+    for key in ("a", "b"):
+        d.run("UPDATE nodes SET studied_at = ? WHERE id = ?", [day(0).isoformat(), n[key]])
+    scope = queue.Scope(bid)
+    served = []
+    for k in range(4):
+        nxt = queue.next_entry(d, scope, day(0.1 + k / 100))["next"]
+        key = next(x for x, v in n.items() if v == nxt["node_id"])
+        served.append(key)
+        answer(book, key, len([s for s in served if s == key]) - 1, False, day(0.1 + k / 100), context="practice")
+    assert all(x != y for x, y in zip(served, served[1:])), served
 
 
 def test_clock_shift_moves_now():
@@ -588,7 +615,7 @@ def test_marking_a_placed_concept_unknown_gets_it_taught(book):
 
 
 def test_a_marked_concept_stays_out_of_reviews_until_its_lesson(book):
-    """A stray answer after the mark (a session composed earlier) gives the concept a memory
+    """A stray answer after the mark (a question already on screen) gives the concept a memory
     again; it is still owed a lesson, not put back into reviews."""
     d, bid, n = book["db"], book["book_id"], book["nodes"]
     lm.apply_diagnostic(d, bid, {n["a"]: 0.95}, when=day(0))
@@ -597,14 +624,13 @@ def test_a_marked_concept_stays_out_of_reviews_until_its_lesson(book):
     st = lm.get_state(d, n["a"])
     assert st.stability is not None and not st.learned
     assert kinds(scheduler.candidates(d, bid, day(5)), book)["a"] == ("learn", False)
-    d.insert("items", book_id=bid, chapter_id=book["chapters"][0], node_id=n["a"], role="micro", kind="choice", payload=jdump({"options_md": ["x", "y"]}), correct_index=0, status="verified", created_at=now_iso())
-    assert scheduler.micro_queue(d, bid, day(5)) == []
+    assert n["a"] not in {sl.node_id for sl in queue.slots(d, queue.Scope(bid), day(5))[0]}, "Practice does not serve it either"
     # Only a concept the quiz placed and nobody taught can be marked.
     study(book, "d", day(2))
     assert n["d"] not in lm.can_mark_unknown(d, book_id=bid)
 
 
-def test_mark_unknown_over_http_drops_the_concept_from_todays_session(book):
+def test_mark_unknown_over_http_takes_the_concept_out_of_practice(book):
     from fastapi.testclient import TestClient
 
     from margin.api.app import create_app
@@ -612,10 +638,11 @@ def test_mark_unknown_over_http_drops_the_concept_from_todays_session(book):
     d, bid, n = book["db"], book["book_id"], book["nodes"]
     lm.apply_diagnostic(d, bid, {n["a"]: 0.95, n["b"]: 0.95}, when=util.now() - timedelta(days=40))
     client = TestClient(create_app())
-    s = client.post(f"/api/books/{bid}/daily-sessions", json={"minutes": 30}).json()
-    recall = next(b for b in s["blocks"] if b["type"] == "recall")
-    mine = [it for it in recall["items"] if it["node_id"] == n["a"]]
-    assert mine and client.get(f"/api/items/{mine[0]['item_id']}").json()["can_mark_unknown"] is True
+    nxt = client.get("/api/practice/next", params={"book_id": bid}).json()
+    assert nxt["counts"]["due"] == 2 and nxt["next"]["context"] == "review"
+    mine = queue.batch(d, queue.Scope(bid), 5)
+    a_item = next(e["item"]["item_id"] for e in mine if e["node_id"] == n["a"])
+    assert client.get(f"/api/items/{a_item}").json()["can_mark_unknown"] is True
     assert client.get(f"/api/nodes/{n['a']}").json()["can_mark_unknown"] is True
     assert client.get(f"/api/nodes/{n['c']}").json()["can_mark_unknown"] is False
     assert client.post(f"/api/concepts/{n['c']}/mark-unknown").status_code == 409
@@ -624,17 +651,15 @@ def test_mark_unknown_over_http_drops_the_concept_from_todays_session(book):
     assert r.status_code == 200, r.text
     out = r.json()
     assert out["node"]["learner"]["p_mastery"] == pytest.approx(lm.PRIOR_DEFAULT) and out["node"]["learner"]["due_at"] is None
-    left = [it for b in out["daily_session"]["blocks"] for it in b.get("items", []) if it["node_id"] == n["a"]]
-    assert left and all(it["done"] and it["dropped"] for it in left)
-    assert any(not it["done"] for b in out["daily_session"]["blocks"] for it in b.get("items", [])), "b's review is still there"
     ev = d.one("SELECT * FROM learner_events WHERE node_id = ? AND source = 'unknown'", [n["a"]])
-    assert ev["session_id"] == s["session_id"] and ev["correct"] is None
-    assert client.get(f"/api/items/{mine[0]['item_id']}").json()["can_mark_unknown"] is False
+    assert ev["correct"] is None
+    assert client.get(f"/api/items/{a_item}").json()["can_mark_unknown"] is False
     assert client.post(f"/api/concepts/{n['a']}/mark-unknown").status_code == 409, "once is enough"
-    # The next session teaches it.
-    client.post(f"/api/daily-sessions/{s['id']}/end", json={})
-    nxt = director.compose(d, bid, minutes=30)
-    assert any(b["type"] == "read" and n["a"] in b["node_ids"] for b in nxt["blocks"])
+    # Practice now serves only b's review, and "Continue reading" teaches a.
+    nxt = client.get("/api/practice/next", params={"book_id": bid}).json()
+    assert nxt["counts"]["due"] == 1 and nxt["next"]["node_id"] == n["b"]
+    today = next(b for b in client.get("/api/today").json()["books"] if b["book_id"] == bid)
+    assert "A" in today["read"]["new_concepts"]
 
 
 def test_a_mark_can_be_taken_back_until_the_lesson(book):
@@ -648,9 +673,8 @@ def test_a_mark_can_be_taken_back_until_the_lesson(book):
     lm.apply_diagnostic(d, bid, {n["a"]: 0.95, n["b"]: 0.95}, when=util.now() - timedelta(days=40))
     before = lm.get_state(d, n["a"])
     client = TestClient(create_app())
-    s = client.post(f"/api/books/{bid}/daily-sessions", json={"minutes": 30}).json()
-    mine = [it["item_id"] for b in s["blocks"] for it in b.get("items", []) if it["node_id"] == n["a"]]
-    assert client.delete(f"/api/concepts/{n['a']}/mark-unknown").status_code == 409, "nothing to take back yet"
+    mine = [e["item"]["item_id"] for e in queue.batch(d, queue.Scope(bid), 5) if e["node_id"] == n["a"]]
+    assert mine and client.delete(f"/api/concepts/{n['a']}/mark-unknown").status_code == 409, "nothing to take back yet"
     client.post(f"/api/concepts/{n['a']}/mark-unknown")
     assert client.get(f"/api/nodes/{n['a']}").json()["marked_unknown"] is True
 
@@ -658,23 +682,21 @@ def test_a_mark_can_be_taken_back_until_the_lesson(book):
     after = lm.get_state(d, n["a"])
     assert after.p == pytest.approx(before.p) and after.stability == before.stability and after.due_at == before.due_at and after.placed and after.learned
     assert d.val("SELECT COUNT(*) FROM learner_events WHERE node_id = ? AND source = 'unknown'", [n["a"]]) == 0
-    back = [it for b in out["daily_session"]["blocks"] for it in b.get("items", []) if it["node_id"] == n["a"]]
-    assert [it["item_id"] for it in back] == mine and not any(it["done"] or "dropped" in it for it in back)
-    assert not next(b for b in out["daily_session"]["blocks"] if b["type"] == "recall")["done"]
+    assert [e["item"]["item_id"] for e in queue.batch(d, queue.Scope(bid), 5) if e["node_id"] == n["a"]] == mine, "back in Practice as before"
     detail = client.get(f"/api/nodes/{n['a']}").json()
     assert detail["marked_unknown"] is False and detail["can_mark_unknown"] is True, "it can be marked again"
 
     # Marked after answering: the answer stays in the log, and counts again once the mark is undone.
     item = client.get(f"/api/items/{mine[0]}").json()
-    r = client.post(f"/api/items/{item['item_id']}/answer", json={"session_id": s["session_id"], "text": "7", "confidence": 2, "context": "review"})
+    r = client.post(f"/api/items/{item['item_id']}/answer", json={"text": "7", "confidence": 2, "context": "review"})
     assert r.status_code == 200 and r.json()["correct"] is False
     missed = lm.get_state(d, n["a"])
     client.post(f"/api/concepts/{n['a']}/mark-unknown")
     out = client.delete(f"/api/concepts/{n['a']}/mark-unknown").json()
     again = lm.get_state(d, n["a"])
     assert again.p == pytest.approx(missed.p, abs=1e-4) and again.stability == pytest.approx(missed.stability) and again.lapses == missed.lapses
-    it = next(it for b in out["daily_session"]["blocks"] for it in b.get("items", []) if it["item_id"] == mine[0])
-    assert it["done"] and "dropped" not in it, "a question answered before the mark is not asked again"
+    assert out["node"]["learner"]["due_at"] is not None
+    assert mine[0] not in [e["item"]["item_id"] for e in queue.batch(d, queue.Scope(bid), 5)], "a question answered before the mark is not asked again"
 
     # After the lesson the mark is history.
     client.post(f"/api/concepts/{n['a']}/mark-unknown")

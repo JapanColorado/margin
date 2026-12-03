@@ -1,5 +1,5 @@
-// Canvas helpers shared by the simulation views (SimView: random trials; CurveView:
-// deterministic response curves; SceneView: drawn scenes).
+// Canvas helpers shared by the drawn figures (FigureView, drawing.ts) and the Progress charts
+// (plots.tsx).
 import { onSchemeChange } from "../lib/theme";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 

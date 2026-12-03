@@ -52,7 +52,7 @@ export interface FigureViewProps {
   onChange?: (a: GraphAnswer) => void;
   /** No changes (a request is out, or the answer is in). */
   disabled?: boolean;
-  /** After grading, or in the audit: the key. Turns pointer handling off. */
+  /** After grading: the key. Turns pointer handling off. */
   reveal?: GraphReveal | null;
 }
 
@@ -504,8 +504,7 @@ function drawFigure(ctx: CanvasRenderingContext2D, w: number, h: number, theme: 
 
 /**
  * The answer field of a graph item: its figure, answered on. The same component in every place
- * an item is answered (a session, a chapter's practice, the queues, an unseen test, the
- * placement quiz) and, with `reveal`, where the key is shown.
+ * an item is answered (Practice, the Reader, an unseen test, the placement quiz) and, with `reveal`, where the key is shown.
  */
 export function GraphField({
   item,

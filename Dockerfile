@@ -26,8 +26,6 @@ ENV PATH=/app/.pixi/envs/default/bin:$PATH PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 COPY web/package.json web/package-lock.json web/
 RUN cd web && npm ci --no-audit --no-fund
 COPY web web
-# Shared with the Python verifier (see vite.config.ts).
-COPY src/margin/sandbox/sim_core.js src/margin/sandbox/sim_core.js
 RUN cd web && npx vite build
 
 FROM debian:bookworm-slim

@@ -5,13 +5,12 @@
 // What is the book's and what is the app's is always visible: the book's text is set as a page
 // (its page numbers in the margin), and everything the app adds is a card of its own, named.
 import { ReactNode, useEffect, useMemo, useState } from "react";
-import { Hint, MoreDetails, Term } from "../components/help";
+import { Hint, MoreDetails } from "../components/help";
 import { Markdown } from "../components/Markdown";
 import { errText, plural } from "../lib/format";
 import { useActiveTimer } from "../lib/hooks";
 import { ReaderQuestion } from "./Question";
-import { TryScenario } from "./TryScenario";
-import { api, type ReaderAnswerResponse, type ReaderLadderStop, type ReaderQuestionStop, type ReaderStop, type ReaderTextBlock, type ReaderTryStop, type ReaderUnit } from "../api";
+import { api, type ReaderAnswerResponse, type ReaderLadderStop, type ReaderQuestionStop, type ReaderStop, type ReaderTextBlock, type ReaderUnit } from "../api";
 import "../styles/learn.css";
 import "../styles/reader.css";
 
@@ -19,13 +18,7 @@ export interface UnitViewProps {
   unit: ReaderUnit;
   /** The unit as it reads after an answer (the server returns it with every answer). */
   onUnit: (u: ReaderUnit) => void;
-  /** The daily session's id; omitted when reading outside a session. */
-  sessionId?: number;
   bookId: number | null;
-  /** The section's title and length above the text; a session shows them in its block head instead. */
-  head?: boolean;
-  /** 1 on a page of its own, 2 inside a session (the session bar is the page's heading). */
-  titleLevel?: 1 | 2;
   /** The button at the end, once every question has been dealt with. */
   finishLabel: string;
   /** Active seconds spent on the unit; a rejected promise is shown under the button. */
@@ -34,7 +27,7 @@ export interface UnitViewProps {
 
 // ---------- which questions are dealt with ----------
 
-/** Local to this device: problems and simulations the learner chose to pass over. */
+/** Local to this device: problems the learner chose to pass over. */
 const PASSED_KEY = (unitId: number) => `margin.reader.${unitId}.passed`;
 
 function readPassed(unitId: number): Set<string> {
@@ -46,7 +39,7 @@ function readPassed(unitId: number): Set<string> {
   }
 }
 
-const stopKey = (s: ReaderStop) => (s.kind === "try" ? `try-${s.node_id}` : `stop-${s.id}`);
+const stopKey = (s: ReaderStop) => `stop-${s.id}`;
 
 const isQuestion = (s: ReaderStop): s is ReaderQuestionStop => s.kind === "recall" || s.kind === "predict";
 
@@ -54,13 +47,12 @@ const isQuestion = (s: ReaderStop): s is ReaderQuestionStop => s.kind === "recal
 export function stopDealt(s: ReaderStop, passed: ReadonlySet<string>): boolean {
   if (isQuestion(s)) return s.result !== null;
   if (passed.has(stopKey(s))) return true;
-  if (s.kind === "ladder") return s.rungs.every((r) => r.steps.every((st) => st.state !== "ask"));
-  return s.done;
+  return s.rungs.every((r) => r.steps.every((st) => st.state !== "ask"));
 }
 
 // ---------- the unit ----------
 
-export function UnitView({ unit, onUnit, sessionId, bookId, head = true, titleLevel = 1, finishLabel, onFinish }: UnitViewProps) {
+export function UnitView({ unit, onUnit, bookId, finishLabel, onFinish }: UnitViewProps) {
   const timer = useActiveTimer();
   const [passed, setPassed] = useState<Set<string>>(() => readPassed(unit.id));
   const [finishing, setFinishing] = useState(false);
@@ -95,7 +87,7 @@ export function UnitView({ unit, onUnit, sessionId, bookId, head = true, titleLe
     while (at.open === null && at.stop < unit.stops.length && unit.stops[at.stop].after_block <= upTo) {
       const s = unit.stops[at.stop++];
       const dealt = stopDealt(s, passed);
-      parts.push(<StopCard key={stopKey(s)} stop={s} dealt={dealt} passed={passed.has(stopKey(s))} sessionId={sessionId} bookId={bookId} onAnswered={answered} onPass={() => pass(s)} />);
+      parts.push(<StopCard key={stopKey(s)} stop={s} dealt={dealt} passed={passed.has(stopKey(s))} bookId={bookId} onAnswered={answered} onPass={() => pass(s)} />);
       if (!dealt) at.open = s;
     }
   };
@@ -136,16 +128,13 @@ export function UnitView({ unit, onUnit, sessionId, bookId, head = true, titleLe
     }
   };
 
-  const Title = titleLevel === 1 ? "h1" : "h2";
   return (
     <article className="reader" data-unit={unit.id} data-testid="reader-unit">
-      {head && (
-        <header className="reader-head">
-          <div className="reader-chapter">{unit.chapter_title}</div>
-          <Title className="reader-title">{unit.title}</Title>
-          <div className="muted small">{unitFacts(unit)}</div>
-        </header>
-      )}
+      <header className="reader-head">
+        <div className="reader-chapter">{unit.chapter_title}</div>
+        <h1 className="reader-title">{unit.title}</h1>
+        <div className="muted small">{unitFacts(unit)}</div>
+      </header>
       {unit.status === "text" && (
         <div className="note note-info" data-testid="reader-plain">
           <span>This section is the book's text alone: its questions have not been written yet.</span>
@@ -268,7 +257,6 @@ interface StopCardProps {
   stop: ReaderStop;
   dealt: boolean;
   passed: boolean;
-  sessionId?: number;
   bookId: number | null;
   onAnswered: (r: ReaderAnswerResponse) => void;
   onPass: () => void;
@@ -284,10 +272,8 @@ function StopCard(props: StopCardProps) {
       </div>
       {isQuestion(stop) ? (
         <QuestionStop {...props} stop={stop} />
-      ) : stop.kind === "ladder" ? (
-        <LadderStopCard {...props} stop={stop} />
       ) : (
-        <TryStopCard {...props} stop={stop} />
+        <LadderStopCard {...props} stop={stop} />
       )}
     </section>
   );
@@ -297,22 +283,20 @@ const STOP_NAME: Record<ReaderStop["kind"], string> = {
   recall: "Check yourself",
   predict: "Before you read on",
   ladder: "Your turn",
-  try: "Try it",
 };
 
 const STOP_WHY: Record<ReaderStop["kind"], string> = {
   recall: "A question from Margin, not the book, on what you have just read. Looking back at the text is fine.",
   predict: "The book is about to give this result. Say what you expect first: the passage that gives it is held back until you answer, and a guess is fine.",
   ladder: "Problems built like the book's example. Each one leaves more of the working to you; the steps not asked for are worked for you.",
-  try: "A simulation of the idea you have just read about: predict the result, then run it.",
 };
 
-function QuestionStop({ stop, sessionId, dealt, onAnswered }: StopCardProps & { stop: ReaderQuestionStop }) {
-  return <ReaderQuestion item={stop.item} result={stop.result} sessionId={sessionId} predict={stop.kind === "predict"} active={!dealt} onAnswered={onAnswered} />;
+function QuestionStop({ stop, dealt, onAnswered }: StopCardProps & { stop: ReaderQuestionStop }) {
+  return <ReaderQuestion item={stop.item} result={stop.result} predict={stop.kind === "predict"} active={!dealt} onAnswered={onAnswered} />;
 }
 
 /** Problems of the book's example's shape, more of the working left to the learner each time. */
-function LadderStopCard({ stop, sessionId, dealt, passed, onAnswered, onPass }: StopCardProps & { stop: ReaderLadderStop }) {
+function LadderStopCard({ stop, dealt, passed, onAnswered, onPass }: StopCardProps & { stop: ReaderLadderStop }) {
   const n = stop.rungs.length;
   const firstOpen = stop.rungs.findIndex((r) => r.steps.some((s) => s.state === "ask"));
   // One problem open at a time: those finished, then the one being worked.
@@ -340,7 +324,7 @@ function LadderStopCard({ stop, sessionId, dealt, passed, onAnswered, onPass }: 
                 </div>
                 {st.state === "shown" && st.work_md && <Markdown>{st.work_md}</Markdown>}
                 {(st.state === "ask" || st.state === "done") && st.item && (
-                  <ReaderQuestion key={st.item.item_id} item={st.item} result={st.result} sessionId={sessionId} working={st.work_md} active={!dealt && st.state === "ask"} onAnswered={onAnswered} />
+                  <ReaderQuestion key={st.item.item_id} item={st.item} result={st.result} working={st.work_md} active={!dealt && st.state === "ask"} onAnswered={onAnswered} />
                 )}
               </li>
             ))}
@@ -359,38 +343,6 @@ function LadderStopCard({ stop, sessionId, dealt, passed, onAnswered, onPass }: 
             </button>
           </div>
         )
-      )}
-    </div>
-  );
-}
-
-function TryStopCard({ stop, sessionId, passed, onPass }: StopCardProps & { stop: ReaderTryStop }) {
-  const [ran, setRan] = useState(false);
-  return (
-    <div className="reader-try">
-      <p className="reader-stop-lead">
-        A <Term k="simulation" /> of {stop.node_name.toLowerCase()}.
-      </p>
-      {stop.done || ran ? (
-        <p className="muted small" data-testid="reader-try-done">
-          Done: you predicted the result and ran it.
-        </p>
-      ) : passed ? (
-        <p className="muted small" data-testid="reader-try-skipped">
-          Skipped.
-        </p>
-      ) : (
-        <TryScenario
-          nodeId={stop.node_id}
-          itemId={stop.item_id}
-          sessionId={sessionId}
-          onDone={() => {
-            // The unit says so the next time it is fetched; until then the reading goes on.
-            setRan(true);
-            onPass();
-          }}
-          onSkip={onPass}
-        />
       )}
     </div>
   );

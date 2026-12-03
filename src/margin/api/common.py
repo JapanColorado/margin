@@ -10,7 +10,6 @@ from fastapi import HTTPException
 from ..db import DB, get_db
 from ..diagnostic.model import state_of
 from ..grading import graph_answered, graph_correct, graph_n_options, is_correct, prediction_tolerance  # noqa: F401
-from ..sandbox.jsrunner import sim_kind
 from ..util import NumberParseError, jload, parse_number
 
 
@@ -54,7 +53,7 @@ def calculator_level(p: dict) -> str:
     """What the in-app calculator may do on this item: "none", "arithmetic" (no derivatives,
     integrals or equation solving) or "full". Written by the author with each problem; anything
     stored before the field existed, and material that has no such field (free-text prompts,
-    one-tap questions), allows the full calculator. Sealed items follow the same rule."""
+    and older one-tap questions), allows the full calculator. Sealed items follow the same rule."""
     level = p.get("calculator")
     return level if level in CALCULATOR_LEVELS else "full"
 
@@ -77,8 +76,8 @@ def item_view(row) -> dict:
         "answer": answer_spec(p.get("answer")) if kind == "numeric" else None,
         "options_md": options,
         "calculator": calculator_level(p),
-        # Free-text items (recall prompts, oral explanations): graded by a model against a rubric.
-        "free": {"seconds": p.get("seconds"), "spoken": row["role"] == "oral"} if kind == "free" else None,
+        # Free-text items (recall prompts): graded by a model against a rubric.
+        "free": {"seconds": p.get("seconds")} if kind == "free" else None,
         # The drawing shown with the question (data: the verifier ran the author's code), and for
         # a graph item how it is answered. Never the key: see graph_reveal().
         "figure": p.get("figure"),
@@ -101,33 +100,6 @@ def flag_unknown(d: DB, views: list[dict]) -> list[dict]:
     for v in views:
         v["can_mark_unknown"] = v["node_id"] is not None and v["node_id"] in lm.can_mark_unknown(d, node_id=v["node_id"])
     return views
-
-
-def scenario_view(row) -> dict:
-    p = jload(row["payload"], {})
-    v = item_view(row)
-    v.update(
-        {
-            "params": p.get("params") or [],
-            "sim": {"js": p.get("sim_js") or "", **sim_meta(p)},
-            "tolerance": prediction_tolerance(p.get("answer") or {}),
-        }
-    )
-    return v
-
-
-def sim_meta(p: dict) -> dict:
-    """{kind, estimand, outcome, sweep_param} for an item payload. The kind is read off the code
-    itself, so items stored before the deterministic contract existed still report correctly."""
-    kind = sim_kind(p.get("sim_js"))
-    if kind == "scene":
-        return {"kind": "scene", "estimand": "mean", "outcome": "deterministic", "sweep_param": None}
-    if kind == "model":
-        names = [x["name"] for x in p.get("params") or []]
-        sweep = p.get("sweep_param") if p.get("sweep_param") in names else (names[0] if names else None)
-        return {"kind": "model", "estimand": "mean", "outcome": "deterministic", "sweep_param": sweep}
-    default = "bernoulli" if (p.get("answer") or {}).get("kind") == "probability" else "numeric"
-    return {"kind": "trial", "estimand": p.get("estimand") or "mean", "outcome": p.get("outcome") or default, "sweep_param": None}
 
 
 def grade(row, text: str | None, choice_index: int | None, graph: dict | None = None) -> dict:
@@ -210,8 +182,8 @@ def chapter_summary(d: DB, c, sc=None) -> dict:
 
     sc = sc or scope.book_scope(d, c["book_id"])
     n_concepts = d.val("SELECT COUNT(*) FROM nodes WHERE chapter_id = ? AND status = 'active'", [c["id"]], 0)
-    n_items = d.val("SELECT COUNT(*) FROM items WHERE chapter_id = ? AND status = 'verified' AND role IN ('prediction', 'variant')", [c["id"]], 0)
-    n_rej = d.val("SELECT COUNT(*) FROM items WHERE chapter_id = ? AND status = 'rejected' AND role IN ('prediction', 'variant', 'sealed_test')", [c["id"]], 0)
+    n_items = d.val("SELECT COUNT(*) FROM items WHERE chapter_id = ? AND status = 'verified' AND role = 'variant' AND sealed = 0", [c["id"]], 0)
+    n_rej = d.val("SELECT COUNT(*) FROM items WHERE chapter_id = ? AND status = 'rejected' AND role IN ('variant', 'sealed_test')", [c["id"]], 0)
     status = c["stage0_status"]
     if c["id"] in sc.queued and status not in ("building", "ready"):
         status = "queued"  # in a chapter job that has not reached it yet
@@ -331,6 +303,15 @@ def edge_view(e) -> dict:
     return {"id": e["id"], "src": e["src"], "dst": e["dst"], "type": e["type"], "confidence": e["confidence"], "origin": e["origin"], "rationale": e["rationale"]}
 
 
+def material_brief(d: DB, kind: str, node_id: int) -> dict:
+    """Whether the concept's apprentice episode (or mission) can be opened, and whether opening it
+    is instant (`ready`) or waits for it to be written."""
+    from ..learner import stock
+
+    st = stock.material_state(d, kind, node_id)
+    return {"available": st["available"], "ready": st["ready_id"] is not None, "writing": st["job_id"] is not None, "reason": st["reason"]}
+
+
 def node_detail(d: DB, node_id: int) -> dict:
     from ..learner import model as lm
 
@@ -345,6 +326,10 @@ def node_detail(d: DB, node_id: int) -> dict:
         "unit_id": d.val("SELECT unit_id FROM reader_anchors WHERE node_id = ?", [node_id]),
         "edges_in": [edge_view(e) for e in d.all("SELECT * FROM edges WHERE dst = ? AND status = 'active'", [node_id])],
         "edges_out": [edge_view(e) for e in d.all("SELECT * FROM edges WHERE src = ? AND status = 'active'", [node_id])],
+        # Practice problems on it (Practice, scoped to the concept), and what can be opened from it.
+        "n_practice": d.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'variant' AND status = 'verified' AND sealed = 0", [node_id], 0),
+        "apprentice": material_brief(d, "apprentice", node_id),
+        "mission": material_brief(d, "mission", node_id),
     }
 
 

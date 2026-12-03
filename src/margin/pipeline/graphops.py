@@ -105,8 +105,6 @@ def merge_nodes(db: DB, node_id: int, into_id: int) -> None:
         con.execute("DELETE FROM learner_state WHERE node_id = ?", [node_id])
         for table in ("apprentice_episodes", "missions"):
             con.execute(f"UPDATE {table} SET node_id = ? WHERE node_id = ?", [into_id, node_id])
-        con.execute("DELETE FROM ab_assignments WHERE node_id = ? AND EXISTS (SELECT 1 FROM ab_assignments a WHERE a.node_id = ? AND a.experiment = ab_assignments.experiment)", [node_id, into_id])
-        con.execute("UPDATE ab_assignments SET node_id = ? WHERE node_id = ?", [into_id, node_id])
     if moved:
         from ..learner import model as lm
 

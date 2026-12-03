@@ -492,13 +492,13 @@ function Summary({ bookId, finish, onBack }: { bookId: number; finish: Finish; o
           "Every concept will be taught, starting where you are."
         ) : (
           <>
-            Daily sessions will not teach the {notTaught === 1 ? "concept" : `${notTaught} concepts`} marked <Term k="known" />.
+            Today will not ask you to read for the {notTaught === 1 ? "concept" : `${notTaught} concepts`} marked <Term k="known" />.
           </>
         )}
         {shaky > 0 && (
           <>
             {" "}
-            {shaky === 1 ? "The one marked" : "Those marked"} <Term k="shaky" /> {shaky === 1 ? "gets" : "get"} two quick questions first, or {shaky === 1 ? "is" : "are"} taught,
+            {shaky === 1 ? "The one marked" : "Those marked"} <Term k="shaky" /> {shaky === 1 ? "gets" : "get"} two questions in Practice first, or {shaky === 1 ? "is" : "are"} taught,
             and nothing that builds on {shaky === 1 ? "it" : "them"} opens until then.
           </>
         )}

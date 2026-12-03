@@ -3,11 +3,11 @@
     margin doctor                      check the installation and auth mode
     margin add book.pdf                register a PDF or EPUB and list its chapters
     margin books                       list books and chapters
-    margin build chapter 1 6           prepare chapter 6 of book 1: its reading, simulations, practice, sealed test
+    margin build chapter 1 6           prepare chapter 6 of book 1: its reading, practice, sealed test
     margin build chapter 1 7 --baseline   sealed test only (the textbook-only arm)
     margin build graph 1               Stage 1: knowledge graph for the whole book
     margin build diagnostic 1          Stage 1: placement items for every node
-    margin prepare 1                   write the material the next sessions need
+    margin prepare 1                   write the material the next days need
     margin today 1                     what is due and what comes next
     margin fit                         fit the memory model to your reviews (--reset: back to the defaults)
     margin resume 3                    continue a paused / failed job
@@ -153,8 +153,8 @@ def build_chapter(
     chapters: list[str] = typer.Argument(..., help="Chapter numbers, or #N for the Nth entry of an unnumbered chapter."),
     baseline: bool = typer.Option(False, help="Build only the sealed test: the textbook-only arm of the self-experiment."),
 ) -> None:
-    """Prepare chapters: concepts, the reading laid out with its questions, a simulation and
-    practice problems per concept, and a sealed test. Safe to run again on a prepared chapter:
+    """Prepare chapters: concepts, the reading laid out with its questions, practice problems and
+    a tempting wrong answer per concept, and a sealed test. Safe to run again on a prepared chapter:
     it then only adds what is missing (for instance the reading layout)."""
     _setup()
     from .db import get_db
@@ -251,9 +251,9 @@ def starter_export(book_id: int, slug: str) -> None:
 
 @app.command()
 def prepare(book_id: int) -> None:
-    """Write the material the next sessions need (the next chapter's reading laid out with its
-    questions, simulations and practice, fresh review problems, apprentice episodes, missions).
-    Ignores the daily budget for background preparation."""
+    """Write the material the next days need (the next chapter's reading laid out with its
+    questions, practice problems for the next concepts, fresh review problems). Ignores the
+    daily budget for background preparation."""
     _setup()
     from .db import get_db
     from .jobs import create_job
@@ -272,7 +272,7 @@ def today(book_id: int) -> None:
     g = scheduler.load_graph(db, book_id)
     cands = scheduler.candidates(db, book_id, g=g)
     f = plan_mod.forecast(db, book_id)
-    typer.echo(f"learned {f['n_learned']} of {f['n_path']} on the path, {f['n_mastered']} mastered; forecast: {f['date'] or 'done'} ({f['sessions_left']} session(s) left)")
+    typer.echo(f"learned {f['n_learned']} of {f['n_path']} on the path, {f['n_mastered']} mastered; forecast: {f['date'] or 'done'} ({f['sessions_left']} study day(s) left)")
     from .learner import reading
     from .learner import model as lm
 

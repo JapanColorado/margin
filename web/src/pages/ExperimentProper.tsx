@@ -99,7 +99,7 @@ function Protocol() {
         <b>Register.</b> The text is frozen. Only then is one chapter of each pair assigned by chance to Margin and the other to the textbook alone (its <Term k="arm" />), so the assignment cannot be chosen.
       </li>
       <li>
-        <b>Study as assigned.</b> Margin chapters through the daily sessions; textbook-only chapters from the book, with the timer on the chapter page running. Mark each complete when you feel ready.
+        <b>Study as assigned.</b> Margin chapters by reading them in Margin and practising; textbook-only chapters from the book, with the timer on the chapter page running. Mark each complete when you feel ready.
       </li>
       <li>
         <b>
@@ -606,7 +606,7 @@ function Registered({ exp, jobIds, onReload }: { exp: Experiment; jobIds: number
 
 function UnitRow({ unit: u }: { unit: ExperimentUnitView }) {
   const eff = Object.entries(u.efficiency);
-  const next = u.stage0_status !== "ready" ? null : !u.completed_at ? (u.condition === "baseline" ? "Study it from the book with the timer running, then mark it complete." : "Study it in the daily sessions, then mark it complete.") : null;
+  const next = u.stage0_status !== "ready" ? null : !u.completed_at ? (u.condition === "baseline" ? "Study it from the book with the timer running, then mark it complete." : "Read it in Margin and practise it, then mark it complete.") : null;
   return (
     <div className="unit" data-unit={u.chapter_id} data-condition={u.condition ?? "none"}>
       <div className="unit-head">

@@ -15,8 +15,6 @@ import { api, type Confidence, type GraphAnswer, type ItemView, type ReaderAnswe
 export interface ReaderQuestionProps {
   item: ItemView;
   result: ReaderResult | null;
-  /** The daily session's id; omitted when reading outside a session. */
-  sessionId?: number;
   /** A prediction: once answered, the book's own answer follows in the text. */
   predict?: boolean;
   /** The working to show with the result in place of the item's own (a step's work_md). */
@@ -26,7 +24,7 @@ export interface ReaderQuestionProps {
   onAnswered: (r: ReaderAnswerResponse) => void;
 }
 
-export function ReaderQuestion({ item, result, sessionId, predict, working, active = true, onAnswered }: ReaderQuestionProps) {
+export function ReaderQuestion({ item, result, predict, working, active = true, onAnswered }: ReaderQuestionProps) {
   const [text, setText] = useState("");
   const [choice, setChoice] = useState<number | null>(null);
   const [graph, setGraph] = useState<GraphAnswer | null>(null);
@@ -64,7 +62,7 @@ export function ReaderQuestion({ item, result, sessionId, predict, working, acti
             confidence: confidence as Confidence,
             latency_ms,
           };
-      onAnswered(await api.readerAnswer(item.item_id, { ...(sessionId !== undefined ? { session_id: sessionId } : {}), ...body }));
+      onAnswered(await api.readerAnswer(item.item_id, body));
     } catch (e) {
       setError(errText(e));
     } finally {

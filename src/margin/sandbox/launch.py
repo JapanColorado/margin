@@ -1,6 +1,6 @@
 """Launching sandboxed child processes.
 
-Model-written code (exact-answer Python, simulation JavaScript) only ever runs through here.
+Model-written code (exact-answer Python, figure JavaScript) only ever runs through here.
 Layers, strongest available first:
 
   1. bubblewrap (`bwrap`), when installed and working: no network, no home directory, a
@@ -104,7 +104,7 @@ def _limit_after_spawn(pid: int, cpu_seconds: int, mem_bytes: int) -> None:
         pass
 
 
-# Verification is CPU-bound (hundreds of thousands of simulated trials per item) while generation
+# Verification is CPU-bound (exact code, figures and their checks for every item) while generation
 # only waits on the network, so a big build can queue far more checks than there are cores.
 _slots: dict[int, asyncio.Semaphore] = {}
 

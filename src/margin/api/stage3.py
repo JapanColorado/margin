@@ -1,31 +1,66 @@
-"""Stage 3: the Flawed Apprentice, transfer missions, the learner's profile (with the import of
-Claude's memory export), and the report of the in-app A/B (apprentice vs self-explanation)."""
+"""The Flawed Apprentice and transfer missions, opened from a concept. The first open writes the
+material (a job of kind "apprentice" or "mission"); later opens are instant."""
 
 from __future__ import annotations
 
 import logging
-import os
 import random
-import tempfile
-from pathlib import Path
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from .. import grader, profile
+from .. import grader
 from ..config import get_settings
 from ..jobs import create_job
 from ..learner import model as lm
+from ..learner import stock
 from ..llm import get_llm
 from ..pipeline import prompts
 from ..pipeline.material import steps_text
 from ..pipeline.verify import solver_view
-from ..util import jdump, jload, now_iso, wilson
+from ..util import jdump, jload, now_iso
 from .common import answer_spec, db, grade, need
-from .study import add_study_time
+from .study import add_study_time, ambient_session
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("margin.stage3")
+
+# ================================================================ opening one from a concept
+
+
+class OpenBody(BaseModel):
+    fresh: bool = False  # a new one, rather than the last one (finished or not)
+
+
+def _open(kind: str, node_id: int, body: OpenBody, request: Request) -> dict:
+    """Runs on the event loop (the endpoints are async): the job runner starts tasks there."""
+    d = db()
+    node = need(d.one("SELECT * FROM nodes WHERE id = ? AND status = 'active'", [node_id]), "concept")
+    st = stock.material_state(d, kind, node_id, fresh=body.fresh)
+    if st["ready_id"] is not None:
+        return {"id": st["ready_id"], "job_id": None}
+    if st["job_id"] is not None:
+        request.app.state.runner.start(st["job_id"])  # no-op when it is already running
+        return {"id": None, "job_id": st["job_id"]}
+    if not st["available"]:
+        raise HTTPException(409, st["reason"])
+    job_id = create_job(d, kind, node["book_id"], node_id=node_id)
+    request.app.state.runner.start(job_id)
+    return {"id": None, "job_id": job_id}
+
+
+@router.post("/concepts/{node_id}/apprentice")
+async def open_apprentice(node_id: int, body: OpenBody, request: Request) -> dict:
+    """The concept's apprentice episode: {"id": episode id, "job_id": null} when there is one, else
+    {"id": null, "job_id"} for the job writing it (open again once the job is done)."""
+    return _open("apprentice", node_id, body, request)
+
+
+@router.post("/concepts/{node_id}/mission")
+async def open_mission(node_id: int, body: OpenBody, request: Request) -> dict:
+    """The concept's transfer mission, as /apprentice does for episodes."""
+    return _open("mission", node_id, body, request)
+
 
 # ================================================================ Flawed Apprentice
 
@@ -112,7 +147,7 @@ def get_episode(episode_id: int) -> dict:
 
 
 class TurnBody(BaseModel):
-    session_id: int
+    session_id: int | None = None  # left out: the day's ambient session
     flagged_steps: list[int] = []
     no_bug: bool = False
     argument: str = ""
@@ -142,7 +177,9 @@ async def _reply(mode: str, ep, item, body: TurnBody, detail: str, defence: str 
 async def apprentice_turn(episode_id: int, body: TurnBody) -> dict:
     d = db()
     ep = _episode(d, episode_id)
-    need(d.one("SELECT id FROM sessions WHERE id = ?", [body.session_id]), "session")
+    if body.session_id is not None:
+        need(d.one("SELECT id FROM sessions WHERE id = ?", [body.session_id]), "session")
+    session_id = body.session_id if body.session_id is not None else ambient_session(d, ep["book_id"])
     item = d.one("SELECT * FROM items WHERE id = ?", [ep["item_id"]])
     p, ip = jload(ep["payload"], {}), jload(item["payload"], {})
     turns = _turns(d, episode_id)
@@ -158,7 +195,6 @@ async def apprentice_turn(episode_id: int, body: TurnBody) -> dict:
         raise HTTPException(422, "Say why that step is wrong: the apprentice only changes its mind for a reason.")
     if not turns:
         d.update("apprentice_episodes", episode_id, used_at=now_iso())
-        d.run("UPDATE ab_assignments SET exposed_at = COALESCE(exposed_at, ?) WHERE experiment = 'apprentice' AND node_id = ?", [now_iso(), ep["node_id"]])
 
     gr: dict = {"convinced": []}
     if body.no_bug:
@@ -207,7 +243,7 @@ async def apprentice_turn(episode_id: int, body: TurnBody) -> dict:
 
     conf = body.confidence if body.confidence in (1, 2, 3) else 2
     d.insert(
-        "apprentice_turns", episode_id=episode_id, session_id=body.session_id, turn=len(turns) + 1, flagged=jdump(flagged), no_bug=int(body.no_bug),
+        "apprentice_turns", episode_id=episode_id, session_id=session_id, turn=len(turns) + 1, flagged=jdump(flagged), no_bug=int(body.no_bug),
         argument=body.argument[:6000], confidence=conf, verdict=verdict, grade=jdump(gr), reply_md=reply, ts=now_iso(),
     )
     add_study_time(d, ep["node_id"], max(0.0, min(body.seconds, 3600)))
@@ -217,10 +253,10 @@ async def apprentice_turn(episode_id: int, body: TurnBody) -> dict:
     if st["done"]:
         err = None if st["score"] >= 1 else ("false_alarm" if ep["clean"] else ("missed_bug" if verdict == "missed" else "unconvincing"))
         aid = d.insert(
-            "attempts", session_id=body.session_id, item_id=item["id"], phase="apprentice", response=body.argument[:6000], correct=int(st["score"] >= grader.PASS_SCORE),
+            "attempts", session_id=session_id, item_id=item["id"], phase="apprentice", response=body.argument[:6000], correct=int(st["score"] >= grader.PASS_SCORE),
             score=st["score"], confidence=conf, context="apprentice", ts=now_iso(),
         )
-        learner = lm.record(d, ep["node_id"], source="apprentice", correct=float(st["score"]), item=item, attempt_id=aid, session_id=body.session_id, confidence=conf, error_type=err, kind="free")
+        learner = lm.record(d, ep["node_id"], source="apprentice", correct=float(st["score"]), item=item, attempt_id=aid, session_id=session_id, confidence=conf, error_type=err, kind="free")
     return {
         "turn": _turn_view(turns[-1]),
         "verdict": verdict,
@@ -316,7 +352,7 @@ def get_mission(mission_id: int) -> dict:
 
 
 class CaseBody(BaseModel):
-    session_id: int
+    session_id: int | None = None  # left out: the day's ambient session
     tool_index: int
     text: str
     confidence: int = 2
@@ -331,7 +367,9 @@ def answer_case(mission_id: int, item_id: int, body: CaseBody) -> dict:
     mp = jload(m["payload"], {})
     if item_id not in mp["case_item_ids"]:
         raise HTTPException(404, "that situation is not part of this mission")
-    need(d.one("SELECT id FROM sessions WHERE id = ?", [body.session_id]), "session")
+    if body.session_id is not None:
+        need(d.one("SELECT id FROM sessions WHERE id = ?", [body.session_id]), "session")
+    session_id = body.session_id if body.session_id is not None else ambient_session(d, m["book_id"])
     if _case_attempt(d, item_id) is not None:
         raise HTTPException(409, "This situation has already been answered.")
     row = d.one("SELECT * FROM items WHERE id = ?", [item_id])
@@ -344,14 +382,14 @@ def answer_case(mission_id: int, item_id: int, body: CaseBody) -> dict:
     both = tool_ok and g["correct"]
     conf = body.confidence if body.confidence in (1, 2, 3) else 2
     aid = d.insert(
-        "attempts", session_id=body.session_id, item_id=item_id, phase="mission", response=body.text, value=g["value"], choice_index=authored, exact=row["exact"],
+        "attempts", session_id=session_id, item_id=item_id, phase="mission", response=body.text, value=g["value"], choice_index=authored, exact=row["exact"],
         correct=int(both), confidence=conf, latency_ms=body.latency_ms, context="mission", grade=jdump({"numeric_correct": bool(g["correct"]), "tool_correct": tool_ok}), ts=now_iso(),
     )
     if m["used_at"] is None:
         d.update("missions", mission_id, used_at=now_iso())
     err = None if both else ("wrong_tool" if not tool_ok else "wrong")
     learner = lm.record(
-        d, m["node_id"], source="mission", correct=bool(both), item=row, attempt_id=aid, session_id=body.session_id, confidence=conf,
+        d, m["node_id"], source="mission", correct=bool(both), item=row, attempt_id=aid, session_id=session_id, confidence=conf,
         latency_ms=body.latency_ms, transfer=True, error_type=err,
     )
     add_study_time(d, m["node_id"], body.latency_ms / 1000 + 10)
@@ -359,7 +397,7 @@ def answer_case(mission_id: int, item_id: int, body: CaseBody) -> dict:
 
 
 class BoundaryBody(BaseModel):
-    session_id: int
+    session_id: int | None = None  # left out: the day's ambient session
     text: str
 
 
@@ -369,7 +407,9 @@ async def answer_boundary(mission_id: int, body: BoundaryBody) -> dict:
     d = db()
     m = _mission(d, mission_id)
     mp = jload(m["payload"], {})
-    need(d.one("SELECT id FROM sessions WHERE id = ?", [body.session_id]), "session")
+    if body.session_id is not None:
+        need(d.one("SELECT id FROM sessions WHERE id = ?", [body.session_id]), "session")
+    session_id = body.session_id if body.session_id is not None else ambient_session(d, m["book_id"])
     if any(_case_attempt(d, i) is None for i in mp["case_item_ids"]):
         raise HTTPException(403, "Answer both situations first.")
     bd = mp["boundary"]
@@ -380,190 +420,8 @@ async def answer_boundary(mission_id: int, body: BoundaryBody) -> dict:
         log.warning("grader unavailable: %s", e)
         pending = 1
     aid = d.insert(
-        "attempts", session_id=body.session_id, item_id=mp["case_item_ids"][0], phase="mission_boundary", response=body.text[:6000],
+        "attempts", session_id=session_id, item_id=mp["case_item_ids"][0], phase="mission_boundary", response=body.text[:6000],
         correct=None if graded is None else int(graded["passed"]), score=None if graded is None else graded["score"], grade=jdump(graded) if graded else None,
         pending=pending, context="mission", ts=now_iso(),
     )
     return _boundary_result(mp, d.one("SELECT * FROM attempts WHERE id = ?", [aid]))
-
-
-# ================================================================ profile
-
-
-def _profile_view(d) -> dict:
-    priors = d.all(
-        """SELECT p.node_id, p.prior, p.evidence, n.name, n.book_id FROM node_priors p JOIN nodes n ON n.id = p.node_id
-           WHERE n.status = 'active' ORDER BY n.book_id, n.chapter_id, n.ord"""
-    )
-    return {
-        **profile.get_manual(d),
-        "claims": [dict(r) for r in d.all("SELECT id, kind, text, evidence, source FROM profile_claims ORDER BY kind, id")],
-        "priors": [{"node_id": r["node_id"], "node_name": r["name"], "book_id": r["book_id"], "prior": r["prior"], "evidence": r["evidence"]} for r in priors],
-        "imports": [profile.import_view(d, r) for r in d.all("SELECT * FROM profile_imports WHERE status != 'deleted' ORDER BY id DESC")],
-    }
-
-
-@router.get("/profile")
-def get_profile() -> dict:
-    return _profile_view(db())
-
-
-class ProfileBody(BaseModel):
-    interests: list[str] = []
-    background_md: str = ""
-    projects: list[str] = []
-
-
-@router.put("/profile")
-def put_profile(body: ProfileBody) -> dict:
-    d = db()
-    profile.set_manual(d, body.interests, body.background_md, body.projects)
-    return _profile_view(d)
-
-
-@router.post("/profile/import")
-async def import_export(file: UploadFile = File(...)) -> dict:
-    """Upload Claude's memory export (.zip of Markdown files), or one .md / .txt file read as a
-    single memory file. Every file is parsed and redacted on this machine, the upload is
-    deleted, and the redacted files are returned with the default selection ticked. Nothing has
-    been sent anywhere at this point."""
-    from .learn import user_settings
-
-    d = db()
-    suffix = Path(file.filename or "").suffix.lower()
-    if suffix not in (".zip", ".md", ".txt"):
-        raise HTTPException(400, "Upload Claude's memory export (a .zip file), or a single .md or .txt file.")
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-        while chunk := await file.read(1 << 20):
-            tmp.write(chunk)
-        tmp_path = Path(tmp.name)
-    try:
-        import_id = profile.prepare_import(d, tmp_path, file.filename or "memory.zip", user_settings(d).get("redact_names") or [])
-    except Exception as e:
-        msg = "No memory files (.md) were found in that file." if "no memory files" in str(e) else f"Could not read that file: {e}"
-        raise HTTPException(400, msg) from None
-    finally:
-        os.unlink(tmp_path)  # the raw upload never outlives this request
-    return profile.import_view(d, d.one("SELECT * FROM profile_imports WHERE id = ?", [import_id]))
-
-
-@router.get("/profile/imports/{import_id}")
-def get_import(import_id: int) -> dict:
-    """An import; while it awaits a decision, every redacted file in full with its tick. What
-    the ticked files say is exactly and completely what would be sent."""
-    d = db()
-    row = need(d.one("SELECT * FROM profile_imports WHERE id = ? AND status != 'deleted'", [import_id]), "import")
-    return profile.import_view(d, row)
-
-
-class SelectionBody(BaseModel):
-    paths: list[str]
-
-
-@router.put("/profile/imports/{import_id}/selection")
-def put_selection(import_id: int, body: SelectionBody) -> dict:
-    """Change which files would be sent. 422 for a path that is not in the import, or a
-    selection over the limit (stats.max_chars)."""
-    d = db()
-    row = need(d.one("SELECT * FROM profile_imports WHERE id = ? AND status != 'deleted'", [import_id]), "import")
-    if row["status"] != "redacted":
-        raise HTTPException(409, "This import has already been processed or deleted.")
-    try:
-        profile.set_selection(d, import_id, body.paths)
-    except KeyError as e:
-        raise HTTPException(422, str(e.args[0])) from None
-    except ValueError as e:
-        raise HTTPException(422, str(e)) from None
-    return profile.import_view(d, d.one("SELECT * FROM profile_imports WHERE id = ?", [import_id]))
-
-
-@router.post("/profile/imports/{import_id}/extract")
-async def extract_import(import_id: int, request: Request) -> dict:
-    """The learner has read the ticked files and approves: send them, and only them, to the model."""
-    d = db()
-    row = need(d.one("SELECT * FROM profile_imports WHERE id = ?", [import_id]), "import")
-    if row["status"] != "redacted":
-        raise HTTPException(409, "This import has already been processed or deleted.")
-    stats = jload(row["stats"], {})
-    if not stats.get("selected_files"):
-        raise HTTPException(422, "Tick at least one file to send.")
-    if stats.get("chars_selected", 0) > profile.MAX_SEND_CHARS:
-        raise HTTPException(422, f"The ticked files are {stats['chars_selected']:,} characters; at most {profile.MAX_SEND_CHARS:,} can be sent. Untick some files.")
-    job_id = create_job(d, "profile", 0, import_id=import_id)
-    request.app.state.runner.start(job_id)
-    return {"job_id": job_id}
-
-
-@router.delete("/profile/imports/{import_id}")
-def delete_import(import_id: int) -> dict:
-    d = db()
-    need(d.one("SELECT id FROM profile_imports WHERE id = ?", [import_id]), "import")
-    profile.delete_import(d, import_id)
-    return {"ok": True}
-
-
-@router.delete("/profile/claims/{claim_id}")
-def delete_claim(claim_id: int) -> dict:
-    """Remove something Margin derived about you, and any prior that rested on it."""
-    d = db()
-    need(d.one("SELECT id FROM profile_claims WHERE id = ?", [claim_id]), "claim")
-    d.run("DELETE FROM node_priors WHERE claim_id = ?", [claim_id])
-    d.run("DELETE FROM profile_claims WHERE id = ?", [claim_id])
-    return _profile_view(d)
-
-
-# ================================================================ the in-app A/B
-
-
-def _boot_diff(a: list[list[int]], b: list[list[int]], n: int = 4000) -> tuple[float | None, float | None]:
-    """Bootstrap interval for the difference in accuracy, resampling nodes (items within a
-    node are not independent)."""
-    if not a or not b:
-        return None, None
-    rnd = random.Random(20261123)
-    rate = lambda groups: (sum(sum(g) for g in groups) / max(1, sum(len(g) for g in groups)))  # noqa: E731
-    diffs = sorted(rate([rnd.choice(a) for _ in a]) - rate([rnd.choice(b) for _ in b]) for _ in range(n))
-    return diffs[int(0.025 * n)], diffs[int(0.975 * n)]
-
-
-@router.get("/ab/apprentice")
-def ab_report(book_id: int | None = None) -> dict:
-    """Sessions with the Flawed Apprentice against the time-matched self-explanation, judged on
-    sealed far-transfer items (and, as a secondary reading, on transfer missions)."""
-    d = db()
-    where, args = ("AND n.book_id = ?", [book_id]) if book_id else ("", [])
-    rows = d.all(f"SELECT a.node_id, a.arm, a.exposed_at FROM ab_assignments a JOIN nodes n ON n.id = a.node_id WHERE a.experiment = 'apprentice' {where}", args)
-    arms: dict[str, dict] = {}
-    groups: dict[str, dict[str, list[list[int]]]] = {"sealed": {}, "mission": {}}
-    for arm in ("apprentice", "self_explain"):
-        nodes = [r for r in rows if r["arm"] == arm]
-        exposed = [r for r in nodes if r["exposed_at"]]
-        out = {"n_assigned": len(nodes), "n_exposed": len(exposed)}
-        for label, sql in (
-            ("sealed", "SELECT e.correct FROM learner_events e WHERE e.node_id = ? AND e.source = 'sealed' AND e.far_sealed = 1 AND e.ts > ?"),
-            ("mission", "SELECT e.correct FROM learner_events e WHERE e.node_id = ? AND e.source = 'mission' AND e.ts > ?"),
-        ):
-            per_node = [[int(x["correct"] >= lm.PASS_SCORE) for x in d.all(sql, [r["node_id"], r["exposed_at"]])] for r in exposed]
-            per_node = [g for g in per_node if g]
-            groups[label][arm] = per_node
-            n, k = sum(len(g) for g in per_node), sum(sum(g) for g in per_node)
-            lo, hi = wilson(k, n)
-            out[label] = {"n_items": n, "n_nodes": len(per_node), "correct": k, "rate": k / n if n else None, "ci_low": lo, "ci_high": hi}
-        if arm == "apprentice":
-            secs = d.val(f"SELECT AVG(t) FROM (SELECT SUM(a.latency_ms) / 1000.0 AS t FROM attempts a WHERE a.phase = 'apprentice' GROUP BY a.item_id)")
-        else:
-            secs = d.val("SELECT AVG(explain_seconds) FROM attempts WHERE phase = 'self_explain' AND explain_seconds > 0")
-        out["mean_seconds"] = secs
-        arms[arm] = out
-    diff = {}
-    for label in ("sealed", "mission"):
-        a, b = arms["apprentice"][label]["rate"], arms["self_explain"][label]["rate"]
-        lo, hi = _boot_diff(groups[label]["apprentice"], groups[label]["self_explain"])
-        diff[label] = {"difference": None if a is None or b is None else a - b, "ci_low": lo, "ci_high": hi}
-    n_min = min(arms["apprentice"]["sealed"]["n_nodes"], arms["self_explain"]["sealed"]["n_nodes"])
-    note = (
-        "Each concept is assigned once, at random, to one arm. The comparison is on sealed far-transfer items taken after the arm's activity; "
-        "the interval resamples concepts. "
-        + ("No sealed far-transfer result exists yet for at least one arm." if n_min == 0 else f"With {n_min} concept(s) in the smaller arm, only a large difference would show." if n_min < 15 else "")
-    )
-    return {"arms": arms, "difference": diff, "note": note}

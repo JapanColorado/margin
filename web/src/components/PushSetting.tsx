@@ -1,4 +1,5 @@
-// Push notifications for the quick-question times and the bedtime five, on this device.
+// Push notifications on this device. Nothing sends one at present except the test (see push.py);
+// the plumbing stays for a daily reminder.
 //
 // Turning it on: (1) the browser must be able to (a secure context, a service worker, Web
 // Push); (2) the learner allows notifications; (3) the device subscribes with the server's
@@ -64,7 +65,7 @@ function AppNotifications() {
         {state === null
           ? "…"
           : on
-            ? "On. The Margin app notifies this phone at the quick-question times and half an hour before bedtime."
+            ? "On. The Margin app may notify this phone."
             : state.enabled
               ? "Switched on in the app, but Android does not allow Margin to show notifications. Allow them in the app's settings."
               : "Off. Switch them on in the app's settings."}
@@ -178,7 +179,6 @@ function WebPushSetting({ settings }: { settings: Settings }) {
         <input type="checkbox" checked={on} disabled={!!why || busy || subscribed === null} onChange={(e) => void run(e.target.checked ? turnOn : turnOff)} aria-label="Push notifications on this device" data-testid="push-toggle" />
         <span>
           Notify this device
-          <span className="muted small"> · at the quick-question times and half an hour before bedtime</span>
         </span>
       </label>
       {why ? (

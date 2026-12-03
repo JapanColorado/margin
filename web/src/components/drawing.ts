@@ -1,8 +1,6 @@
-// The canvas code shared by the two kinds of drawing: a scene (SceneView: a scenario whose
-// answer is a feature of the picture) and a figure (FigureView: the diagram shown with a
-// question, and the surface a graph question is answered on). Both are the same data: axes,
-// curves, marked points and shaded regions. Each view layers its own marks on top of these
-// pieces (a scene's answer and prediction; a figure's selection and key).
+// The canvas code of a drawn figure (FigureView: the diagram shown with a question, and the
+// surface a graph question is answered on): axes, curves, marked points and shaded regions.
+// The view layers its own marks on top of these pieces (a selection; the key).
 import { fmtNum } from "../lib/format";
 import { FONT, niceTicks, Theme } from "./chart";
 

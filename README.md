@@ -2,15 +2,15 @@
 
 **Read a textbook actively, then practise it on verified problems.** Margin reads a PDF or
 EPUB and gives you the book's own text a section at a time, with questions, predictions and
-faded worked problems between its paragraphs. Around that it builds simulations, a flawed
-fellow student you have to argue with, and disguised real-world situations in which you must
-recognise the idea. It then schedules a daily session
-around what you are ready to learn and what you are about to forget.
+faded worked problems between its paragraphs, then practice on verified problems, with reviews
+timed for what you are about to forget. From any idea you have read it can also write a flawed
+fellow student to argue with, or disguised real-world situations in which you must recognise
+the idea.
 
 It runs on your own machine, for one learner, on your own Claude plan or API key.
 
 <p align="center">
-  <img src="docs/img/today.png" alt="The Today screen: three sections of the book to read next, a Start session button, and what the session contains" width="820">
+  <img src="docs/img/today.png" alt="The Today screen: a Read door naming the next section of the book with Continue reading, a Practice door with three concepts waiting and Start practice, and the plan's finish date" width="820">
 </p>
 
 ## Why it is different
@@ -21,14 +21,14 @@ It runs on your own machine, for one learner, on your own Claude plan or API key
   modelled on the book's worked example with less and less done for you.
 - **You commit before you are told.** No answer, hidden passage or working is served until
   your attempt is recorded ("I have no idea" counts); the server enforces it.
-- **Nothing reaches you unverified.** Every numeric question is solved three independent ways
-  (exact code, a simulation, and a second model working blind from the question text alone) and
-  is used only when all three agree.
+- **Nothing reaches you unverified.** Every numeric question is solved two independent ways
+  (exact code, and a second model working blind from the question text alone) and is used only
+  when both agree.
 - **A review is a new problem.** Spaced repetition here means a fresh verified problem on the
   same concept each time, not a card you have memorised.
 - **It measures itself.** Unseen tests are never trained on, and a built-in, pre-registered
   experiment compares chapters studied with Margin against chapters studied from the book alone.
-- **No streaks, points or guilt.** A missed day moves its reviews to the next session.
+- **No streaks, points or guilt.** A missed day leaves its reviews waiting in Practice.
 
 The choices follow the learning-science evidence (retrieval, spacing, attempting before
 instruction, contrasting cases), including the finding that AI which hands out answers makes
@@ -40,20 +40,22 @@ unproven until measured: [`docs/design.md`](docs/design.md) gives the reasoning.
 <p align="center">
   <img src="docs/img/reading.png" alt="A section of the book in the app: the author's text, a question on what was just read with a note on the answer given, and a prediction to make before reading on" width="46%">
   &nbsp;
-  <img src="docs/img/predict-then-run.png" alt="A simulation after a prediction: a tax diagram with the predicted price of 52 against the true value of 48" width="46%">
+  <img src="docs/img/practice.png" alt="A practice question answered wrongly: the exact value, a note on this particular wrong answer, the working, and the book's own sentence with its page" width="46%">
 </p>
 
 1. **Add a book.** Margin splits it into chapters and draws a concept map: about 15 concepts
    a chapter, with what each one needs first. You can correct the map.
 2. **Prepare a chapter.** The chapter is laid out for reading, and a model writes the
-   questions asked along the way, a scenario with a simulation, and practice problems for each
-   concept. The Verifier rejects whatever it cannot confirm.
+   questions asked along the way, practice problems for each concept, and the tempting wrong
+   answer each concept invites. The Verifier rejects whatever it cannot confirm.
 3. **Get placed (optional).** A short adaptive quiz finds what you already know, so it is skipped.
-4. **Study each day.** A session of about 45 minutes: warm recall, the next section of the
-   book read with its questions, an argument with the Flawed Apprentice, practice mixed with
-   reviews, a transfer mission set in your own interests, and an explanation said aloud.
-5. **Between sessions.** Quick one-tap questions, the day's hardest five before sleep, and
-   tomorrow's material written in the background within a daily budget.
+4. **Each day, two doors.** **Read** opens the next section of the book with its questions.
+   **Practice** asks one question at a time: reviews that are due, then problems on what you
+   have just read. Do either, both, or neither; stop whenever you like.
+5. **When you want more on an idea.** From a concept you have read, argue with the Flawed
+   Apprentice (a worked solution with a planted mistake) or try a transfer mission set in your
+   own interests. Each is written the first time you open it. Upcoming material is written in
+   the background as you read, within a daily budget.
 
 <p align="center">
   <img src="docs/img/concept-map.png" alt="The concept map of a book: one tile per chapter, coloured by what is known, beside a list of chapters" width="820">
@@ -81,7 +83,7 @@ textbook or an upload of your own.
 
 **Starter textbooks.** Five openly licensed books (probability, microeconomics, statistics,
 calculus, physics) ship with their concept maps and one or two verified chapters each, so a
-first session needs no model call. Their licences and credits are in
+first day needs no model call. Their licences and credits are in
 [`starters/README.md`](starters/README.md).
 
 **Your own book** costs model usage to prepare: on the order of a dollar a concept at list
@@ -90,11 +92,11 @@ and resume at usage limits, and daily and per-job caps are configurable.
 
 ## On your phone
 
-The UI is an installable web app with offline sessions. It runs on a small server at
+The UI is an installable web app that can practise offline. It runs on a small server at
 `margin.rdwhite.fyi`, behind a Cloudflare Access login (a Docker image, `Dockerfile` and
 `compose.yml`); it can also be served to your own devices over Tailscale with an access token.
 [`android/`](android) holds a small Android app around the same UI that adds native
-notifications, speech input for spoken answers, and sharing a book from another app. Setup is in
+notifications and sharing a book from another app. Setup is in
 [`docs/design.md`](docs/design.md#35-hosting-and-phones).
 
 ## Status
@@ -118,7 +120,7 @@ The full list of what was checked, what was not, and known weaknesses is in
 |---|---|
 | [`docs/design.md`](docs/design.md) | The evidence, the design as built, the Verifier, command line, configuration, cost, privacy, status |
 | [`docs/api.md`](docs/api.md) | The HTTP contract between server and UI |
-| [`web/README.md`](web/README.md) | UI architecture: sessions, the simulation sandbox, offline, the mock, smoke tests |
+| [`web/README.md`](web/README.md) | UI architecture: Today and Practice, the Reader, figures, offline, the mock, smoke tests |
 | [`starters/README.md`](starters/README.md) | The starter textbooks, their licences, how to build one |
 | [`CLAUDE.md`](CLAUDE.md) | Orientation for working on the code |
 

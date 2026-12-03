@@ -465,7 +465,7 @@ export function ReportButton({ itemId, onReported }: { itemId: number; onReporte
             <select className="input" value={reason} onChange={(e) => setReason(e.target.value)}>
               <option value="wrong_answer">The answer is wrong</option>
               <option value="ambiguous">The question is ambiguous</option>
-              <option value="bad_sim">The simulation does not match the question</option>
+              <option value="bad_figure">The drawing does not match the question</option>
               <option value="bad_explanation">The explanation is wrong or misleading</option>
               <option value="off_topic">Not about this concept</option>
               <option value="other">Something else</option>
@@ -497,7 +497,7 @@ export function ReportButton({ itemId, onReported }: { itemId: number; onReporte
  * could give the method away. `announce` hands the concept to the screen's UnknownUndoNote, for
  * an undo on the spot; the map shows the undo on the concept itself instead.
  */
-export function MarkUnknownButton({ nodeId, onMarked, inSession = false, announce = true }: { nodeId: number; onMarked: (r: MarkUnknownResult) => void; inSession?: boolean; announce?: boolean }) {
+export function MarkUnknownButton({ nodeId, onMarked, announce = true }: { nodeId: number; onMarked: (r: MarkUnknownResult) => void; announce?: boolean }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -524,8 +524,8 @@ export function MarkUnknownButton({ nodeId, onMarked, inSession = false, announc
         <Modal title="Mark this concept as not known" onClose={() => setOpen(false)}>
           <p>The placement quiz judged that you may already know this concept, so you get questions on it without ever having been taught it.</p>
           <p className="muted">
-            Mark it as not known and it is taught as a new concept in a coming session, once what it builds on is in place.
-            {inSession ? " Its remaining questions leave today's session." : ""} You can undo this until it has been taught: straight away, or later on the concept in the map.
+            Mark it as not known and it is taught as a new concept: its section comes up to read on Today once what it builds on is in place. You can undo this until it has been taught: straight away, or later on the
+            concept in the map.
           </p>
           {error && <div className="field-error">{error}</div>}
           <div className="actions">

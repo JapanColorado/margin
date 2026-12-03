@@ -101,11 +101,6 @@ def _model(db: DB, run) -> DiagnosticModel:
     if m is None:
         ids, edges, groups = _graph(db, run["book_id"])
         m = DiagnosticModel(ids, edges, groups=groups, seed=run["seed"])
-        # What the learner's profile suggests enters as weak evidence per node: at most the
-        # log-odds of 0.6 in favour (chat history is not a test), a little more against.
-        for r in db.all("SELECT p.node_id, p.prior FROM node_priors p JOIN nodes n ON n.id = p.node_id WHERE n.book_id = ?", [run["book_id"]]):
-            prior = min(0.6, max(0.05, float(r["prior"])))
-            m.observe(r["node_id"], prior, 1 - prior) if prior >= 0.5 else m.observe(r["node_id"], max(prior, 0.3), 1 - max(prior, 0.3))
         evidence = False
         if jload(run["chapter_ids"], None):
             # A top-up starts from what earlier finished runs found: the latest answer per concept.
@@ -388,7 +383,7 @@ def finish_run(db: DB, run_id: int) -> int | None:
         "n_cleared_by_inference": len(inferred),
         "n_cleared_directly": len(direct),
         "check_test_id": check_id,
-        # Concepts the daily sessions will not teach: placed at the quiz's "known" or above
+        # Concepts the Reader will not teach: placed at the quiz's "known" or above
         # (learner.model.PLACED_LEARNED). One placed from 0.5 up to that gets a two-question
         # check first; below 0.5 it is taught.
         "n_not_taught": sum(1 for p in placed.values() if lm.clip(p) >= lm.PLACED_LEARNED),

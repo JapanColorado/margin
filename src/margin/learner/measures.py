@@ -111,8 +111,7 @@ def calibration_ledger(db: DB, book_id: int | None = None) -> dict:
             WHERE a.confidence IN (1, 2, 3) AND a.correct IS NOT NULL AND a.pending = 0 {where} ORDER BY a.id""",
         args,
     )
-    graded = [r for r in rows if r["phase"] != "predict"]
-    preds = [r for r in rows if r["phase"] == "predict"]
+    graded = [r for r in rows if r["phase"] != "predict"]  # predictions on simulations (no longer offered) are left out
 
     def by_level(rs) -> list[dict]:
         out = []
@@ -146,12 +145,6 @@ def calibration_ledger(db: DB, book_id: int | None = None) -> dict:
         weeks.setdefault(f"{iso.year}-W{iso.week:02d}", []).append(r)
     trend = [{"week": w, "n": len(rs), "brier": brier(rs), "overconfidence": offset(rs)} for w, rs in sorted(weeks.items())]
 
-    fwhere, fargs = ("AND book_id = ?", [book_id]) if book_id else ("", [])
-    forecasts = [
-        {"daily_session_id": r["id"], "day": r["day"], "forecast": r["forecast"], "actual": r["actual"], "n_graded": r["n_graded"]}
-        for r in db.all(f"SELECT * FROM daily_sessions WHERE status = 'done' AND forecast IS NOT NULL AND actual IS NOT NULL {fwhere} ORDER BY id", fargs)
-    ]
-    ferr = [f["forecast"] - f["actual"] for f in forecasts]
     return {
         "levels": by_level(graded),
         "n": len(graded),
@@ -159,8 +152,4 @@ def calibration_ledger(db: DB, book_id: int | None = None) -> dict:
         "overconfidence": offset(graded),
         "by_topic": by_topic,
         "trend": trend,
-        "predictions": {"levels": by_level(preds), "n": len(preds), "brier": brier(preds)},
-        "forecasts": forecasts,
-        "forecast_bias": sum(ferr) / len(ferr) if ferr else None,  # > 0: you expect to do better than you do
-        "forecast_mae": sum(abs(e) for e in ferr) / len(ferr) if ferr else None,
     }

@@ -7,10 +7,11 @@ until that question has been answered (or passed with "I have no idea", which is
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 
 from ..db import get_db as db
@@ -22,6 +23,7 @@ from ..util import jdump, jload, now_iso
 from .common import grade, graph_reveal, item_view, need, option_order
 
 router = APIRouter(prefix="/api")
+log = logging.getLogger("margin.reader")
 
 
 # ---------------------------------------------------------------------- views
@@ -103,20 +105,11 @@ def unit_view(d, unit_id: int) -> dict:
             for i in range(s["after_block"] + 1, s["reveal_to"] + 1):
                 hidden[i] = s["id"]
         stops.append({"id": s["id"], "kind": s["kind"], "after_block": s["after_block"], "reveal_to": s["reveal_to"], "node_id": s["node_id"], "item": item, "result": result})
-    # A concept's verified simulation is offered once its passage has been read: at the end of
-    # the subsection that introduces it, never inside something a stop is holding back.
-    concepts = []
-    for a in d.all("SELECT a.node_id, a.after_block, n.name FROM reader_anchors a JOIN nodes n ON n.id = a.node_id WHERE a.unit_id = ? AND n.status = 'active' ORDER BY a.after_block, n.ord", [unit_id]):
-        concepts.append({"node_id": a["node_id"], "name": a["name"], "after_block": a["after_block"]})
-        sc = d.one("SELECT id FROM items WHERE node_id = ? AND role = 'prediction' AND status = 'verified' ORDER BY id LIMIT 1", [a["node_id"]])
-        if sc is None:
-            continue
-        at = a["after_block"]
-        while at + 1 < len(blocks) and blocks[at + 1]["type"] != "heading":
-            at += 1
-        done = d.val("SELECT COUNT(*) FROM attempts WHERE item_id = ? AND phase = 'predict'", [sc["id"]], 0) > 0
-        stops.append({"id": None, "kind": "try", "after_block": at, "reveal_to": None, "node_id": a["node_id"], "node_name": a["name"], "item_id": sc["id"], "done": done})
-    stops.sort(key=lambda s: (s["after_block"], s["kind"] == "try"))
+    concepts = [
+        {"node_id": a["node_id"], "name": a["name"], "after_block": a["after_block"]}
+        for a in d.all("SELECT a.node_id, a.after_block, n.name FROM reader_anchors a JOIN nodes n ON n.id = a.node_id WHERE a.unit_id = ? AND n.status = 'active' ORDER BY a.after_block, n.ord", [unit_id])
+    ]
+    stops.sort(key=lambda s: s["after_block"])
     out_blocks = []
     for b in blocks:
         if b["i"] in hidden:
@@ -150,7 +143,7 @@ def unit_view(d, unit_id: int) -> dict:
 @router.get("/chapters/{chapter_id}/reader")
 def chapter_reader(chapter_id: int) -> dict:
     """A chapter's contents for reading: its units in order, which have been read, and which
-    the daily sessions pass over because every concept in them is already known."""
+    "Continue reading" passes over because every concept in them is already known."""
     d = db()
     ch = need(d.one("SELECT * FROM chapters WHERE id = ?", [chapter_id]), "chapter")
     reader.ensure_units(d, chapter_id)
@@ -247,59 +240,23 @@ def answer(item_id: int, body: ReaderAnswer) -> dict:
     return out
 
 
-def offline_unit(d, unit_id: int) -> tuple[dict, dict, list]:
-    """A unit for an offline session: (its view as it stands, what the phone needs to grade
-    and reveal without the server, the scenario rows of its simulations). The second part is
-    encoded by the caller like every other answer that travels with an offline session."""
-    view = unit_view(d, unit_id)
-    u = d.one("SELECT blocks FROM reader_units WHERE id = ?", [unit_id])
-    blocks = {b["i"]: b for b in jload(u["blocks"], [])}
-    held = {str(b["i"]): {"i": b["i"], "type": blocks[b["i"]]["type"], "md": blocks[b["i"]]["md"], "page": blocks[b["i"]].get("page"), "level": blocks[b["i"]].get("level"), "role": "body", "label": blocks[b["i"]].get("label"), "image": bool(blocks[b["i"]].get("figure"))} for b in view["blocks"] if b["type"] == "hidden"}
-    answers: dict[str, dict] = {}
-    ladders: dict[str, list] = {}
-
-    def key_of(item_id: int) -> None:
-        row = d.one("SELECT * FROM items WHERE id = ?", [item_id])
-        p = jload(row["payload"], {})
-        order = option_order(row["id"], len(p.get("options_md") or [])) if row["kind"] == "choice" else []
-        answers[str(item_id)] = {
-            "kind": row["kind"], "exact": row["exact"], "integer": bool((p.get("answer") or {}).get("integer")),
-            "correct_index": order.index(row["correct_index"]) if row["correct_index"] in order else None,
-            "solution_md": p.get("solution_md") or "",
-            "mistakes": [{"option": order.index(m["option"]) if m.get("option") in order else None, "value": m.get("value"), "why_md": m["why_md"]} for m in p.get("mistakes") or []],
-            "graph": graph_reveal(p) if row["kind"] == "graph" else None,
-        }
-
-    sims = []
-    for s in d.all("SELECT * FROM reader_stops WHERE unit_id = ?", [unit_id]):
-        if s["kind"] != "ladder":
-            key_of(s["item_id"])
-            continue
-        rungs = []
-        for rung in jload(s["payload"], {}).get("rungs") or []:
-            steps = []
-            for st in rung["steps"]:
-                if st["item_id"] is not None:
-                    key_of(st["item_id"])
-                steps.append({"work_md": st["work_md"], "item": item_view(d.one("SELECT * FROM items WHERE id = ?", [st["item_id"]])) if st["item_id"] is not None else None})
-            rungs.append(steps)
-        ladders[str(s["id"])] = rungs
-    for s in view["stops"]:
-        if s["kind"] == "try":
-            sims.append(d.one("SELECT * FROM items WHERE id = ?", [s["item_id"]]))
-    return view, {"blocks": held, "answers": answers, "ladders": ladders}, sims
-
-
 class ReadDone(BaseModel):
     seconds: float = 0
 
 
 @router.post("/reader/units/{unit_id}/done")
-def unit_done(unit_id: int, body: ReadDone) -> dict:
-    """The unit has been read (outside a daily session; inside one, finishing its block does this)."""
+async def unit_done(unit_id: int, body: ReadDone, request: Request) -> dict:
+    """The unit has been read: its concepts count as studied, so Practice has problems on them,
+    and the material the next days need is written in the background if any is missing."""
     d = db()
-    need(d.one("SELECT id FROM reader_units WHERE id = ?", [unit_id]), "unit")
+    u = need(d.one("SELECT id, book_id FROM reader_units WHERE id = ?", [unit_id]), "unit")
     reading.mark_read(d, unit_id, body.seconds)
+    try:
+        from .learn import maybe_prepare
+
+        maybe_prepare(request, d, u["book_id"])
+    except Exception as e:  # never fail the end of a reading over background work
+        log.warning("could not start the prepare job: %s", e)
     return unit_view(d, unit_id)
 
 

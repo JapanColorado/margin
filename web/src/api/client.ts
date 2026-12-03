@@ -152,10 +152,6 @@ export const httpApi: Api = {
   chunk: (id) => get(`/api/chunks/${id}`),
 
   chapter: (id) => get(`/api/chapters/${id}`),
-  scenario: (nodeId) => get(`/api/concepts/${nodeId}/scenario`),
-  predict: (itemId, body) => post(`/api/items/${itemId}/predict`, body),
-  exact: (itemId, body) => post(`/api/items/${itemId}/exact`, body),
-  variants: (nodeId) => get(`/api/concepts/${nodeId}/variants`),
   item: (itemId) => get(`/api/items/${itemId}`),
   answer: (itemId, body) => post(`/api/items/${itemId}/answer`, body),
 
@@ -174,10 +170,6 @@ export const httpApi: Api = {
   startTest: (id, body) => post(`/api/sealed-tests/${id}/start`, body),
   submitTest: (id, body) => post(`/api/sealed-tests/${id}/submit`, body),
   experiments: () => get("/api/experiments"),
-
-  auditNext: (bookId) => get(`/api/audit/next${q({ book_id: bookId })}`),
-  auditSubmit: (itemId, body) => post(`/api/audit/${itemId}`, body),
-  auditStats: (bookId) => get(`/api/audit/stats${q({ book_id: bookId })}`),
 
   graph: (bookId) => get(`/api/books/${bookId}/graph`),
   node: (id) => get(`/api/nodes/${id}`),
@@ -199,18 +191,10 @@ export const httpApi: Api = {
   diagnosticAnswer: (runId, body) => post(`/api/diagnostic/${runId}/answer`, body),
   diagnosticFinish: (runId) => post(`/api/diagnostic/${runId}/finish`),
 
-  today: (bookId, opts) => get(`/api/books/${bookId}/today${q({ minutes: opts?.minutes, light: opts?.light ? true : undefined, prefer_node_id: opts?.prefer_node_id })}`),
+  today: () => get("/api/today"),
+  practiceNext: (scope) => get(`/api/practice/next${q({ book_id: scope.book_id, chapter_id: scope.chapter_id, node_id: scope.node_id })}`),
   plan: (bookId) => get(`/api/books/${bookId}/plan`),
   savePlan: (bookId, body) => put(`/api/books/${bookId}/plan`, body),
-  startDaily: (bookId, body) => post(`/api/books/${bookId}/daily-sessions`, body),
-  dailySession: (id) => get(`/api/daily-sessions/${id}`),
-  dailyForecast: (id, body) => post(`/api/daily-sessions/${id}/forecast`, body),
-  blockDone: (id, index, body) => post(`/api/daily-sessions/${id}/blocks/${index}/done`, body),
-  endDaily: (id, body) => post(`/api/daily-sessions/${id}/end`, body),
-  selfExplainContext: (nodeId) => get(`/api/concepts/${nodeId}/self-explain`),
-  selfExplain: (nodeId, body) => post(`/api/concepts/${nodeId}/self-explain`, body),
-  micro: (bookId) => get(`/api/books/${bookId}/micro`),
-  presleep: (bookId) => get(`/api/books/${bookId}/presleep`),
   prepare: (bookId) => post(`/api/books/${bookId}/prepare`),
   settings: () => get("/api/settings"),
   saveSettings: (body) => put("/api/settings", body),
@@ -221,32 +205,15 @@ export const httpApi: Api = {
   memory: (bookId) => get(`/api/books/${bookId}/memory`),
   calibration: (bookId) => get(`/api/calibration${q({ book_id: bookId })}`),
 
+  openApprentice: (nodeId, fresh) => post(`/api/concepts/${nodeId}/apprentice`, { fresh: !!fresh }),
+  openMission: (nodeId, fresh) => post(`/api/concepts/${nodeId}/mission`, { fresh: !!fresh }),
   apprentice: (episodeId) => get(`/api/apprentice/${episodeId}`),
   apprenticeTurn: (episodeId, body) => post(`/api/apprentice/${episodeId}/turn`, body),
   mission: (id) => get(`/api/missions/${id}`),
   missionCase: (id, itemId, body) => post(`/api/missions/${id}/cases/${itemId}/answer`, body),
   missionBoundary: (id, body) => post(`/api/missions/${id}/boundary`, body),
 
-  profile: () => get("/api/profile"),
-  saveProfile: (body) => put("/api/profile", body),
-  importProfile: (file) => {
-    const fd = new FormData();
-    fd.append("file", file);
-    return request("POST", "/api/profile/import", fd);
-  },
-  importDetail: (importId) => get(`/api/profile/imports/${importId}`),
-  setImportSelection: (importId, paths) => put(`/api/profile/imports/${importId}/selection`, { paths }),
-  extractImport: (importId) => post(`/api/profile/imports/${importId}/extract`),
-  deleteImport: (importId) => del(`/api/profile/imports/${importId}`),
-  deleteClaim: (claimId) => del(`/api/profile/claims/${claimId}`),
-
-  abReport: (bookId) => get(`/api/ab/apprentice${q({ book_id: bookId })}`),
-
   grading: () => get("/api/grading"),
-  capstone: (chapterId) => get(`/api/chapters/${chapterId}/capstone`),
-  buildCapstone: (chapterId) => post(`/api/chapters/${chapterId}/capstone`),
-  submitCapstone: (capstoneId, body) => post(`/api/capstones/${capstoneId}/submit`, body),
-  cumulativeExam: (bookId, body) => post(`/api/books/${bookId}/cumulative-exam`, body),
 
   pushKey: () => get("/api/push/key"),
   pushSubscribe: (subscription) => post("/api/push/subscribe", { subscription }),
@@ -255,8 +222,8 @@ export const httpApi: Api = {
   pushDue: () => get("/api/push/due"),
   authState: () => get("/api/auth"),
   auth: (token) => post("/api/auth", { token }),
-  offlineBundle: (bookId, sessions) => get(`/api/books/${bookId}/offline-bundle${q({ sessions })}`),
-  offlineSync: (bookId, sessions) => post(`/api/books/${bookId}/offline-sync`, { sessions }),
+  offlineBundle: (bookId, n) => get(`/api/books/${bookId}/offline-bundle${q({ n })}`),
+  offlineSync: (bookId, runs) => post(`/api/books/${bookId}/offline-sync`, { sessions: runs }),
 
   experiment: (bookId) => get(`/api/books/${bookId}/experiment`),
   createExperiment: (bookId, body) => post(`/api/books/${bookId}/experiment`, body),

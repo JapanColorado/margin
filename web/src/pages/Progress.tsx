@@ -2,16 +2,15 @@
 // each: how much have I learned, what am I about to forget, do I know what I know. The statistics
 // behind every answer (intervals, Brier score, the memory model's own track record, week by week)
 // are shown with it; nothing is folded. A second tab goes further into self-judgement; a third reports
-// both experiments: Margin against the textbook, and spot the mistake against explaining it
-// yourself.
+// the experiment of Margin against the textbook.
 import { ReactNode, useEffect } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { AbArm, AbOutcome, AbReport, api, CalibrationLedger, CalibrationLevel, MemoryReport, RetentionBin, Weather } from "../api";
+import { api, CalibrationLedger, CalibrationLevel, MemoryReport, RetentionBin, Weather } from "../api";
 import { confidenceLabel, ErrorNote, Spinner } from "../components/controls";
 import { Hint, ScreenIntro, Term } from "../components/help";
-import { CalibrationChart, ForecastChart, IntervalChart, RetentionChart, TrendChart } from "../components/plots";
+import { CalibrationChart, RetentionChart, TrendChart } from "../components/plots";
 import { rememberBook } from "../lib/book";
-import { fmtDay, fmtDuration, fmtNum, fmtPct, fmtPoints, plural } from "../lib/format";
+import { fmtDay, fmtNum, fmtPct, fmtPoints, plural } from "../lib/format";
 import { RECALL_NAME, RECALL_RANGE, TermKey } from "../lib/glossary";
 import { useAsync } from "../lib/hooks";
 import "../styles/learn.css";
@@ -21,7 +20,7 @@ type Tab = "memory" | "calibration" | "experiments";
 const TABS: { key: Tab; label: string }[] = [
   { key: "memory", label: "Memory" },
   { key: "calibration", label: "Self-judgement" },
-  { key: "experiments", label: "Experiments" },
+  { key: "experiments", label: "Experiment" },
 ];
 
 export function ProgressPage() {
@@ -474,41 +473,11 @@ function GradingCard() {
 }
 
 function CalibrationView({ c }: { c: CalibrationLedger }) {
-  const stated = c.levels.map((l) => l.stated);
   const trend = c.trend.filter((t) => t.n > 0);
   const weekLabel = (w: string) => w.replace(/^\d{4}-/, "");
   return (
     <div data-testid="calibration-tab">
       <JudgementCard c={c} />
-
-      <div className="card">
-        <h2>
-          How good are my <Term k="score_forecast">score forecasts</Term>?
-        </h2>
-        {c.forecasts.length === 0 ? (
-          <p className="muted">No finished session with a forecast yet.</p>
-        ) : (
-          <>
-            <p className="answer">
-              {c.forecast_bias === null
-                ? ""
-                : Math.abs(c.forecast_bias) < 0.025
-                  ? "About right on average."
-                  : c.forecast_bias > 0
-                    ? `You expect to score ${Math.round(c.forecast_bias * 100)} points higher than you do, on average.`
-                    : `You score ${Math.round(-c.forecast_bias * 100)} points higher than you expect, on average.`}
-            </p>
-            <ForecastChart rows={c.forecasts.map((f) => ({ label: fmtDay(f.day, false), forecast: f.forecast, actual: f.actual }))} />
-            <Legend
-              items={[
-                { kind: "diamond", tone: "learner", text: "your forecast" },
-                { kind: "dot", tone: "observed", text: "your score" },
-              ]}
-            />
-            {c.forecast_mae !== null && <p className="muted small">A typical forecast is off by {Math.round(c.forecast_mae * 100)} points.</p>}
-          </>
-        )}
-      </div>
 
       {(trend.length > 0 || c.by_topic.length > 0) && (
         <div className="card" data-testid="calibration-more">
@@ -567,22 +536,6 @@ function CalibrationView({ c }: { c: CalibrationLedger }) {
         </div>
       )}
 
-      <div className="card" data-testid="predictions-card">
-          <h2>Predictions on simulations</h2>
-          <p className="muted small">
-            After a section of the book you can try its <Term k="simulation" />: you <Term k="predict">predict</Term> the result, then run it. How sure you were of those predictions, against how often they came out right, is kept here apart from the numbers above.
-          </p>
-          {c.predictions.n === 0 ? (
-            <p className="muted">No predictions yet.</p>
-          ) : (
-            <>
-              <p>
-                {plural(c.predictions.n, "prediction")} · Brier score {fmtNum(c.predictions.brier, 3)}
-              </p>
-              <LevelsTable levels={c.predictions.levels} stated={stated} />
-            </>
-          )}
-      </div>
     </div>
   );
 }
@@ -603,12 +556,11 @@ function BiasBar({ value }: { value: number | null }) {
 
 // ================================================================ the experiments
 
-/** Both experiments Margin can run on you: against the textbook, and between two follow-ups. */
+/** The experiment Margin can run on you: against the textbook. */
 function ExperimentsTab({ bookId }: { bookId: number }) {
   return (
     <div data-testid="experiments-tab">
       <TextbookExperiment bookId={bookId} />
-      <AbTab bookId={bookId} />
     </div>
   );
 }
@@ -649,144 +601,6 @@ function TextbookExperiment({ bookId }: { bookId: number }) {
           </Link>
           <Hint k="pilot" />
         </span>
-      </div>
-    </div>
-  );
-}
-
-// ================================================================ the spot-the-mistake trial
-
-function AbTab({ bookId }: { bookId: number }) {
-  const report = useAsync(() => api.abReport(bookId), [bookId]);
-  return <Loaded state={report}>{(r) => <AbView r={r} />}</Loaded>;
-}
-
-function outcomeText(o: AbOutcome): string {
-  if (o.rate === null) return "no questions yet";
-  return `${fmtPct(o.rate)} (${o.correct} of ${plural(o.n_items, "question")}, ${plural(o.n_nodes, "concept")})`;
-}
-
-function ArmCard({ name, what, arm, tone }: { name: string; what: string; arm: AbArm; tone: "a" | "b" }) {
-  return (
-    <div className="card arm" data-arm={tone}>
-      <h3>
-        <i className={`key key-dot key-${tone === "a" ? "model" : "learner"}`} /> {name}
-      </h3>
-      <p className="muted small">{what}</p>
-      <dl className="kv">
-        <dt>Concepts assigned</dt>
-        <dd>{arm.n_assigned}</dd>
-        <dt>Had the activity</dt>
-        <dd>{arm.n_exposed}</dd>
-        <dt>Unseen questions in a new setting</dt>
-        <dd>
-          {outcomeText(arm.sealed)}
-          {arm.sealed.ci_low !== null && arm.sealed.ci_high !== null && (
-            <div className="muted small">
-              95% interval {fmtPct(arm.sealed.ci_low)}–{fmtPct(arm.sealed.ci_high)}
-            </div>
-          )}
-        </dd>
-        <dt>Apply-it exercises</dt>
-        <dd>
-          {outcomeText(arm.mission)}
-          {arm.mission.ci_low !== null && arm.mission.ci_high !== null && (
-            <div className="muted small">
-              95% interval {fmtPct(arm.mission.ci_low)}–{fmtPct(arm.mission.ci_high)}
-            </div>
-          )}
-        </dd>
-        <dt>Time on the activity</dt>
-        <dd>{arm.mean_seconds === null ? "–" : `${fmtDuration(arm.mean_seconds)} on average`}</dd>
-      </dl>
-    </div>
-  );
-}
-
-function diffText(d: { difference: number | null; ci_low: number | null; ci_high: number | null }): ReactNode {
-  if (d.difference === null) return <span className="muted">not available yet</span>;
-  return (
-    <>
-      <b>{fmtPoints(d.difference)}</b>
-      {d.ci_low !== null && d.ci_high !== null && (
-        <span className="muted">
-          {" "}
-          · 95% interval {fmtPoints(d.ci_low)} to {fmtPoints(d.ci_high)}
-          {d.ci_low <= 0 && d.ci_high >= 0 ? " (includes zero: no difference shown)" : ""}
-        </span>
-      )}
-    </>
-  );
-}
-
-/** The result so far, in one sentence. */
-function trialWords(d: { difference: number | null; ci_low: number | null; ci_high: number | null }): string {
-  if (d.difference === null) return "Too few unseen test results yet to compare the two.";
-  const pts = Math.abs(Math.round(d.difference * 100));
-  if (pts === 0) return "So far the two come out level on unseen questions.";
-  const who = d.difference > 0 ? "Spot the mistake" : "Explaining it yourself";
-  const clear = d.ci_low !== null && d.ci_high !== null && (d.ci_low > 0 || d.ci_high < 0);
-  return clear
-    ? `${who} is ahead by ${pts} points on unseen questions, more than chance would explain.`
-    : `${who} is ahead by ${pts} points on unseen questions so far, but that is within chance: no clear difference yet.`;
-}
-
-function AbView({ r }: { r: AbReport }) {
-  const a = r.arms.apprentice;
-  const b = r.arms.self_explain;
-  const any = a.n_assigned + b.n_assigned > 0;
-  return (
-    <div data-testid="ab-tab">
-      <div className="card">
-        <h2>
-          Does <Term k="spot_mistake" /> help you?
-        </h2>
-        <p>
-          Margin is testing this on you. After you read a new concept in the book it gets one of two follow-ups, chosen at random: spotting the mistakes in a worked solution, or explaining the idea in your own words for about the same time. Later, the two
-          groups are compared on <Term k="unseen_test">unseen questions</Term> set in new situations, which you never practise on.
-        </p>
-        {!any ? (
-          <p className="muted" data-testid="ab-empty">
-            No concept has been assigned yet. This starts when a new concept's first follow-up is scheduled.
-          </p>
-        ) : (
-          <p className="answer" data-testid="ab-result">
-            {trialWords(r.difference.sealed)}
-          </p>
-        )}
-        <div data-testid="ab-details">
-          <div className="arms">
-            <ArmCard name="Spot the mistake" what="Find and argue down the errors in another student's solution." arm={a} tone="a" />
-            <ArmCard name="Explain it yourself" what="Explain the concept you read, in your own words." arm={b} tone="b" />
-          </div>
-          {any && (
-            <>
-              <h3>Side by side</h3>
-              <IntervalChart
-                label="Share right with 95% interval, for each follow-up, on unseen questions in a new setting and on apply-it exercises"
-                rows={[
-                  { label: "Spot the mistake", sub: "unseen, new setting", rate: a.sealed.rate, lo: a.sealed.ci_low, hi: a.sealed.ci_high, tone: "a" },
-                  { label: "Explain it", sub: "unseen, new setting", rate: b.sealed.rate, lo: b.sealed.ci_low, hi: b.sealed.ci_high, tone: "b" },
-                  { label: "Spot the mistake", sub: "apply it", rate: a.mission.rate, lo: a.mission.ci_low, hi: a.mission.ci_high, tone: "a" },
-                  { label: "Explain it", sub: "apply it", rate: b.mission.rate, lo: b.mission.ci_low, hi: b.mission.ci_high, tone: "b" },
-                ]}
-              />
-              <dl className="kv ab-diff">
-                <dt>Difference on unseen questions</dt>
-                <dd data-testid="ab-difference">{diffText(r.difference.sealed)}</dd>
-                <dt>Difference on apply it</dt>
-                <dd>{diffText(r.difference.mission)}</dd>
-              </dl>
-              <p className="muted small">
-                Spot the mistake minus explaining it yourself, in percentage points. The interval resamples concepts, not questions.
-                <Hint text="A 95% interval is the range the true difference most likely lies in. While it includes zero, the trial cannot tell the two apart." />
-              </p>
-            </>
-          )}
-          <div className="note" data-testid="ab-note">
-            <span>{r.note}</span>
-          </div>
-        </div>
       </div>
     </div>
   );

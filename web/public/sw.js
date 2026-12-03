@@ -21,7 +21,7 @@
  *
  * Bump VERSION to drop every cached file on the next activation.
  */
-const VERSION = "v6";
+const VERSION = "v7";
 const CACHE = "margin-" + VERSION;
 const SHELL = "/index.html";
 
@@ -148,17 +148,10 @@ async function cacheFirst(req) {
 
 // ---------------------------------------------------------------- push
 
-/** The fixed words for a ping. Only its kind and a count are known, and only they are used. */
+/** The fixed words for a ping. Only its kind and a count are known; the test is the only kind sent at present. */
 function wording(ping) {
-  const n = Number(ping.n) || 0;
-  const book = Number(ping.book_id) || 0;
-  if (ping.kind === "micro") {
-    return { body: n === 1 ? "1 quick question is due" : n > 1 ? n + " quick questions are due" : "Quick questions are due", url: book ? "/books/" + book + "/micro" : "/today", tag: "margin-micro" };
-  }
-  if (ping.kind === "presleep") {
-    return { body: n > 0 && n !== 5 ? "Tonight's " + n + " are ready" : "Tonight's five are ready", url: book ? "/books/" + book + "/presleep" : "/today", tag: "margin-presleep" };
-  }
-  return { body: "Test notification", url: "/today", tag: "margin-test" };
+  if (ping.kind === "test") return { body: "Test notification", url: "/today", tag: "margin-test" };
+  return { body: "Something is waiting on Today", url: "/today", tag: "margin-" + String(ping.kind || "ping").replace(/[^a-z_]/g, "") };
 }
 
 self.addEventListener("push", (event) => {

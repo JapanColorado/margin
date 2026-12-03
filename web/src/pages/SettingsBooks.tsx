@@ -18,20 +18,17 @@ const REMOVED: [string, (n: number) => string][] = [
   ["concepts", (n) => `${plural(n, "concept")} back to not seen yet`],
   ["answers", (n) => plural(n, "answer")],
   ["sessions", (n) => plural(n, "session")],
-  ["sessions_ended", (n) => `${plural(n, "session")} in progress set aside (it holds answers on other chapters, which stay)`],
   ["readings", (n) => `${plural(n, "sitting")} of reading marked unread`],
   ["placement", (n) => plural(n, "placement quiz answer")],
   ["placement_checks", (n) => `${plural(n, "check")} that came with a placement quiz`],
   ["unseen_tests", (n) => `${plural(n, "unseen test result")} (the tests stay, to be taken again)`],
-  ["head_starts", (n) => `${plural(n, "head start")} from your profile`],
   ["grade_checks", (n) => `${plural(n, "check")} you made on a marked answer`],
   ["apprentice_turns", (n) => `${plural(n, "reply", "replies")} to the apprentice`],
   ["apprentice_episodes", (n) => `${plural(n, "apprentice solution")} offered again`],
   ["missions", (n) => `${plural(n, "mission")} offered again`],
-  ["capstone_submissions", (n) => plural(n, "capstone submission")],
 ];
 // Bookkeeping the lines above already cover.
-const SILENT = new Set(["events", "ab_exposures"]);
+const SILENT = new Set(["events"]);
 
 export function removedLines(removed: Record<string, number>): string[] {
   const known = new Set(REMOVED.map(([k]) => k));
@@ -194,7 +191,7 @@ function ResetDialog({ book, onClose, onDone }: { book: Book; onClose: () => voi
             </ul>
           )}
           <p className="muted small">
-            Kept: every prepared question and reading, the <Term k="map" />, your plan, and what your profile says about you. Your <Term k="recall">recall chances</Term> on other {scope === "book" ? "books" : "chapters"} are untouched. This cannot be undone.
+            Kept: every prepared question and reading, the <Term k="map" />, your plan, and your interests. Your <Term k="recall">recall chances</Term> on other {scope === "book" ? "books" : "chapters"} are untouched. This cannot be undone.
           </p>
         </div>
 

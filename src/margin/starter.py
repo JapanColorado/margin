@@ -110,11 +110,10 @@ def list_starters(db: DB | None = None) -> list[dict]:
 
 # The columns that are content. Everything else on these tables is about a learner.
 _CHUNK_COLS = ["id", "chapter_id", "ord", "section", "kind", "page_start", "page_end", "text"]
-_NODE_COLS = ["id", "chapter_id", "key", "name", "kind", "description", "ord", "status", "merged_into"]
+_NODE_COLS = ["id", "chapter_id", "key", "name", "kind", "description", "ord", "status", "merged_into", "misconception"]
 _EDGE_COLS = ["src", "dst", "type", "confidence", "rationale", "origin", "status", "review_sample"]
 _ITEM_COLS = ["id", "chapter_id", "node_id", "role", "kind", "source", "sealed", "payload", "exact", "correct_index", "verification", "form", "audit_sample", "created_at", "difficulty"]
 _EPISODE_COLS = ["chapter_id", "node_id", "item_id", "clean", "payload", "verification", "created_at"]
-_CAPSTONE_COLS = ["chapter_id", "kind", "payload", "verification", "created_at"]
 
 
 def _rows(db: DB, sql: str, params: list, cols: list[str]) -> list[dict]:
@@ -177,7 +176,6 @@ def export_bundle(book_id: int, db: DB | None = None) -> dict:
         {"chapter_id": t["chapter_id"], "label": t["label"], "delay_days": t["delay_days"], "item_ids": [i for i in jload(t["item_ids"], []) if i in item_ids]} for t in tests
     ]
     episodes = [e for e in _rows(db, "SELECT * FROM apprentice_episodes WHERE book_id = ? AND status = 'verified' ORDER BY id", [book_id], _EPISODE_COLS) if e["item_id"] in item_ids]
-    capstones = _rows(db, "SELECT * FROM capstones WHERE book_id = ? AND status = 'verified' ORDER BY id", [book_id], _CAPSTONE_COLS)
 
     kv: dict[str, Any] = {"exercises": {}, "sealed_exercise_labels": {}, "reconciled": db.kv_get(f"reconciled:{book_id}", [])}
     for cid in kept_ready:
@@ -196,7 +194,7 @@ def export_bundle(book_id: int, db: DB | None = None) -> dict:
         "fingerprint": fingerprint,
         "tables": {
             "chapters": chapters, "pages": pages, "chunks": chunks, "nodes": nodes, "node_citations": citations, "edges": edges,
-            "items": items, "sealed_tests": sealed_tests, "apprentice_episodes": episodes, "capstones": capstones,
+            "items": items, "sealed_tests": sealed_tests, "apprentice_episodes": episodes,
         },
         "kv": kv,
     }
@@ -449,6 +447,11 @@ def insert_bundle(db: DB, bundle: dict, source_path: Path, sha256: str, texts: d
                 ],
             ).lastrowid
         it = maps["items"]
+        for n in t["nodes"]:
+            # The concept's tempting wrong answer, on one of its problems (bundles made before it existed have none).
+            m = jload(n.get("misconception"), None)
+            if m:
+                con.execute("UPDATE nodes SET misconception = ? WHERE id = ?", [jdump({**m, "item_id": it.get(m.get("item_id"))}), nd[n["id"]]])
         for s in t["sealed_tests"]:
             con.execute(
                 "INSERT INTO sealed_tests (kind, book_id, chapter_id, label, delay_days, item_ids) VALUES ('chapter', ?, ?, ?, ?, ?)",
@@ -460,11 +463,6 @@ def insert_bundle(db: DB, bundle: dict, source_path: Path, sha256: str, texts: d
                     "INSERT INTO apprentice_episodes (book_id, chapter_id, node_id, item_id, status, clean, payload, verification, created_at) VALUES (?, ?, ?, ?, 'verified', ?, ?, ?, ?)",
                     [book_id, ch[e["chapter_id"]], nd[e["node_id"]], it[e["item_id"]], e["clean"], _remap_text(e["payload"], maps), e["verification"], e["created_at"]],
                 )
-        for c in t["capstones"]:
-            con.execute(
-                "INSERT INTO capstones (book_id, chapter_id, kind, status, payload, verification, created_at) VALUES (?, ?, ?, 'verified', ?, ?, ?)",
-                [book_id, ch[c["chapter_id"]], c["kind"], _remap_text(c["payload"], maps), c["verification"], c["created_at"]],
-            )
         kv = bundle.get("kv") or {}
 
         def put(key: str, value: Any) -> None:

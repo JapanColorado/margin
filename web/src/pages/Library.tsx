@@ -59,7 +59,7 @@ export function LibraryPage() {
       <div className="page-head">
         <div>
           <h1>Library</h1>
-          <p className="muted">Add a textbook, and Margin turns it into daily study sessions.</p>
+          <p className="muted">Add a textbook, and Margin teaches from it: read it with questions along the way, and practise what you read.</p>
         </div>
       </div>
       <ScreenIntro id="library" title="Your textbooks" help="prepared">
@@ -67,7 +67,7 @@ export function LibraryPage() {
           Margin reads each book here and draws a <Term k="map" /> of its <Term k="concept">concepts</Term>. A chapter has to be <Term k="prepared" /> (its questions
           written and <Term k="checked" />) before you can study it. You start that yourself, a chapter at a time; it uses model time and runs in the background.
         </p>
-        <p>Each book shows its next step. After a daily session, Margin also writes material for the next few concepts by itself, within a daily budget.</p>
+        <p>Each book shows its next step. As you read on, Margin also writes material for the next few concepts by itself, within a daily budget.</p>
       </ScreenIntro>
 
       <BookUpload
@@ -86,7 +86,7 @@ export function LibraryPage() {
         <Modal title="Starter textbooks" onClose={() => setChoosing(false)} wide>
           <div data-testid="starter-more">
             <p className="muted small" style={{ marginTop: 0 }}>
-              Free textbooks that come with their concept map, simulations, practice problems and unseen tests, so they can be studied straight away. The questions inside the reading are written on your machine as each chapter comes up, before you reach it.
+              Free textbooks that come with their concept map, practice problems and unseen tests, so they can be studied straight away. The questions inside the reading are written on your machine as each chapter comes up, before you reach it.
               {notYet > 0 ? ` ${notYet} not in your library yet.` : ""}
             </p>
             {starters.error ? <ErrorNote error={starters.error} onRetry={starters.reload} /> : <StarterShelf starters={shelf} {...shelfProps} />}

@@ -1,9 +1,9 @@
 // Smoke test against a REAL running server (`margin serve`) with at least one built chapter.
 //   BASE=http://127.0.0.1:8000 CHAPTER=<chapter id> [NODE=<node id>] OUT=<dir> node e2e/real.cjs
-// Reads one section of the chapter in the Reader (every question answered with "I have no idea",
-// faded problems and simulations skipped, or the first simulation run), practises one concept,
-// and visits every other screen, failing on any browser console error. UNIT=<unit id> picks the
-// section; NODE=<node id> the concept to practise.
+// Opens Today, reads one section of the chapter in the Reader (every question answered with "I
+// have no idea", faded problems skipped), practises one concept, and visits every other screen,
+// failing on any browser console error. UNIT=<unit id> picks the section; NODE=<node id> the
+// concept to practise.
 const { chromium } = require("playwright");
 const path = require("path");
 const fs = require("fs");
@@ -34,6 +34,10 @@ fs.mkdirSync(OUT, { recursive: true });
   await page.waitForSelector("text=" + chapter.book_title);
   await shot("01-library");
 
+  await page.goto(BASE + "/today");
+  await page.waitForSelector('[data-testid="door-practice"], [data-testid="today-empty"]', { timeout: 20000 });
+  await shot("01b-today");
+
   await page.goto(`${BASE}/chapters/${CHAPTER}`);
   await page.waitForSelector("text=" + chapter.title); // concepts are listed only once the build is done
   await page.waitForTimeout(800);
@@ -44,22 +48,10 @@ fs.mkdirSync(OUT, { recursive: true });
   await page.waitForSelector('[data-testid="reader-unit"]', { timeout: 20000 });
   console.log("katex nodes:", await page.locator(".katex").count(), "| formulas that failed to render:", await page.locator(".katex-error").count(), "| figures:", await page.locator(".reader-figure").count());
   await shot("03-reader");
-  let ranSim = false;
   for (let i = 0; i < 60 && !(await page.locator('[data-testid="reader-end"]').count()); i++) {
     const open = page.locator('[data-testid="reader-stop"][data-dealt="0"]').last();
     const kind = await open.getAttribute("data-kind");
     if (kind === "ladder") await open.locator('[data-testid="reader-ladder-skip"]').click();
-    else if (kind === "try" && !ranSim) {
-      ranSim = true;
-      await open.locator(".input-answer").fill("0.5");
-      await open.locator(".conf-btn").nth(2).click();
-      await open.locator('button:has-text("Lock in and see")').click();
-      await open.locator('[data-sim-status="done"]').waitFor({ timeout: 60000 });
-      console.log("simulation verdict:", ((await open.locator('[data-testid="verdict"]').textContent()) || "").replace(/\s+/g, " ").trim());
-      await shot("04-try");
-      await open.locator('button:has-text("Explore it")').click();
-      await open.locator('button:has-text("Back to the reading")').click();
-    } else if (kind === "try") await open.locator('[data-testid="reader-try-skip"]').click();
     else {
       await open.locator('[data-testid="reader-no-idea"]').last().click();
       await page.waitForTimeout(600);
@@ -77,8 +69,8 @@ fs.mkdirSync(OUT, { recursive: true });
 
   // ---- practise one concept
   if (concept) {
-    await page.goto(`${BASE}/concepts/${concept.node_id}/practise`);
-    await page.waitForSelector('[data-testid="practise-count"]', { timeout: 20000 });
+    await page.goto(`${BASE}/practice?node=${concept.node_id}`);
+    await page.waitForSelector('[data-testid="practice-counts"]', { timeout: 20000 });
     if (await page.locator('[data-testid="no-idea"]').count()) {
       await page.locator('[data-testid="no-idea"]').click();
       await page.waitForSelector('[data-testid="answer-result"]', { timeout: 15000 });
@@ -88,12 +80,11 @@ fs.mkdirSync(OUT, { recursive: true });
 
   // ---- every other screen loads on real data
   for (const [name, url, wait] of [
-    ["11-audit", "/audit", "text=/Audit/i"],
     ["12-tests", "/tests", "text=/Sealed/i"],
     ["13-experiment", "/experiment", "text=/Experiment|Efficiency/i"],
     ["14-graph", `/books/${chapter.book_id}/graph`, "canvas"],
     ["15-diagnostic", `/books/${chapter.book_id}/diagnostic`, "text=/diagnostic/i"],
-    ["16-settings", "/settings", "text=/Theme|Bedtime/i"],
+    ["16-settings", "/settings", "text=/Theme|Interests/i"],
     ["16b-settings-claude", "/settings/claude", "text=/Claude plan/i"],
     ["16c-settings-system", "/settings/system", "text=/Health/i"],
   ]) {

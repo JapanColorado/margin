@@ -117,7 +117,7 @@ const { open } = require("./lib.cjs");
     check("answered the quiz", n >= 1, String(n));
     await page.waitForSelector('[data-testid="diagnostic-summary"]');
     const sum = await text('[data-testid="diagnostic-summary"]');
-    check("summary: what will not be taught", /Daily sessions will not teach|Every concept will be taught/.test(sum), sum.slice(0, 200));
+    check("summary: what will not be taught", /Today will not ask you to read for|Every concept will be taught/.test(sum), sum.slice(0, 200));
     check("summary: the check only measures", /changes nothing about what you are taught/.test(sum) || /no spare unseen question/.test(sum), sum);
     check("summary: no false promise", !/safely be skipped/.test(sum));
     check("summary: Open Today is the primary step", /Open Today/.test(await text('[data-testid="diagnostic-summary"] .btn-primary')));
