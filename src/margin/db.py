@@ -60,6 +60,25 @@ class DB:
         # baseline) were stored with the condition 'crucible'.
         for table in ("chapters", "experiment_units"):
             con.execute(f"UPDATE {table} SET condition = 'margin' WHERE condition = 'crucible'")
+        self._price_chat_turns(con)
+
+    @staticmethod
+    def _price_chat_turns(con: sqlite3.Connection) -> None:
+        """Chat turns metered before their cost was worked out from their own tokens carry Claude
+        Code's running total for the session, which includes the turns before (pricing.py). Each
+        is priced again from the tokens kept with it, once: a row so priced is marked."""
+        from .pricing import turn_cost
+
+        rows = con.execute(
+            """SELECT id, model, cost_usd, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, usage FROM llm_calls
+               WHERE key LIKE 'chat:%' AND (usage IS NULL OR NOT json_valid(usage) OR json_extract(usage, '$.priced') IS NULL)"""
+        ).fetchall()
+        for r in rows:
+            meta = json.loads(r["usage"]) if r["usage"] and r["usage"].startswith("{") else {}
+            tokens = {"input_tokens": r["input_tokens"], "output_tokens": r["output_tokens"], "cache_read_input_tokens": r["cache_read_tokens"], "cache_creation_input_tokens": r["cache_write_tokens"]}
+            cost = turn_cost(r["model"], tokens)
+            meta = {**meta, "priced": "sdk" if cost is None else "tokens", "sdk_total_usd": r["cost_usd"]}
+            con.execute("UPDATE llm_calls SET cost_usd = ?, usage = ? WHERE id = ?", [r["cost_usd"] if cost is None else cost, json.dumps(meta), r["id"]])
 
     def connect(self) -> sqlite3.Connection:
         con = sqlite3.connect(self.path, timeout=30, isolation_level=None)

@@ -21,6 +21,7 @@ from margin import chat
 from margin import config as config_mod
 from margin import db as db_mod
 from margin import llm as llm_mod
+from margin import pricing
 from margin.db import DB
 from margin.util import jload
 from tests.cards_util import quiz_cards
@@ -57,6 +58,10 @@ class FakeSDK:
         self.limit = False  # the next chat call hits the usage limit
         self.deleted: list[str] = []
         self.n = 0
+        # Claude Code's running cost per session: a resume or a fork starts from the total of the
+        # session it resumes, as the CLI restores it, so total_cost_usd includes the turns before.
+        self.totals: dict[str, float] = {}
+        self.turn_costs: list[float] = []  # each chat turn's own cost, in order
 
     def chats(self) -> list[Call]:
         return [c for c in self.calls if c.kind == "chat"]
@@ -112,9 +117,15 @@ class FakeSDK:
         a = str(uuid.uuid4())
         entries.append({"uuid": a, "role": "assistant", "text": reply})
         yield AssistantMessage(content=[TextBlock(text=reply)], model="m", uuid=a)
+        # The turn's own usage: a fresh session writes the prompt to the cache, a resumed one reads it.
+        usage = {"input_tokens": 4, "output_tokens": 10 * len(words)}
+        usage |= {"cache_read_input_tokens": 0, "cache_creation_input_tokens": 50_000} if not options.resume else {"cache_read_input_tokens": 50_000 + 200 * len(entries), "cache_creation_input_tokens": 300}
+        own = pricing.turn_cost(options.model, usage) or 0.0
+        self.turn_costs.append(own)
+        self.totals[sid] = (self.totals.get(options.resume, 0.0) if options.resume else 0.0) + own
         yield ResultMessage(
-            subtype="success", duration_ms=1, duration_api_ms=1, is_error=False, num_turns=1, session_id=sid, total_cost_usd=0.01,
-            usage={"input_tokens": 100, "output_tokens": 10}, result=reply,
+            subtype="success", duration_ms=1, duration_api_ms=1, is_error=False, num_turns=1, session_id=sid, total_cost_usd=self.totals[sid],
+            usage=usage, result=reply,
         )  # fmt: skip
 
     def history(self, sid: str) -> list[dict]:
@@ -285,6 +296,56 @@ def test_a_database_made_before_chats_keeps_its_rows(tmp_path):
     DB(path)  # and again: nothing to do the second time
 
 
+def test_chat_turns_already_metered_are_priced_again_from_their_tokens(tmp_path):
+    """Rows written while a chat turn was metered at Claude Code's running total for the session
+    (the first live chat on the server: priming a base, a fork, two resumes) are priced again from
+    their own tokens when the database opens, once; other calls are left alone."""
+    path = tmp_path / "m.db"
+    d = DB(path)
+    rows = [  # key, role, cost as recorded, in, out, cache read, cache write, usage
+        ("chat:a", "chat", 0.4298, 2, 6, 0, 53713, {"turns": 1, "resumed": False, "forked": False}),
+        ("chat:b", "chat", 0.4547, 4, 142, 53382, 1415, {"turns": 1, "resumed": True, "forked": True}),
+        ("chat:c", "chat", 0.4785, 4, 194, 54797, 1116, {"turns": 1, "resumed": True, "forked": False}),
+        ("chat:d", "chat", 0.5041, 4, 254, 55913, 1170, {"turns": 1, "resumed": True, "forked": False}),
+        ("chat:e", "chat", 0.0, 0, 0, 0, 0, {"stopped": True}),
+        ("k1", "smith", 0.75, 1000, 2000, 0, 0, {}),
+    ]
+    for key, role, cost, i, o, cr, cw, usage in rows:
+        d.run(
+            """INSERT INTO llm_calls (key, role, model, cost_usd, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, duration_ms, usage, ts)
+               VALUES (?, ?, 'claude-opus-5-5', ?, ?, ?, ?, ?, 1, ?, 't')""",
+            [key, role, cost, i, o, cr, cw, json.dumps(usage)],
+        )
+    d = DB(path)
+    cost = dict(d.all("SELECT key, cost_usd FROM llm_calls"))
+    # $4 / $20 a million, cache reads $0.20, one-hour cache writes $8 (pricing.py).
+    assert cost["chat:a"] == pytest.approx((2 * 4 + 6 * 20 + 53713 * 8) / 1e6) and round(cost["chat:a"], 4) == 0.4298  # Claude Code's own figure
+    assert cost["chat:b"] == pytest.approx((4 * 4 + 142 * 20 + 53382 * 0.2 + 1415 * 8) / 1e6)
+    assert cost["chat:c"] == pytest.approx((4 * 4 + 194 * 20 + 54797 * 0.2 + 1116 * 8) / 1e6)
+    assert cost["chat:d"] == pytest.approx((4 * 4 + 254 * 20 + 55913 * 0.2 + 1170 * 8) / 1e6)
+    # The turns add up to the lineage's running total that Claude Code reported last.
+    assert round(cost["chat:a"] + cost["chat:b"] + cost["chat:c"] + cost["chat:d"], 4) == 0.5041
+    assert (cost["chat:e"], cost["k1"]) == (0.0, 0.75)
+    meta = jload(d.val("SELECT usage FROM llm_calls WHERE key = 'chat:d'"))
+    assert meta == {"turns": 1, "resumed": True, "forked": False, "priced": "tokens", "sdk_total_usd": 0.5041}
+    before = [dict(r) for r in d.all("SELECT * FROM llm_calls ORDER BY id")]
+    assert [dict(r) for r in DB(path).all("SELECT * FROM llm_calls ORDER BY id")] == before  # once only
+
+
+def test_prices_by_model():
+    assert pricing.priced_as("claude-opus-5-5") == "claude-opus-5-5"
+    assert pricing.priced_as("claude-opus-5") == "claude-opus-5" and pricing.priced_as("claude-opus-5-20260101") == "claude-opus-5"
+    assert pricing.priced_as("claude-sonnet-5-5[1m]") == "claude-sonnet-5-5"
+    assert pricing.priced_as("claude-opus-9") == "claude-opus-5-5"  # unknown: its family's current model
+    assert pricing.priced_as("gpt") is None and pricing.turn_cost("gpt", {"input_tokens": 5}) is None
+    # Five-minute and one-hour cache writes, when the usage says which.
+    split = {"cache_creation_input_tokens": 1000, "cache_creation": {"ephemeral_5m_input_tokens": 600, "ephemeral_1h_input_tokens": 400}}
+    assert pricing.turn_cost("claude-opus-5-5", split) == pytest.approx((600 * 5 + 400 * 8) / 1e6)
+    # Haiku 5.5 over 100K prompt tokens is charged its long-prompt prices.
+    assert pricing.turn_cost("claude-haiku-5-5", {"input_tokens": 1000, "output_tokens": 100}) == pytest.approx((1000 * 0.1 + 100 * 0.5) / 1e6)
+    assert pricing.turn_cost("claude-haiku-5-5", {"input_tokens": 200_000, "output_tokens": 100}) == pytest.approx((200_000 * 0.5 + 100 * 2.5) / 1e6)
+
+
 # ---------------------------------------------------------------------- what a base holds
 
 
@@ -340,10 +401,17 @@ async def test_a_new_chat_forks_the_chapters_base_and_follow_ups_resume_it(book)
     assert "status" not in kinds(ev) and "title" not in kinds(ev)  # named by the page: kept
     assert sdk.chats()[-1].resume == prime.session_id and sdk.chats()[-1].fork
 
-    # Metered: every chat turn and the title, without their text.
-    rows = db.all("SELECT role, response, cost_usd, input_tokens FROM llm_calls WHERE role IN ('chat', 'titler') ORDER BY id")
+    # Metered: every chat turn and the title, without their text; each turn at its own cost,
+    # though Claude Code's total for a resumed or forked session includes the turns before it.
+    rows = db.all("SELECT role, response, cost_usd, input_tokens, usage FROM llm_calls WHERE role IN ('chat', 'titler') ORDER BY id")
     assert [r["role"] for r in rows] == ["chat", "chat", "titler", "chat", "chat"]
-    assert all(r["response"] is None and r["cost_usd"] > 0 for r in rows if r["role"] == "chat")
+    turns = [r for r in rows if r["role"] == "chat"]
+    assert all(r["response"] is None for r in turns)
+    assert [r["cost_usd"] for r in turns] == pytest.approx(sdk.turn_costs) and all(c > 0 for c in sdk.turn_costs)
+    assert [jload(r["usage"])["sdk_total_usd"] for r in turns] == pytest.approx(
+        [sdk.turn_costs[0], sum(sdk.turn_costs[:2]), sum(sdk.turn_costs[:3]), sdk.turn_costs[0] + sdk.turn_costs[3]]
+    )  # cumulative along each lineage: base, its fork, the fork resumed; the second chat forked from the base
+    assert sum(r["cost_usd"] for r in turns[:3]) == pytest.approx(sdk.totals[first.session_id])
     assert [x["id"] for x in client.get("/api/chats", params={"book_id": book_id}).json()["chats"]] == [c2["id"], c["id"]]
 
 
@@ -543,7 +611,7 @@ async def test_stop_keeps_what_arrived_and_the_next_message_says_so(book):
     assert kinds(ev) == ["user", "delta", "stopped", "end"]
     stopped = ev[-2]["message"]
     assert stopped["stopped"] and stopped["text"] == "A"
-    assert db.val("SELECT usage FROM llm_calls WHERE role = 'chat' ORDER BY id DESC LIMIT 1") == json.dumps({"stopped": True})
+    assert db.val("SELECT usage FROM llm_calls WHERE role = 'chat' ORDER BY id DESC LIMIT 1") == json.dumps({"stopped": True, "priced": "tokens"})
     assert stream(client, f"/api/chats/{c['id']}/stream", method="GET")[-1]["type"] == "end"
     sdk.hold = None
     stream(client, f"/api/chats/{c['id']}/messages", {"text": "Go on"})

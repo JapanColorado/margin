@@ -36,6 +36,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
+from . import pricing
 from .config import Settings, api_key, get_settings, stash_env_api_key
 from .db import DB, get_db
 from .util import fix_strings, now_iso, sha
@@ -74,7 +75,6 @@ class ChatTurn:
     text: str
     # The reply's last transcript entry: resuming there (resume_at, with fork) drops what came after.
     message_uuid: str | None = None
-    cost_usd: float = 0.0
 
 
 @dataclass
@@ -241,7 +241,8 @@ class AgentSDKLLM(LLM):
                         elif isinstance(msg, ResultMessage):
                             result = msg
             except asyncio.CancelledError:
-                self._meter(key, role, model, {"cost": 0.0, "ms": int((time.time() - t0) * 1000), "usage": {"stopped": True}})
+                # Stopped: Claude Code reports no usage for a cut-off turn, so it is metered at nothing.
+                self._meter(key, role, model, {"cost": 0.0, "ms": int((time.time() - t0) * 1000), "usage": {"stopped": True, "priced": "tokens"}})
                 raise
             except ProcessError as e:
                 if result is None:
@@ -256,13 +257,19 @@ class AgentSDKLLM(LLM):
             err = _failure(result, limit)
             raise err if not isinstance(err, _Transient) else LLMError(str(err))
         usage = result.usage or {}
+        # The turn's own cost: Claude Code's total for a resumed or forked session includes the
+        # turns before it (pricing.py). Only a model the table cannot price keeps that total.
+        sdk_total = float(result.total_cost_usd or 0.0)
+        cost = pricing.turn_cost(model, usage)
         self._meter(key, role, model, {
-            "cost": float(result.total_cost_usd or 0.0), "in": int(usage.get("input_tokens") or 0), "out": int(usage.get("output_tokens") or 0),
+            "cost": sdk_total if cost is None else cost, "in": int(usage.get("input_tokens") or 0), "out": int(usage.get("output_tokens") or 0),
             "cache_read": int(usage.get("cache_read_input_tokens") or 0), "cache_write": int(usage.get("cache_creation_input_tokens") or 0),
-            "ms": int((time.time() - t0) * 1000), "usage": {"turns": result.num_turns, "session_id": result.session_id, "resumed": bool(resume), "forked": bool(fork)},
+            "ms": int((time.time() - t0) * 1000),
+            "usage": {"turns": result.num_turns, "session_id": result.session_id, "resumed": bool(resume), "forked": bool(fork),
+                      "priced": "sdk" if cost is None else "tokens", "sdk_total_usd": sdk_total, "cache_creation": usage.get("cache_creation")},
         })  # fmt: skip
         text = "".join(final) or "".join(streamed) or (result.result or "")
-        return ChatTurn(session_id=result.session_id, text=text, message_uuid=last_uuid, cost_usd=float(result.total_cost_usd or 0.0))
+        return ChatTurn(session_id=result.session_id, text=text, message_uuid=last_uuid)
 
     def session_exists(self, session_id, cwd) -> bool:
         if not session_id:
