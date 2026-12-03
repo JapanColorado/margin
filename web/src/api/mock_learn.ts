@@ -498,7 +498,6 @@ function todayBook(bookId: number): TodayBook {
     practice: practiceCounts({ books: [bookId] }),
     concepts: { total: nodesOf(bookId).length, learned: c.learned, mastered: c.mastered },
     plan: planView(bookId),
-    due_forecast: dueForecast(bookId, 7),
     stock: {
       review_needed: needs.review,
       study_needed: needs.study,
@@ -889,7 +888,6 @@ export const mockLearn = {
       day: dayOf(),
       books: books.filter((b) => graphs[b.id] && b.chapters.length > 0).map((b) => todayBook(b.id)),
       practice: practiceCounts({}),
-      forecast: practiceForecast({}, 7),
     };
     return delay(view);
   },

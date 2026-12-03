@@ -212,6 +212,6 @@ def test_the_endpoints(client, mixed):
     f = client.get("/api/practice/forecast", params={"book": bid, "days": 3}).json()
     assert [x["cards"] for x in f][0] == 3 and len(f) == 3
     today = client.get("/api/today").json()
-    assert today["practice"]["cards_due"] == 2 and today["practice"]["due"] == 2 and len(today["forecast"]) == 7
+    assert today["practice"]["cards_due"] == 2 and today["practice"]["due"] == 2 and "forecast" not in today
     (tb,) = today["books"]
     assert tb["practice"]["cards_due"] == 2 and tb["practice"]["cards_new"] == 2 and tb["practice"]["cards_total"] == 7

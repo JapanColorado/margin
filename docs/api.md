@@ -500,10 +500,10 @@ decays by itself), **memory** (FSRS over the node's whole problem family: every 
 surface the learner has not seen) and **transfer**. Sealed tests are measurement only: they are
 logged and can set `transfer.verified`, but never move mastery or the schedule.
 
-Today has two doors per book: **Read** (the next unit of the book, see "The Reader") and
-**Practice** (one question at a time: due reviews, then problems on what was just read, then
-"prove it" pairs). Nothing composes a session; the learner opens either door, as often as they
-like.
+Today has two doors: **Read** (the next unit of a book, see "The Reader") and **Practice** (one
+question at a time: due reviews, then problems on what was just read, then "prove it" pairs, then
+new cards). Each book in progress has one line on Today with both: its next unit and ▶ for its
+Practice. Nothing composes a session; the learner opens either door, as often as they like.
 
 ```ts
 interface Plan {
@@ -530,15 +530,13 @@ interface TodayView {
   day: string;
   books: TodayBook[];                          // every book with text to read, most recently used first
   practice: PracticeCounts;                    // all of Practice: every book's concepts and every card
-  forecast: PracticeForecastDay[];             // the coming 7 practice days, both sides
 }
 interface TodayBook {
   book_id: number; title: string;
   read: TodayRead | null;                      // null when every unit is read, or nothing new can be read yet
   practice: PracticeCounts;
   concepts: { total: number; learned: number; mastered: number };
-  plan: Plan;
-  due_forecast: { date: string; n_due: number }[];   // the next 7 days (today includes the overdue)
+  plan: Plan;                                  // shown on the book's page (the concept map), not on Today
   stock: { review_needed: number; study_needed: number;
            read_needed: number;                // upcoming concepts whose section is still plain text (its questions not written yet)
            job_id: number | null;
@@ -612,7 +610,7 @@ interface PracticeChapterScope {
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| GET | `/api/today` | | `TodayView` — the two doors for every book whose text has been prepared for reading (each book's `practice` counts its concepts and the cards about it), with all of Practice's counts and the coming week's forecast |
+| GET | `/api/today` | | `TodayView` — every book whose text has been prepared for reading, with what to read next and what waits in Practice for it (each book's `practice` counts its concepts and the cards about it), its plan and stock, and all of Practice's counts. The coming week is `/api/practice/forecast` |
 | GET | `/api/practice/next?deck=&book=&chapter=&tag=&node=` | | `PracticeNext` — the next question, concept problem or card, within a `PracticeScope` (none: everything; 404 for an id that does not exist). Order (`learner/practice.py`, plan 5.2): due work from either side, the least likely to be recalled first (a concept's recall chance against a card's retrievability); problems on concepts just read, most recently read first; "prove it" pairs on borderline placements; new cards, oldest first, within today's allowance; with chapters or concepts chosen, the rest of their unanswered problems; cards in learning due within 20 minutes. A concept is served at most once a day as a review (three times as practice, twice as proof), and the concept answered last is not served twice in a row while another waits in the same tier; the card answered last waits for any other question. Answer an item with `POST /api/items/{id}/answer` (no `session_id`, the entry's `context`), a card with `POST /api/cards/{id}/answer` or `/reveal`, then ask again. When a whole book's queue (the scope is that one book) runs out after answers today, a background `prepare` job may start (within the day's budget) |
 | GET | `/api/practice/scopes` | | `PracticeScopes` — what the picker offers, with what is waiting in each |
 | GET | `/api/practice/forecast?deck=&book=&chapter=&tag=&node=&days=` | | `PracticeForecastDay[]` — concepts and cards falling due on each of the next `days` (7; 1-90) practice days, within a scope |

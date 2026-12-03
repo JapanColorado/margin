@@ -688,8 +688,8 @@ export interface TodayBook {
   read: TodayRead | null;
   practice: PracticeCounts;
   concepts: { total: number; learned: number; mastered: number };
+  /** Shown on the book's page (the concept map), with `stock`. */
   plan: Plan;
-  due_forecast: { date: string; n_due: number }[]; // the next 7 days (today includes the overdue)
   stock: {
     review_needed: number;
     study_needed: number;
@@ -707,8 +707,6 @@ export interface TodayView {
   books: TodayBook[];
   /** All of Practice: every book's concepts and every card. */
   practice: PracticeCounts;
-  /** The coming 7 practice days, both sides. */
-  forecast: PracticeForecastDay[];
 }
 
 // ---- Practice: one question at a time ----

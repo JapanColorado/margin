@@ -79,7 +79,6 @@ async def test_read_then_practise_then_spaced_reviews(graph_book):
     t = today_book(client, book_id)
     read = t["read"]
     assert read["chapter_id"] == ch1 and read["n_units"] >= 1 and read["est_minutes"] > 0 and all(n.startswith("Idea") for n in read["new_concepts"])
-    assert len(t["due_forecast"]) == 7
 
     # ---- day 0: read the unit Today offers, answering its stops, then practise
     unit = client.get(f"/api/reader/units/{read['unit_id']}").json()
@@ -132,7 +131,8 @@ async def test_read_then_practise_then_spaced_reviews(graph_book):
     # ---- three days later: the concept is due, and reviews need fresh surfaces
     util.shift_clock(timedelta(days=3))
     t = today_book(client, book_id)
-    assert t["practice"]["due"] >= 1 and t["stock"]["review_needed"] >= 1 and t["due_forecast"][0]["n_due"] >= 1
+    assert t["practice"]["due"] >= 1 and t["stock"]["review_needed"] >= 1
+    assert client.get("/api/practice/forecast", params={"book": book_id}).json()[0]["concepts"] >= 1, "today's forecast holds the review due"
     short = scheduler.stock_needs(db, book_id)["review"]  # concepts with too few unseen problems left
     assert short
     await run_job(create_job(db, "prepare", book_id, force=True))

@@ -262,7 +262,6 @@ def _today_book(d, b, when) -> dict:
         "practice": counts,
         "concepts": {"total": len(live), "learned": sum(1 for n in live if states[n].learned), "mastered": sum(1 for n in live if states[n].mastered)},
         "plan": plan_view(d, book_id),
-        "due_forecast": queue.due_forecast(d, book_id, when, days=7),
         "stock": {
             "review_needed": len(needs["review"]), "study_needed": len(needs["study"]), "read_needed": len(needs.get("read", [])),
             "job_id": active_prepare_job(d, book_id), "spent_today_usd": round(prepare_spend_today(d), 3), "auto": get_settings().prepare_auto,
@@ -272,11 +271,11 @@ def _today_book(d, b, when) -> dict:
 
 @router.get("/today")
 def today() -> dict:
-    """Today's two doors for every book in progress (one whose text has been prepared for
-    reading): Read (the next unit) and Practice (what is waiting, its concepts and its cards), with
-    the plan's finish date and the coming week's reviews. Books with the most recent activity come
-    first. Also what is waiting in all of Practice (cards outside any book included) and the
-    coming week's forecast, both sides."""
+    """Every book in progress (one whose text has been prepared for reading): what to read next
+    (the next unit), what is waiting in Practice for it (its concepts and its cards), its plan and
+    what is still to be prepared. Books with the most recent activity come first. Also what is
+    waiting in all of Practice, cards outside any book included. The coming week's forecast is
+    GET /api/practice/forecast."""
     d = db()
     when = now()
     rows = d.all(
@@ -286,7 +285,7 @@ def today() -> dict:
            ORDER BY b.id"""
     )
     rows.sort(key=lambda r: max(r["answered"] or "", r["read"] or "", r["created_at"] or ""), reverse=True)
-    return {"day": local_day(when), "books": [_today_book(d, r, when) for r in rows], "practice": practice.counts(d, practice.Mix(), when), "forecast": practice.forecast(d, practice.Mix(), when, days=7)}
+    return {"day": local_day(when), "books": [_today_book(d, r, when) for r in rows], "practice": practice.counts(d, practice.Mix(), when)}
 
 
 # ---------------------------------------------------------------- Practice
