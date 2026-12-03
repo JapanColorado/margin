@@ -8,7 +8,8 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 
-from margin import push
+from margin import push, rewards
+from margin.cards import store
 
 
 def test_push_pings_are_content_free_and_fire_once(graph_book, monkeypatch):
@@ -31,24 +32,46 @@ def test_push_pings_are_content_free_and_fire_once(graph_book, monkeypatch):
     assert client.post("/api/push/test").json() == {"sent": 1, "n_devices": 1}
     assert sent[-1] == {"to": "https://push.example/abc", "kind": "test", "n": 0, "book_id": None}
 
-    # No kind of ping is defined at the moment: nothing is ever due.
-    assert push.KINDS == {} and client.get("/api/push/due").json() == {"due": [], "next_at": None} and push.tick(db) == []
+    # The daily reminder is off until a time is set.
+    assert set(push.KINDS) == {"reminder"} and client.get("/api/settings").json()["reminder_at"] == ""
+    assert client.get("/api/push/due").json() == {"due": [], "next_at": None} and push.tick(db) == []
+    assert client.put("/api/settings", json={"reminder_at": "25:00"}).status_code == 422
+    assert client.put("/api/settings", json={"reminder_at": "7:5"}).status_code == 422
 
-    # The plumbing, with a kind registered: a slot three minutes ago, and one five hours on.
+    # Set three minutes ago: it is due now, with what Practice has waiting over everything.
     local = datetime.now().astimezone()
-    slots = [(local - timedelta(minutes=3)).strftime("%H:%M"), (local + timedelta(hours=5)).strftime("%H:%M")]
-    monkeypatch.setitem(push.KINDS, "reminder", push.Kind(times=lambda settings: slots, count=lambda d, b: 4 if b == book_id else 0))
-    st = client.put("/api/settings", json={"push": False}).json()
-    assert st["push"] is True, "push is per device: it is on while any device is subscribed, whatever is sent"
-    # A polling client (the Android app) is told the same slot, kind, count and book, and when to ask next.
+    slot = (local - timedelta(minutes=3)).strftime("%H:%M")
+    st = client.put("/api/settings", json={"reminder_at": slot, "push": False}).json()
+    assert st["reminder_at"] == slot and st["push"] is True, "push is per device: it is on while any device is subscribed, whatever is sent"
+    for q in ("Q1", "Q2"):  # two new cards wait
+        store.add_group(db, "self_check", {"front": q, "back": "A"}, store.ensure_deck(db, "D"))
+    counts = client.get("/api/practice/next").json()["counts"]
+    n = counts["due"] + counts["practice"] + counts["prove"] + counts["cards_due"] + counts["cards_new"]
+    assert n > 0
+    # A polling client (the Android app) is told the same slot, kind and count, and when to ask next.
     due = client.get("/api/push/due").json()
-    assert due["due"] == [{"kind": "reminder", "slot": f"{local.date().isoformat()} {slots[0]}", "n": 4, "book_id": book_id}]
-    assert datetime.fromisoformat(due["next_at"]) == local.replace(second=0, microsecond=0) + timedelta(hours=5)
+    assert due["due"] == [{"kind": "reminder", "slot": f"{local.date().isoformat()} {slot}", "n": n, "book_id": None}]
+    assert datetime.fromisoformat(due["next_at"]) == local.replace(second=0, microsecond=0) - timedelta(minutes=3) + timedelta(days=1)
     assert db.val("SELECT COUNT(*) FROM push_log") == 0 and client.get("/api/push/due").json() == due, "polling is read-only"
     fired = push.tick(db)
     assert len(fired) == 1 and fired[0]["kind"] == "reminder" and fired[0]["n_sent"] == 1
-    assert sent[-1] == {"to": "https://push.example/abc", "kind": "reminder", "n": 4, "book_id": book_id}, "a count and a kind: no content"
+    assert sent[-1] == {"to": "https://push.example/abc", "kind": "reminder", "n": n, "book_id": None}, "a count and a kind: no content"
     assert push.tick(db) == [], "each slot fires once"
+
+    # The day's practice done (the daily goal reached): no reminder.
+    db.run("DELETE FROM push_log")
+    monkeypatch.setattr(rewards, "daily_goal", lambda: 1)
+    assert push.due(db)["due"][0]["n"] == n and push.waiting(db, "reminder") == (n, None)
+    item = client.get("/api/practice/next").json()["next"]
+    if item["kind"] == "card":
+        client.post(f"/api/cards/{item['card']['id']}/reveal", json={})
+    else:
+        client.post(f"/api/items/{item['item']['item_id']}/answer", json={"text": "1", "confidence": 2})
+    assert push.due(db)["due"][0]["n"] == 0 and push.tick(db)[0]["n_sent"] == 0, "nothing sent"
+    # Turned off again.
+    client.put("/api/settings", json={"reminder_at": ""})
+    assert client.get("/api/push/due").json() == {"due": [], "next_at": None}
+    client.put("/api/settings", json={"reminder_at": slot})
 
     # A subscription the browser has dropped is removed, and with no device left nothing is sent.
     status["code"] = 410
@@ -62,8 +85,8 @@ def test_next_push_slot(monkeypatch):
     tz = timezone(timedelta(hours=9))
     noon = datetime(2026, 11, 30, 12, 0, tzinfo=tz)
     assert push.next_slot({}, noon) is None
-    monkeypatch.setitem(push.KINDS, "a", push.Kind(times=lambda s: ["10:30", "15:00"], count=lambda d, b: 0))
-    monkeypatch.setitem(push.KINDS, "b", push.Kind(times=lambda s: ["22:30"], count=lambda d, b: 0))
+    monkeypatch.setitem(push.KINDS, "a", push.Kind(times=lambda s: ["10:30", "15:00"], waiting=lambda d: (0, None)))
+    monkeypatch.setitem(push.KINDS, "b", push.Kind(times=lambda s: ["22:30"], waiting=lambda d: (0, None)))
     assert push.next_slot({}, noon) == noon.replace(hour=15)
     assert push.next_slot({}, noon.replace(hour=22)) == noon.replace(hour=22, minute=30)
     assert push.next_slot({}, noon.replace(hour=22, minute=30)) == datetime(2026, 12, 1, 10, 30, tzinfo=tz), "strictly after now, else tomorrow"

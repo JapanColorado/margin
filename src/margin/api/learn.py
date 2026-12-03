@@ -5,11 +5,12 @@ HTTP surface."""
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, HTTPException, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from ..config import get_settings
 from ..jobs import create_job
@@ -29,6 +30,7 @@ DEFAULT_USER_SETTINGS = {
     "timezone": "",  # IANA name; empty = this machine's zone
     "push": False,
     "interests": "",  # a few lines on the learner's work and interests: where missions are set
+    "reminder_at": "",  # "HH:MM", local time of the daily reminder (push.py); empty = off
 }
 MAX_INTERESTS = 2000  # characters
 
@@ -72,6 +74,17 @@ class SettingsBody(BaseModel):
     timezone: str | None = None
     push: bool | None = None
     interests: str | None = None
+    reminder_at: str | None = None  # "HH:MM", or "" for no reminder
+
+    @field_validator("reminder_at")
+    @classmethod
+    def _hhmm(cls, v: str | None) -> str | None:
+        if v is None or v == "":
+            return v
+        m = re.fullmatch(r"(\d{1,2}):(\d{2})", v.strip())
+        if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
+            raise ValueError("a time of day as HH:MM")
+        return f"{int(m.group(1)):02d}:{m.group(2)}"
 
 
 @router.get("/settings")
@@ -95,6 +108,8 @@ def put_settings(body: SettingsBody) -> dict:
         cur["timezone"] = body.timezone
     if body.push is not None:
         cur["push"] = body.push
+    if body.reminder_at is not None:
+        cur["reminder_at"] = body.reminder_at
     if body.interests is not None:
         if len(body.interests) > MAX_INTERESTS:
             raise HTTPException(422, f"Keep your interests under {MAX_INTERESTS} characters.")

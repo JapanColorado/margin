@@ -531,6 +531,17 @@ def last_event_id(db: DB) -> int:
     return db.val("SELECT COALESCE(MAX(id), 0) FROM reward_events", default=0)
 
 
+def goal_met_today(db: DB, now: float | None = None) -> bool:
+    """Whether today's practice is done (the daily goal reached). Read-only: the daily reminder asks."""
+    now = clock() if now is None else now
+    state = _read(db) or _defaults()
+    tz = card_schedule.zone()
+    today = card_schedule.day_of(now, tz)
+    if state["goal_day"] == today.isoformat() or today.isoformat() in state["goal_days"]:
+        return True
+    return practice_days(db, state, tz).get(today, 0) >= daily_goal()
+
+
 def status(db: DB, now: float | None = None) -> dict:
     """For Today and Practice: level and XP, the streak and freezes, today against the goal, the
     calendar of recent weeks, the achievements and the current sitting."""

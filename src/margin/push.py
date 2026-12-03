@@ -1,4 +1,5 @@
-"""Web Push for the installed phone app: content-free pings ("3 reviews are due").
+"""Web Push for the installed phone app: the daily reminder, a content-free ping ("12 questions
+are waiting").
 
 The server holds a VAPID key pair (generated on first use, kept in the database). A ping
 carries a kind, a count and a book id: never a question, an answer or anything about the
@@ -7,9 +8,11 @@ way a web app that is not open can be reached. Requires HTTPS on the phone side 
 hostname behind Cloudflare Access, or `tailscale serve`).
 
 Pings are sent by `tick()`, called once a minute by the server, at the local times each kind of
-ping in `KINDS` names, when something waits for it. Each slot fires at most once. There are no
-kinds at present (the quick questions and the bedtime five are gone); a daily reminder is to be
-added here, and the plumbing (keys, subscriptions, the log, the poll) is kept for it.
+ping in `KINDS` names, when something waits for it. Each slot fires at most once. There is one
+kind (plan decision 6): the daily reminder, at the time the learner set in Settings
+(`reminder_at`, "HH:MM"; empty, the default, is off). It says how many questions Practice has
+waiting across everything (due and new, concepts and cards), and is skipped when nothing waits or
+the day's practice is done (the daily goal reached, when rewards are on).
 
 A client that cannot receive Web Push (the Android app's WebView has no PushManager) polls
 `due()` instead, through `GET /api/push/due`: the same slots and counts, read-only, with the
@@ -111,13 +114,30 @@ def _at(local_now: datetime, hhmm: str) -> datetime:
 @dataclass(frozen=True)
 class Kind:
     """One kind of ping: the local times it fires at (from the learner's settings) and how many
-    things wait for it in a book."""
+    things wait for it, with the book they are in (None: several, or it does not matter)."""
 
     times: Callable[[dict], list[str]]  # user settings -> ["HH:MM", ...]
-    count: Callable[[DB, int], int]  # (db, book id) -> how many wait
+    waiting: Callable[[DB], tuple[int, int | None]]  # db -> (how many wait, book id)
 
 
-KINDS: dict[str, Kind] = {}
+def _reminder_times(settings: dict) -> list[str]:
+    t = settings.get("reminder_at") or ""
+    return [t] if t else []
+
+
+def _reminder_waiting(db: DB) -> tuple[int, int | None]:
+    """What Practice has waiting over everything (as its page counts it: due, just read, prove it,
+    cards due, new cards today), or 0 when the day's practice is done."""
+    from . import rewards
+    from .learner import practice
+
+    if rewards.enabled() and rewards.goal_met_today(db):
+        return 0, None
+    c = practice.counts(db, practice.Mix())
+    return c["due"] + c["practice"] + c["prove"] + c["cards_due"] + c["cards_new"], None
+
+
+KINDS: dict[str, Kind] = {"reminder": Kind(times=_reminder_times, waiting=_reminder_waiting)}
 
 
 def due_slots(settings: dict, local_now: datetime) -> list[tuple[str, str]]:
@@ -143,14 +163,10 @@ def next_slot(settings: dict, local_now: datetime) -> datetime | None:
     return out
 
 
-def waiting(db: DB, kind: str) -> tuple[int, int] | None:
-    """(count, book id) of the book with the most waiting for a ping of this kind; None when nothing waits."""
-    best: tuple[int, int] | None = None
-    for b in db.all("SELECT id FROM books ORDER BY id"):
-        n = KINDS[kind].count(db, b["id"])
-        if n and (best is None or n > best[0]):
-            best = (n, b["id"])
-    return best
+def waiting(db: DB, kind: str) -> tuple[int, int | None] | None:
+    """(count, book id) of what waits for a ping of this kind; None when nothing does."""
+    n, book_id = KINDS[kind].waiting(db)
+    return (n, book_id) if n else None
 
 
 def due(db: DB) -> dict:
@@ -181,7 +197,7 @@ def tick(db: DB) -> list[dict]:
     for kind, slot in due_slots(settings, local_now()):
         if db.one("SELECT 1 FROM push_log WHERE kind = ? AND slot = ?", [kind, slot]):
             continue
-        best = waiting(db, kind)  # ping about the book with the most waiting
+        best = waiting(db, kind)
         n_sent = send(db, {"kind": kind, "n": best[0], "book_id": best[1]}) if best else 0
         db.run("INSERT OR IGNORE INTO push_log (kind, slot, n_items, n_sent, ts) VALUES (?, ?, ?, ?, ?)", [kind, slot, best[0] if best else 0, n_sent, now_iso()])
         fired.append({"kind": kind, "slot": slot, "n_items": best[0] if best else 0, "n_sent": n_sent})
