@@ -9,13 +9,9 @@ import org.junit.Test
 class LogicTest {
     @Test
     fun wordingMatchesTheServiceWorker() {
-        assertEquals(Ping("1 quick question is due", "/books/3/micro", "margin-micro"), wording("micro", 1, 3))
-        assertEquals("3 quick questions are due", wording("micro", 3, 3).body)
-        assertEquals(Ping("Quick questions are due", "/today", "margin-micro"), wording("micro", 0, null))
-        assertEquals(Ping("Tonight's five are ready", "/books/2/presleep", "margin-presleep"), wording("presleep", 5, 2))
-        assertEquals("Tonight's 3 are ready", wording("presleep", 3, 2).body)
-        assertEquals("Tonight's five are ready", wording("presleep", 0, 2).body)
-        assertEquals(Ping("Test notification", "/today", "margin-test"), wording("test", 0, null))
+        assertEquals(Ping("1 question is waiting in Practice", "/practice", "margin-reminder"), wording("reminder", 1))
+        assertEquals("12 questions are waiting in Practice", wording("reminder", 12).body)
+        assertEquals(Ping("Test notification", "/today", "margin-test"), wording("test", 0))
     }
 
     @Test
@@ -43,7 +39,8 @@ class LogicTest {
 
     @Test
     fun pathsFromNotifications() {
-        assertEquals("/books/3/micro", safePath("/books/3/micro"))
+        assertEquals("/practice", safePath("/practice"))
+        assertEquals("/books/3/graph", safePath("/books/3/graph"))
         assertNull(safePath("//evil.example/x"))
         assertNull(safePath("https://evil.example"))
         assertNull(safePath(null))

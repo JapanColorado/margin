@@ -22,10 +22,12 @@ import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
 
 /**
- * The quick-question and pre-sleep notifications, in place of Web Push (a WebView has none).
+ * The daily reminder ("12 questions are waiting in Practice", at the time set in the web UI's
+ * Settings), in place of Web Push (a WebView has none).
  *
  * The server decides, as it does for Web Push (src/margin/push.py): GET /api/push/due names the
  * slots whose time has come, with a kind, a count and a book id, and when the next slot starts.
+ * It leaves out a day whose practice is already done (the daily goal met) or has nothing waiting.
  * The app wakes at that time (an alarm), asks, shows each slot once with the service worker's
  * fixed words, and sets the next alarm. A periodic job every half hour is the safety net (a
  * missed alarm, a server that was off, times changed on another device), and opening the app asks
@@ -45,8 +47,7 @@ object Reminders {
     private const val SIGNED_OUT_TAG = "margin-signed-out"
 
     private fun id(kind: String) = when (kind) {
-        "micro" -> 1
-        "presleep" -> 2
+        "reminder" -> 1
         "signed-out" -> 4
         else -> 3
     }
@@ -113,7 +114,7 @@ object Reminders {
             val key = "${d.kind} ${d.slot}"
             if (key in shown) continue
             // A slot with nothing waiting is spent all the same, as on the server: it fires once.
-            if (d.n > 0) show(context, d.kind, d.n, d.bookId)
+            if (d.n > 0) show(context, d.kind, d.n)
             shown = rememberSlot(shown, key)
         }
         config.shownSlots = shown
@@ -139,8 +140,8 @@ object Reminders {
     }
 
     /** One notification: the fixed words for its kind and count, and where a tap goes. */
-    fun show(context: Context, kind: String, n: Int, bookId: Int?) {
-        val ping = wording(kind, n, bookId)
+    fun show(context: Context, kind: String, n: Int) {
+        val ping = wording(kind, n)
         notify(context, ping.tag, id(kind), ping.body, ping.path)
     }
 
@@ -151,8 +152,8 @@ object Reminders {
     private fun notify(context: Context, tag: String, id: Int, body: String, path: String) {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Study reminders", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "Quick questions at your chosen times, and tonight's five before bed"
+            NotificationChannel(CHANNEL, "Daily reminder", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Once a day, at the time set in Settings: how many questions are waiting in Practice"
             },
         )
         val open = PendingIntent.getActivity(

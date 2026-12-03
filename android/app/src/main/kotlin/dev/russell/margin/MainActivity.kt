@@ -64,9 +64,8 @@ import java.time.format.DateTimeFormatter
 
 /**
  * One WebView on the configured server's own origin, so the web UI, its cookie, service worker,
- * offline sessions and sandboxed simulations work as they do in a browser, plus what a browser
- * tab cannot do: setup, notifications (Reminders), speech input (Speech, through Bridge), and
- * books shared from other apps.
+ * offline practice and sandboxed simulations work as they do in a browser, plus what a browser
+ * tab cannot do: setup, the daily reminder (Reminders), and books shared from other apps.
  *
  * A release build talks to BuildConfig.SERVER, behind Cloudflare Access. Its login page (on the
  * team's cloudflareaccess.com domain) opens in this WebView, and signing in is by a code emailed to
@@ -89,7 +88,6 @@ class MainActivity : ComponentActivity(), Bridge.Handler {
 
     private lateinit var config: Config
     private lateinit var webView: WebView
-    private lateinit var speech: Speech
     private val bridge = Bridge(this)
 
     private var screen by mutableStateOf<Screen>(Screen.Web)
@@ -97,15 +95,10 @@ class MainActivity : ComponentActivity(), Bridge.Handler {
     private var shared: Triple<Uri, String, String>? = null // uri, name, mime of a book waiting to be sent
     private var pageLoaded = false // the server's page has finished loading at least once
     private var fileCallback: ValueCallback<Array<Uri>>? = null
-    private var pendingSpeech: Pair<String, String>? = null
 
     private val pickFile = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(r.resultCode, r.data))
         fileCallback = null
-    }
-    private val askMicrophone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        pendingSpeech?.let { (id, lang) -> if (granted) speech.start(id, lang) else speech.refuse(id, "not-allowed") }
-        pendingSpeech = null
     }
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         Reminders.start(this)
@@ -118,7 +111,6 @@ class MainActivity : ComponentActivity(), Bridge.Handler {
         )
         super.onCreate(savedInstanceState)
         config = Config(this)
-        speech = Speech(this) { type, id, extra -> bridge.send(type, extra + ("id" to id)) }
         webView = makeWebView()
 
         setContent { MarginTheme { Root() } }
@@ -162,7 +154,6 @@ class MainActivity : ComponentActivity(), Bridge.Handler {
 
     override fun onPause() {
         super.onPause()
-        speech.end() // nothing listens in the background; the page is told it stopped
         CookieManager.getInstance().flush()
     }
 
@@ -172,7 +163,6 @@ class MainActivity : ComponentActivity(), Bridge.Handler {
     }
 
     override fun onDestroy() {
-        speech.release()
         (webView.parent as? ViewGroup)?.removeView(webView)
         webView.destroy()
         super.onDestroy()
@@ -241,7 +231,7 @@ class MainActivity : ComponentActivity(), Bridge.Handler {
         return WebView(this).apply {
             setBackgroundColor(ContextCompat.getColor(context, R.color.bg))
             settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true // localStorage and IndexedDB: offline sessions
+            settings.domStorageEnabled = true // localStorage and IndexedDB: offline practice
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -263,7 +253,7 @@ class MainActivity : ComponentActivity(), Bridge.Handler {
             else "margin_token=$token; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly" + if (secure) "; Secure" else "",
         )
         cookies.flush()
-        if (!bridge.install(webView, origin)) Log.w(TAG, "WebView has no message listener: no speech or notification bridge")
+        if (!bridge.install(webView, origin)) Log.w(TAG, "WebView has no message listener: no notification bridge")
         pageLoaded = false
         screen = Screen.Web
         webView.loadUrl(url?.takeIf { originOf(it) == origin } ?: "$origin/")
@@ -326,10 +316,6 @@ class MainActivity : ComponentActivity(), Bridge.Handler {
             // Anything else leaves the app: links to the web open in the browser.
             if (scheme == "http" || scheme == "https" || scheme == "mailto") openOutside(uri)
             return true
-        }
-
-        override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
-            speech.release() // a new page: the old one's listening session has no one to report to
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
@@ -503,22 +489,10 @@ class MainActivity : ComponentActivity(), Bridge.Handler {
 
     // ------------------------------------------------------------------ Bridge.Handler
 
-    override fun speechStart(id: String, lang: String) {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            speech.start(id, lang)
-        } else {
-            pendingSpeech = id to lang
-            askMicrophone.launch(Manifest.permission.RECORD_AUDIO) // the first time speech is used
-        }
-    }
-
-    override fun speechStop(id: String) = speech.stop(id)
-    override fun speechAbort(id: String) = speech.abort(id)
-
     override fun notificationsState(): Map<String, Any?> =
         mapOf("enabled" to config.notify, "permission" to NotificationManagerCompat.from(this).areNotificationsEnabled())
 
-    override fun notificationsTest() = Reminders.show(this, "test", 0, null)
+    override fun notificationsTest() = Reminders.show(this, "test", 0)
 
     override fun openSettings() {
         screen = Screen.Setup(first = false)

@@ -7,7 +7,6 @@
 // Messages are JSON strings both ways, `{type, ...}`:
 //   page → app   notifications.state · notifications.test · open-settings
 //   app → page   notifications.state {enabled, permission}
-// (The app still answers the speech.* messages the oral examiner used; nothing sends them now.)
 
 export interface NativeMessage {
   type: string;

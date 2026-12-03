@@ -10,27 +10,16 @@ data class Ping(val body: String, val path: String, val tag: String)
 
 /**
  * The fixed words for a ping, exactly as web/public/sw.js's `wording()`: only its kind and a
- * count are known, and only they are used. Keep the two in step.
+ * count are known, and only they are used. Keep the two in step. The one kind sent is the daily
+ * reminder (src/margin/push.py), set in the web UI's Settings; "test" is the test button's.
  */
-fun wording(kind: String, n: Int, bookId: Int?): Ping {
-    val book = bookId ?: 0
-    return when (kind) {
-        "micro" -> Ping(
-            when {
-                n == 1 -> "1 quick question is due"
-                n > 1 -> "$n quick questions are due"
-                else -> "Quick questions are due"
-            },
-            if (book != 0) "/books/$book/micro" else "/today",
-            "margin-micro",
-        )
-        "presleep" -> Ping(
-            if (n > 0 && n != 5) "Tonight's $n are ready" else "Tonight's five are ready",
-            if (book != 0) "/books/$book/presleep" else "/today",
-            "margin-presleep",
-        )
-        else -> Ping("Test notification", "/today", "margin-test")
-    }
+fun wording(kind: String, n: Int): Ping = when (kind) {
+    "reminder" -> Ping(
+        if (n == 1) "1 question is waiting in Practice" else "$n questions are waiting in Practice",
+        "/practice",
+        "margin-reminder",
+    )
+    else -> Ping("Test notification", "/today", "margin-test")
 }
 
 sealed class ServerInput {
@@ -78,7 +67,7 @@ fun originOf(url: String): String? = try {
     null
 }
 
-/** A path inside the app to navigate to ("/books/3/micro"), or null for anything else. */
+/** A path inside the app to navigate to ("/practice"), or null for anything else. */
 fun safePath(path: String?): String? =
     path?.takeIf { it.startsWith("/") && !it.startsWith("//") && !it.contains('\\') && it.none { c -> c.isWhitespace() } }
 

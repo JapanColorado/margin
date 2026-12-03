@@ -166,7 +166,7 @@ private fun NotifySwitch(on: Boolean, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("Notifications")
-            Muted("Quick questions at your chosen times, and tonight's five half an hour before bed.")
+            Muted("The daily reminder, at the time set in Margin's Settings: how many questions are waiting in Practice.")
         }
         Switch(on, onChange, modifier = Modifier.testTag("notify"))
     }

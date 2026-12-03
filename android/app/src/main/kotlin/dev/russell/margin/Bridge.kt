@@ -18,9 +18,6 @@ import org.json.JSONObject
  */
 class Bridge(private val handler: Handler) {
     interface Handler {
-        fun speechStart(id: String, lang: String)
-        fun speechStop(id: String)
-        fun speechAbort(id: String)
         fun notificationsState(): Map<String, Any?>
         fun notificationsTest()
         fun openSettings()
@@ -49,11 +46,7 @@ class Bridge(private val handler: Handler) {
         } catch (_: Exception) {
             return
         }
-        val id = m.optString("id")
         when (m.optString("type")) {
-            "speech.start" -> handler.speechStart(id, m.optString("lang"))
-            "speech.stop" -> handler.speechStop(id)
-            "speech.abort" -> handler.speechAbort(id)
             "notifications.state" -> send("notifications.state", handler.notificationsState())
             "notifications.test" -> handler.notificationsTest()
             "open-settings" -> handler.openSettings()

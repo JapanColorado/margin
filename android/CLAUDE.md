@@ -2,8 +2,9 @@
 
 Margin for Android (`dev.russell.margin`): a Kotlin shell around the Margin server's web UI
 (the parent directory). One WebView loads the server's own origin, so the web UI, its cookie, service
-worker, IndexedDB offline sessions and sandboxed simulation frames work exactly as in Chrome. The app
-adds only what a browser tab cannot: setup, notifications, speech input and books shared from other apps.
+worker, offline practice (IndexedDB) and sandboxed simulation frames work exactly as in Chrome. The app
+adds only what a browser tab cannot: setup, the daily reminder as a notification, and books shared from
+other apps.
 
 A release build talks only to `https://margin.rdwhite.fyi` (`BuildConfig.SERVER`), the VPS behind
 Cloudflare Access (`../docs/design.md` 3.5). Access's login page, on the team's `*.cloudflareaccess.com`
@@ -62,12 +63,11 @@ by hand, never hard-code `versionCode`, never rewrite `main`'s history.
 - `Bridge`: `window.MarginNative` through `WebViewCompat.addWebMessageListener`, injected only into
   frames of the configured origin and answering only the top frame (the simulation frames are sandboxed
   `srcdoc` frames with an opaque origin). The page's side and the message list: `../web/src/lib/native.ts`.
-- `Speech`: Android `SpeechRecognizer` behind `NativeRecognition` (native.ts), continuous until stopped,
-  errors in the Web Speech API's codes. RECORD_AUDIO is asked for on first use.
-- `Reminders`: notifications instead of Web Push. Polls `GET /api/push/due` (`src/margin/push.py::due`) at
-  each slot's `next_at` (inexact alarm, 5-minute window), every 30 minutes as a safety net (WorkManager),
-  on resume and after boot; shows each slot once with `wording()` (`Logic.kt`), which must stay in step
-  with `wording()` in `../web/public/sw.js`. A tap opens the path in the WebView. When the Access login has
+- `Reminders`: the daily reminder ("12 questions are waiting in Practice", at the time set in the web UI's
+  Settings; none on a day whose goal is met or with nothing waiting) instead of Web Push. Polls
+  `GET /api/push/due` (`src/margin/push.py::due`) at each slot's `next_at` (inexact alarm, 5-minute window),
+  every 30 minutes as a safety net (WorkManager), on resume and after boot; shows each slot once with
+  `wording()` (`Logic.kt`), which must stay in step with `wording()` in `../web/public/sw.js`. A tap opens the path in the WebView. When the Access login has
   expired, polls are refused: one notification says reminders are paused, until a poll gets through.
 - `Config`: server origin (fixed in release), a test server's token (AES-GCM with an Android Keystore key),
   notify switch, shown slots, whether setup is done.
