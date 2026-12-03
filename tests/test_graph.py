@@ -249,10 +249,10 @@ async def test_graph_items_through_the_api(graph_book):
     assert [q["id"] for q in far["graph"]["figure_after"]["points"]] == ["E0", "E1"]
 
     # Offline: the key travels only inside the sealed part; the answer replays through the same grader.
-    from margin.api import stage4
+    from margin.api import offline
 
     row = db.one("SELECT * FROM items WHERE id = ?", [shift])
-    sealed = stage4._item_answer(db, row)
+    sealed = offline.item_key(db, row)
     assert sealed["kind"] == "graph" and sealed["graph"]["correct"] == {"curve": "D", "direction": "right"} and sealed["graph"]["figure_after"]
 
     # An unseen test: graded, never revealed.
