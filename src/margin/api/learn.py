@@ -18,7 +18,7 @@ from ..learner import measures, reading, scheduler
 from ..learner import model as lm
 from ..learner import plan as plan_mod
 from ..learner import practice, queue
-from ..util import now
+from ..util import jload, now
 from .common import db, need, node_view
 
 router = APIRouter(prefix="/api")
@@ -181,13 +181,30 @@ def active_prepare_job(d, book_id: int) -> int | None:
     return row["id"] if row else None
 
 
-def maybe_prepare(request: Request, d, book_id: int, force: bool = False) -> int | None:
+def maybe_prepare(
+    request: Request, d, book_id: int, force: bool = False, start: int | None = None, chapter_ids: list[int] | None = None, ahead_only: bool = False
+) -> int | None:
     """Start the background job that writes upcoming material, if any is needed and today's
-    budget for it is not spent. Returns the job id (also when one is already running)."""
+    budget for it is not spent. Returns the job id (also when one is already running, which then
+    takes `start` too). `start`: a unit to prepare with the one after it; `chapter_ids`: chapters
+    whose text is wanted now; `ahead_only`: look only at what the next sections need (cheap
+    enough for opening a unit), not at review stock."""
     s = get_settings()
     within_budget = force or prepare_spend_today(d) < s.prepare_max_usd_per_day
     row = d.one("SELECT id, status, resume_at FROM jobs WHERE book_id = ? AND kind = 'prepare' AND status IN ('queued', 'running', 'paused') ORDER BY id DESC LIMIT 1", [book_id])
     if row is not None:
+        if start is not None or force or chapter_ids:
+            from ..pipeline.build import set_job_params
+
+            extra: dict = {}
+            if start is not None:
+                extra["start"] = start
+            if force:
+                extra["force"] = True
+            if chapter_ids:
+                had = jload(d.val("SELECT params FROM jobs WHERE id = ?", [row["id"]]), {}).get("chapter_ids") or []
+                extra["chapter_ids"] = list(dict.fromkeys([*had, *chapter_ids]))
+            set_job_params(d, row["id"], **extra)
         # A job that stopped at yesterday's budget, or was left queued by a restart, is picked up
         # again rather than left to block every later one.
         runner = request.app.state.runner
@@ -200,22 +217,77 @@ def maybe_prepare(request: Request, d, book_id: int, force: bool = False) -> int
         return None
     if not within_budget:
         return None
-    from ..learner import stock
+    from ..learner import ahead, stock
 
-    if not stock.anything_needed(d, book_id):
-        return None
-    job_id = create_job(d, "prepare", book_id, force=force)
+    if not chapter_ids:
+        needed = any(ahead.needs(d, book_id, start).values()) if ahead_only else stock.anything_needed(d, book_id, start=start)
+        if not needed:
+            return None
+    job_id = create_job(d, "prepare", book_id, force=force, **({"start": start} if start is not None else {}), **({"chapter_ids": chapter_ids} if chapter_ids else {}))
     request.app.state.runner.start(job_id)
     return job_id
 
 
+class PrepareBody(BaseModel):
+    unit_id: int | None = None  # prepare this unit (Today's next section) and the one after it
+
+
 @router.post("/books/{book_id}/prepare")
-async def prepare(book_id: int, request: Request) -> dict:
-    """Write upcoming material now: the next chapters' reading, the next concepts' practice
-    problems, fresh review problems."""
+async def prepare(book_id: int, request: Request, body: PrepareBody | None = None) -> dict:
+    """Write upcoming material now, outside the daily budget: the next sections' questions and
+    their concepts' practice (with `unit_id`, that unit and the one after it too), fresh review
+    problems. A Read-only book: the next chapters' text."""
     d = db()
     need(d.one("SELECT id FROM books WHERE id = ?", [book_id]), "book")
-    return {"job_id": maybe_prepare(request, d, book_id, force=True)}
+    start = body.unit_id if body else None
+    if start is not None:
+        need(d.one("SELECT id FROM reader_units WHERE id = ? AND book_id = ?", [start, book_id]), "unit")
+    return {"job_id": maybe_prepare(request, d, book_id, force=True, start=start)}
+
+
+# ---------------------------------------------------------------- More practice
+
+
+def more_job(d, *, node_id: int | None = None, unit_id: int | None = None) -> int | None:
+    """The More practice job writing for this concept, or for this section, if one is running."""
+    key, val = ("$.node_id", node_id) if node_id is not None else ("$.unit_id", unit_id)
+    row = d.one(f"SELECT id FROM jobs WHERE kind = 'more' AND status IN ('queued', 'running', 'paused') AND json_extract(params, '{key}') = ? ORDER BY id DESC LIMIT 1", [val])
+    return row["id"] if row else None
+
+
+def _start_more(request: Request, d, book_id: int, node_ids: list[int], **ref) -> dict:
+    from ..learner import ahead
+
+    if ahead.read_only(d, book_id):
+        raise HTTPException(409, "This book is Read only: it has no practice problems. Switch it to Study on its page first.")
+    if not node_ids:
+        raise HTTPException(409, "This section introduces no concepts, so there is nothing to practise from it.")
+    running = more_job(d, **ref)
+    if running is not None:
+        request.app.state.runner.start(running)  # no-op when it is already running
+        return {"job_id": running, "node_ids": node_ids}
+    job_id = create_job(d, "more", book_id, node_ids=node_ids, **ref)
+    request.app.state.runner.start(job_id)
+    return {"job_id": job_id, "node_ids": node_ids}
+
+
+@router.post("/concepts/{node_id}/more")
+async def more_for_concept(node_id: int, request: Request) -> dict:
+    """More practice on a concept: a small job writes one extra round of verified problems for it.
+    {"job_id", "node_ids"}; poll the job, then practise the concept."""
+    d = db()
+    n = need(d.one("SELECT * FROM nodes WHERE id = ? AND status = 'active'", [node_id]), "concept")
+    return _start_more(request, d, n["book_id"], [node_id], node_id=node_id)
+
+
+@router.post("/reader/units/{unit_id}/more")
+async def more_for_unit(unit_id: int, request: Request) -> dict:
+    """More practice at a section's end: one extra round of verified problems for every concept the
+    section introduces. {"job_id", "node_ids"}."""
+    d = db()
+    u = need(d.one("SELECT id, book_id FROM reader_units WHERE id = ?", [unit_id]), "unit")
+    nodes = [r["node_id"] for r in d.all("SELECT a.node_id FROM reader_anchors a JOIN nodes n ON n.id = a.node_id WHERE a.unit_id = ? AND n.status = 'active' ORDER BY a.after_block, n.ord", [unit_id])]
+    return _start_more(request, d, u["book_id"], nodes, unit_id=unit_id)
 
 
 # ---------------------------------------------------------------- Today: two doors
@@ -239,41 +311,66 @@ def _next_reading(d, book_id: int, g: scheduler.Graph, states: dict, cands: list
         "est_minutes": round(sum(u["est_minutes"] for u in units), 1),
         "n_units": len(units),
         "new_concepts": [g.nodes[nid]["name"] for u in units for nid in u["new_nodes"]],
+        "prepared": first["status"] == "ready",
     }
 
 
+def _next_plain(d, book_id: int) -> dict | None:
+    """"Continue reading" in a Read-only book: where the reading stands (learner/ahead.py)."""
+    from ..learner import ahead
+
+    u = ahead.next_plain(d, book_id)
+    if u is None:
+        return None
+    ch = d.one("SELECT title, number FROM chapters WHERE id = ?", [u["chapter_id"]])
+    return {
+        "unit_id": u["id"], "unit_title": u["title"], "chapter_id": u["chapter_id"], "chapter_title": ch["title"] if ch else "",
+        "chapter_number": ch["number"] if ch else None, "est_minutes": reading.unit_summary(d, u)["est_minutes"], "n_units": 1, "new_concepts": [],
+        "prepared": True,
+    }  # fmt: skip
+
+
 def _today_book(d, b, when) -> dict:
+    from ..learner import ahead, stock
+
     book_id = b["id"]
+    plain = b["mode"] == "read"
     g = scheduler.load_graph(d, book_id)
     states = lm.states_for_book(d, book_id)
     path = plan_mod.path_set(d, book_id, g)
-    cands = scheduler.candidates(d, book_id, when, path, g, states)
     _slots, counts, _g, _s = queue.slots(d, queue.Scope(book_id), when)
     counts.pop("last_node_id", None)
     mix = practice.Mix(books=(book_id,))
     counts.update(practice.card_counts(d, mix, when.timestamp()))
     counts["answered_today"] += practice.cards_answered_today(d, mix, when.timestamp())
-    needs = scheduler.stock_needs(d, book_id, when)
+    if plain:
+        read = _next_plain(d, book_id)
+        needs = {**ahead.needs(d, book_id), "review": []}
+    else:
+        cands = scheduler.candidates(d, book_id, when, path, g, states)
+        read = _next_reading(d, book_id, g, states, cands, path)
+        needs = stock.needs(d, book_id, when, start=read["unit_id"] if read else None)
     live = [nid for nid in g.order if nid not in g.excluded]
     return {
         "book_id": book_id,
         "title": b["title"],
-        "read": _next_reading(d, book_id, g, states, cands, path),
+        "mode": b["mode"],
+        "read": read,
         "practice": counts,
         "concepts": {"total": len(live), "learned": sum(1 for n in live if states[n].learned), "mastered": sum(1 for n in live if states[n].mastered)},
         "plan": plan_view(d, book_id),
         "stock": {
-            "review_needed": len(needs["review"]), "study_needed": len(needs["study"]), "read_needed": len(needs.get("read", [])),
+            "review_needed": len(needs["review"]), "units_needed": len(needs["units"]), "pools_needed": len(needs["pools"]), "text_needed": len(needs["text"]),
             "job_id": active_prepare_job(d, book_id), "spent_today_usd": round(prepare_spend_today(d), 3), "auto": get_settings().prepare_auto,
         },
-    }
+    }  # fmt: skip
 
 
 @router.get("/today")
 def today() -> dict:
-    """Every book in progress (one whose text has been prepared for reading): what to read next
-    (the next unit), what is waiting in Practice for it (its concepts and its cards), its plan and
-    what is still to be prepared. Books with the most recent activity come first. Also what is
+    """Every book in progress (one whose text has been prepared for reading): its mode, what to
+    read next (the next unit), what is waiting in Practice for it (its concepts and its cards), its
+    plan and what is still to be prepared. Books with the most recent activity come first. Also what is
     waiting in all of Practice, cards outside any book included. The coming week's forecast is
     GET /api/practice/forecast."""
     d = db()

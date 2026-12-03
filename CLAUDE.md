@@ -106,6 +106,15 @@ cards for Practice, `reading.py` choosing what to read next) → `api/` (FastAPI
   out only labels block numbers and writes questions; it never emits a sentence of the reading,
   and `clean_layout` holds it to that. Do not add a path by which model-written prose is shown
   as teaching text. Today's "Continue reading" opens the next unit (`learner/reading.py`).
+- **Generation just ahead and book modes (`learner/ahead.py`, `pipeline/build.py::run_prepare_job`)**:
+  opening a unit records it as the reading position (`reader_units.opened_at`); the prepare job
+  writes what the next `prepare.ahead_units` units need (chapter text and concepts, layout and
+  stops, pools for concepts with no practice variant), each chapter's unseen test, exercises as
+  practice and placement items once a unit of it is opened, and review stock coming due. Decide
+  from what is missing, never by chapter number or `chapters.condition`. A book is `study` or
+  `read` (`books.mode`): a Read-only book gets text and units only, its units are served without
+  stops, and its concepts are excluded in `scheduler.load_graph`; `ahead.plain_chapter` is the
+  per-chapter check the Reader asks. More practice is a job of kind `more` (`run_more_job`).
 - **Today and Practice (`api/learn.py`, `learner/practice.py`, `learner/queue.py`)**: `GET
   /api/today` gives the counts from both sides and each book's line on Today (next section,
   what waits for it; its plan and preparing ahead show on the book's page, the concept map); `GET

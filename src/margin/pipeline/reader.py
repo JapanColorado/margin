@@ -368,10 +368,10 @@ def chapter_pages(db, ch) -> list[tuple[int, str]]:
 
 def write_units(db, chapter_id: int) -> int:
     """(Re)write a chapter's units from its page Markdown. No model call. Units the learner has
-    read, or that are already laid out, are never rewritten: returns 0 then."""
+    read or opened, or that are already laid out, are never rewritten: returns 0 then."""
     ch = db.one("SELECT * FROM chapters WHERE id = ?", [chapter_id])
     book = db.one("SELECT * FROM books WHERE id = ?", [ch["book_id"]])
-    if db.val("SELECT COUNT(*) FROM reader_units WHERE chapter_id = ? AND (status = 'ready' OR read_at IS NOT NULL)", [chapter_id], 0):
+    if not fresh_chapter(db, chapter_id):
         return 0
     blocks = split_blocks(chapter_pages(db, ch))
     if book["format"] == "pdf":
@@ -395,6 +395,11 @@ def write_units(db, chapter_id: int) -> int:
 
         passage_anchors.replace_unplaced(db, book["id"])  # passages and notes waiting for the book's text (or left by the units just replaced)
     return len(units)
+
+
+def fresh_chapter(db, chapter_id: int) -> bool:
+    """None of the chapter's units has been laid out, read or opened: they may still be rewritten."""
+    return not db.val("SELECT COUNT(*) FROM reader_units WHERE chapter_id = ? AND (status = 'ready' OR read_at IS NOT NULL OR opened_at IS NOT NULL)", [chapter_id], 0)
 
 
 def ensure_units(db, chapter_id: int) -> bool:
@@ -693,25 +698,33 @@ async def write_ladder(b, blocks: list[dict], example: dict, node, system: str, 
     return {"after_block": example["to_block"], "from_block": example["from_block"], "step_names": names, "rungs": rungs, "node": node}
 
 
-async def build_reader(b, chapter_id: int) -> dict:
-    """Make one chapter readable in the app: better page text where it was poor, units, and
-    each unit laid out with verified stops. Safe to run again."""
+async def prepare_units(b, chapter_id: int) -> bool:
+    """A chapter cut into units, ready to be laid out: its pages that were only cleaned locally
+    transcribed by the model first (once, while none of its units has been laid out, read or
+    opened; its chunks and citations stay as they are), then the units written. Safe to run again.
+    True when the chapter has units."""
     ch = b.db.one("SELECT * FROM chapters WHERE id = ?", [chapter_id])
     if b.db.val("SELECT COUNT(*) FROM chunks WHERE chapter_id = ?", [chapter_id], 0) == 0:
-        return {"units": 0}
-    fresh = b.db.val("SELECT COUNT(*) FROM reader_units WHERE chapter_id = ? AND (status = 'ready' OR read_at IS NOT NULL)", [chapter_id], 0) == 0
-    if fresh:
+        return False
+    if fresh_chapter(b.db, chapter_id) and not b.db.kv_get(f"reader:text:{chapter_id}"):
         n = await retranscribe_local_pages(b, chapter_id)
         if n:
             b.ctx.log(f"{ch['title']}: {n} page(s) transcribed again for reading")
         write_units(b.db, chapter_id)
-    ensure_units(b.db, chapter_id)
-    todo = [r["id"] for r in b.db.all("SELECT id FROM reader_units WHERE chapter_id = ? AND status = 'text' AND read_at IS NULL ORDER BY ord", [chapter_id])]
+        b.db.kv_set(f"reader:text:{chapter_id}", 1)
+    return ensure_units(b.db, chapter_id)
+
+
+async def layout_units(b, chapter_id: int, unit_ids: list[int]) -> dict:
+    """Lay these units of one chapter out with their stops (those not laid out or read yet)."""
+    marks = ",".join("?" * len(unit_ids)) or "NULL"
+    todo = [r["id"] for r in b.db.all(f"SELECT id FROM reader_units WHERE chapter_id = ? AND id IN ({marks}) AND status = 'text' AND read_at IS NULL ORDER BY ord", [chapter_id, *unit_ids])]
+    totals = {"units": 0, "stops": 0}
     if not todo:
-        return {"units": 0}
+        return totals
+    ch = b.db.one("SELECT * FROM chapters WHERE id = ?", [chapter_id])
     _ch, _book, system, chunk_text = b.chapter_context(chapter_id)
     b.ctx.stage(f"laying out the reading: {ch['title']}", len(todo))
-    totals = {"units": 0, "stops": 0}
 
     async def one(uid: int) -> None:
         try:
@@ -730,18 +743,17 @@ async def build_reader(b, chapter_id: int) -> dict:
     return totals
 
 
+async def build_reader(b, chapter_id: int) -> dict:
+    """Make one whole chapter readable in the app: better page text where it was poor, units, and
+    each unit laid out with verified stops. Safe to run again."""
+    if not await prepare_units(b, chapter_id):
+        return {"units": 0}
+    todo = [r["id"] for r in b.db.all("SELECT id FROM reader_units WHERE chapter_id = ? AND status = 'text' AND read_at IS NULL ORDER BY ord", [chapter_id])]
+    return await layout_units(b, chapter_id, todo)
+
+
 def unit_minutes(n_words: int, n_stops: int) -> float:
     return round(n_words / READING_WPM + n_stops * STOP_MINUTES, 1)
 
 
-def needs_layout(db, node_ids: list[int]) -> list[int]:
-    """Of these concepts, the ones whose chapter has no unit yet or whose unit is still plain text."""
-    out = []
-    for nid in node_ids:
-        row = db.one("SELECT u.status, u.read_at FROM reader_anchors a JOIN reader_units u ON u.id = a.unit_id WHERE a.node_id = ?", [nid])
-        if row is None or (row["status"] == "text" and row["read_at"] is None):
-            out.append(nid)
-    return out
-
-
-__all__: list[Any] = ["build_reader", "ensure_units", "write_units", "layout_unit", "unit_minutes", "needs_layout", "render_clip_png"]
+__all__: list[Any] = ["build_reader", "prepare_units", "layout_units", "ensure_units", "write_units", "layout_unit", "unit_minutes", "render_clip_png"]

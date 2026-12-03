@@ -1,9 +1,10 @@
 // /chapters/:chapterId/read — a chapter's sittings in order: how long each takes, which have
-// been read, and which the daily sessions pass over because everything in them is known.
+// been read, and which the daily sessions pass over because everything in them is known. A chapter
+// whose text has not been prepared yet starts a job for it (`job_id`); the page waits for it.
 import { Link, useParams } from "react-router-dom";
 import { Badge, ErrorNote, Spinner } from "../components/controls";
 import { fmtDate } from "../lib/format";
-import { useAsync } from "../lib/hooks";
+import { useAsync, useInterval } from "../lib/hooks";
 import { api } from "../api";
 import { ReaderIntro } from "./ReaderPage";
 import { unitFacts } from "./UnitView";
@@ -13,6 +14,8 @@ export function ContentsPage() {
   const params = useParams();
   const chapterId = Number(params.chapterId ?? params.id);
   const contents = useAsync(() => api.readerContents(chapterId), [chapterId]);
+  const preparing = !!contents.data && contents.data.units.length === 0 && contents.data.job_id !== null;
+  useInterval(() => contents.reload(), 3000, preparing);
 
   if (contents.loading && !contents.data) return <Spinner label="Loading the chapter…" />;
   if (contents.error || !contents.data) return <ErrorNote error={contents.error ?? "Chapter not found"} onRetry={contents.reload} />;
@@ -33,7 +36,7 @@ export function ContentsPage() {
       <ReaderIntro />
       {c.units.length === 0 ? (
         <div className="empty" data-testid="reader-contents-empty">
-          This chapter has no text to read yet.
+          {preparing ? <Spinner label="Preparing this chapter's text for reading. It takes a moment…" /> : "This chapter has no text to read yet."}
         </div>
       ) : (
         <>
@@ -48,7 +51,7 @@ export function ContentsPage() {
                   </span>
                   {u.read_at ? (
                     <Badge tone="ok">read {fmtDate(u.read_at)}</Badge>
-                  ) : u.status === "text" ? (
+                  ) : u.status === "text" && !c.plain ? (
                     <Badge>text only</Badge>
                   ) : null}
                 </Link>

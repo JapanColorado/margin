@@ -219,3 +219,23 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* ---------- a book's mode (components/BookMode.tsx) ---------- */
+
+.book-mode-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: 18px;
+}
+.book-mode-row p {
+  margin: 2px 0 0;
+}
+.book-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}

@@ -75,6 +75,9 @@ function waitFor(url, tries = 60) {
       // The Reader: a chapter's sections, a section on its own page.
       ["reader.cjs", "light", "phone"],
       ["reader.cjs", "dark", "desktop"],
+      // Book modes: a Read-only book, the switch both ways, More practice at a section's end and on a concept.
+      ["modes.cjs", "light", "phone"],
+      ["modes.cjs", "dark", "desktop"],
       // Settings: the tabs at one width, the plan / API switch, configuration, a book reset, the token.
       ["settings.cjs", "light", "phone"],
       ["settings.cjs", "dark", "desktop"],

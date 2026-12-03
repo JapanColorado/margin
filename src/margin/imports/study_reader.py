@@ -403,6 +403,9 @@ class Importer:
                             how, note = "content", "the same pages as a book already here; its library copy is now this fuller file"
                         else:
                             how = "added"
+                            # Study Reader's books were read, not studied: Read only until the owner
+                            # switches one to Study (no layout or authoring calls before that).
+                            self.db.update("books", book_id, mode="read")
                             if b["title"]:
                                 self.db.update("books", book_id, title=b["title"])
                             if needs_structure:

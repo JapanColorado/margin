@@ -122,7 +122,7 @@ interface ConfigBody {
 ```
 
 Editable keys: `auth.mode`, `server.token` (write-only), `limits.max_job_usd`, `limits.concurrency`,
-`limits.transcribe`, `prepare.auto`, `prepare.max_usd_per_day`, `prepare.lookahead_days`,
+`limits.transcribe`, `prepare.auto`, `prepare.ahead_units`, `prepare.max_usd_per_day`, `prepare.lookahead_days`,
 `review.target_retention`, `review.stock`, `calibration.levels`, `session.minutes` (the daily
 study time a new plan starts with), `diagnostic.time_budget_min`, `diagnostic.max_items`,
 `apprentice.clean_share`, `apprentice.max_turns`, `stage0.target_concepts`,
@@ -163,6 +163,15 @@ interface ChapterPlacement {                   // is this chapter in the placeme
 }
 interface Book {
   id: number; title: string; author: string | null; format: "pdf" | "epub";
+  mode: "study" | "read";
+      // study: concept map, stops between the paragraphs, practice written just ahead of the
+      // reading. read (Read only): the Reader, chats, notes and cards; units shown without
+      // stops; no layout or authoring calls (only chapter detection for a PDF without bookmarks
+      // and transcribing pages whose text layer cannot be trusted). Textbooks start as study,
+      // books imported from Study Reader as read
+  resume: { chapter_id: number | null; unit_id: number | null };
+      // where reading picks up: the unit opened last (its chapter), else the chapter holding the
+      // page an imported book was left at, else the first chapter (unit_id null)
   n_pages: number; created_at: string;
   chapters: ChapterSummary[];
   graph: { status: BuildStatus; n_nodes: number; n_edges: number; };
@@ -184,8 +193,9 @@ interface Book {
   n_concepts_studied: number;                  // concepts with study evidence (not placement or unseen tests)
 }
 interface Job {
-  id: number; kind: "chapter" | "graph" | "diagnostic_bank" | "structure" | "prepare" | "apprentice" | "mission";
-                                               // "apprentice" / "mission": one written for a concept on first open
+  id: number; kind: "chapter" | "graph" | "diagnostic_bank" | "structure" | "prepare" | "more" | "apprentice" | "mission";
+                                               // "apprentice" / "mission": one written for a concept on first open;
+                                               // "more": More practice for a concept or a section's concepts
   book_id: number; chapter_ids: number[];
   status: JobStatus;
   progress: { stage: string; done: number; total: number; detail: string | null };
@@ -202,7 +212,8 @@ interface Job {
 | GET | `/api/books/{id}` | | `Book` |
 | DELETE | `/api/books/{id}` | | `{ok: true}` |
 | POST | `/api/books/{id}/reset` | `{chapter_ids?: number[] \| null, dry_run?: boolean}` | `BookResetResult` — forgets the learner's progress on the whole book (`chapter_ids` absent or null) or on those chapters; keeps all material (see below). `dry_run: true` changes nothing and counts what would go. 404 for an unknown book; 422 for an empty list or a chapter not in the book. No confirmation token: the UI asks for typed confirmation |
-| POST | `/api/books/{id}/build` | `{kind: "chapter"\|"graph"\|"diagnostic_bank", chapter_ids?: number[], baseline?: boolean}` | `{job_id}` — `kind: "chapter"` builds Stage 0 for each chapter id, then placement questions for those chapters (not with `baseline`, never for a chapter of an experiment); chapters already in a queued, running or paused chapter job are left out, and when none is left the existing job's id is returned instead of a new job; `baseline: true` builds only the sealed test and marks the chapter `baseline`; `graph` without `chapter_ids` covers the whole book; `diagnostic_bank` writes placement questions for every concept lacking one in the chapters the quiz may cover (409 when there is none) |
+| PUT | `/api/books/{id}/mode` | `{mode: "study" \| "read"}` | `{book: Book, job_id: number \| null}` — switches the book. To `read`: any prepare or More practice job of the book is cancelled; nothing written is deleted (the map, items and laid-out units are kept, unused, and come back with Study). To `study`: a prepare job starts from the unit being read (`job_id`), ignoring the daily budget. 422 for another value |
+| POST | `/api/books/{id}/build` | `{kind: "chapter"\|"graph"\|"diagnostic_bank"\|"structure", chapter_ids?: number[], baseline?: boolean}` | `{job_id}` — `kind: "structure"` finds the chapters of a book whose file has no bookmarks (one model call; 409 when it has chapters; a running one's id is returned); `kind: "chapter"` builds Stage 0 for each chapter id, then placement questions for those chapters (not with `baseline`, never for a chapter of an experiment); chapters already in a queued, running or paused chapter job are left out, and when none is left the existing job's id is returned instead of a new job; `baseline: true` builds only the sealed test and marks the chapter `baseline`; `graph` without `chapter_ids` covers the whole book; `diagnostic_bank` writes placement questions for every concept lacking one in the chapters the quiz may cover (409 when there is none) |
 | PATCH | `/api/chapters/{id}` | `{title?, page_start?, page_end?, number?}` | `ChapterSummary` — fix a wrongly detected boundary |
 | GET | `/api/jobs` | | `Job[]` newest first |
 | GET | `/api/jobs/{id}` | | `Job` |
@@ -436,6 +447,7 @@ interface NodeDetail { node: GraphNode; citations: Citation[]; edges_in: GraphEd
                        can_mark_unknown: boolean;    // see POST /api/concepts/{node_id}/mark-unknown
                        marked_unknown: boolean;      // marked and not taught since: DELETE takes it back
                        n_practice: number;           // verified practice problems (Practice scoped to the concept)
+                       more_job_id: number | null;   // More practice being written for it (POST /api/concepts/{id}/more)
                        apprentice: MaterialBrief;    // can "Argue with the apprentice" open (see Stage 3)
                        mission: MaterialBrief; }     // can "Try a mission" open
 interface ReviewStats { target: number; reviewed: number; correct: number; precision: number | null; ci_low: number | null; ci_high: number | null; by_verdict: Record<string, number>; }
@@ -533,21 +545,28 @@ interface TodayView {
 }
 interface TodayBook {
   book_id: number; title: string;
-  read: TodayRead | null;                      // null when every unit is read, or nothing new can be read yet
+  mode: "study" | "read";                      // read: no concepts (total 0) or generated practice; `practice` counts its cards
+  read: TodayRead | null;                      // null when every unit is read, or nothing new can be read yet;
+                                               // a Read-only book: the unit opened last if unread, else the next unread one
   practice: PracticeCounts;
   concepts: { total: number; learned: number; mastered: number };
   plan: Plan;                                  // shown on the book's page (the concept map), not on Today
-  stock: { review_needed: number; study_needed: number;
-           read_needed: number;                // upcoming concepts whose section is still plain text (its questions not written yet)
-           job_id: number | null;
-           spent_today_usd: number; auto: boolean };
+  stock: {                                     // what is still to be written just ahead of the reading (learner/ahead.py)
+    review_needed: number;                     // concepts already met, coming due with too few unseen problems left
+    units_needed: number;                      // the next units (the one being read, the ones after it) not laid out yet
+    pools_needed: number;                      // their concepts with no practice problems yet
+    text_needed: number;                       // chapters ahead whose text (and, for Study, concepts) is not prepared yet
+    job_id: number | null;
+    spent_today_usd: number; auto: boolean };  // all zero for a Read-only book except text_needed
 }
 interface TodayRead {                          // the Read door
   unit_id: number; unit_title: string;         // open with GET /api/reader/units/{unit_id}
   chapter_id: number; chapter_title: string; chapter_number: number | null;
   est_minutes: number; n_units: number;        // this unit and any that lead into the next new concept
   new_concepts: string[];                      // names of the concepts it introduces that are new to the learner
+  prepared: boolean;                           // its stops are written (always true for a Read-only book)
 }
+interface MoreStarted { job_id: number; node_ids: number[] }
 interface PracticeCounts {                     // the Practice door, and PracticeNext.counts
   due: number;                                 // concepts with a review due now
   practice: number;                            // concepts read and not yet known
@@ -618,7 +637,9 @@ interface PracticeChapterScope {
 | PUT | `/api/books/{id}/plan` | `{goal_chapter_ids?: number[], goal_node_ids?: number[], daily_minutes: number, days_per_week: number, exam_date?: string \| null}` | `Plan` — 422 outside 5-240 minutes or 1-7 days |
 | POST | `/api/concepts/{node_id}/mark-unknown` | | `{node: GraphNode}` — the learner's correction of the placement quiz: "I do not know this". Allowed (`can_mark_unknown`) only for a concept the quiz placed, that no lesson has taught, and that is still treated as possibly known (it has a review schedule, or was placed at 0.5 or above); 409 otherwise. The concept goes back to "nothing known" (p 0.10, no memory, no review due), logged as a learner event with source `unknown` so a replay gives the same state; answers already given stay in the log. It is then read as a new concept, stays out of Practice until that reading, and a later placement quiz leaves it alone |
 | DELETE | `/api/concepts/{node_id}/mark-unknown` | | `{node: GraphNode}` — takes the mark back, while no lesson has taught the concept since (`marked_unknown`); 409 otherwise. The `unknown` event is deleted and the concept's state replayed from the rest of its log, so the quiz's estimate, its review schedule and any answers given before or after the mark count again, and the concept can be marked again |
-| POST | `/api/books/{id}/prepare` | | `{job_id: number \| null}` — write upcoming material now (ignores the daily budget) |
+| POST | `/api/books/{id}/prepare` | `{unit_id?: number}` (optional) | `{job_id: number \| null}` — write upcoming material now (ignores the daily budget): what the next units need, with `unit_id` that unit and the one after it too (404 when it is not the book's), and review stock coming due. A Read-only book: the next chapters' text only |
+| POST | `/api/concepts/{node_id}/more` | | `MoreStarted` — More practice: a small job (kind `more`, `params.node_id`) writes one more round of verified problems for the concept (its practice variants and tempting wrong answer if it has none yet, otherwise a fresh round of review stock), outside the daily budget. Asked again while it runs: the same job. 409 for a Read-only book. Poll `GET /api/jobs/{job_id}`, then practise the concept |
+| POST | `/api/reader/units/{unit_id}/more` | | `MoreStarted` — the same for every concept the unit introduces (`params.unit_id`). 409 for a Read-only book or a unit that introduces no concept |
 | GET | `/api/settings` | | `Settings` |
 | PUT | `/api/settings` | any of `{timezone, push, interests, reminder_at}` | `Settings` — 422 for an unknown time zone, interests over 2000 characters (they are stored trimmed) or a reminder time that is not `HH:MM` (stored as `07:05`) |
 
@@ -836,10 +857,17 @@ blocks (`role`) and places **stops** between them. Today's Read door ("Continue 
 the next unit; finishing it (`POST /reader/units/{id}/done`) marks it read, which marks its
 concepts as studied, so Practice then has problems on them.
 
+Opening a unit makes it the book's reading position (`reader_units.opened_at`): if the unit, the
+`prepare.ahead_units` unread units after it, or their concepts' practice pools are missing, a
+background `prepare` job writes them (within the day's budget, with `prepare.auto`). A unit
+reached before its stops are written is served as plain text with `writing: true` while a job is
+writing it. A Read-only book's units are always served plain: no stops, no concepts, nothing
+folded (`plain: true`), whatever was laid out while it was a Study book.
+
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| GET | `/api/chapters/{chapter_id}/reader` | – | `ReaderContents` (writes the units on first use; no model call) |
-| GET | `/api/reader/units/{unit_id}` | – | `ReaderUnit` |
+| GET | `/api/chapters/{chapter_id}/reader` | – | `ReaderContents` (writes the units on first use; no model call). A chapter whose text has not been prepared yet (no chunks) starts a prepare job for it, ignoring the budget (`job_id`); open it again when that is done |
+| GET | `/api/reader/units/{unit_id}` | – | `ReaderUnit` — and records the unit as the book's reading position, starting a prepare job when the next units' material is missing (see above) |
 | GET | `/api/reader/units/{unit_id}/figures/{block}` | – | PNG: the book's own drawing for a figure block with `image: true`, cut from its PDF page (404 otherwise) |
 | POST | `/api/reader/items/{item_id}/answer` | `ReaderAnswerBody` | `{ result: ReaderResult; learner: LearnerNote \| null; unit: ReaderUnit \| null }` (404 unless the item is a reader question) |
 | POST | `/api/reader/units/{unit_id}/done` | `{ seconds }` | `ReaderUnit` — marks it read and credits the time to its concepts; may start a background `prepare` job (within the day's budget) when the coming material is missing |
@@ -853,6 +881,8 @@ interface ReaderUnitSummary {
 }
 interface ReaderContents {
   chapter_id: number; book_id: number; title: string;
+  plain: boolean;                              // a Read-only book's chapter: its units have no stops
+  job_id: number | null;                       // no units yet: the job preparing the chapter's text
   units: (ReaderUnitSummary & {
     node_ids: number[];
     passed_over: boolean;                      // every concept in it is already known, so "Continue reading" skips it; it can still be read
@@ -895,6 +925,9 @@ interface LadderStep {
 interface ReaderUnit extends ReaderUnitSummary {
   book_id: number; chapter_title: string;
   paged: boolean;                              // a PDF: `page` numbers are real pages
+  plain: boolean;                              // a Read-only book: the text alone (no stops, no concepts, no role "cut")
+  writing: boolean;                            // status "text" and a prepare job is writing its stops now
+  more_job_id: number | null;                  // More practice being written for its concepts (POST .../more)
   blocks: ReaderBlock[];
   stops: ReaderStop[];                         // sorted by after_block; show each right after that block
   concepts: { node_id: number; name: string; after_block: number }[];  // where each concept has been introduced

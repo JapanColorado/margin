@@ -256,11 +256,18 @@ def book_view(d: DB, b) -> dict:
     else:
         dstatus = "ready" if n_diag else "none"
     n_studied = d.val(f"SELECT COUNT(DISTINCT node_id) FROM learner_events WHERE book_id = ? AND source NOT IN {scope.NOT_STUDY_SQL}", [b["id"]], 0)
+    from ..learner import ahead
+
+    pos = ahead.position(d, b["id"])
     return {
         "id": b["id"],
         "title": b["title"],
         "author": b["author"],
         "format": b["format"],
+        # study: concept map, stops and generated practice; read: the Reader, chats, notes and cards only.
+        "mode": b["mode"],
+        # Where reading picks up: the unit opened last, else the chapter to start in (learner/ahead.py).
+        "resume": {"chapter_id": pos["chapter_id"] if pos else ahead.resume_chapter(d, b["id"]), "unit_id": pos["id"] if pos else None},
         "n_pages": b["n_pages"],
         "created_at": b["created_at"],
         "chapters": [chapter_summary(d, c, sc) for c in chapters],
@@ -314,6 +321,12 @@ def material_brief(d: DB, kind: str, node_id: int) -> dict:
     return {"available": st["available"], "ready": st["ready_id"] is not None, "writing": st["job_id"] is not None, "reason": st["reason"]}
 
 
+def _more_job(d: DB, node_id: int) -> int | None:
+    from .learn import more_job
+
+    return more_job(d, node_id=node_id)
+
+
 def node_detail(d: DB, node_id: int) -> dict:
     from ..learner import model as lm
 
@@ -330,6 +343,8 @@ def node_detail(d: DB, node_id: int) -> dict:
         "edges_out": [edge_view(e) for e in d.all("SELECT * FROM edges WHERE src = ? AND status = 'active'", [node_id])],
         # Practice problems on it (Practice, scoped to the concept), and what can be opened from it.
         "n_practice": d.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'variant' AND status = 'verified' AND sealed = 0", [node_id], 0),
+        # More practice being written for it now (POST /api/concepts/{id}/more).
+        "more_job_id": _more_job(d, node_id),
         "apprentice": material_brief(d, "apprentice", node_id),
         "mission": material_brief(d, "mission", node_id),
     }

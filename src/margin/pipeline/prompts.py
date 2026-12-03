@@ -410,6 +410,24 @@ Exercises:
 {code_rules}
 {problem_fields}"""
 
+EXERCISE_PRACTICE_TASK = """\
+Turn each of the textbook's end-of-chapter exercises below into a practice problem. The learner \
+practises on them after reading the chapter, answers each, and is then shown its working.
+
+Keep each problem faithful to the exercise: the same situation, the same numbers, the same \
+question, made self-contained. Prefer a numeric problem; use a choice problem only when the \
+exercise has no numeric answer but does have one clearly correct conclusion, and a graph problem \
+when the exercise asks the learner to read, mark or draw on a diagram (which area, which point, \
+which curve shifts, where a point goes). If an exercise cannot be made into any of these (it \
+asks for a proof, an essay, a free-hand sketch, or an open discussion), set `convertible` to \
+false and `problem` to null.
+
+Exercises:
+{exercises}
+
+{code_rules}
+{problem_fields}"""
+
 EXERCISE_ITEMS_SCHEMA = _obj(
     {"items": _arr(_obj({"label": STR, "convertible": BOOL, "problem": {"anyOf": [PROBLEM_SCHEMA, {"type": "null"}]}}))}
 )

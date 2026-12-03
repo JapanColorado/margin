@@ -10,9 +10,12 @@
 //   6.2  one question whose foreseen wrong answer (1/4) has a note; a table; a subsection
 //   6.3  plain text not laid out yet, and passed over by Today (its concept is known)
 //
-// Every other chapter has one plain sitting per concept (see chapterUnits).
+// Every other chapter has one plain sitting per concept (see chapterUnits). Book 3 is Read only:
+// two sittings per chapter, shown without stops, as is any book switched to Read only. A Study
+// unit whose questions a prepare job is writing says so (`writing`); More practice at a section's
+// end starts a job of kind "more" (mockReader.moreForUnit).
 import type { Api, Book, ItemView, ReaderAnswerBody, ReaderAnswerKey, ReaderContents, ReaderResult, ReaderTextBlock, ReaderUnit } from "./types";
-import { books, delay, fail, graphs, items, newId, preparing, recordLearner } from "./mock";
+import { books, delay, fail, graphs, items, jobs, newId, preparing, READ_ONLY_BOOK, recordLearner, startJob, tickJobs } from "./mock";
 import { askable, FullStop, FullUnit, gradeReaderAnswer, questionsOf, ReaderAnswerError, viewOf } from "../reader/engine";
 
 export const READER_CHAPTER = 6;
@@ -108,6 +111,9 @@ function unit(
         book_id: where.book_id,
         chapter_title: where.chapter_title,
         paged: where.paged,
+        plain: false,
+        writing: false,
+        more_job_id: null,
         concepts,
         prev_unit_id: null,
         next_unit_id: null,
@@ -347,6 +353,30 @@ const EXTRA_12: { node: number; name: string; md: string }[] = [
   },
 ];
 
+/** Book 3's text: two sittings per chapter, cut from its pages with no model. */
+const RIVER_TEXT: Record<number, [string, string[]][]> = {
+  300: [
+    ["Springs and seepage", ["Most rivers begin not at a single spring but in a wide, damp hollow where water seeps out of the ground along a line of weakness in the rock.", "In wet months the seepage joins into rills; in dry months the head of the stream retreats downhill, so that the place where a river begins moves with the seasons."]],
+    ["Catchments", ["Every point on the land drains to some river. The area that drains to one point on a river is its catchment, and the line that separates two catchments is a divide.", "Divides are rarely sharp ridges. On a plateau the divide may be a barely noticeable swell, crossed by roads without anyone remarking on it."]],
+  ],
+  301: [
+    ["Steep above, gentle below", ["Drawn from source to mouth, the height of a river's bed makes a curve that is steep near the source and flattens towards the sea. This curve is the river's long profile.", "A river with a smooth, concave profile has had time to adjust its bed to the water and sediment it carries."]],
+    ["Knickpoints", ["Where a band of hard rock crosses the river, or where the sea level has fallen, the profile has a step in it, a knickpoint. Waterfalls and rapids mark them.", "Knickpoints move upstream as the river wears them back, sometimes by a few centimetres a year, sometimes in a single flood."]],
+  ],
+  302: [
+    ["Bankfull", ["Most of the year a river runs well inside its banks. Every year or two it fills its channel to the brim: the bankfull flow, which does most of the work of shaping the channel.", "Larger floods spill over the banks and spread across the flat land beside the river."]],
+    ["Building the floodplain", ["Water that leaves the channel slows down at once and drops the coarsest of its load close to the bank, building low ridges called levees.", "Finer silt settles further out, in the still water of the flooded plain, so that each flood leaves a thin layer over the land."]],
+  ],
+};
+
+function readOnlyUnits(chapterId: number, where: Where, start: number, number: number | null): MockUnit[] {
+  return (RIVER_TEXT[chapterId] ?? []).map(([title, paras], k) => {
+    const heading = `${number !== null ? `${number}.` : ""}${k + 1} ${title}`;
+    const blocks = blocksOf(start + k * 3, [{ type: "heading", level: 2, md: heading }, ...paras.map((md) => ({ type: "para" as const, md }))]);
+    return unit(chapterId * 100 + k + 1, k + 1, heading, "text", blocks, [], [], false, where);
+  });
+}
+
 /**
  * The real server writes a chapter's units on first use. Here every chapter but the sixth gets
  * one plain sitting per concept, made from the concept's description: the book's own text in a
@@ -362,6 +392,11 @@ function chapterUnits(chapterId: number): MockUnit[] {
   const ch = book?.chapters.find((c) => c.id === chapterId);
   if (!book || !ch) return fail(404, "Chapter not found");
   const where: Where = { chapter_id: ch.id, book_id: book.id, chapter_title: ch.title, paged: book.format === "pdf" };
+  if (book.id === READ_ONLY_BOOK) {
+    const out = readOnlyUnits(ch.id, where, ch.page_start, ch.number);
+    generated.set(chapterId, out);
+    return out;
+  }
   const nodes = (graphs[book.id]?.nodes ?? []).filter((n) => n.chapter_id === ch.id);
   const out = nodes.map((n, k) => {
     const title = `${ch.number !== null ? `${ch.number}.` : ""}${k + 1} ${n.name}`;
@@ -406,14 +441,37 @@ function unitOf(id: number): MockUnit {
 
 const allLoaded = (): MockUnit[] => [...chapter6, ...Array.from(generated.values()).flat()];
 
+const isReadOnly = (bookId: number) => books.find((b) => b.id === bookId)?.mode === "read";
+const live = (j: { status: string }) => j.status === "queued" || j.status === "running" || j.status === "paused";
+
+/** More practice being written for a section (key `unit:<id>`) or a concept (`node:<id>`). */
+export const moreJobs = new Map<string, number>();
+export function moreJobFor(key: string): number | null {
+  const id = moreJobs.get(key);
+  return id !== undefined && jobs.some((j) => j.id === id && live(j)) ? id : null;
+}
+
+/** A Read-only book's unit, or any unit while its book is Read only: the text alone. */
+function plainView(u: MockUnit): FullUnit {
+  const f = u.full as FullUnit;
+  return { ...f, base: { ...f.base, concepts: [] }, stops: [], blocks: f.blocks.map((b) => (b.role === "cut" ? { ...b, role: "body" as const } : b)) };
+}
+
 function view(u: MockUnit): ReaderUnit {
-  const v = viewOf(u.full as FullUnit, results);
-  const nStops = u.full.stops.length;
-  const stopLoad = u.full.stops.reduce((n, s) => n + (s.kind === "ladder" ? 5 : 1), 0);
+  const plain = isReadOnly(u.full.base.book_id);
+  const full = plain ? plainView(u) : (u.full as FullUnit);
+  const v = viewOf(full, results);
+  const nStops = full.stops.length;
+  const stopLoad = full.stops.reduce((n, s) => n + (s.kind === "ladder" ? 5 : 1), 0);
   const siblings = chapterUnits(u.full.base.chapter_id);
   const i = siblings.indexOf(u);
+  tickJobs();
+  const writing = !plain && u.full.base.status === "text" && jobs.some((j) => j.kind === "prepare" && j.book_id === u.full.base.book_id && live(j));
   return {
     ...v,
+    plain,
+    writing,
+    more_job_id: plain ? null : moreJobFor(`unit:${u.full.base.id}`),
     read_at: u.read_at,
     n_stops: nStops,
     est_minutes: Math.round((u.full.base.n_words / 180 + stopLoad) * 10) / 10,
@@ -445,9 +503,24 @@ export function unitFor(nodeId: number): { unit_id: number; unit_title: string; 
   return { unit_id: v.id, unit_title: v.title, minutes: v.est_minutes, plain: v.status === "text" };
 }
 
+/** "Continue reading" in a Read-only book: the unit opened last if unread, else the next unread one. */
+export function nextPlainUnit(bookId: number): ReaderUnit | null {
+  const book = books.find((b) => b.id === bookId);
+  if (!book) return null;
+  const from = Math.max(0, book.chapters.findIndex((c) => c.id === book.resume.chapter_id));
+  const opened = book.resume.unit_id;
+  for (const ch of book.chapters.slice(from)) {
+    const list = chapterUnits(ch.id);
+    const at = opened !== null ? list.findIndex((u) => u.full.base.id === opened) : -1;
+    const u = list.slice(Math.max(0, at)).find((x) => x.read_at === null);
+    if (u) return view(u);
+  }
+  return null;
+}
+
 // ---------- the API ----------
 
-type ReaderApi = Pick<Api, "readerContents" | "readerUnit" | "readerFigureUrl" | "readerAnswer" | "readerDone">;
+type ReaderApi = Pick<Api, "readerContents" | "readerUnit" | "readerFigureUrl" | "readerAnswer" | "readerDone" | "moreForUnit">;
 
 export const mockReader: ReaderApi = {
   readerContents: (chapterId) => {
@@ -457,15 +530,23 @@ export const mockReader: ReaderApi = {
       chapter_id: chapterId,
       book_id: book.id,
       title: book.chapters.find((c) => c.id === chapterId)?.title ?? "Chapter",
+      plain: book.mode === "read",
+      job_id: null,
       units: list.map((u) => {
-        const { blocks: _b, stops: _s, concepts, book_id: _k, chapter_title: _c, paged: _p, prev_unit_id: _pr, next_unit_id: _n, ...summary } = view(u);
+        const { blocks: _b, stops: _s, concepts, book_id: _k, chapter_title: _c, paged: _p, plain: _pl, writing: _w, more_job_id: _m, prev_unit_id: _pr, next_unit_id: _n, ...summary } = view(u);
         return { ...summary, node_ids: concepts.map((c) => c.node_id), passed_over: u.known && u.read_at === null };
       }),
     };
     return delay(out);
   },
 
-  readerUnit: (unitId) => delay(view(unitOf(unitId))),
+  readerUnit: (unitId) => {
+    const u = unitOf(unitId);
+    // Opening a unit makes it the book's reading position (learner/ahead.py on the server).
+    const book = books.find((b) => b.id === u.full.base.book_id);
+    if (book) book.resume = { chapter_id: u.full.base.chapter_id, unit_id: unitId };
+    return delay(view(u));
+  },
 
   // The fixture's drawing: a small picture in place of a page of the book.
   readerFigureUrl: () => FIGURE_URL,
@@ -492,6 +573,19 @@ export const mockReader: ReaderApi = {
     const u = unitOf(unitId);
     preparing.maybe(u.full.base.book_id);
     return delay(view(u));
+  },
+
+  moreForUnit: (unitId) => {
+    const u = unitOf(unitId);
+    if (isReadOnly(u.full.base.book_id)) fail(409, "This book is Read only: it has no practice problems. Switch it to Study on its page first.");
+    const nodeIds = u.full.base.concepts.map((c) => c.node_id);
+    if (!nodeIds.length) fail(409, "This section introduces no concepts, so there is nothing to practise from it.");
+    const key = `unit:${unitId}`;
+    const running = moreJobFor(key);
+    if (running !== null) return delay({ job_id: running, node_ids: nodeIds });
+    const job = startJob("more", u.full.base.book_id, { durationMs: 5000, stages: ["practice problems", "checking them"] });
+    moreJobs.set(key, job.id);
+    return delay({ job_id: job.id, node_ids: nodeIds });
   },
 };
 

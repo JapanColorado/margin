@@ -3,10 +3,19 @@
 Every step is idempotent (it checks what is already in the database) and every model call is
 cached, so a job that is cancelled, rate-limited or crashes can simply be run again.
 
-  chapter job (Stage 0):  pages -> chunks -> concepts -> per concept: practice variants and
-                          its tempting wrong answer -> sealed test forms -> the chapter
-                          laid out for reading (pipeline/reader.py)
-                          -> placement items (not for baseline or experiment chapters)
+  prepare job:            generation just ahead of reading (learner/ahead.py): for the next
+                          units after the one being read, their chapter's text and concepts,
+                          their layout and stops, their concepts' practice pools; once per
+                          chapter, when a unit of it is first opened, its sealed test forms,
+                          its exercises turned into practice and its placement items; review
+                          stock for concepts coming due. A Read-only book: text only.
+  chapter job (Stage 0):  a whole chapter at once: pages -> chunks -> concepts -> per concept:
+                          practice variants and its tempting wrong answer -> sealed test forms
+                          -> the exercises not held out as practice -> the chapter laid out for
+                          reading (pipeline/reader.py) -> placement items (not for baseline or
+                          experiment chapters)
+  more job:               More practice: one extra pool top-up for a section's or a concept's
+                          concepts, asked for by the learner
   graph job (Stage 1):    pages -> chunks -> concepts for every chapter -> cross-chapter
                           reconciliation -> acyclic prerequisite graph
   diagnostic bank job:    placement items (+ sealed check items) for every node of the
@@ -67,8 +76,9 @@ class Builder:
 
     # ================================================================== text
 
-    async def prepare_text(self, chapter_ids: list[int]) -> None:
-        """Make sure every page of these chapters has Markdown, and every chapter has chunks."""
+    async def prepare_text(self, chapter_ids: list[int], transcribe: str | None = None) -> None:
+        """Make sure every page of these chapters has Markdown, and every chapter has chunks.
+        `transcribe` overrides `limits.transcribe` (auto | all | none)."""
         chapters = [self.db.one("SELECT * FROM chapters WHERE id = ?", [c]) for c in chapter_ids]
         if not chapters:
             return
@@ -82,14 +92,14 @@ class Builder:
             todo += [r["page_no"] for r in rows]
         todo = sorted(set(todo))
         if todo and book["format"] == "pdf":
-            await self._transcribe(book, todo)
+            await self._transcribe(book, todo, transcribe)
         for ch in chapters:
             if self.db.val("SELECT COUNT(*) FROM chunks WHERE chapter_id = ?", [ch["id"]], 0) == 0:
                 self._chunk(book, ch)
 
-    async def _transcribe(self, book, pages: list[int]) -> None:
+    async def _transcribe(self, book, pages: list[int], mode: str | None = None) -> None:
         needs = {r["page_no"]: r["needs_model"] for r in self.db.all("SELECT page_no, needs_model FROM pages WHERE book_id = ?", [book["id"]])}
-        mode = self.s.transcribe
+        mode = mode or self.s.transcribe
         model_pages = [p for p in pages if mode == "all" or (mode == "auto" and needs.get(p))]
         local_pages = [p for p in pages if p not in set(model_pages)]
         with pdf_mod.open_pdf(book["source_path"]) as doc:
@@ -338,11 +348,20 @@ class Builder:
             exercises = out.get("exercises", [])
         self.db.kv_set(f"exercises:{chapter_id}", exercises)
         n_hold = math.ceil(self.s.sealed_fraction * len(exercises)) if exercises else 0
-        numeric = [e for e in exercises if e.get("numeric")]
-        rest = [e for e in exercises if not e.get("numeric")]
+        # Whole exercises are held out, all their parts together: the rest become practice
+        # (build_exercise_practice), and practising 4a would give away 4b's shared setup.
+        groups: dict[str, list[dict]] = {}
+        for e in exercises:
+            groups.setdefault(_exercise_base(e.get("label") or ""), []).append(e)
+        numeric = [g for g in groups.values() if any(e.get("numeric") for e in g)]
+        rest = [g for g in groups.values() if not any(e.get("numeric") for e in g)]
         rnd.shuffle(numeric)
         rnd.shuffle(rest)
-        held = (numeric + rest)[:n_hold]
+        held = []
+        for g in numeric + rest:
+            if len(held) >= n_hold:
+                break
+            held += g
         self.db.kv_set(f"sealed_exercise_labels:{chapter_id}", [e["label"] for e in held])
         self.ctx.log(f"{ch['title']}: {len(exercises)} exercise part(s) found; holding out {len(held)}")
 
@@ -419,9 +438,10 @@ class Builder:
             lines.append(f"    - {p.get('title') or 'untitled'}: {text[:110]}")
         return "\n".join(lines) or "    - (none yet)"
 
-    async def build_review_stock(self, chapter_id: int, node_ids: list[int]) -> dict:
+    async def build_review_stock(self, chapter_id: int, node_ids: list[int], salt: str = "") -> dict:
         """Fresh practice problems and a recall prompt for each node. Nothing here may be a
-        surface the learner has seen."""
+        surface the learner has seen. `salt` makes a top-up asked for again (More practice) a new
+        call rather than the cached reply."""
         ch, _book, system, chunk_text = self.chapter_context(chapter_id)
         nodes = [n for n in self.active_nodes(chapter_id) if n["id"] in set(node_ids)]
         if not nodes or not chunk_text:
@@ -431,7 +451,7 @@ class Builder:
         task = prompts.REVIEW_STOCK_TASK.format(
             n_variants=max(1, self.s.review_stock), nodes=listing, free_rules=prompts.FREE_RULES, code_rules=prompts.CODE_RULES, problem_fields=prompts.PROBLEM_FIELDS
         )
-        out = await self.llm.structured("smith", system, task, prompts.REVIEW_STOCK_SCHEMA, job_id=self.job_id)
+        out = await self.llm.structured("smith", system, task, prompts.REVIEW_STOCK_SCHEMA, job_id=self.job_id, salt=salt)
         solver_model = self.s.models["solver"]
         probs: list[tuple[Any, str, dict]] = []  # (node, role, problem)
         frees: list[tuple[Any, str, dict]] = []
@@ -458,6 +478,108 @@ class Builder:
         self.ctx.log(f"{ch['title']}: review stock for {len(nodes)} concept(s): {n['variants']} problem(s), {n['free']} recall prompt(s) verified")
         return n
 
+    # ================================================================== exercises as practice
+
+    def _concept_of_key(self, chapter_id: int, keys: list[str]) -> Any | None:
+        """The chapter's active concept for the first of these keys that names one (a concept
+        merged into another since stands for the one it was merged into)."""
+        for k in keys or []:
+            row = self.db.one("SELECT id FROM nodes WHERE chapter_id = ? AND key = ?", [chapter_id, k])
+            if row is None:
+                continue
+            nid = graphops.resolve_merged(self.db, row["id"])
+            node = self.db.one("SELECT * FROM nodes WHERE id = ? AND status = 'active'", [nid]) if nid else None
+            if node is not None:
+                return node
+        return None
+
+    def held_exercises(self, chapter_id: int) -> tuple[set[str], set[str]]:
+        """(labels, exercise numbers) of the end-of-chapter exercises held out for the chapter's
+        unseen tests: the labels recorded when the test was built, and those on its items."""
+        labels = {_label(x) for x in self.db.kv_get(f"sealed_exercise_labels:{chapter_id}", []) or []}
+        for r in self.db.all("SELECT payload FROM items WHERE chapter_id = ? AND source = 'textbook_exercise' AND sealed = 1", [chapter_id]):
+            lab = jload(r["payload"], {}).get("exercise_label")
+            if lab:
+                labels.add(_label(lab))
+        return labels, {_exercise_base(x) for x in labels}
+
+    async def build_exercise_practice(self, chapter_id: int, system: str, chunk_text: dict[int, str]) -> int:
+        """Once per chapter, after its unseen test was built: the end-of-chapter exercises not held
+        out for it become practice problems (role `variant`, source `textbook_exercise`), each in
+        the pool of a concept it exercises, verified like any other. An exercise any part of which
+        is held out stays out whole, so a test item's setup is never practised. Returns how many
+        were kept."""
+        key = f"exercise_practice:{chapter_id}"
+        if self.db.kv_get(key) is not None:
+            return 0
+        if not self.db.val("SELECT COUNT(*) FROM sealed_tests WHERE chapter_id = ? AND kind = 'chapter'", [chapter_id], 0):
+            return 0  # which exercises the test holds out is decided when it is built
+        ch = self.db.one("SELECT * FROM chapters WHERE id = ?", [chapter_id])
+        exercises = self.db.kv_get(f"exercises:{chapter_id}")
+        if exercises is None:
+            # A test built before the exercise list was kept: list them again (a cached call when nothing changed).
+            exercises = []
+            if self.db.val("SELECT COUNT(*) FROM chunks WHERE chapter_id = ? AND kind = 'exercises'", [chapter_id], 0):
+                node_list = "\n".join(f"- {n['key']}: {n['name']}. {n['description']}" for n in self.active_nodes(chapter_id))
+                out = await self.llm.structured("smith", system, prompts.EXERCISES_TASK.format(nodes=node_list), prompts.EXERCISES_SCHEMA, job_id=self.job_id)
+                exercises = out.get("exercises", [])
+        held, held_bases = self.held_exercises(chapter_id)
+        todo = []
+        for e in exercises:
+            lab = _label(e.get("label") or "")
+            if not lab or lab in held or _exercise_base(lab) in held_bases or not e.get("statement"):
+                continue
+            node = self._concept_of_key(chapter_id, e.get("concepts") or [])
+            if node is None:
+                continue  # practice lives in a concept's pool: one it cannot be placed in is left out
+            todo.append((e, node))
+        self.ctx.log(f"{ch['title']}: {len(exercises)} exercise part(s); {len(held)} held out for the unseen tests; {len(todo)} to become practice")
+        kept: list[str] = []
+        solver_model = self.s.models["solver"]
+
+        async def convert(group: list[tuple[dict, Any]]) -> None:
+            listing = "\n\n".join(f"Exercise {_label(e['label'])} (chunk {e.get('chunk')}):\n{e['statement']}" for e, _ in group)
+            task = prompts.EXERCISE_PRACTICE_TASK.format(exercises=listing, code_rules=prompts.CODE_RULES, problem_fields=prompts.PROBLEM_FIELDS)
+            out = await self.llm.structured("smith", system, task, prompts.EXERCISE_ITEMS_SCHEMA, job_id=self.job_id)
+            node_of = {_label(e["label"]): node for e, node in group}
+            got = [(it, it["problem"]) for it in out.get("items", []) if it.get("convertible") and it.get("problem") and _label(it.get("label") or "") in node_of]
+            checked = await verify.verify_problems(self.llm, [p for _, p in got], solver_model=solver_model, job_id=self.job_id, system=system, chunks_by_id=chunk_text)
+            with self.db.tx() as con:
+                for (it, p), (rep, facts) in zip(got, checked):
+                    lab = _label(it["label"])
+                    payload = _problem_payload(p, facts)
+                    payload["exercise_label"] = lab
+                    _insert_item(con, node_of[lab], "variant", p.get("kind", "numeric"), "textbook_exercise", 0, rep.ok, payload, facts.get("exact"), facts.get("correct_index"), rep.as_json(), difficulty=0.0)
+                    if rep.ok:
+                        kept.append(lab)
+            self.ctx.tick(len(group))
+
+        groups = [todo[i : i + 4] for i in range(0, len(todo), 4)]
+        if groups:
+            self.ctx.stage(f"exercises as practice: {ch['title']}", len(todo))
+            await convert(groups[0])
+            await asyncio.gather(*(convert(g) for g in groups[1:]))
+        self.db.kv_set(key, kept)
+        self.ctx.log(f"{ch['title']}: {len(kept)} exercise(s) kept as practice")
+        return len(kept)
+
+    async def build_chapter_once(self, chapter_id: int) -> None:
+        """What a chapter gets once, when a unit of it is first opened: its unseen-test forms, its
+        exercises not held out turned into practice, and (where the placement quiz may cover it)
+        its placement items. Each part is idempotent."""
+        from ..diagnostic import scope
+
+        if not self.active_nodes(chapter_id):
+            return
+        _ch, _book, system, chunk_text = self.chapter_context(chapter_id)
+        await self.build_sealed(chapter_id, system)
+        await self.build_exercise_practice(chapter_id, system, chunk_text)
+        book_id = self.db.val("SELECT book_id FROM chapters WHERE id = ?", [chapter_id])
+        if chapter_id in set(scope.eligible_chapter_ids(self.db, book_id)):
+            await self.build_placement_items([chapter_id])
+
+    # ================================================================== just ahead of the reading (learner/ahead.py)
+
     def _prepare_cap(self, force: bool) -> None:
         """Background preparation has its own daily budget, so it cannot quietly use up a plan."""
         if force:
@@ -472,62 +594,140 @@ class Builder:
                 f"is used up (${spent:.2f}). It continues tomorrow; `margin prepare` or the Prepare button runs it now regardless."
             )
 
-    async def run_prepare_job(self, book_id: int, force: bool = False) -> None:
-        """Write what the next days will need: the next chapters' reading, practice problems for
-        the next concepts on the frontier, fresh review material for concepts coming due.
-        Apprentice episodes and missions are written when they are first opened (run_apprentice_job,
-        run_mission_job)."""
-        from ..learner import stock
+    async def prepare_plain(self, chapter_id: int) -> bool:
+        """A chapter made readable without stops and without authoring (a Read-only book): its page
+        text (only pages whose text layer cannot be trusted go to the model, whatever
+        `limits.transcribe` says beyond "auto"), then its units. True when it has units."""
+        mode = "auto" if self.s.transcribe == "all" else self.s.transcribe
+        await self.prepare_text([chapter_id], transcribe=mode)
+        return reader.ensure_units(self.db, chapter_id)
 
-        need = stock.needs(self.db, book_id)
-        self.ctx.log("needed: " + ", ".join(f"{k} {len(v)}" for k, v in need.items()))
+    async def prepare_chapter_text(self, chapter_id: int) -> bool:
+        """A Study chapter ready for its units to be laid out: page text, concepts (where they have
+        not been extracted), units. True when it has units."""
+        await self.prepare_text([chapter_id])
+        ch = self.db.one("SELECT * FROM chapters WHERE id = ?", [chapter_id])
+        if not self.db.val("SELECT COUNT(*) FROM nodes WHERE chapter_id = ?", [chapter_id], 0) and ch["graph_status"] not in ("ready", "error"):
+            self.ctx.stage(f"extracting concepts: {ch['title']}", 1)
+            n = await self.extract_nodes(chapter_id)
+            self.ctx.tick(1, f"{n} concepts")
+        return await reader.prepare_units(self, chapter_id)
 
-        def by_chapter(node_ids: list[int]) -> dict[int, list[int]]:
-            out: dict[int, list[int]] = {}
-            for nid in node_ids:
-                out.setdefault(self.db.val("SELECT chapter_id FROM nodes WHERE id = ?", [nid]), []).append(nid)
-            return out
+    def _note_targets(self, unit_ids: list[int]) -> None:
+        """The units this job is writing, for the Reader's "being written" note."""
+        if self.job_id:
+            set_job_params(self.db, self.job_id, unit_ids=unit_ids)
 
-        chapters = sorted({c for ids in need.values() for c in by_chapter(ids)})
-        await self.prepare_text(chapters)
-        ctx = {c: self.chapter_context(c) for c in chapters}
+    def _by_chapter(self, node_ids: list[int]) -> dict[int, list[int]]:
+        out: dict[int, list[int]] = {}
+        for nid in node_ids:
+            out.setdefault(self.db.val("SELECT chapter_id FROM nodes WHERE id = ?", [nid]), []).append(nid)
+        return out
 
-        # The reading comes first: it is what Today's "Continue reading" opens.
-        for cid in by_chapter(need.get("read", [])):
+    async def build_pools(self, node_ids: list[int], force: bool, salt: str = "") -> None:
+        """Practice pools for these concepts: a concept never built gets its practice variants and
+        tempting wrong answer, then (with the others) a round of review stock, all verified."""
+        for cid, ids in self._by_chapter(node_ids).items():
+            await self.prepare_text([cid])
+            _ch, _b, system, chunk_text = self.chapter_context(cid)
+            fresh = [n for n in ids if not self.db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'variant'", [n], 0)]
+
+            async def one(nid: int, system=system, chunk_text=chunk_text) -> None:
+                try:
+                    self._prepare_cap(force)
+                    await self.build_concept(nid, system, chunk_text)
+                finally:
+                    self.ctx.tick(1)
+
+            if fresh:
+                self.ctx.stage("practice for the next concepts", len(fresh))
+                await one(fresh[0])  # warms the chapter's prompt cache
+                await asyncio.gather(*(one(i) for i in fresh[1:]))
+            groups = [ids[i : i + 3] for i in range(0, len(ids), 3)]
+            self.ctx.stage("review problems for the next concepts", len(ids))
+
+            async def grp(g: list[int], cid=cid) -> None:
+                try:
+                    self._prepare_cap(force)
+                    await self.build_review_stock(cid, g, salt=salt)
+                finally:
+                    self.ctx.tick(len(g))
+
+            await grp(groups[0])
+            await asyncio.gather(*(grp(g) for g in groups[1:]))
+
+    async def run_prepare_job(self, book_id: int, force: bool = False, start: int | None = None, chapter_ids: list[int] | None = None) -> None:
+        """Write what the reading needs next (learner/ahead.py): the next units' chapter text and
+        concepts, their layout and stops, their concepts' practice pools; each chapter's once-only
+        material when a unit of it has been opened; fresh review material for concepts coming due.
+        A Read-only book gets its next chapters' text and units and nothing else. `start`: a unit
+        to prepare with the one after it (Prepare now on Today's next section); `chapter_ids`:
+        chapters whose text is wanted now (their contents were opened). Apprentice episodes and
+        missions are written when they are first opened (run_material_job)."""
+        from ..learner import ahead, stock
+
+        plain = ahead.read_only(self.db, book_id)
+        need = stock.needs(self.db, book_id, start=start)
+        text = list(dict.fromkeys([*(chapter_ids or []), *need["text"]]))
+        self.ctx.log("needed: " + ", ".join(f"{k} {len(v)}" for k, v in {**need, "text": text}.items()))
+
+        # 1. Chapters the next units fall in: their text (and, for Study, concepts) first.
+        for cid in text:
+            if plain:
+                await self.prepare_plain(cid)
+            else:
+                self._prepare_cap(force)
+                await self.prepare_chapter_text(cid)
+        if plain:
+            return
+        if text:
+            need = stock.needs(self.db, book_id, start=start)  # their units are known now
+        self._note_targets(need["units"])
+
+        # 2. The next units' layout and stops: what the Reader opens next.
+        by_ch: dict[int, list[int]] = {}
+        for uid in need["units"]:
+            by_ch.setdefault(self.db.val("SELECT chapter_id FROM reader_units WHERE id = ?", [uid]), []).append(uid)
+        for cid, uids in by_ch.items():
             self._prepare_cap(force)
-            await reader.build_reader(self, cid)
+            await reader.layout_units(self, cid, uids)
+            if self.db.val("SELECT COUNT(*) FROM reader_units WHERE chapter_id = ? AND status = 'ready'", [cid], 0):
+                self.db.run("UPDATE chapters SET stage0_status = 'ready' WHERE id = ? AND stage0_status IN ('none', 'error')", [cid])
 
-        study = need.get("study", [])
-        if study:
-            self.ctx.stage("study material for the next concepts", len(study))
-            for cid, ids in by_chapter(study).items():
-                _ch, _b, system, chunk_text = ctx[cid]
+        # 3. Their concepts' practice pools (anchors may have come with step 1).
+        pools = ahead.pools_missing(self.db, [u for u in ahead.targets(self.db, book_id, start).units])
+        if pools:
+            await self.build_pools(pools, force)
 
-                async def one(nid: int, system=system, chunk_text=chunk_text) -> None:
-                    try:
-                        self._prepare_cap(force)
-                        await self.build_concept(nid, system, chunk_text)
-                    finally:
-                        self.ctx.tick(1)
+        # 4. Once per chapter, when a unit of it has been opened.
+        for cid in need["chapter"]:
+            self._prepare_cap(force)
+            await self.build_chapter_once(cid)
 
-                await one(ids[0])  # warms the chapter's prompt cache
-                await asyncio.gather(*(one(i) for i in ids[1:]))
-
+        # 5. Fresh review material for concepts already met that come due with too little left.
         review = need.get("review", [])
         if review:
             self.ctx.stage("fresh review material", len(review))
-            for cid, ids in by_chapter(review).items():
+            for cid, ids in self._by_chapter(review).items():
                 groups = [ids[i : i + 3] for i in range(0, len(ids), 3)]
 
-                async def grp(g: list[int], cid=cid) -> None:
+                async def rgrp(g: list[int], cid=cid) -> None:
                     try:
                         self._prepare_cap(force)
                         await self.build_review_stock(cid, g)
                     finally:
                         self.ctx.tick(len(g))
 
-                await grp(groups[0])
-                await asyncio.gather(*(grp(g) for g in groups[1:]))
+                await rgrp(groups[0])
+                await asyncio.gather(*(rgrp(g) for g in groups[1:]))
+
+    async def run_more_job(self, node_ids: list[int]) -> None:
+        """More practice, asked for at a section's end or on a concept: one extra pool top-up for
+        these concepts (practice variants for one never built, else a round of review stock),
+        verified, outside the daily budget (the learner asked for it)."""
+        active = [n for n in node_ids if self.db.val("SELECT 1 FROM nodes WHERE id = ? AND status = 'active'", [n])]
+        if active:
+            await self.build_pools(active, force=True, salt=f"more-{self.job_id or 0}")
 
     # ================================================================== Stage 3 material (see material.py)
 
@@ -595,6 +795,7 @@ class Builder:
                         await asyncio.gather(*(one(n) for n in nodes[1:]))
                 await self.build_sealed(cid, system, delays)
                 if not baseline:
+                    await self.build_exercise_practice(cid, system, chunk_text)
                     # The chapter laid out for reading in the app: the book's own text with stops.
                     await reader.build_reader(self, cid)
                 self.db.update("chapters", cid, stage0_status="ready", condition="baseline" if baseline else "margin")
@@ -733,14 +934,7 @@ class Builder:
         await self.build_placement_items([c["id"] for c in chapters if c["id"] in eligible])
 
     def placement_needs(self, node_id: int, per_node: int) -> int | None:
-        """None when this concept needs no (more) placement items; otherwise how many earlier
-        attempts were turned down. A concept needs items while it has no verified one, up to
-        2 * per_node turned-down items: after that a rerun leaves it alone, so a concept the
-        author cannot write a checkable question for does not cost model calls on every run."""
-        if self.db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'diagnostic' AND status = 'verified'", [node_id], 0):
-            return None
-        rejected = self.db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'diagnostic' AND status = 'rejected'", [node_id], 0)
-        return None if rejected >= 2 * per_node else rejected
+        return placement_need(self.db, node_id, per_node)
 
     async def build_placement_items(self, chapter_ids: list[int]) -> dict[int, int]:
         """Placement items, plus a sealed check item each, for every active concept of these
@@ -806,6 +1000,33 @@ class Builder:
 
 
 # ---------------------------------------------------------------------- helpers
+
+
+def set_job_params(db: DB, job_id: int, **values: Any) -> None:
+    """Change some of a job's params (the rest kept as they are)."""
+    with db.tx() as con:
+        row = con.execute("SELECT params FROM jobs WHERE id = ?", [job_id]).fetchone()
+        params = {**jload(row["params"] if row else None, {}), **values}
+        con.execute("UPDATE jobs SET params = ? WHERE id = ?", [jdump(params), job_id])
+
+
+def placement_need(db: DB, node_id: int, per_node: int) -> int | None:
+    """None when this concept needs no (more) placement items; otherwise how many earlier
+    attempts were turned down. A concept needs items while it has no verified one, up to
+    2 * per_node turned-down items: after that a rerun leaves it alone, so a concept the
+    author cannot write a checkable question for does not cost model calls on every run."""
+    if db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'diagnostic' AND status = 'verified'", [node_id], 0):
+        return None
+    rejected = db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'diagnostic' AND status = 'rejected'", [node_id], 0)
+    return None if rejected >= 2 * per_node else rejected
+
+
+def _exercise_base(label: str) -> str:
+    """'4b' -> '4', '3.12(a)' -> '3.12': the exercise a part belongs to (the label itself when it
+    has no leading number)."""
+    lab = _label(label)
+    m = re.match(r"^(\d+(?:\.\d+)*)", lab)
+    return m.group(1) if m else lab
 
 
 def _label(raw: str) -> str:
@@ -880,7 +1101,22 @@ async def run_job(job_id: int, db: DB | None = None, llm: LLM | None = None, set
     elif job["kind"] == "structure":
         await b.run_structure_job(job["book_id"])
     elif job["kind"] == "prepare":
-        await b.run_prepare_job(job["book_id"], bool(params.get("force")))
+        # Reading may move on while the job runs (another unit opened, Prepare now pressed on a
+        # section: both update the job's params), so it looks again when it is done, and stops
+        # once nothing is left or what is left did not change in a round (a layout that keeps
+        # failing comes back from the cache).
+        from ..learner import ahead
+
+        seen = None
+        for _ in range(4):
+            p = jload(db.val("SELECT params FROM jobs WHERE id = ?", [job_id]), {})
+            await b.run_prepare_job(job["book_id"], bool(p.get("force")), p.get("start"), p.get("chapter_ids") or None)
+            left = ahead.needs(db, job["book_id"], p.get("start"))
+            if not any(left.values()) or jdump(left) == seen:
+                break
+            seen = jdump(left)
+    elif job["kind"] == "more":
+        await b.run_more_job([int(n) for n in params.get("node_ids") or []])
     elif job["kind"] in ("apprentice", "mission"):
         await b.run_material_job(job["kind"], int(params["node_id"]))
     else:

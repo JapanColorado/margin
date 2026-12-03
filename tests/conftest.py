@@ -382,6 +382,13 @@ class Scripted:
                 prob = {"1": GOOD_C, "2": GOOD_B}.get(label)
                 items.append({"label": label, "convertible": prob is not None, "problem": prob})
             return {"items": items}
+        if "Turn each of the textbook's end-of-chapter exercises below into a practice problem" in prompt:
+            self.calls.append((role, "exercise_practice"))
+            items = []
+            for label in re.findall(r"Exercise (\w+) \(chunk", prompt):
+                prob = {"1": GOOD_C, "2": GOOD_B}.get(label)
+                items.append({"label": label, "convertible": prob is not None, "problem": prob})
+            return {"items": items}
         if "far-transfer test item" in prompt:
             self.calls.append((role, "transfer"))
             keys = re.findall(r"^- ([a-z0-9-]+): ", prompt, re.M)

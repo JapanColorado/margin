@@ -35,8 +35,24 @@ export const GLOSSARY = {
   prepared: {
     name: "prepared",
     group: "Material",
-    short: "A chapter is prepared once its practice questions have been written and checked. Until then it cannot be studied.",
-    more: "You start preparing a chapter yourself, from the Library or the chapter's page. It takes a few minutes, uses your Claude access and runs in the background; the chapter's placement questions are written with it.",
+    short: "A section is prepared once the questions between its paragraphs and the practice problems on its concepts have been written and checked. Margin prepares a section or two ahead of where you are reading.",
+    more: "Preparing runs by itself in the background, within a daily budget, as you open sections; Prepare now on a book's page starts it straight away. A section you reach before it is prepared opens as plain text, and its questions appear when they are ready. A chapter's unseen tests, the exercises at its end and its placement questions are written once, when you first open one of its sections. A whole chapter can still be prepared at once from the Library.",
+  },
+  study_mode: {
+    name: "study",
+    group: "Material",
+    short: "A book you study: Margin maps its concepts, puts questions between its paragraphs and writes practice problems, a section or two ahead of your reading.",
+  },
+  read_only: {
+    name: "read only",
+    group: "Material",
+    short: "A book you only read: its text in the Reader, with your notes, chats and cards, but no concept map, no questions between paragraphs and no practice problems. Nothing is written for it by a model.",
+    more: "The only model calls for a Read-only book are finding its chapters when the file has no bookmarks, and transcribing pages whose text cannot be read reliably. A book's page switches it to Study at any time; preparing then starts from the section you are reading.",
+  },
+  more_practice: {
+    name: "more practice",
+    group: "Reading and practice",
+    short: "Asks for one more round of practice problems on a concept, or on the concepts of the section you have just read. They are written and checked in the background, in a minute or two.",
   },
   checked: {
     name: "checked",

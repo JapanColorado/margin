@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, Book, BuildRequest, ChapterSummary, Job } from "../api";
+import { ModeBadge } from "../components/BookMode";
 import { BookUpload } from "../components/BookUpload";
 import { Badge, ErrorNote, Modal, Spinner } from "../components/controls";
 import { MoreDetails, ScreenIntro, Term } from "../components/help";
@@ -64,10 +65,14 @@ export function LibraryPage() {
       </div>
       <ScreenIntro id="library" title="Your textbooks" help="prepared">
         <p>
-          Margin reads each book here and draws a <Term k="map" /> of its <Term k="concept">concepts</Term>. A chapter has to be <Term k="prepared" /> (its questions
-          written and <Term k="checked" />) before you can study it. You start that yourself, a chapter at a time; it uses model time and runs in the background.
+          Margin reads each book here and draws a <Term k="map" /> of its <Term k="concept">concepts</Term>. A section is <Term k="prepared" /> (its questions written
+          and <Term k="checked" />) a section or two before you reach it, by itself as you read; a whole chapter can also be prepared at once from here. Preparing uses
+          model time and runs in the background.
         </p>
-        <p>Each book shows its next step. As you read on, Margin also writes material for the next few concepts by itself, within a daily budget.</p>
+        <p>
+          Each book shows its next step. As you read on, Margin writes the questions and practice for the next section or two by itself, within a daily budget. A book you only
+          want to read can be <Term k="read_only">read only</Term>: its text, your notes and cards, and nothing written for it.
+        </p>
       </ScreenIntro>
 
       <BookUpload
@@ -189,6 +194,8 @@ function BookCard({ book, jobs, onChanged }: { book: Book; jobs: Job[]; onChange
     }
   };
 
+  if (book.mode === "read") return <ReadOnlyCard book={book} jobs={jobs} onChanged={onChanged} onDelete={() => setConfirmDelete(true)} confirm={confirmDelete && <DeleteModal book={book} busy={busy} onKeep={() => setConfirmDelete(false)} onDelete={remove} />} error={error} />;
+
   // The list is the book's chapters. Covers, contents pages and indexes are never listed;
   // appendices and other unnumbered sections are shown on request.
   const sections = book.chapters.filter((c) => !c.matter || c.stage0.status !== "none");
@@ -299,7 +306,10 @@ function BookCard({ book, jobs, onChanged }: { book: Book; jobs: Job[]; onChange
     <div className="card" data-book-id={book.id}>
       <div className="card-head">
         <div>
-          <h2>{book.title}</h2>
+          <div className="book-title-row">
+            <h2>{book.title}</h2>
+            <ModeBadge mode={book.mode} />
+          </div>
           <p className="muted small book-status" data-testid="book-status">
             {status}
           </p>
@@ -432,19 +442,69 @@ function BookCard({ book, jobs, onChanged }: { book: Book; jobs: Job[]; onChange
         </MoreDetails>
       </div>
 
-      {confirmDelete && (
-        <Modal title={`Delete “${book.title}”?`} onClose={() => setConfirmDelete(false)}>
-          <p>This removes the book, its questions, the concept map and all your study records for it. It cannot be undone.</p>
-          <div className="actions actions-end">
-            <button className="btn" onClick={() => setConfirmDelete(false)}>
-              Keep it
-            </button>
-            <button className="btn btn-danger" disabled={busy} onClick={remove}>
-              Delete book
-            </button>
+      {confirmDelete && <DeleteModal book={book} busy={busy} onKeep={() => setConfirmDelete(false)} onDelete={remove} />}
+    </div>
+  );
+}
+
+function DeleteModal({ book, busy, onKeep, onDelete }: { book: Book; busy: boolean; onKeep: () => void; onDelete: () => void }) {
+  return (
+    <Modal title={`Delete “${book.title}”?`} onClose={onKeep}>
+      <p>This removes the book, its questions, the concept map and all your study records for it. It cannot be undone.</p>
+      <div className="actions actions-end">
+        <button className="btn" onClick={onKeep}>
+          Keep it
+        </button>
+        <button className="btn btn-danger" disabled={busy} onClick={onDelete}>
+          Delete book
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+/** A Read-only book: no map, no chapters to prepare. Its page has its chapters and the switch to Study. */
+function ReadOnlyCard({ book, jobs, onChanged, onDelete, confirm, error }: { book: Book; jobs: Job[]; onChanged: () => void; onDelete: () => void; confirm: ReactNode; error: string | null }) {
+  const active = jobs.filter((j) => j.book_id === book.id && isActive(j));
+  const chapters = book.chapters.filter((c) => !c.matter);
+  return (
+    <div className="card" data-book-id={book.id} data-mode="read">
+      <div className="card-head">
+        <div>
+          <div className="book-title-row">
+            <h2>{book.title}</h2>
+            <ModeBadge mode="read" />
           </div>
-        </Modal>
-      )}
+          <p className="muted small book-status" data-testid="book-status">
+            {book.chapters.length ? `${plural(chapters.length, "chapter")} · read in the app, with your notes and cards` : "Its chapters are not marked in the file yet."}
+          </p>
+        </div>
+        <div className="book-actions book-next" data-testid="book-next" data-next="read">
+          <Link className="btn btn-primary" to={`/books/${book.id}/graph`}>
+            {book.resume.unit_id !== null ? "Continue reading" : book.chapters.length ? "Open" : "Find its chapters"}
+          </Link>
+        </div>
+      </div>
+      {active.map((j) => (
+        <JobCard key={j.id} job={j} chapters={book.chapters} onChanged={onChanged} />
+      ))}
+      {error && <ErrorNote error={error} />}
+      <div className="book-folds">
+        <MoreDetails label="Manage this book" testid="manage-book">
+          <div className="book-manage">
+            <div className="muted small">
+              {book.author ? `${book.author} · ` : ""}
+              {book.format.toUpperCase()} · {book.n_pages} {book.format === "pdf" ? "pages" : "sections"}. Its page switches it to Study.
+            </div>
+            <div>
+              <button className="btn btn-ghost btn-small btn-danger" onClick={onDelete}>
+                Delete this book
+              </button>
+            </div>
+          </div>
+        </MoreDetails>
+      </div>
+      {confirm}
     </div>
   );
 }

@@ -1,6 +1,6 @@
-"""What material is missing. The "prepare" job (pipeline/build.py) writes what the next days
-will need (the reading, practice problems, review stock), so that Read and Practice never wait on
-a model. A Flawed Apprentice episode or a transfer mission is written when the learner first
+"""What material is missing. The "prepare" job (pipeline/build.py) writes what the next sections
+need just ahead of the reading (learner/ahead.py) and review stock for concepts coming due, so
+that Read and Practice never wait on a model. A Flawed Apprentice episode or a transfer mission is written when the learner first
 opens one from a concept (`open_material`), through a small job of its own."""
 
 from __future__ import annotations
@@ -14,15 +14,20 @@ from . import scheduler as sch
 MAX_FAILED_TRIES = 4  # rejected attempts at a concept's apprentice episode (or mission) before it is given up
 
 
-def needs(db: DB, book_id: int, when: datetime | None = None) -> dict[str, list[int]]:
-    """Node ids by kind of material: review (fresh problems and recall prompts for concepts
-    coming due), study (practice problems for the next concepts on the frontier) and read (a
-    chapter's reading to lay out)."""
-    return sch.stock_needs(db, book_id, when or _now())
+def needs(db: DB, book_id: int, when: datetime | None = None, start: int | None = None) -> dict[str, list[int]]:
+    """What the prepare job should write: the material the next sections need (learner/ahead.py:
+    "text", "units", "pools", "chapter"), and "review", fresh problems and recall prompts for
+    concepts already met that come due with too few unseen problems left. A Read-only book needs
+    nothing but text."""
+    from . import ahead
+
+    out = ahead.needs(db, book_id, start)
+    out["review"] = [] if ahead.read_only(db, book_id) else sch.stock_needs(db, book_id, when or _now())["review"]
+    return out
 
 
-def anything_needed(db: DB, book_id: int) -> bool:
-    return any(needs(db, book_id).values())
+def anything_needed(db: DB, book_id: int, start: int | None = None) -> bool:
+    return any(needs(db, book_id, start=start).values())
 
 
 def has_practice(db: DB, node_id: int) -> bool:

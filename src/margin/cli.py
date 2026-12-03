@@ -7,7 +7,7 @@
     margin build chapter 1 7 --baseline   sealed test only (the textbook-only arm)
     margin build graph 1               Stage 1: knowledge graph for the whole book
     margin build diagnostic 1          Stage 1: placement items for every node
-    margin prepare 1                   write the material the next days need
+    margin prepare 1                   write what the next sections need (their questions and practice)
     margin today 1                     what is due and what comes next
     margin fit                         fit the memory model to your reviews (--reset: back to the defaults)
     margin resume 3                    continue a paused / failed job
@@ -253,9 +253,10 @@ def starter_export(book_id: int, slug: str) -> None:
 
 @app.command()
 def prepare(book_id: int) -> None:
-    """Write the material the next days need (the next chapter's reading laid out with its
-    questions, practice problems for the next concepts, fresh review problems). Ignores the
-    daily budget for background preparation."""
+    """Write what the next sections need, just ahead of the reading (their questions, their
+    concepts' practice problems, each chapter's unseen test and exercises once a unit of it has
+    been opened), and fresh review problems for concepts coming due. A Read-only book: the next
+    chapters' text only. Ignores the daily budget for background preparation."""
     _setup()
     from .db import get_db
     from .jobs import create_job

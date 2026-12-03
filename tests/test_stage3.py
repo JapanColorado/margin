@@ -178,7 +178,9 @@ async def test_apprentice_and_mission_are_written_when_first_opened(graph_book, 
         assert r.status_code == 409 and "practice problems" in r.json()["detail"]
 
     detail = client.get(f"/api/nodes/{node}").json()
-    assert detail["n_practice"] == 3 and detail["apprentice"]["available"] and not detail["apprentice"]["ready"]
+    # Three practice variants, plus any of the book's own exercises converted for it.
+    exercises = db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'variant' AND source = 'textbook_exercise' AND status = 'verified'", [node], 0)
+    assert detail["n_practice"] == 3 + exercises and detail["apprentice"]["available"] and not detail["apprentice"]["ready"]
     first = client.post(f"/api/concepts/{node}/apprentice", json={}).json()
     assert first["id"] is None and first["job_id"]
     # Opening it again while it is being written points at the same job.

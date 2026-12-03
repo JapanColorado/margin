@@ -147,9 +147,10 @@ function BookList({ books, onChanged }: { books: TodayBook[]; onChanged: () => v
 function BookRow({ book: b, onChanged }: { book: TodayBook; onChanged: () => void }) {
   const p = b.practice;
   const due = p.due + p.cards_due + p.practice + p.prove;
+  const plain = b.mode === "read";
   const blocked = blockedOnPreparing(b);
   // Only a book with nothing to read waits on its job: Today is read again when it stops.
-  const prep = usePrepare(b, onChanged, b.read === null);
+  const prep = usePrepare(b, onChanged, b.read === null && !plain);
   const allRead = b.plan.forecast.n_remaining === 0 || (b.concepts.total > 0 && b.concepts.learned >= b.concepts.total);
   const remember = () => rememberBook(b.book_id);
   return (
@@ -164,7 +165,15 @@ function BookRow({ book: b, onChanged }: { book: TodayBook; onChanged: () => voi
             <Link to={`/read/${b.read.unit_id}`} onClick={remember} data-testid="book-read">
               {sectionName(b.read)}
             </Link>
+            {plain && (
+              <span className="muted small" data-testid="book-read-only">
+                {" "}
+                · <Term k="read_only">read only</Term>
+              </span>
+            )}
           </>
+        ) : plain ? (
+          <span className="muted">Every section is read</span>
         ) : prep.running ? (
           <span className="muted" data-testid="book-preparing">
             Next: being <Term k="prepared">prepared</Term>…

@@ -80,9 +80,10 @@ minutes = 45             # a new plan's minutes a day, and days a week
 days_per_week = 5
 
 [prepare]
-auto = true              # write upcoming material after a section is read, when stock runs low
+auto = true              # write upcoming material as you read (the next sections), and review stock when it runs low
 max_usd_per_day = 3.0    # cap on that background generation (list-price equivalent)
-lookahead_days = 3
+lookahead_days = 3       # review stock is written for concepts due within this many days
+ahead_units = 2          # sections after the one being read whose questions and practice are written ahead
 
 [apprentice]
 clean_share = 0.25       # share of apprentice solutions that contain no bug
@@ -134,6 +135,7 @@ class Settings:
     prepare_auto: bool = True
     prepare_max_usd_per_day: float = 3.0
     prepare_lookahead_days: int = 3
+    prepare_ahead_units: int = 2
     apprentice_clean_share: float = 0.25
     apprentice_max_turns: int = 3
     calibration_levels: list[float] = field(default_factory=lambda: [0.4, 0.7, 0.95])
@@ -200,6 +202,7 @@ def load_settings(home: Path | None = None, raw: dict | None = None) -> Settings
     s.prepare_auto = bool(pr.get("auto", s.prepare_auto))
     s.prepare_max_usd_per_day = float(pr.get("max_usd_per_day", s.prepare_max_usd_per_day))
     s.prepare_lookahead_days = int(pr.get("lookahead_days", s.prepare_lookahead_days))
+    s.prepare_ahead_units = int(pr.get("ahead_units", s.prepare_ahead_units))
     ap = raw.get("apprentice", {})
     s.apprentice_clean_share = float(ap.get("clean_share", s.apprentice_clean_share))
     s.apprentice_max_turns = int(ap.get("max_turns", s.apprentice_max_turns))
@@ -339,6 +342,7 @@ FIELDS: list[Field] = [
     Field("prepare.auto", "prepare_auto", "bool", env="MARGIN_PREPARE_AUTO"),
     Field("prepare.max_usd_per_day", "prepare_max_usd_per_day", "float", 0, 100),
     Field("prepare.lookahead_days", "prepare_lookahead_days", "int", 1, 14),
+    Field("prepare.ahead_units", "prepare_ahead_units", "int", 1, 4),
     Field("review.target_retention", "target_retention", "float", 0.7, 0.97),
     Field("review.stock", "review_stock", "int", 0, 6),
     Field("calibration.levels", "calibration_levels", "floats", 0.01, 0.99, min_len=3, max_len=3),

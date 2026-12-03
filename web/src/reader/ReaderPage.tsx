@@ -1,10 +1,13 @@
 // /read/:unitId — one sitting of the book read outside a daily session. Finishing it marks it
-// read (and its concepts studied), then offers the next one.
+// read (and its concepts studied), then offers the next one, and More practice on what it
+// introduced. A section whose questions are being written is read as plain text, with an offer to
+// show them once they are ready (nothing is replaced while it is being read).
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ErrorNote, Spinner } from "../components/controls";
 import { ScreenIntro } from "../components/help";
-import { useAsync } from "../lib/hooks";
+import { MorePractice } from "../components/MorePractice";
+import { useAsync, useInterval } from "../lib/hooks";
 import { api, type ReaderUnit } from "../api";
 import { UnitView } from "./UnitView";
 
@@ -18,9 +21,21 @@ function ReaderUnitScreen({ unitId }: { unitId: number }) {
   const loaded = useAsync(() => api.readerUnit(unitId), [unitId]);
   const [unit, setUnit] = useState<ReaderUnit | null>(null);
   const [finished, setFinished] = useState(false);
+  // Its questions became ready while it was open: offered, not forced on the page.
+  const [ready, setReady] = useState<ReaderUnit | null>(null);
   useEffect(() => {
     if (loaded.data) setUnit(loaded.data);
   }, [loaded.data]);
+  useInterval(
+    () => {
+      void api
+        .readerUnit(unitId)
+        .then((u) => (u.status === "ready" ? setReady(u) : !u.writing && setUnit((cur) => (cur ? { ...cur, writing: false } : cur))))
+        .catch(() => {});
+    },
+    5000,
+    !!unit?.writing && !ready && !finished,
+  );
   useEffect(() => {
     window.scrollTo({ top: 0 });
   }, [unitId]);
@@ -32,6 +47,20 @@ function ReaderUnitScreen({ unitId }: { unitId: number }) {
         <Link to="/">Library</Link> / <Link to={`/chapters/${unit.chapter_id}/read`}>{unit.chapter_title}</Link>
       </div>
       <ReaderIntro />
+      {ready && (
+        <div className="note note-info" role="status" data-testid="reader-questions-ready">
+          <span>This section's questions are ready.</span>
+          <button
+            className="btn btn-small"
+            onClick={() => {
+              setUnit(ready);
+              setReady(null);
+            }}
+          >
+            Show them
+          </button>
+        </div>
+      )}
       <UnitView
         unit={unit}
         onUnit={setUnit}
@@ -45,7 +74,7 @@ function ReaderUnitScreen({ unitId }: { unitId: number }) {
       {finished && (
         <div className="card reader-next" data-testid="reader-next" role="status">
           <h2>Marked as read</h2>
-          <p className="muted">The concepts it introduces count as studied, and come back as reviews.</p>
+          {unit.concepts.length > 0 && <p className="muted">The concepts it introduces count as studied, and come back as reviews.</p>}
           <div className="actions">
             {unit.next_unit_id !== null ? (
               <Link className="btn btn-primary btn-large" to={`/read/${unit.next_unit_id}`}>
@@ -58,6 +87,7 @@ function ReaderUnitScreen({ unitId }: { unitId: number }) {
               All sections of the chapter
             </Link>
           </div>
+          {!unit.plain && unit.concepts.length > 0 && <MorePractice start={() => api.moreForUnit(unit.id)} jobId={unit.more_job_id} nodeIds={unit.concepts.map((c) => c.node_id)} />}
         </div>
       )}
     </div>

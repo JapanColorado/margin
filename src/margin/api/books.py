@@ -118,6 +118,36 @@ def reset_book(book_id: int, body: ResetBody | None = None) -> dict:
         raise HTTPException(e.status, str(e)) from None
 
 
+class ModeBody(BaseModel):
+    mode: str  # study | read
+
+
+@router.put("/books/{book_id}/mode")
+async def set_mode(book_id: int, body: ModeBody, request: Request) -> dict:
+    """Study (concept map, stops between paragraphs, generated practice) or Read only (the Reader,
+    chats, notes and cards; units shown without stops; no layout or authoring calls). Switching
+    to Study starts generation from the unit being read. Nothing built is deleted either way."""
+    from ..learner import ahead
+
+    d = db()
+    b = need(d.one("SELECT * FROM books WHERE id = ?", [book_id]), "book")
+    if body.mode not in ahead.MODES:
+        raise HTTPException(422, "mode must be study or read")
+    job_id = None
+    if body.mode != b["mode"]:
+        d.update("books", book_id, mode=body.mode)
+        if body.mode == "read":
+            # Writing ahead stops: a prepare job of the book is cancelled (what it wrote is kept).
+            for j in d.all("SELECT id FROM jobs WHERE book_id = ? AND kind IN ('prepare', 'more') AND status IN ('queued', 'running', 'paused')", [book_id]):
+                runner(request).cancel(j["id"])
+        else:
+            from .learn import maybe_prepare
+
+            pos = ahead.position(d, book_id)
+            job_id = maybe_prepare(request, d, book_id, force=True, start=pos["id"] if pos else None)
+    return {"book": book_view(d, d.one("SELECT * FROM books WHERE id = ?", [book_id])), "job_id": job_id}
+
+
 class BuildBody(BaseModel):
     kind: str
     chapter_ids: list[int] | None = None
@@ -128,8 +158,18 @@ class BuildBody(BaseModel):
 async def build(book_id: int, body: BuildBody, request: Request) -> dict:
     d = db()
     need(d.one("SELECT id FROM books WHERE id = ?", [book_id]), "book")
-    if body.kind not in ("chapter", "graph", "diagnostic_bank"):
-        raise HTTPException(400, "kind must be chapter, graph or diagnostic_bank")
+    if body.kind not in ("chapter", "graph", "diagnostic_bank", "structure"):
+        raise HTTPException(400, "kind must be chapter, graph, diagnostic_bank or structure")
+    if body.kind == "structure":
+        # Finding the chapters of a book whose file has no bookmarks (one model call).
+        if d.val("SELECT COUNT(*) FROM chapters WHERE book_id = ?", [book_id], 0):
+            raise HTTPException(409, "This book's chapters are already known.")
+        running = d.one("SELECT id FROM jobs WHERE book_id = ? AND kind = 'structure' AND status IN ('queued', 'running', 'paused')", [book_id])
+        if running:
+            return {"job_id": running["id"]}
+        job_id = create_job(d, "structure", book_id)
+        runner(request).start(job_id)
+        return {"job_id": job_id}
     ids = body.chapter_ids or []
     for cid in ids:
         if d.val("SELECT book_id FROM chapters WHERE id = ?", [cid]) != book_id:

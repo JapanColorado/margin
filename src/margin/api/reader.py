@@ -13,6 +13,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
 from ..db import get_db as db
 from ..grading import is_correct
@@ -74,12 +75,31 @@ def _question(d, item_id: int) -> tuple[dict, dict | None]:
     return item_view(row), (result_view(row, att) if att else None)
 
 
+def _writing(d, u) -> bool:
+    """A prepare job is writing this unit's questions now."""
+    if u["status"] != "text":
+        return False
+    return bool(
+        d.val(
+            """SELECT 1 FROM jobs WHERE book_id = ? AND kind = 'prepare' AND status IN ('queued', 'running', 'paused')
+               AND EXISTS (SELECT 1 FROM json_each(COALESCE(json_extract(params, '$.unit_ids'), '[]')) WHERE value = ?) LIMIT 1""",
+            [u["book_id"], u["id"]],
+        )
+    )
+
+
 def unit_view(d, unit_id: int) -> dict:
+    from ..learner import ahead
+    from .learn import more_job
+
     u = need(d.one("SELECT u.*, c.title AS chapter_title FROM reader_units u JOIN chapters c ON c.id = u.chapter_id WHERE u.id = ?", [unit_id]), "unit")
+    # A Read-only book's units are its text alone: no stops (and nothing folded by an editor),
+    # whatever was laid out while it was a Study book.
+    plain = ahead.plain_chapter(d, u["chapter_id"])
     blocks = jload(u["blocks"], [])
     hidden: dict[int, int] = {}
     stops: list[dict] = []
-    for s in d.all("SELECT * FROM reader_stops WHERE unit_id = ? ORDER BY after_block, ord", [unit_id]):
+    for s in [] if plain else d.all("SELECT * FROM reader_stops WHERE unit_id = ? ORDER BY after_block, ord", [unit_id]):
         if s["kind"] == "ladder":
             p = jload(s["payload"], {})
             rungs = []
@@ -105,30 +125,40 @@ def unit_view(d, unit_id: int) -> dict:
             for i in range(s["after_block"] + 1, s["reveal_to"] + 1):
                 hidden[i] = s["id"]
         stops.append({"id": s["id"], "kind": s["kind"], "after_block": s["after_block"], "reveal_to": s["reveal_to"], "node_id": s["node_id"], "item": item, "result": result})
-    concepts = [
+    concepts = [] if plain else [
         {"node_id": a["node_id"], "name": a["name"], "after_block": a["after_block"]}
         for a in d.all("SELECT a.node_id, a.after_block, n.name FROM reader_anchors a JOIN nodes n ON n.id = a.node_id WHERE a.unit_id = ? AND n.status = 'active' ORDER BY a.after_block, n.ord", [unit_id])
-    ]
+    ]  # fmt: skip
     stops.sort(key=lambda s: s["after_block"])
     out_blocks = []
     for b in blocks:
         if b["i"] in hidden:
             out_blocks.append({"i": b["i"], "type": "hidden", "stop_id": hidden[b["i"]]})
             continue
+        role = b.get("role") or "body"
+        if plain and role == "cut":
+            role = "body"
         out_blocks.append(
             {
-                "i": b["i"], "type": b["type"], "md": b["md"], "page": b.get("page"), "level": b.get("level"), "role": b.get("role") or "body",
+                "i": b["i"], "type": b["type"], "md": b["md"], "page": b.get("page"), "level": b.get("level"), "role": role,
                 "label": b.get("label"), "image": bool(b.get("figure")),
             }
         )
     book = d.one("SELECT format FROM books WHERE id = ?", [u["book_id"]])
     prev = d.one("SELECT id FROM reader_units WHERE chapter_id = ? AND ord < ? ORDER BY ord DESC LIMIT 1", [u["chapter_id"], u["ord"]])
     nxt = d.one("SELECT id FROM reader_units WHERE chapter_id = ? AND ord > ? ORDER BY ord LIMIT 1", [u["chapter_id"], u["ord"]])
+    summary = reading.unit_summary(d, u)
+    if plain:
+        summary["n_stops"] = 0
+        summary["est_minutes"] = reader.unit_minutes(u["n_words"], 0)
     return {
-        **reading.unit_summary(d, u),
+        **summary,
         "book_id": u["book_id"],
         "chapter_title": u["chapter_title"],
         "paged": book["format"] == "pdf",
+        "plain": plain,
+        "writing": not plain and _writing(d, u),
+        "more_job_id": None if plain else more_job(d, unit_id=unit_id),
         "blocks": out_blocks,
         "stops": stops,
         "concepts": concepts,
@@ -141,24 +171,53 @@ def unit_view(d, unit_id: int) -> dict:
 
 
 @router.get("/chapters/{chapter_id}/reader")
-def chapter_reader(chapter_id: int) -> dict:
+async def chapter_reader(chapter_id: int, request: Request) -> dict:
     """A chapter's contents for reading: its units in order, which have been read, and which
-    "Continue reading" passes over because every concept in them is already known."""
+    "Continue reading" passes over because every concept in them is already known. A chapter
+    whose text has not been prepared yet starts a job for it (`job_id`): open it again when the
+    job is done."""
+    from ..learner import ahead
+
     d = db()
     ch = need(d.one("SELECT * FROM chapters WHERE id = ?", [chapter_id]), "chapter")
-    reader.ensure_units(d, chapter_id)
+    job_id = None
+    if not await run_in_threadpool(reader.ensure_units, d, chapter_id):
+        from .learn import maybe_prepare
+
+        try:
+            job_id = maybe_prepare(request, d, ch["book_id"], force=True, chapter_ids=[chapter_id])
+        except Exception as e:  # never fail the contents over background work
+            log.warning("could not start the prepare job: %s", e)
+    plain = ahead.plain_chapter(d, chapter_id)
     states = lm.states_for_book(d, ch["book_id"])
     units = []
     for u in d.all("SELECT * FROM reader_units WHERE chapter_id = ? ORDER BY ord", [chapter_id]):
         nodes = [r["node_id"] for r in d.all("SELECT a.node_id FROM reader_anchors a JOIN nodes n ON n.id = a.node_id WHERE a.unit_id = ? AND n.status = 'active' ORDER BY a.after_block", [u["id"]])]
         known = bool(nodes) and all(n in states and states[n].learned for n in nodes)
-        units.append({**reading.unit_summary(d, u), "node_ids": nodes, "passed_over": known and u["read_at"] is None})
-    return {"chapter_id": chapter_id, "book_id": ch["book_id"], "title": ch["title"], "units": units}
+        summary = reading.unit_summary(d, u)
+        if plain:
+            summary = {**summary, "n_stops": 0, "est_minutes": reader.unit_minutes(u["n_words"], 0)}
+            nodes, known = [], False
+        units.append({**summary, "node_ids": nodes, "passed_over": known and u["read_at"] is None})
+    return {"chapter_id": chapter_id, "book_id": ch["book_id"], "title": ch["title"], "plain": plain, "job_id": job_id, "units": units}
 
 
 @router.get("/reader/units/{unit_id}")
-def get_unit(unit_id: int) -> dict:
-    return unit_view(db(), unit_id)
+async def get_unit(unit_id: int, request: Request) -> dict:
+    """One unit to read. Opening it makes it the book's reading position: the next sections'
+    questions and practice are written in the background if they are missing (learner/ahead.py)."""
+    from ..learner import ahead
+
+    d = db()
+    u = need(d.one("SELECT id, book_id FROM reader_units WHERE id = ?", [unit_id]), "unit")
+    ahead.open_unit(d, unit_id)
+    try:
+        from .learn import maybe_prepare
+
+        maybe_prepare(request, d, u["book_id"], ahead_only=True)
+    except Exception as e:  # never fail the reading over background work
+        log.warning("could not start the prepare job: %s", e)
+    return await run_in_threadpool(unit_view, d, unit_id)
 
 
 @router.get("/reader/units/{unit_id}/figures/{block}")
@@ -247,7 +306,7 @@ class ReadDone(BaseModel):
 @router.post("/reader/units/{unit_id}/done")
 async def unit_done(unit_id: int, body: ReadDone, request: Request) -> dict:
     """The unit has been read: its concepts count as studied, so Practice has problems on them,
-    and the material the next days need is written in the background if any is missing."""
+    and the material the next sections need is written in the background if any is missing."""
     d = db()
     u = need(d.one("SELECT id, book_id FROM reader_units WHERE id = ?", [unit_id]), "unit")
     reading.mark_read(d, unit_id, body.seconds)

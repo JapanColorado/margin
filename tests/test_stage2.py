@@ -6,6 +6,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 from margin import util
+from margin.config import get_settings
 from margin.jobs import create_job
 from margin.learner import model as lm
 from margin.learner import scheduler
@@ -70,14 +71,16 @@ async def test_read_then_practise_then_spaced_reviews(graph_book):
     # but it can be read: new material needs only the book's own text.
     t = today_book(client, book_id)
     assert t["concepts"]["total"] == 6 and t["read"] is not None and t["read"]["chapter_id"] == ch1
-    assert t["practice"]["due"] == 0 and t["practice"]["practice"] == 0 and t["stock"]["study_needed"] >= 1 and t["plan"]["is_default"]
+    assert t["practice"]["due"] == 0 and t["practice"]["practice"] == 0 and t["stock"]["units_needed"] >= 1 and t["stock"]["pools_needed"] >= 1 and t["plan"]["is_default"]
     assert client.get("/api/practice/next", params={"book": book_id}).json()["next"] is None, "nothing to practise before anything is read"
     assert db.val("SELECT COUNT(*) FROM reader_units WHERE chapter_id = ? AND status = 'text'", [ch1]) >= 1, "the plain text is there before any model call"
 
     await run_job(create_job(db, "prepare", book_id, force=True))
     assert db.val("SELECT COUNT(*) FROM reader_units WHERE chapter_id = ? AND status = 'text'", [ch1]) == 0, "the prepare job laid the next reading out"
     t = today_book(client, book_id)
+    assert t["stock"]["units_needed"] == 0 and t["stock"]["pools_needed"] == 0, "and its concepts' practice"
     read = t["read"]
+    assert read["prepared"]
     assert read["chapter_id"] == ch1 and read["n_units"] >= 1 and read["est_minutes"] > 0 and all(n.startswith("Idea") for n in read["new_concepts"])
 
     # ---- day 0: read the unit Today offers, answering its stops, then practise
@@ -131,22 +134,35 @@ async def test_read_then_practise_then_spaced_reviews(graph_book):
     # ---- three days later: the concept is due, and reviews need fresh surfaces
     util.shift_clock(timedelta(days=3))
     t = today_book(client, book_id)
-    assert t["practice"]["due"] >= 1 and t["stock"]["review_needed"] >= 1
+    assert t["practice"]["due"] >= 1
     assert client.get("/api/practice/forecast", params={"book": book_id}).json()[0]["concepts"] >= 1, "today's forecast holds the review due"
-    short = scheduler.stock_needs(db, book_id)["review"]  # concepts with too few unseen problems left
-    assert short
-    await run_job(create_job(db, "prepare", book_id, force=True))
-    assert ("smith", "review_stock") in script.calls
-    roles = {r["role"]: r["n"] for r in db.all("SELECT role, COUNT(*) n FROM items WHERE node_id = ? AND status = 'verified' GROUP BY role", [short[0]])}
+    # The pool written just ahead of the reading held review problems as well: nothing is short yet.
+    assert t["stock"]["review_needed"] == 0
+    roles = {r["role"]: r["n"] for r in db.all("SELECT role, COUNT(*) n FROM items WHERE node_id = ? AND status = 'verified' GROUP BY role", [first])}
     assert roles["recall"] == 1 and roles["variant"] >= 2 and "micro" not in roles and "oral" not in roles
-    hard = db.one("SELECT difficulty FROM items WHERE node_id = ? AND role = 'variant' ORDER BY id DESC LIMIT 1", [short[0]])
+    hard = db.one("SELECT difficulty FROM items WHERE node_id = ? AND role = 'variant' ORDER BY id DESC LIMIT 1", [first])
     assert hard["difficulty"] == 0.5
+    # A concept coming due with too few unseen problems left gets fresh ones from the prepare job.
+    s = get_settings()
+    keep, s.review_stock = s.review_stock, 99
+    try:
+        assert today_book(client, book_id)["stock"]["review_needed"] >= 1
+        short = scheduler.stock_needs(db, book_id)["review"]  # concepts with too few unseen problems left
+        assert first in short
+        before = script.calls.count(("smith", "review_stock"))
+        await run_job(create_job(db, "prepare", book_id, force=True))
+        assert script.calls.count(("smith", "review_stock")) > before
+        assert db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'recall' AND status = 'verified'", [first]) == 2
+    finally:
+        s.review_stock = keep
 
     nxt = client.get("/api/practice/next", params={"book": book_id}).json()
     assert nxt["next"]["context"] == "review" and nxt["counts"]["due"] >= 1, "due reviews come first"
     reviews = practise(client, db, book_id, 10)
-    mine = [e for e in reviews if e["node_id"] == first and e["context"] == "review"]
+    # Whichever concept came due first (how soon depends on how its practice went on day 0).
+    mine = [e for e in reviews if e["context"] == "review"]
     assert mine and not mine[0]["repeat"], "a review is a surface never seen before"
+    reviewed = mine[0]["node_id"]
     res = mine[0]["result"]
     if mine[0]["item"]["kind"] == "free":
         assert res["score"] == 1.0 and all(p["met"] for p in res["points"]) and res["solution_md"]
@@ -161,7 +177,7 @@ async def test_read_then_practise_then_spaced_reviews(graph_book):
     assert cal["n"] >= 4 and len(cal["levels"]) == 3 and cal["by_topic"] and cal["brier"] is not None
 
     graph = client.get(f"/api/books/{book_id}/graph").json()
-    node = next(n for n in graph["nodes"] if n["id"] == first)
+    node = next(n for n in graph["nodes"] if n["id"] == reviewed)
     assert node["learner"]["mastered"] and node["learner"]["weather"] == "clear" and node["studied_at"]
     assert any(n["learner"] is None for n in graph["nodes"]), "untouched nodes stay fogged"
 

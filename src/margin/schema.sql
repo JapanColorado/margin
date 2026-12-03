@@ -8,7 +8,8 @@ CREATE TABLE IF NOT EXISTS books (
   source_path TEXT NOT NULL,
   sha256 TEXT NOT NULL UNIQUE,
   n_pages INTEGER NOT NULL,          -- PDF pages, or EPUB spine documents
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  mode TEXT NOT NULL DEFAULT 'study' -- study (concept map, stops, generated practice) | read (Reader, chats, notes, cards; no authoring)
 );
 
 -- One row per PDF page (page_no is 1-based) or EPUB spine document.
@@ -468,6 +469,7 @@ CREATE TABLE IF NOT EXISTS reader_units (
   read_at TEXT,
   read_seconds REAL NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
+  opened_at TEXT,                    -- last opened in the Reader: the book's reading position (learner/ahead.py)
   UNIQUE (chapter_id, ord)
 );
 

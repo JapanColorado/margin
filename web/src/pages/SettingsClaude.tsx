@@ -13,9 +13,10 @@ import { useAsync } from "../lib/hooks";
 
 const SPENDING: FieldSpec[] = [
   { key: "limits.max_job_usd", label: "Most one job may spend", as: "usd", hint: "A job (preparing a chapter, a book's placement questions) stops when its cost passes this. Raise it and resume the job to go on." },
-  { key: "prepare.auto", label: "Prepare material automatically", hint: "When you finish reading a section, or run out of practice, upcoming material is written in the background if the stock of fresh questions is low. Off: use Prepare now on the Today page." },
+  { key: "prepare.auto", label: "Prepare material automatically", hint: "As you open a section, the questions for the next sections and practice problems on their concepts are written in the background if they are missing, and fresh review problems when a concept coming due has too few left. Off: use Prepare now on the book's page." },
+  { key: "prepare.ahead_units", label: "Prepare this many sections ahead of your reading", unit: "sections" },
   { key: "prepare.max_usd_per_day", label: "Most background preparing may spend a day", as: "usd" },
-  { key: "prepare.lookahead_days", label: "Prepare this far ahead", unit: "days" },
+  { key: "prepare.lookahead_days", label: "Write review problems for concepts due within", unit: "days" },
   { key: "limits.concurrency", label: "Model calls at the same time", unit: "at once", hint: "More finishes a chapter sooner, and reaches your plan's limits sooner." },
 ];
 

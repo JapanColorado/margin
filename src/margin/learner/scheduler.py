@@ -76,7 +76,11 @@ def load_graph(db: DB, book_id: int) -> Graph:
         elif e["type"] in ("contrasts_with", "confused_with"):
             related[e["src"]].add(e["dst"])
             related[e["dst"]].add(e["src"])
-    excluded = {i for i, n in nodes.items() if n["ch_condition"] == "baseline"}
+    # Left out of teaching and scheduling: chapters studied from the textbook only (the baseline
+    # arm), and every concept of a Read-only book (its map and practice are kept, unused, until it
+    # is switched back to Study).
+    read_only = db.val("SELECT mode FROM books WHERE id = ?", [book_id]) == "read"
+    excluded = {i for i, n in nodes.items() if read_only or n["ch_condition"] == "baseline"}
     chapters = {c["id"]: c for c in db.all("SELECT * FROM chapters WHERE book_id = ?", [book_id])}
     return Graph(nodes, [r["id"] for r in rows], parents, children, related, excluded, chapters)
 
@@ -273,7 +277,8 @@ def interleave(g: Graph, node_ids: list[int]) -> list[int]:
 
 
 def stock_needs(db: DB, book_id: int, when: datetime | None = None) -> dict[str, list[int]]:
-    """Node ids that will want material soon: {"review": [...], "study": [...]}."""
+    """Concepts already met whose stock of unseen problems is running low while they come due
+    soon: {"review": [...]}. What the next sections need is learner/ahead.py's."""
     when = when or _now()
     s = get_settings()
     g = load_graph(db, book_id)
@@ -288,16 +293,7 @@ def stock_needs(db: DB, book_id: int, when: datetime | None = None) -> dict[str,
         n_unseen = sum(len(v) for v in stock.get(nid, {}).values())
         if n_unseen < s.review_stock and (st.due_at is None or st.due_at <= soon or not st.learned):
             review.append(nid)
-    cands = candidates(db, book_id, when, plan_path_or_none(db, book_id, g), g, states)
-    # Upcoming concepts whose practice problems have not been written yet (Builder.build_concept;
-    # a concept whose problems were all rejected is not tried again), and ones whose reading is
-    # not laid out.
-    from ..pipeline import reader
-
-    has_material = {r["node_id"] for r in db.all("SELECT DISTINCT node_id FROM items WHERE book_id = ? AND role = 'variant' AND node_id IS NOT NULL", [book_id])}
-    upcoming = [c.node_id for c in cands if c.kind == "learn"]
-    study = [nid for nid in upcoming if nid not in has_material][:6]
-    return {"review": review, "study": study, "read": reader.needs_layout(db, upcoming[:6])}
+    return {"review": review}
 
 
 def plan_path_or_none(db: DB, book_id: int, g: Graph | None = None) -> set[int] | None:

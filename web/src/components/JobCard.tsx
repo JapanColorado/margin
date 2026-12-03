@@ -14,6 +14,7 @@ const KIND_LABEL: Record<Job["kind"], string> = {
   diagnostic_bank: "Placement quiz",
   structure: "Finding the chapters",
   prepare: "Preparing material",
+  more: "More practice",
   apprentice: "Writing an apprentice exchange",
   mission: "Writing a mission",
 };
@@ -36,7 +37,9 @@ function doing(job: Job, chapters?: ChapterSummary[]): string {
     case "structure":
       return "Working out where each chapter starts and ends";
     case "prepare":
-      return "Writing and checking the next concepts for study";
+      return "Writing and checking what your next sections need";
+    case "more":
+      return "Writing and checking more practice problems";
     case "apprentice":
       return "Writing and checking a worked solution for the apprentice";
     case "mission":
@@ -57,6 +60,10 @@ const STAGE_WORDS: [RegExp, string][] = [
   [/^linking chapters/, "Linking the chapters"],
   [/^finding chapters/, "Finding the chapters"],
   [/^fresh review material/, "Writing fresh review questions"],
+  [/^laying out the reading/, "Writing the questions between the paragraphs"],
+  [/^practice for the next concepts/, "Writing and checking practice problems"],
+  [/^review problems for the next concepts/, "Writing and checking review problems"],
+  [/^exercises as practice/, "Turning the chapter's exercises into practice"],
   [/^apprentice episode/, "Writing and checking the apprentice's worked solution"],
   [/^transfer mission/, "Writing and checking the mission"],
 ];

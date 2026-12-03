@@ -507,6 +507,9 @@ add("truefalse", { question: "Conditioning on an event can make another event le
 add("calculation", { question: "Two fair coins are tossed and at least one lands heads. What is the probability that both do?", answer: "1/3", unit: "", explanation: "Three equally likely cases remain: HH, HT, TH." }, "Odds and Ends::Chapter 2", { book_id: 1, node_id: 102, page: 33, tags: [ZORB], sched: learned(3, -1, 1) });
 add("short_answer", { question: "Why does the way evidence is produced matter for what it tells you?", answer: "Because the same observation can be more or less likely under each hypothesis depending on how it came about.", rubric: "- The process that produced the evidence changes its likelihood under each hypothesis\n- So the same observation can support different conclusions", explanation: "Chapter 2's opening example." }, "Odds and Ends::Chapter 2", { book_id: 1, node_id: 101, page: 29, tags: [ZORB] });
 add("fill_in", { text: "The probability of A given B is {{c1::P(A and B) / P(B)}}, defined when {{c2::P(B) > 0::a condition on B}}.", extra: "The definition of conditional probability." }, "Odds and Ends::Chapter 2", { book_id: 1, page: 30, tags: [ZORB], sched: (ord) => (ord === 0 ? learned(12, 9)(ord) : {}) });
+// Book 3 is Read only: no concepts, but the cards made while reading it count on Today.
+add("self_check", { front: "What is a river's long profile?", back: "The height of its bed drawn from source to mouth: steep near the source, flattening towards the sea." }, "Rivers and the Land", { book_id: 3, page: 13, tags: ["Rivers_and_the_Land::The_Long_Profile"], sched: learned(5, -1) });
+add("self_check", { front: "What is a knickpoint?", back: "A step in a river's long profile, where hard rock crosses it or the sea level has fallen; waterfalls mark them." }, "Rivers and the Land", { book_id: 3, page: 15, tags: ["Rivers_and_the_Land::The_Long_Profile"] });
 add("self_check", { front: "What does a *likelihood ratio* compare?", back: "How probable the evidence is under one hypothesis against another.", extra: "" }, "Physics::Electrostatics", { sched: learned(25, 4) });
 add("both_ways", { front: "Coulomb's law", back: "$F = k \\dfrac{q_1 q_2}{r^2}$" }, "Physics::Electrostatics", { tags: ["physics::em", "exam"], sched: (ord) => (ord === 0 ? { stage: 1, due: now() - 2 * MIN, last_review: now() - 12 * MIN, stability: 0.4, difficulty: 6.1, reps: 1 } : {}) });
 add("image_labels", { image: HEART_SVG, header: "Name the vessel marked.", extra: "", shapes: [{ ord: 1, shape: "rect", left: 0.45, top: 0.05, width: 0.1, height: 0.22, text: "Aorta" }, { ord: 2, shape: "rect", left: 0.61, top: 0.12, width: 0.08, height: 0.17, text: "Pulmonary artery" }] }, "Biology::Anatomy", { tags: ["anatomy"] });
@@ -975,7 +978,7 @@ export const mockCards: Pick<
         const tags = [...new Set(cards.filter((x) => x.book_id === b).flatMap((x) => x.tags))];
         return {
           id: b,
-          title: b === 1 ? "Odds & Ends" : `Book ${b}`,
+          title: b === 1 ? "Odds & Ends" : b === 3 ? "Rivers and the Land" : `Book ${b}`,
           due: c.due,
           new: c.new,
           total: c.total,

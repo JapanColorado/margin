@@ -53,6 +53,7 @@ import {
   items,
   jobs,
   learners,
+  morePractice,
   recallOf,
   retired,
   startJob,
@@ -61,7 +62,7 @@ import {
   wilson,
   preparing,
 } from "./mock";
-import { unitFor } from "./mock_reader";
+import { moreJobFor, moreJobs, nextPlainUnit, unitFor } from "./mock_reader";
 import { CardPlace, cardSide, deckSubtree, earnAttempt, hasTag } from "./mock_cards";
 
 // ---------- fixtures: material on the knowledge map's own nodes ----------
@@ -265,7 +266,14 @@ function slotsOf(bookId: number, part: { chapters?: number[]; nodes?: number[] }
 const empty = (s: PracticeScope) => !(s.decks?.length || s.books?.length || s.chapters?.length || s.tags?.length || s.nodes?.length);
 
 /** The books whose concepts a scope holds (learner/practice.py: Mix.concept_scopes). */
+/** A Read-only book's concepts are not practised (its cards are). */
+const studied = (bookId: number) => books.find((b) => b.id === bookId)?.mode !== "read";
+
 function conceptParts(s: PracticeScope): ConceptPart[] {
+  return conceptPartsAll(s).filter((p) => studied(p.bookId));
+}
+
+function conceptPartsAll(s: PracticeScope): ConceptPart[] {
   if (empty(s)) return books.filter((b) => graphs[b.id]).map((b) => ({ bookId: b.id, chapters: [], nodes: [] }));
   const whole = (s.books ?? []).filter((b) => books.some((x) => x.id === b));
   const parts = new Map<number, ConceptPart>();
@@ -371,7 +379,7 @@ function practiceScopes(): PracticeScopes {
   const places = cardSide.places();
   const slotsIn = new Map<number, number>();
   for (const b of books) {
-    if (!graphs[b.id]) continue;
+    if (!graphs[b.id] || !studied(b.id)) continue;
     // One a concept, as the counts are (the mock's slots are questions, several to a concept).
     const seen = new Set<number>();
     for (const sl of slotsOf(b.id).slots) {
@@ -391,7 +399,7 @@ function practiceScopes(): PracticeScopes {
     const chapters: PracticeChapterScope[] = [];
     for (const ch of b.chapters) {
       const t = tally((c) => cardChapter(c) === ch.id);
-      const hasNodes = graphs[b.id]?.nodes.some((n) => n.chapter_id === ch.id);
+      const hasNodes = studied(b.id) && graphs[b.id]?.nodes.some((n) => n.chapter_id === ch.id);
       if (!hasNodes && !t.total) continue;
       chapters.push({ id: ch.id, number: ch.number, title: ch.title, due: (slotsIn.get(ch.id) ?? 0) + t.due, new: Math.min(t.new, left), sections: [] });
     }
@@ -480,30 +488,41 @@ export function practiceBatch(scope: PracticeScope): (Omit<PracticeItemEntry, "b
 // ---------- Today ----------
 
 function nextReading(bookId: number): TodayBook["read"] {
+  if (!studied(bookId)) {
+    const u = nextPlainUnit(bookId);
+    if (!u) return null;
+    const ch = bookOf(bookId).chapters.find((c) => c.id === u.chapter_id);
+    return { unit_id: u.id, unit_title: u.title, chapter_id: u.chapter_id, chapter_title: u.chapter_title, chapter_number: ch?.number ?? null, est_minutes: u.est_minutes, n_units: 1, new_concepts: [], prepared: true };
+  }
   const front = frontier(bookId);
   const f = front[0];
   if (!f || f.unit_id === null) return null;
-  return { unit_id: f.unit_id, unit_title: f.unit_title ?? f.name, chapter_id: f.chapter_id, chapter_title: f.chapter_title, chapter_number: f.chapter_number, est_minutes: f.minutes, n_units: 1, new_concepts: [f.name] };
+  const u = unitFor(f.node_id);
+  return { unit_id: f.unit_id, unit_title: f.unit_title ?? f.name, chapter_id: f.chapter_id, chapter_title: f.chapter_title, chapter_number: f.chapter_number, est_minutes: f.minutes, n_units: 1, new_concepts: [f.name], prepared: !u?.plain };
 }
 
 function todayBook(bookId: number): TodayBook {
   const book = bookOf(bookId);
+  const plain = !studied(bookId);
   const c = learnerCounts(bookId);
-  const needs = stockNeeds[bookId] ?? { review: 0, study: 0 };
-  const front = frontier(bookId);
+  const needs = plain ? { review: 0, study: 0 } : (stockNeeds[bookId] ?? { review: 0, study: 0 });
+  const front = plain ? [] : frontier(bookId);
+  // The next sections whose questions are still to be written (two ahead of the reading).
+  const units = prepared.has(bookId) ? Math.min(2, front.filter((f) => unitFor(f.node_id)?.plain).length) : nodesOf(bookId).length ? 2 : 0;
   return {
     book_id: bookId,
     title: book.title,
+    mode: book.mode,
     read: nextReading(bookId),
     practice: practiceCounts({ books: [bookId] }),
-    concepts: { total: nodesOf(bookId).length, learned: c.learned, mastered: c.mastered },
+    concepts: plain ? { total: 0, learned: 0, mastered: 0 } : { total: nodesOf(bookId).length, learned: c.learned, mastered: c.mastered },
     plan: planView(bookId),
     stock: {
       review_needed: needs.review,
-      study_needed: needs.study,
-      // Upcoming concepts whose section is still plain text: its questions are written by preparing.
-      read_needed: prepared.has(bookId) ? front.filter((f) => unitFor(f.node_id)?.plain).length : nodesOf(bookId).length ? 3 : 0,
-      job_id: activePrepare(bookId)?.id ?? null,
+      units_needed: plain ? 0 : units,
+      pools_needed: needs.study,
+      text_needed: 0,
+      job_id: plain ? null : (activePrepare(bookId)?.id ?? null),
       spent_today_usd: bookId === 1 ? 0.42 : 0,
       auto: settings.prepare_auto,
     },
@@ -597,6 +616,7 @@ const config: ConfigView = {
     "prepare.auto": f(true, "bool"),
     "prepare.max_usd_per_day": f(3, "float", 0, 100),
     "prepare.lookahead_days": f(3, "int", 1, 14),
+    "prepare.ahead_units": f(2, "int", 1, 4),
     "review.target_retention": f(0.9, "float", 0.7, 0.97),
     "review.stock": f(2, "int", 0, 6),
     "calibration.levels": f([...CALIBRATION_LEVELS], "floats", 0.01, 0.99),
@@ -886,7 +906,7 @@ export const mockLearn = {
     tickJobs();
     const view: TodayView = {
       day: dayOf(),
-      books: books.filter((b) => graphs[b.id] && b.chapters.length > 0).map((b) => todayBook(b.id)),
+      books: books.filter((b) => (graphs[b.id] || b.mode === "read") && b.chapters.length > 0).map((b) => todayBook(b.id)),
       practice: practiceCounts({}),
     };
     return delay(view);
@@ -929,10 +949,11 @@ export const mockLearn = {
   markUnknown: (nodeId) => delay({ node: forgetPlacement(nodeId) }),
   unmarkUnknown: (nodeId) => delay({ node: restorePlacement(nodeId) }),
 
-  prepare: (bookId) => {
-    bookOf(bookId);
+  prepare: (bookId, _unitId) => {
+    const book = bookOf(bookId);
     const running = activePrepare(bookId);
     if (running) return delay({ job_id: running.id });
+    if (book.mode === "read") return delay({ job_id: null });
     const needs = stockNeeds[bookId];
     if (!needs || needs.review + needs.study === 0 || nodesOf(bookId).length === 0) return delay({ job_id: null });
     const job = startJob("prepare", bookId, {
@@ -944,6 +965,33 @@ export const mockLearn = {
       },
     });
     return delay({ job_id: job.id });
+  },
+
+  setBookMode: (bookId, mode) => {
+    const book = bookOf(bookId);
+    if (mode !== "study" && mode !== "read") fail(422, "mode must be study or read");
+    let jobId: number | null = null;
+    if (mode !== book.mode) {
+      book.mode = mode;
+      if (mode === "read") {
+        for (const j of jobs) if (j.book_id === bookId && (j.kind === "prepare" || j.kind === "more") && (j.status === "queued" || j.status === "running" || j.status === "paused")) j.status = "cancelled";
+      } else {
+        // Writing starts from the section being read.
+        jobId = startJob("prepare", bookId, { durationMs: 6000, stages: PREPARE_STAGES, onDone: () => prepared.add(bookId) }).id;
+      }
+    }
+    return delay({ book: { ...book }, job_id: jobId });
+  },
+
+  moreForConcept: (nodeId) => {
+    const n = nodeOf(nodeId);
+    const bookId = bookOfNode(nodeId);
+    if (!studied(bookId)) fail(409, "This book is Read only: it has no practice problems. Switch it to Study on its page first.");
+    const running = moreJobFor(`node:${nodeId}`);
+    if (running !== null) return delay({ job_id: running, node_ids: [n.id] });
+    const job = startJob("more", bookId, { durationMs: 5000, stages: ["practice problems", "checking them"], onDone: () => morePractice.set(n.id, (morePractice.get(n.id) ?? 0) + 2) });
+    moreJobs.set(`node:${nodeId}`, job.id);
+    return delay({ job_id: job.id, node_ids: [n.id] });
   },
 
   settings: () => delay(settings),

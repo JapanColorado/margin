@@ -191,11 +191,18 @@ export interface ChapterPlacement {
   topup: boolean;
 }
 
+/** study: concept map, questions between paragraphs, generated practice. read: the Reader, chats,
+ * notes and cards only (units shown without stops; nothing written by a model but page text). */
+export type BookMode = "study" | "read";
+
 export interface Book {
   id: number;
   title: string;
   author: string | null;
   format: "pdf" | "epub";
+  mode: BookMode;
+  /** Where reading picks up: the unit opened last, else the chapter to start in. */
+  resume: { chapter_id: number | null; unit_id: number | null };
   n_pages: number;
   created_at: string;
   chapters: ChapterSummary[];
@@ -279,7 +286,8 @@ export interface OnboardingBody {
 /** How close a numeric guess came (lib/grading.ts::predictionVerdict). */
 export type Verdict = "hit" | "near" | "miss";
 
-export type JobKind = "chapter" | "graph" | "diagnostic_bank" | "structure" | "prepare" | "apprentice" | "mission";
+/** more: More practice, one extra round of problems for a section's or a concept's concepts. */
+export type JobKind = "chapter" | "graph" | "diagnostic_bank" | "structure" | "prepare" | "more" | "apprentice" | "mission";
 
 export interface Job {
   id: number;
@@ -297,7 +305,8 @@ export interface Job {
 }
 
 export interface BuildRequest {
-  kind: "chapter" | "graph" | "diagnostic_bank";
+  /** structure: find the chapters of a book whose file has no bookmarks (only while it has none). */
+  kind: "chapter" | "graph" | "diagnostic_bank" | "structure";
   chapter_ids?: number[];
   baseline?: boolean;
 }
@@ -536,6 +545,8 @@ export interface NodeDetail {
   unit_id: number | null;
   /** Its verified practice problems (Practice scoped to the concept). Missing offline. */
   n_practice?: number;
+  /** More practice being written for it now (Api.moreForConcept). Missing offline. */
+  more_job_id?: number | null;
   /** "Argue with the apprentice" and "Try a mission": can they be opened. Missing offline. */
   apprentice?: MaterialBrief;
   mission?: MaterialBrief;
@@ -652,6 +663,8 @@ export interface TodayRead {
   n_units: number;
   /** The concepts it introduces that are new to the learner. */
   new_concepts: string[];
+  /** Its questions are written (a Read-only book: always true, it has none). */
+  prepared: boolean;
 }
 
 /** What Practice has waiting (also the `counts` of GET /api/practice/next): concepts and cards. */
@@ -681,20 +694,33 @@ export interface PracticeForecastDay {
   cards: number;
 }
 
+/** A More practice job: poll it (Api.job), then practise `node_ids`. */
+export interface MoreStarted {
+  job_id: number;
+  node_ids: number[];
+}
+
 export interface TodayBook {
   book_id: number;
   title: string;
+  /** A Read-only book: no concepts or generated practice; `practice` counts its cards. */
+  mode: BookMode;
   /** null when every unit has been read, or nothing new can be read yet. */
   read: TodayRead | null;
   practice: PracticeCounts;
   concepts: { total: number; learned: number; mastered: number };
   /** Shown on the book's page (the concept map), with `stock`. */
   plan: Plan;
+  /** What is still to be written just ahead of the reading. */
   stock: {
+    /** Concepts already met, coming due with too few unseen problems left. */
     review_needed: number;
-    study_needed: number;
-    /** Upcoming concepts whose section is still plain text (its questions not written yet). */
-    read_needed: number;
+    /** The next sections whose questions are not written yet. */
+    units_needed: number;
+    /** Their concepts without practice problems yet. */
+    pools_needed: number;
+    /** Chapters ahead whose text has not been prepared yet. */
+    text_needed: number;
     job_id: number | null;
     spent_today_usd: number;
     auto: boolean;
@@ -1325,7 +1351,13 @@ export interface Api {
   practiceForecast(scope: PracticeScope, days?: number): Promise<PracticeForecastDay[]>;
   plan(bookId: number): Promise<Plan>;
   savePlan(bookId: number, body: PlanBody): Promise<Plan>;
-  prepare(bookId: number): Promise<{ job_id: number | null }>;
+  /** Write upcoming material now; with `unitId`, that section and the one after it too. */
+  prepare(bookId: number, unitId?: number): Promise<{ job_id: number | null }>;
+  /** Study or Read only. Switching to Study starts writing from the section being read (`job_id`). */
+  setBookMode(bookId: number, mode: BookMode): Promise<{ book: Book; job_id: number | null }>;
+  /** More practice: a small job writes one more round of problems on a concept, or on a section's concepts. */
+  moreForConcept(nodeId: number): Promise<MoreStarted>;
+  moreForUnit(unitId: number): Promise<MoreStarted>;
   settings(): Promise<Settings>;
   saveSettings(body: SettingsBody): Promise<Settings>;
   config(): Promise<ConfigView>;
@@ -1415,6 +1447,10 @@ export interface ReaderContents {
   chapter_id: number;
   book_id: number;
   title: string;
+  /** A Read-only book's chapter: its units have no stops. */
+  plain: boolean;
+  /** No units yet: this job is preparing the chapter's text (open the contents again when it is done). */
+  job_id: number | null;
   units: ReaderContentsUnit[];
 }
 
@@ -1512,6 +1548,12 @@ export interface ReaderUnit extends ReaderUnitSummary {
   chapter_title: string;
   /** A PDF: `page` numbers are real pages. */
   paged: boolean;
+  /** A Read-only book: the text alone, no stops and no concepts. */
+  plain: boolean;
+  /** Its questions are being written now (shown as plain text until they are). */
+  writing: boolean;
+  /** More practice being written for this section's concepts (Api.moreForUnit). */
+  more_job_id: number | null;
   blocks: ReaderBlock[];
   /** Sorted by after_block; show each right after that block. */
   stops: ReaderStop[];

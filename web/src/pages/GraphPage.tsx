@@ -1,7 +1,8 @@
 // The concept map, which is the book's own page (Today's book titles open it). A book has hundreds of
 // concepts, so the page never draws them all: it opens on one tile per chapter, with the book's plan
 // and preparing ahead above them (components/BookStanding.tsx), and a chapter opens to its own
-// concepts. The side panel says what is selected in plain words, with where you stand on it; the
+// concepts. A Read-only book has no map: its page is components/BookMode.tsx's ReadOnlyBook, and
+// the Options menu here switches a Study book to Read only. The side panel says what is selected in plain words, with where you stand on it; the
 // tools for correcting the map are folded away.
 //
 // The address holds the place: ?chapter=<id> (a chapter is open), &node=<id> (a concept is
@@ -12,6 +13,8 @@ import { api, EdgeType, Graph, GraphEdge, GraphNode, LearnerView, MasteryState, 
 import { Badge, Citations, ErrorNote, MarkUnknownButton, Meter, Modal, Spinner, Stat, UnmarkUnknownButton } from "../components/controls";
 import { ChapterInfo, chaptersOf, GraphCanvas, GraphColorMode, GraphView, RECALL_ORDER, recallOf, STATUS_ORDER } from "../components/GraphCanvas";
 import { BookStanding } from "../components/BookStanding";
+import { ModeBadge, ModeSwitch, ReadOnlyBook } from "../components/BookMode";
+import { MorePractice } from "../components/MorePractice";
 import { Hint, MoreDetails, ScreenIntro, Term } from "../components/help";
 import { rememberBook } from "../lib/book";
 import { errText, fmtDate, fmtDue, fmtPct } from "../lib/format";
@@ -136,6 +139,7 @@ export function GraphPage() {
     return g.nodes.filter((n) => n.name.toLowerCase().includes(q));
   }, [search, g]);
 
+  if (book.data?.mode === "read") return <ReadOnlyBook book={book.data} onChanged={book.reload} />;
   if (graph.loading && !g) return <div style={{ padding: 22 }}><Spinner label="Loading the concept map…" /></div>;
   if (graph.error || !g) return <div style={{ padding: 22 }}><ErrorNote error={graph.error} onRetry={graph.reload} /></div>;
 
@@ -248,6 +252,14 @@ export function GraphPage() {
               <button className="btn btn-small" onClick={() => go({ check: true })}>
                 Check the links
               </button>
+              {book.data && (
+                <>
+                  <div className="block-label">
+                    This book: <ModeBadge mode={book.data.mode} />
+                  </div>
+                  <ModeSwitch book={book.data} onChanged={() => book.reload()} />
+                </>
+              )}
             </div>
           </details>
         </div>
@@ -273,7 +285,13 @@ export function GraphPage() {
         <div className="graph-canvas">
           {g.nodes.length === 0 ? (
             <div className="empty" style={{ margin: 30 }}>
-              This book has no concepts yet. In the <Link to="/">Library</Link>, press Map its concepts on the book, or prepare a chapter.
+              This book has no concepts yet. They are found a chapter at a time, just ahead of your reading
+              {book.data?.resume.chapter_id != null && (
+                <>
+                  : <Link to={`/chapters/${book.data.resume.chapter_id}/read`}>start reading</Link>
+                </>
+              )}
+              . Or, in the <Link to="/">Library</Link>, map the whole book at once.
             </div>
           ) : (
             <GraphCanvas
@@ -617,6 +635,9 @@ function NodePanel({
           </div>
         )}
         {canPractise && detail.data.apprentice && !detail.data.apprentice.available && detail.data.apprentice.reason && <p className="muted small">{detail.data.apprentice.reason}</p>}
+        {canPractise && detail.data.more_job_id !== undefined && (
+          <MorePractice key={node.id} start={() => api.moreForConcept(node.id)} jobId={detail.data.more_job_id} nodeIds={[node.id]} compact />
+        )}
       </div>
 
       {needs.length > 0 && (

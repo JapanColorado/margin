@@ -35,6 +35,8 @@ class DB:
         ("diagnostic_runs", "chapter_ids", "TEXT"),  # JSON: a top-up's chapters; NULL = the whole book
         ("nodes", "misconception", "TEXT"),  # JSON {why_md, value, item_id}: the concept's tempting wrong answer
         ("attempts", "client_id", "TEXT"),  # an answer given offline: the id the device gave it (api/offline.py)
+        ("books", "mode", "TEXT NOT NULL DEFAULT 'study'"),  # study | read (Read only: no authoring, no stops)
+        ("reader_units", "opened_at", "TEXT"),  # last opened in the Reader: the reading position (learner/ahead.py)
     ]
 
     def _migrate(self, con: sqlite3.Connection) -> None:
@@ -55,6 +57,18 @@ class DB:
         # baseline) were stored with the condition 'crucible'.
         for table in ("chapters", "experiment_units"):
             con.execute(f"UPDATE {table} SET condition = 'margin' WHERE condition = 'crucible'")
+        # Book modes came after the import from Study Reader: the books it added to the library (not
+        # the ones it matched to a book already here, such as Perloff) are read, not studied. Done
+        # once, so a book the owner later switches to Study stays Study.
+        if con.execute("SELECT 1 FROM kv WHERE key = 'migrated:book_modes'").fetchone() is None:
+            con.execute("BEGIN IMMEDIATE")
+            try:
+                con.execute("UPDATE books SET mode = 'read' WHERE id IN (SELECT book_id FROM book_imports WHERE matched = 'added' AND book_id IS NOT NULL)")
+                con.execute("INSERT OR IGNORE INTO kv (key, value) VALUES ('migrated:book_modes', '1')")
+                con.execute("COMMIT")
+            except BaseException:
+                con.execute("ROLLBACK")
+                raise
 
     def connect(self) -> sqlite3.Connection:
         con = sqlite3.connect(self.path, timeout=30, isolation_level=None)

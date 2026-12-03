@@ -39,7 +39,7 @@ import {
   Weather,
 } from "./types";
 import { graphCorrect, graphMarked, isCorrect, parseAnswer as parseTyped } from "../lib/grading";
-import { unitFor } from "./mock_reader";
+import { moreJobFor, unitFor } from "./mock_reader";
 import { CROSS_FIGURE, ELASTIC_FIGURE, PLACE_REVEAL, POINTS_FIGURE, SHIFT_REVEAL, TAX_FIGURE } from "./mock_figures";
 
 /** 0 while offline answers are being replayed (mock_offline.ts): their many calls should not each wait. */
@@ -338,12 +338,22 @@ for (const i of [5, 6]) {
 
 const bigChapters: ChapterSummary[] = Array.from({ length: 20 }, (_v, i) => ({ ...mkChapter(100 + i, i + 1, `Part ${i + 1}`, 1 + i * 25), graph: { status: "ready" as const, n_nodes: 20 } }));
 
+/** Book 3, a Read-only book (as the books brought over from Study Reader are): chapters from its
+ * bookmarks, no concepts, units cut from its text and shown without stops (mock_reader.ts). */
+export const READ_ONLY_BOOK = 3;
+const riverChapters: ChapterSummary[] = ["Where Rivers Begin", "The Long Profile", "Floods and Floodplains"].map((t, i) => ({
+  ...mkChapter(300 + i, i + 1, t, 1 + i * 12),
+  graph: { status: "none" as const, n_nodes: 0 },
+}));
+
 export const books: Book[] = [
   {
     id: 1,
     title: "Odds & Ends",
     author: "Jonathan Weisberg",
     format: "pdf",
+    mode: "study",
+    resume: { chapter_id: 6, unit_id: null },
     n_pages: 237,
     created_at: iso(-9 * DAY),
     chapters,
@@ -356,10 +366,26 @@ export const books: Book[] = [
     title: "A Large Synthetic Textbook (400 concepts)",
     author: null,
     format: "epub",
+    mode: "study",
+    resume: { chapter_id: 100, unit_id: null },
     n_pages: 500,
     created_at: iso(-2 * DAY),
     chapters: bigChapters,
     graph: { status: "ready", n_nodes: 0, n_edges: 0 },
+    diagnostic_bank: { status: "none", n_items: 0, n_nodes_covered: 0, n_nodes_total: 0, taken: false, topup_chapter_ids: [] },
+    n_concepts_studied: 0,
+  },
+  {
+    id: READ_ONLY_BOOK,
+    title: "Rivers and the Land",
+    author: "A. Whitcombe",
+    format: "pdf",
+    mode: "read",
+    resume: { chapter_id: 301, unit_id: null },
+    n_pages: 40,
+    created_at: iso(-20 * DAY),
+    chapters: riverChapters,
+    graph: { status: "none", n_nodes: 0, n_edges: 0 },
     diagnostic_bank: { status: "none", n_items: 0, n_nodes_covered: 0, n_nodes_total: 0, taken: false, topup_chapter_ids: [] },
     n_concepts_studied: 0,
   },
@@ -466,7 +492,7 @@ function buildGraph(bookId: number): MockGraph {
   return { nodes, edges, citations, reviews: {}, sample };
 }
 
-export const graphs: Record<number, MockGraph> = { 1: buildGraph(1), 2: buildGraph(2) };
+export const graphs: Record<number, MockGraph> = { 1: buildGraph(1), 2: buildGraph(2), [READ_ONLY_BOOK]: { nodes: [], edges: [], citations: {}, reviews: {}, sample: [] } };
 
 /** A chapter's concepts as ChapterDetail lists them: the map's nodes of that chapter. */
 function chapterConcepts(bookId: number, chapterId: number): ConceptSummary[] {
@@ -509,11 +535,15 @@ function nodeDetail(id: number): NodeDetail {
     edges_out: g.edges.filter((e) => e.src === id),
     // The sitting that introduces it (mock_reader.ts; asked at call time, the modules import each other).
     unit_id: unitFor(id)?.unit_id ?? null,
-    n_practice: Object.values(items).filter((it) => it.view.node_id === id && it.view.role === "variant" && !it.sealed && !retired.has(it.view.item_id)).length,
+    n_practice: Object.values(items).filter((it) => it.view.node_id === id && it.view.role === "variant" && !it.sealed && !retired.has(it.view.item_id)).length + (morePractice.get(id) ?? 0),
+    more_job_id: moreJobFor(`node:${id}`),
     apprentice: materialOf.brief("apprentice", id),
     mission: materialOf.brief("mission", id),
   };
 }
+
+/** Problems written by More practice (mock_learn.ts: moreForConcept), counted with a concept's practice. */
+export const morePractice = new Map<number, number>();
 
 /** Set by mock_stage3.ts: whether a concept's apprentice episode or mission can be opened. */
 export const materialOf: { brief: (kind: "apprentice" | "mission", nodeId: number) => MaterialBrief } = {
@@ -1131,7 +1161,7 @@ export const mockCore = {
     const title = file.name.replace(/\.(pdf|epub)$/i, "");
     const chs = [mkChapter(id * 100 + 1, 1, "Chapter one", 1), mkChapter(id * 100 + 2, 2, "Chapter two", 11)].map((c) => ({ ...c, graph: { status: "none" as const, n_nodes: 0 } }));
     const book: Book = {
-      id, title, author: null, format: /\.epub$/i.test(file.name) ? "epub" : "pdf", n_pages: 20, created_at: iso(), chapters: chs, graph: { status: "none", n_nodes: 0, n_edges: 0 },
+      id, title, author: null, format: /\.epub$/i.test(file.name) ? "epub" : "pdf", mode: "study", resume: { chapter_id: chs[0].id, unit_id: null }, n_pages: 20, created_at: iso(), chapters: chs, graph: { status: "none", n_nodes: 0, n_edges: 0 },
       diagnostic_bank: { status: "none", n_items: 0, n_nodes_covered: 0, n_nodes_total: 0, taken: false, topup_chapter_ids: [] }, n_concepts_studied: 0,
     };
     books.push(book);

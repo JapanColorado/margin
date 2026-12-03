@@ -80,7 +80,7 @@ def health_checks() -> list[dict]:
         {
             "name": "prepare",
             "ok": True,
-            "detail": (f"automatic after reading a section, up to ${s.prepare_max_usd_per_day:.2f} a day (list-price equivalent)" if s.prepare_auto else "manual only (`margin prepare`, or the Prepare button)"),
+            "detail": (f"automatic, {s.prepare_ahead_units} section(s) ahead of the reading, up to ${s.prepare_max_usd_per_day:.2f} a day (list-price equivalent)" if s.prepare_auto else "manual only (`margin prepare`, or the Prepare button)"),
         }
     )
     checks.append({"name": "push", "ok": True, "detail": f"{n_dev} device(s) subscribed" + ("" if n_dev else "; subscribe from the installed app on your phone (needs HTTPS)")})

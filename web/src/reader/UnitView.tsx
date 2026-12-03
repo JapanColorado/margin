@@ -135,9 +135,13 @@ export function UnitView({ unit, onUnit, bookId, finishLabel, onFinish }: UnitVi
         <h1 className="reader-title">{unit.title}</h1>
         <div className="muted small">{unitFacts(unit)}</div>
       </header>
-      {unit.status === "text" && (
-        <div className="note note-info" data-testid="reader-plain">
-          <span>This section is the book's text alone: its questions have not been written yet.</span>
+      {unit.status === "text" && !unit.plain && (
+        <div className="note note-info" data-testid="reader-plain" data-writing={unit.writing ? "1" : "0"}>
+          <span>
+            {unit.writing
+              ? "Its questions are being written now. Until they are ready, this section is the book's text alone."
+              : "This section is the book's text alone: its questions have not been written yet."}
+          </span>
         </div>
       )}
       <div className="reader-flow">{parts}</div>
