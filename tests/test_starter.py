@@ -102,7 +102,8 @@ def test_import_into_another_library(exported, tmp_path, monkeypatch, epub_path)
 
     directory, bundle, _, src_db, src_book = exported
     want = counts(src_db, src_book)
-    src_pred = src_db.one("SELECT * FROM items WHERE book_id = ? AND role = 'prediction' ORDER BY id", [src_book])
+    src_var = src_db.one("SELECT * FROM items WHERE book_id = ? AND role = 'variant' ORDER BY id", [src_book])
+    src_mis = jload(src_db.val("SELECT misconception FROM nodes WHERE id = ?", [src_var["node_id"]]))
 
     s, db = fresh_home(tmp_path, monkeypatch, "home2")
     add_book(epub_path)  # so that no row keeps the number it had in the source library
@@ -118,7 +119,7 @@ def test_import_into_another_library(exported, tmp_path, monkeypatch, epub_path)
         # Chapter 1 was textbook only in the source library, so it has no placement questions.
         assert book["graph"]["status"] == "ready" and book["diagnostic_bank"]["n_nodes_covered"] == 3 and book["diagnostic_bank"]["n_nodes_total"] == 6
         by_number = {c["number"]: c for c in book["chapters"]}
-        assert by_number[2]["stage0"]["status"] == "ready" and by_number[2]["stage0"]["n_items"] == 12
+        assert by_number[2]["stage0"]["status"] == "ready" and by_number[2]["stage0"]["n_items"] == 9
         assert by_number[1]["stage0"]["status"] == "none" and by_number[1]["condition"] is None
 
         # Nothing of the learner arrived, and nothing points outside the new book.
@@ -134,11 +135,15 @@ def test_import_into_another_library(exported, tmp_path, monkeypatch, epub_path)
         assert db.kv_get(f"reconciled:{book_id}") == [c["id"] for c in book["chapters"] if c["number"] in (1, 2)]
 
         # The same question gives the same verified answer, and the book can be studied.
-        pred = db.one("SELECT * FROM items WHERE book_id = ? AND role = 'prediction' ORDER BY id", [book_id])
-        assert pred["exact"] == src_pred["exact"] and jload(pred["payload"])["question_md"] == jload(src_pred["payload"])["question_md"]
-        assert client.get(f"/api/concepts/{pred['node_id']}/scenario").status_code == 200
-        today = client.get(f"/api/books/{book_id}/today")
-        assert today.status_code == 200
+        var = db.one("SELECT * FROM items WHERE book_id = ? AND role = 'variant' ORDER BY id", [book_id])
+        assert var["exact"] == src_var["exact"] and jload(var["payload"])["question_md"] == jload(src_var["payload"])["question_md"]
+        # The concept's tempting wrong answer came along, pointing at the imported problem.
+        mis = jload(db.val("SELECT misconception FROM nodes WHERE id = ?", [var["node_id"]]))
+        assert src_mis and mis["value"] == src_mis["value"] and db.val("SELECT book_id FROM items WHERE id = ?", [mis["item_id"]]) == book_id
+        nxt = client.get("/api/practice/next", params={"book_id": book_id, "node_id": var["node_id"]}).json()
+        assert nxt["next"]["item"]["item_id"] == var["id"]
+        today = client.get("/api/today")
+        assert today.status_code == 200 and any(b["book_id"] == book_id for b in today.json()["books"])
         png = client.get(f"/api/books/{book_id}/pages/1/image")
         assert png.status_code == 200 and png.content[:4] == b"\x89PNG"
         assert db.val("SELECT COUNT(*) FROM pages WHERE book_id = ? AND raw_text != ''", [book_id], 0) > 0
@@ -168,7 +173,7 @@ def test_import_when_the_file_cannot_be_fetched_or_was_reissued(exported, tmp_pa
         st = client.get("/api/starters").json()[0]
         assert st["book_id"] == book_id and st["file_missing"] is True
         assert client.get(f"/api/books/{book_id}/pages/1/image").status_code == 404
-        assert client.get(f"/api/books/{book_id}/today").status_code == 200
+        assert any(b["book_id"] == book_id for b in client.get("/api/today").json()["books"])
 
         # A file with other pages under the same address is refused ...
         other = pymupdf.open()
@@ -242,8 +247,9 @@ def test_shipped_starters_are_complete(env, monkeypatch):
 
 
 def test_old_explanations_are_dropped_from_a_database_and_from_an_old_bundle(env):
-    """Scenarios once carried a model-written explanation and worked example. Opening a
-    database built then removes them, and an old bundle is imported without them."""
+    """Scenarios (prediction items, no longer served) once carried a model-written explanation and
+    worked example. Opening a database built then removes them, and an old bundle is imported
+    without them."""
     _, db, _ = env
     book = db.insert("books", title="B", format="pdf", source_path="x", sha256="s", n_pages=1, created_at=now_iso())
     ch = db.insert("chapters", book_id=book, number=1, ord=1, title="C", page_start=1, page_end=1)

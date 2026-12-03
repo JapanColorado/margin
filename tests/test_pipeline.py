@@ -177,19 +177,23 @@ async def test_chapter_build_verifies_repairs_and_seals(env, pdf_path):
     prereq = graphops.prerequisite_pairs(db, book_id)
     assert len(prereq) == 2 and graphops.find_cycle(prereq) is None
 
-    # Every concept has a verified scenario (no model-written instruction any more) and three verified variants.
+    # Every concept has three verified variants, checked two ways (exact code and the blind solver),
+    # no simulation and no prediction scenario, and its tempting wrong answer on one of them.
     for n in nodes:
-        pred = db.one("SELECT * FROM items WHERE node_id = ? AND role = 'prediction'", [n["id"]])
-        assert pred["status"] == "verified" and abs(pred["exact"] - 1 / 11) < 1e-12
-        p = json.loads(pred["payload"])
-        assert "explanation_md" not in p and p["naive"]["value"] == 1 / 6 and p["outcome"] == "bernoulli"
-        names = [c["name"] for c in json.loads(pred["verification"])["checks"]]
-        assert names == ["exact", "simulation", "independent_solver"]
-        assert db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'variant' AND status = 'verified'", [n["id"]]) == 3
+        assert db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'prediction'", [n["id"]]) == 0
+        variants = db.all("SELECT * FROM items WHERE node_id = ? AND role = 'variant' ORDER BY id", [n["id"]])
+        assert len(variants) == 3 and all(v["status"] == "verified" for v in variants)
+        for v in variants:
+            assert [c["name"] for c in json.loads(v["verification"])["checks"]] == ["exact", "independent_solver"]
+            assert "sim_js" not in json.loads(v["payload"])
+        mis = json.loads(db.val("SELECT misconception FROM nodes WHERE id = ?", [n["id"]]))
+        assert mis["value"] == 0.5 and mis["item_id"] == variants[1]["id"] and mis["why_md"].startswith("If you take the two coins")
+        # A learner who gives that answer is told why it is wrong.
+        assert {"value": 0.5, "why_md": mis["why_md"]} in json.loads(variants[1]["payload"])["mistakes"]
 
     # The first concept's first draft had a wrong answer; the verifier caught it and a repair fixed it.
     assert script.calls.count(("smith", "repair")) == 1
-    first = db.one("SELECT verification FROM items WHERE node_id = ? AND role = 'prediction'", [nodes[0]["id"]])
+    first = db.one("SELECT verification FROM items WHERE node_id = ? AND role = 'variant' ORDER BY id LIMIT 1", [nodes[0]["id"]])
     assert json.loads(first["verification"])["repaired"] is True
     assert db.val("SELECT COUNT(*) FROM items WHERE status = 'rejected'") == 0
 
@@ -222,7 +226,7 @@ async def test_wrong_item_that_cannot_be_repaired_is_rejected(env, pdf_path):
     def stubborn(self, role, system, prompt, schema, docs):
         if role == "smith" and "The verifier rejected" in prompt:
             self.calls.append((role, "repair"))
-            return {"prediction": conftest.PREDICTION, "variants": [conftest.GOOD_A, conftest.GOOD_B, conftest.BAD]}  # still wrong
+            return {"variants": [conftest.GOOD_A, conftest.GOOD_B, conftest.BAD], "misconception": conftest.MISCONCEPTION}  # still wrong
         return real(self, role, system, prompt, schema, docs)
 
     conftest.Scripted.__call__ = stubborn
@@ -234,7 +238,8 @@ async def test_wrong_item_that_cannot_be_repaired_is_rejected(env, pdf_path):
         conftest.Scripted.__call__ = real
     rejected = db.all("SELECT * FROM items WHERE status = 'rejected' AND role != 'reader'")  # (the scripted solver also trips on one reader question in this chapter)
     assert len(rejected) == 1 and rejected[0]["role"] == "variant"
-    assert "disagree" in json.dumps(json.loads(rejected[0]["verification"]))
+    failed = [c for c in json.loads(rejected[0]["verification"])["checks"] if not c["ok"]]
+    assert [c["name"] for c in failed] == ["independent_solver"] and "got 0.25" in failed[0]["detail"]
     # The rest of that concept still shipped.
     assert db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND status = 'verified' AND role = 'variant'", [rejected[0]["node_id"]]) == 2
 
@@ -246,7 +251,7 @@ async def test_baseline_build_makes_only_the_sealed_test(env, pdf_path):
     await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch["id"]], baseline=True))
     ch = db.one("SELECT * FROM chapters WHERE id = ?", [ch["id"]])
     assert ch["condition"] == "baseline" and ch["stage0_status"] == "ready"
-    assert db.val("SELECT COUNT(*) FROM items WHERE chapter_id = ? AND role IN ('prediction', 'variant')", [ch["id"]]) == 0
+    assert db.val("SELECT COUNT(*) FROM items WHERE chapter_id = ? AND role = 'variant'", [ch["id"]]) == 0
     assert db.val("SELECT COUNT(*) FROM sealed_tests WHERE chapter_id = ?", [ch["id"]]) == 1
     assert ("smith", "concept") not in script.calls
     # The textbook-only arm gets no placement questions, not even from the quiz's own job.

@@ -1,35 +1,24 @@
-"""Stage 2 through the HTTP API: prepare material, run a daily session, come back after a few
-days for spaced reviews, and read the measures. The model is scripted; time is shifted."""
+"""Through the HTTP API: prepare material, read a unit, practise, come back after a few days for
+spaced reviews, and read the measures. The model is scripted; time is shifted."""
 
 from __future__ import annotations
 
 from datetime import timedelta
 
-import pytest
-from fastapi.testclient import TestClient
-
 from margin import util
-from margin.ingest.structure import add_book
 from margin.jobs import create_job
 from margin.learner import model as lm
+from margin.learner import scheduler
 from margin.pipeline.build import Builder, JobCtx, run_job
 from tests.conftest import RECALL
 
 
-def do_concept(client, sid: int, node_id: int, text: str = "1/6") -> dict:
-    """Try a concept's simulation: predict, and get the note and the book's passage back."""
-    sc = client.get(f"/api/concepts/{node_id}/scenario").json()
-    pr = client.post(f"/api/items/{sc['item_id']}/predict", json={"session_id": sid, "text": text, "confidence": 3, "params": {}, "latency_ms": 5000}).json()
-    assert pr["citations"]  # the book's passage, nothing model-written
-    return pr
-
-
-def answer_reader(client, sid: int, view: dict, db) -> dict:
+def answer_reader(client, view: dict, db) -> dict:
     """Answer a question of the Reader correctly."""
     from margin.api.common import option_order
 
     row = db.one("SELECT * FROM items WHERE id = ?", [view["item_id"]])
-    body = {"session_id": sid, "confidence": 2, "latency_ms": 20000}
+    body = {"confidence": 2, "latency_ms": 20000}
     if row["kind"] == "choice":
         body["choice_index"] = option_order(row["id"], len(view["options_md"])).index(row["correct_index"])
     else:
@@ -57,120 +46,115 @@ def answer_item(client, sid: int | None, it: dict, db, right: bool = True, conte
     return r.json()
 
 
-async def test_prepare_then_a_first_session_then_spaced_reviews(graph_book):
+def practise(client, db, book_id: int, n: int, wrong_last: bool = False, **scope) -> list[dict]:
+    """Answer up to n questions from Practice, each as it is served. Returns the entries served."""
+    served = []
+    for k in range(n):
+        nxt = client.get("/api/practice/next", params={"book_id": book_id, **scope}).json()["next"]
+        if nxt is None:
+            break
+        served.append(nxt)
+        res = answer_item(client, None, nxt["item"], db, right=not (wrong_last and k == n - 1), context=nxt["context"], confidence=3 if nxt["context"] == "review" else 2)
+        nxt["result"] = res
+    return served
+
+
+def today_book(client, book_id: int) -> dict:
+    return next(b for b in client.get("/api/today").json()["books"] if b["book_id"] == book_id)
+
+
+async def test_read_then_practise_then_spaced_reviews(graph_book):
     client, db, book_id, ch1, ch2, script = graph_book
 
     # Chapter 2's concepts rest on a chapter 1 concept. Chapter 1 has no practice material yet,
     # but it can be read: new material needs only the book's own text.
-    t = client.get(f"/api/books/{book_id}/today").json()
-    assert t["counts"]["total"] == 6 and t["counts"]["learnable"] >= 1 and t["counts"]["waiting_for_material"] == 0
-    assert t["stock"]["study_needed"] >= 1 and t["session"] is None and t["plan"]["is_default"]
-    assert "read" in [b["type"] for b in t["preview"]["blocks"]]
+    t = today_book(client, book_id)
+    assert t["concepts"]["total"] == 6 and t["read"] is not None and t["read"]["chapter_id"] == ch1
+    assert t["practice"]["due"] == 0 and t["practice"]["practice"] == 0 and t["stock"]["study_needed"] >= 1 and t["plan"]["is_default"]
+    assert client.get("/api/practice/next", params={"book_id": book_id}).json()["next"] is None, "nothing to practise before anything is read"
     assert db.val("SELECT COUNT(*) FROM reader_units WHERE chapter_id = ? AND status = 'text'", [ch1]) >= 1, "the plain text is there before any model call"
 
     await run_job(create_job(db, "prepare", book_id, force=True))
-    t = client.get(f"/api/books/{book_id}/today").json()
-    assert t["counts"]["learnable"] >= 1 and t["frontier"] and t["frontier"][0]["chapter_id"] == ch1
-    assert [b["type"] for b in t["preview"]["blocks"]][0] == "forecast" and t["preview"]["minutes"] == 45
-    light = client.get(f"/api/books/{book_id}/today", params={"light": True}).json()["preview"]
-    assert light["minutes"] == 10 and "read" not in [b["type"] for b in light["blocks"]], "the preview follows the options chosen"
     assert db.val("SELECT COUNT(*) FROM reader_units WHERE chapter_id = ? AND status = 'text'", [ch1]) == 0, "the prepare job laid the next reading out"
+    t = today_book(client, book_id)
+    read = t["read"]
+    assert read["chapter_id"] == ch1 and read["n_units"] >= 1 and read["est_minutes"] > 0 and all(n.startswith("Idea") for n in read["new_concepts"])
+    assert len(t["due_forecast"]) == 7
 
-    # ---- day 0: the first session
-    s1 = client.post(f"/api/books/{book_id}/daily-sessions", json={"minutes": 45}).json()
-    sid, did = s1["session_id"], s1["id"]
-    assert client.post(f"/api/books/{book_id}/daily-sessions", json={}).json()["id"] == did, "a session in progress is resumed"
-    types = [b["type"] for b in s1["blocks"]]
-    assert types[0] == "forecast" and types[-1] == "close" and "read" in types and "concept" not in types and "practice" in types
-    client.post(f"/api/daily-sessions/{did}/forecast", json={"score": 0.9})
-
-    node_ids = []
-    for i, b in enumerate(s1["blocks"]):
-        if b["type"] == "read":
-            assert b["title"] == "Read" and b["node_ids"] and all(n.startswith("Idea") for n in b["node_names"])
-            unit = client.get(f"/api/reader/units/{b['unit_id']}").json()
-            assert unit["status"] == "ready" and unit["chapter_id"] == ch1
-            for stop in unit["stops"]:
-                if stop["kind"] in ("recall", "predict"):
-                    r = answer_reader(client, sid, stop["item"], db)
-                    assert r["result"]["correct"]
-                elif stop["kind"] == "try":
-                    pr = do_concept(client, sid, stop["node_id"])
-                    assert pr["verdict"] == "miss"
-            node_ids += b["node_ids"]
-            client.post(f"/api/daily-sessions/{did}/blocks/{i}/done", json={"seconds": 300 * len(b["node_ids"])})
-        elif b["type"] == "self_explain":
-            # The control arm: explain a concept that was read, graded against a rubric from the book.
-            ctx = client.get(f"/api/concepts/{b['node_id']}/self-explain").json()
-            assert ctx["item_id"] == b["item_id"] and ctx["prompt_md"] and "points" not in ctx and b["title"] == "Explain it yourself"
-            r = client.post(f"/api/concepts/{b['node_id']}/self-explain", json={"session_id": sid, "text": RECALL["model_answer_md"], "seconds": 60, "item_id": b["item_id"]}).json()
-            assert r["score"] is not None and r["model_answer_md"] == "" and r["citations"], "the marking and the book's passage, not a model answer"
-            client.post(f"/api/daily-sessions/{did}/blocks/{i}/done", json={"seconds": 60})
-        elif b["type"] == "practice":
-            assert all(it["reason"] == "new" for it in b["items"])
-            for k, it in enumerate(b["items"]):
-                miss = k == len(b["items"]) - 1  # one miss, on the last concept
-                res = answer_item(client, sid, it, db, right=not miss)
-                assert res["learner"] is not None and (res["correct"] is (not miss))
-                client.post(f"/api/daily-sessions/{did}/blocks/{i}/done", json={"seconds": 50, "item_id": it["item_id"]})
-    assert node_ids, "the session taught something"
+    # ---- day 0: read the unit Today offers, answering its stops, then practise
+    unit = client.get(f"/api/reader/units/{read['unit_id']}").json()
+    assert unit["status"] == "ready"
+    for stop in unit["stops"]:
+        if stop["kind"] in ("recall", "predict"):
+            assert answer_reader(client, stop["item"], db)["result"]["correct"]
+        assert stop["kind"] != "try", "no simulations in the Reader"
+    done = client.post(f"/api/reader/units/{read['unit_id']}/done", json={"seconds": 300}).json()
+    assert done["read_at"]
+    node_ids = [r["id"] for r in db.all("SELECT id FROM nodes WHERE studied_at IS NOT NULL ORDER BY chapter_id, ord")]
+    assert node_ids, "the reading taught something"
     first = node_ids[0]
     assert db.val("SELECT studied_at FROM nodes WHERE id = ?", [first]) is not None
-    assert db.val("SELECT study_seconds FROM nodes WHERE id = ?", [first]) >= 300
-    done = client.get(f"/api/daily-sessions/{did}").json()
-    assert all(b["done"] for b in done["blocks"] if b["type"] not in ("close", "apprentice", "mission", "oral"))
 
-    end = client.post(f"/api/daily-sessions/{did}/end", json={"active_seconds": 900, "want_to_return": 4, "tomorrow_forecast": 0.8}).json()
-    sm = end["summary"]
-    assert end["status"] == "done" and sm["n_graded"] >= 2 and 0 < sm["score"] < 1 and sm["forecast"] == 0.9 and sm["n_concepts"] == len(node_ids)
-    assert sm["missed"] and sm["plan"]["n_learned"] >= 1
+    t = today_book(client, book_id)
+    assert t["practice"]["practice"] == len([n for n in node_ids if db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'variant' AND status = 'verified'", [n])])
+    served = practise(client, db, book_id, 4, wrong_last=True)
+    assert served and all(e["kind"] == "item" and e["context"] == "practice" and e["reason"] == "new" for e in served[:1])
+    assert all(e["result"]["learner"] is not None for e in served)
+    assert all(e["result"]["learner"] is not None for e in served), [(e["item"]["kind"], e["item"]["role"], e["context"], {k: e["result"].get(k) for k in ("correct", "pending")}) for e in served]
+    assert len({e["item"]["item_id"] for e in served}) == len(served), "never the same question twice in a day"
+    assert db.val("SELECT COUNT(*) FROM sessions WHERE kind = 'ambient'") == 1, "answers outside a sitting go under the day's ambient session"
+    # Keep going until the queue is empty: each concept is served at most three times a day.
+    served += practise(client, db, book_id, 40)
+    per_node: dict[int, int] = {}
+    for e in served:
+        per_node[e["node_id"]] = per_node.get(e["node_id"], 0) + 1
+    assert max(per_node.values()) <= 3
+    nxt = client.get("/api/practice/next", params={"book_id": book_id}).json()
+    assert nxt["next"] is None and nxt["counts"]["answered_today"] == len(served)
     st = lm.get_state(db, first)
     assert st.learned and not st.mastered and st.stability is not None
 
-    # The day's misses are queued for a last look before sleep.
-    ps = client.get(f"/api/books/{book_id}/presleep").json()["items"]
-    assert len(ps) >= 1
-    r = answer_item(client, None, ps[0], db, context="presleep")
-    assert r["correct"] and db.val("SELECT COUNT(*) FROM sessions WHERE kind = 'ambient'") == 1
+    # Extra practice on one concept, asked for by name, goes past the queue to its unanswered problems.
+    extra = client.get("/api/practice/next", params={"book_id": book_id, "node_id": first}).json()
+    left = db.val("SELECT COUNT(*) FROM items i WHERE node_id = ? AND role = 'variant' AND status = 'verified' AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.item_id = i.id)", [first])
+    assert (extra["next"] is None) == (left == 0)
+    if extra["next"]:
+        assert extra["next"]["reason"] == "extra" and extra["next"]["node_id"] == first and extra["counts"]["extra"] == left
+    # The book can be left out when a concept is named; it comes back with the answer.
+    alone = client.get("/api/practice/next", params={"node_id": first}).json()
+    assert alone["book_id"] == book_id and alone["counts"] == extra["counts"]
+    assert client.get("/api/practice/next").status_code == 422
 
     # ---- three days later: the concept is due, and reviews need fresh surfaces
     util.shift_clock(timedelta(days=3))
-    t = client.get(f"/api/books/{book_id}/today").json()
-    assert t["counts"]["due"] >= 1 and t["stock"]["review_needed"] >= 1 and t["done_today"] is None
+    t = today_book(client, book_id)
+    assert t["practice"]["due"] >= 1 and t["stock"]["review_needed"] >= 1 and t["due_forecast"][0]["n_due"] >= 1
+    short = scheduler.stock_needs(db, book_id)["review"]  # concepts with too few unseen problems left
+    assert short
     await run_job(create_job(db, "prepare", book_id, force=True))
     assert ("smith", "review_stock") in script.calls
-    roles = {r["role"]: r["n"] for r in db.all("SELECT role, COUNT(*) n FROM items WHERE node_id = ? AND status = 'verified' GROUP BY role", [first])}
-    assert roles["recall"] == 1 and roles["oral"] == 1 and roles["micro"] == 2 and roles["variant"] >= 5
-    hard = db.one("SELECT difficulty FROM items WHERE node_id = ? AND role = 'variant' ORDER BY id DESC LIMIT 1", [first])
+    roles = {r["role"]: r["n"] for r in db.all("SELECT role, COUNT(*) n FROM items WHERE node_id = ? AND status = 'verified' GROUP BY role", [short[0]])}
+    assert roles["recall"] == 1 and roles["variant"] >= 2 and "micro" not in roles and "oral" not in roles
+    hard = db.one("SELECT difficulty FROM items WHERE node_id = ? AND role = 'variant' ORDER BY id DESC LIMIT 1", [short[0]])
     assert hard["difficulty"] == 0.5
 
-    s2 = client.post(f"/api/books/{book_id}/daily-sessions", json={"minutes": 45}).json()
-    recall = next(b for b in s2["blocks"] if b["type"] == "recall")
-    mine = [it for it in recall["items"] if it["node_id"] == first]
+    nxt = client.get("/api/practice/next", params={"book_id": book_id}).json()
+    assert nxt["next"]["context"] == "review" and nxt["counts"]["due"] >= 1, "due reviews come first"
+    reviews = practise(client, db, book_id, 10)
+    mine = [e for e in reviews if e["node_id"] == first and e["context"] == "review"]
     assert mine and not mine[0]["repeat"], "a review is a surface never seen before"
-    res = answer_item(client, s2["session_id"], mine[0], db, context="review", confidence=3)
-    if mine[0]["kind"] == "free":
+    res = mine[0]["result"]
+    if mine[0]["item"]["kind"] == "free":
         assert res["score"] == 1.0 and all(p["met"] for p in res["points"]) and res["solution_md"]
     assert res["correct"] and res["learner"]["mastered"], "two distinct surfaces, more than a day apart"
     assert res["learner"]["recall_before"] < 1
-    client.post(f"/api/daily-sessions/{s2['id']}/end", json={"active_seconds": 300})
-
-    # One-tap questions for the phone.
-    mq = client.get(f"/api/books/{book_id}/micro").json()["items"]
-    assert mq and mq[0]["role"] == "micro" and len(mq[0]["options_md"]) == 3
-    n_ledger = client.get("/api/calibration", params={"book_id": book_id}).json()["n"]
-    got = answer_item(client, None, mq[0], db, context="micro")
-    assert got["correct"] and got["learner"]["node_name"]
-    assert db.val("SELECT confidence FROM attempts WHERE id = ?", [got["attempt_id"]]) is None
-    assert client.get("/api/calibration", params={"book_id": book_id}).json()["n"] == n_ledger, "a one-tap answer states no confidence"
 
     # ---- the measures
     mem = client.get(f"/api/books/{book_id}/memory").json()
     assert mem["n_reviews"] >= 1 and mem["retention_curve"] and mem["model_calibration"]["n"] >= 4 and mem["n_mastered"] >= 1
     assert 0 <= mem["model_calibration"]["brier"] <= 1 and len(mem["due_forecast"]) == 14 and mem["weather"]["fog"] >= 1
     cal = client.get("/api/calibration", params={"book_id": book_id}).json()
-    assert cal["n"] >= 4 and len(cal["levels"]) == 3 and cal["by_topic"] and cal["forecasts"][0]["forecast"] == 0.9
-    assert cal["predictions"]["n"] >= 1 and cal["brier"] is not None
+    assert cal["n"] >= 4 and len(cal["levels"]) == 3 and cal["by_topic"] and cal["brier"] is not None
 
     graph = client.get(f"/api/books/{book_id}/graph").json()
     node = next(n for n in graph["nodes"] if n["id"] == first)
@@ -185,7 +169,7 @@ async def test_free_text_answers_are_graded_and_can_be_overruled(graph_book):
     await Builder(JobCtx(db, None)).build_review_stock(ch2, [node])
     item = db.one("SELECT id FROM items WHERE node_id = ? AND role = 'recall' AND status = 'verified'", [node])["id"]
     view = client.get(f"/api/items/{item}").json()
-    assert view["kind"] == "free" and view["free"] == {"seconds": None, "spoken": False} and "points" not in view and "model_answer_md" not in str(view)
+    assert view["kind"] == "free" and view["free"] == {"seconds": None} and "points" not in view and "model_answer_md" not in str(view)
     sid = db.insert("sessions", kind="daily", book_id=book_id, started_at="2026-01-01T00:00:00+00:00")
 
     wrong = client.post(f"/api/items/{item}/answer", json={"session_id": sid, "text": RECALL["wrong_answer_md"], "confidence": 3, "context": "review"}).json()
@@ -205,10 +189,8 @@ async def test_free_text_answers_are_graded_and_can_be_overruled(graph_book):
     def down(role, *a):
         raise llm_mod.LLMError("offline")
 
-    oral = db.one("SELECT id FROM items WHERE node_id = ? AND role = 'oral' AND status = 'verified'", [node])["id"]
-    assert client.get(f"/api/items/{oral}").json()["free"] == {"seconds": 90, "spoken": True}
     llm_mod.set_llm(llm_mod.FakeLLM(down))
-    r = client.post(f"/api/items/{oral}/answer", json={"session_id": sid, "text": "Conditioning keeps the outcomes where the condition holds.", "spoken": True}).json()
+    r = client.post(f"/api/items/{item}/answer", json={"text": "Conditioning keeps the outcomes where the condition holds.", "context": "review"}).json()
     assert r["pending"] is True and r["correct"] is None and r["learner"] is None and r["solution_md"]
     assert client.post(f"/api/attempts/{r['attempt_id']}/spot-check", json={"agree": True, "score": 0.7}).json()["score"] == 0.7
     assert db.val("SELECT COUNT(*) FROM learner_events WHERE attempt_id = ?", [r["attempt_id"]]) == 1
@@ -222,14 +204,16 @@ async def test_plan_and_settings(graph_book):
     p = client.put(f"/api/books/{book_id}/plan", json={"goal_node_ids": [goal], "daily_minutes": 20, "days_per_week": 3, "exam_date": "2030-01-01"}).json()
     assert not p["is_default"] and p["forecast"]["n_path"] == 2 and p["forecast"]["on_track"] is True
     assert client.put(f"/api/books/{book_id}/plan", json={"daily_minutes": 2}).status_code == 422
-    s = client.put("/api/settings", json={"timezone": "Europe/Berlin", "micro_times": ["9:05", "16:30"], "bedtime": "23:00"}).json()
-    assert s["micro_times"] == ["09:05", "16:30"] and s["calibration_levels"] == [0.4, 0.7, 0.95]
+    s = client.put("/api/settings", json={"timezone": "Europe/Berlin", "interests": "  Android apps in Kotlin\nclub chess  "}).json()
+    assert s["timezone"] == "Europe/Berlin" and s["interests"] == "Android apps in Kotlin\nclub chess" and s["calibration_levels"] == [0.4, 0.7, 0.95]
+    assert "micro_times" not in s and "bedtime" not in s
     assert client.put("/api/settings", json={"timezone": "Mars/Olympus"}).status_code == 422
-    assert client.put("/api/settings", json={"bedtime": "25:00"}).status_code == 422
+    assert client.put("/api/settings", json={"interests": "x" * 2001}).status_code == 422
+    assert client.get("/api/settings").json()["interests"] == "Android apps in Kotlin\nclub chess"
 
 
-async def test_ending_a_session_starts_the_prepare_job_within_its_daily_budget(graph_book, env):
-    """prepare.auto: after a session, upcoming material is written in the background, unless
+async def test_finishing_a_reading_starts_the_prepare_job_within_its_daily_budget(graph_book, env):
+    """prepare.auto: after a unit is read, or once Practice runs out, upcoming material is written in the background, unless
     today's budget for it is already spent."""
     import asyncio
 
@@ -241,15 +225,10 @@ async def test_ending_a_session_starts_the_prepare_job_within_its_daily_budget(g
     s.prepare_auto = True
 
     def one_session() -> None:
-        ds = client.post(f"/api/books/{book_id}/daily-sessions", json={"minutes": 15}).json()
-        for i, b in enumerate(ds["blocks"]):
-            if b["type"] == "read":
-                client.post(f"/api/daily-sessions/{ds['id']}/blocks/{i}/done", json={"seconds": 60})
-            elif b["type"] == "practice":
-                for it in b["items"]:
-                    answer_item(client, ds["session_id"], it, db)
-                    client.post(f"/api/daily-sessions/{ds['id']}/blocks/{i}/done", json={"seconds": 30, "item_id": it["item_id"]})
-        client.post(f"/api/daily-sessions/{ds['id']}/end", json={"active_seconds": 200})
+        read = today_book(client, book_id)["read"]
+        if read:
+            client.post(f"/api/reader/units/{read['unit_id']}/done", json={"seconds": 60})
+        practise(client, db, book_id, 40)  # to the end: running out also tops up material
 
     # The cap is already spent: nothing starts.
     s.prepare_max_usd_per_day = 0.0
@@ -267,7 +246,7 @@ async def test_ending_a_session_starts_the_prepare_job_within_its_daily_budget(g
         await asyncio.sleep(0.2)
     assert client.get(f"/api/jobs/{job['id']}").json()["status"] == "done"
     assert ("smith", "review_stock") in script.calls
-    assert client.get(f"/api/books/{book_id}/today").json()["stock"]["auto"] is True
+    assert today_book(client, book_id)["stock"]["auto"] is True
 
     # A prepare job that stopped at a previous day's budget is resumed, not left to block the next one.
     db.update("jobs", job["id"], status="paused", resume_at=None)

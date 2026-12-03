@@ -56,7 +56,7 @@ Within each pair, one unit is assigned to Margin and the other to the baseline b
 app's random number generator, at registration, after this text is frozen. The seed is recorded.
 
 ## Procedure
-- **Margin units**: studied in the app (daily sessions, reviews, everything it offers).
+- **Margin units**: studied in the app (reading, practice, reviews, everything it offers).
 - **Baseline units**: read the chapter, do end-of-chapter problems, self-test however I normally
   would. No AI. Time is logged with the app's timer.
 - Each unit is studied until I feel ready, then marked complete. Time on a Margin unit includes

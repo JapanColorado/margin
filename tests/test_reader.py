@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from margin.learner import director
 from margin.pipeline import reader
 from margin.util import jload
 
@@ -130,31 +129,29 @@ async def test_nothing_is_shown_before_an_answer(graph_book):
     assert client.post(f"/api/reader/items/{other['id']}/answer", json={"text": "1"}).status_code == 404
 
 
-async def test_a_session_reads_the_next_unit_then_practises(graph_book):
+def test_continue_reading_opens_the_next_unit_then_practice_follows(graph_book):
     client, db, book_id, _ch1, ch2, _script = graph_book
-    s = director.compose(db, book_id, minutes=30)
-    types = [b["type"] for b in s["blocks"]]
-    assert "read" in types and "concept" not in types
-    read = next(b for b in s["blocks"] if b["type"] == "read")
-    unit = db.one("SELECT * FROM reader_units WHERE id = ?", [read["unit_id"]])
-    assert read["node_ids"] and all(db.val("SELECT studied_at FROM nodes WHERE id = ?", [n]) is None for n in read["node_ids"])
-    # Practice on what was read comes after the reading.
-    if "practice" in types:
-        assert types.index("practice") > types.index("read")
-        practice = next(b for b in s["blocks"] if b["type"] == "practice")
-        assert {i["node_id"] for i in practice["items"] if i["reason"] == "new"} <= set(read["node_ids"])
+    book = next(b for b in client.get("/api/today").json()["books"] if b["book_id"] == book_id)
+    read = book["read"]
+    unit = client.get(f"/api/reader/units/{read['unit_id']}").json()
+    taught = [c["node_id"] for c in unit["concepts"]]
+    assert read["n_units"] >= 1 and all(db.val("SELECT studied_at FROM nodes WHERE id = ?", [n]) is None for n in taught)
+    assert client.get("/api/practice/next", params={"book_id": book_id}).json()["counts"]["practice"] == 0
 
-    daily = client.post(f"/api/books/{book_id}/daily-sessions", json={"minutes": 30}).json()
-    idx = next(i for i, b in enumerate(daily["blocks"]) if b["type"] == "read")
-    done = client.post(f"/api/daily-sessions/{daily['id']}/blocks/{idx}/done", json={"seconds": 300}).json()
-    assert done["blocks"][idx]["done"]
-    u = db.one("SELECT * FROM reader_units WHERE id = ?", [daily["blocks"][idx]["unit_id"]])
-    assert u["read_at"] is not None and u["read_seconds"] == 300
-    assert all(db.val("SELECT studied_at FROM nodes WHERE id = ?", [n]) is not None for n in daily["blocks"][idx]["node_ids"])
-    # Read once: the next session does not offer the same unit as new reading.
-    client.post(f"/api/daily-sessions/{daily['id']}/end", json={})
-    again = director.compose(db, book_id, minutes=30)
-    assert all(b["unit_id"] != unit["id"] for b in again["blocks"] if b["type"] == "read") or unit["id"] != u["id"]
+    done = client.post(f"/api/reader/units/{read['unit_id']}/done", json={"seconds": 300}).json()
+    u = db.one("SELECT * FROM reader_units WHERE id = ?", [read["unit_id"]])
+    assert done["read_at"] and u["read_at"] is not None and u["read_seconds"] == 300
+    studied = [r["id"] for r in db.all("SELECT id FROM nodes WHERE studied_at IS NOT NULL")]
+    assert studied
+    # Practice on what was read is waiting now, if those concepts have problems.
+    with_problems = [n for n in studied if db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'variant' AND status = 'verified'", [n])]
+    nxt = client.get("/api/practice/next", params={"book_id": book_id}).json()
+    assert nxt["counts"]["practice"] == len(with_problems)
+    if with_problems:
+        assert nxt["next"]["context"] == "practice" and nxt["next"]["node_id"] in with_problems
+    # Read once: "Continue reading" moves on.
+    again = next(b for b in client.get("/api/today").json()["books"] if b["book_id"] == book_id)["read"]
+    assert again is None or again["unit_id"] != read["unit_id"]
 
     contents = client.get(f"/api/chapters/{ch2}/reader").json()
     assert [x["title"] for x in contents["units"]] and all("est_minutes" in x for x in contents["units"])
@@ -194,36 +191,3 @@ def test_a_figure_shown_as_a_picture_drops_its_description(tmp_path):
     assert "figure" not in blocks[4]  # no drawing found: its description stays as text
     assert reader.words(blocks[1]) == 0
     assert reader.render_clip_png(path, 1, fig["figure"]["clip"])[:4] == b"\x89PNG"
-
-
-async def test_the_control_arm_explains_what_was_read(graph_book, env):
-    """The in-app A/B's control is built on the reading: a prompt per concept, written ahead of
-    time like an apprentice episode, with no prediction needed and no model answer shown."""
-    from margin.jobs import create_job
-    from margin.learner import scheduler, stock
-    from margin.pipeline.build import run_job
-    from margin.util import now_iso
-
-    client, db, book_id, _ch1, _ch2, script = graph_book
-    await run_job(create_job(db, "prepare", book_id, force=True))
-    first = next(c for c in scheduler.candidates(db, book_id) if c.kind == "learn")
-    db.insert("ab_assignments", experiment="apprentice", node_id=first.node_id, arm="self_explain", assigned_at=now_iso())
-    assert first.node_id in stock.needs(db, book_id)["explain"]
-    await run_job(create_job(db, "prepare", book_id, force=True))
-    assert ("smith", "explain") in script.calls
-    item = db.one("SELECT * FROM items WHERE node_id = ? AND role = 'explain'", [first.node_id])
-    assert item["status"] == "verified" and first.node_id not in stock.needs(db, book_id)["explain"]
-
-    comp = director.compose(db, book_id, minutes=45)
-    block = next(b for b in comp["blocks"] if b["type"] == "self_explain")
-    assert block["node_id"] == first.node_id and block["item_id"] == item["id"]
-    assert db.val("SELECT COUNT(*) FROM attempts WHERE phase = 'predict'") == 0  # no prediction was needed
-
-    ctx = client.get(f"/api/concepts/{first.node_id}/self-explain").json()
-    assert ctx["prompt_md"] and set(ctx) == {"item_id", "node_name", "prompt_md", "seconds"}
-    sid = db.insert("sessions", kind="daily", book_id=book_id, started_at=now_iso())
-    r = client.post(f"/api/concepts/{first.node_id}/self-explain", json={"session_id": sid, "text": "Conditioning multiplies the two probabilities together.", "seconds": 200}).json()
-    assert r["score"] < 0.6 and r["model_answer_md"] == "" and r["citations"] and len(r["points"]) == 2
-    assert db.val("SELECT exposed_at FROM ab_assignments WHERE node_id = ?", [first.node_id]) is not None
-    # Used once: the next session does not offer the same prompt again.
-    assert not any(b["type"] == "self_explain" and b.get("item_id") == item["id"] for b in director.compose(db, book_id, minutes=45)["blocks"])

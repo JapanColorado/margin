@@ -31,7 +31,7 @@ from .launch import HERE, SandboxError, _run_local
 log = logging.getLogger("margin.sandbox")
 
 ENV = "MARGIN_SANDBOX_SOCKET"
-LIMIT = 64 << 20  # one job or one answer: code and parameters, or a simulation's samples
+LIMIT = 64 << 20  # one job or one answer: code and its results
 RUNNERS = ("py_child.py", "node_runner.js")
 
 

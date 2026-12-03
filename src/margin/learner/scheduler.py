@@ -4,26 +4,25 @@ Every possible activity is scored by its expected gain in verified mastery per m
 "verified mastery" of a node is P(mastered) x P(still retrievable a week from now):
 
   learn   a frontier node (never studied, all prerequisites learned): gains most of a node.
-  prove   a node the diagnostic or the profile left borderline: a couple of fresh problems
+  prove   a node the placement quiz left borderline: a couple of fresh problems
           can settle it for a fraction of the time a full lesson takes. "Borderline" is
           0.5 <= p < learned, and a node whose mastery came from the placement quiz alone counts
           as learned only from the quiz's "known" (0.90, model.PLACED_LEARNED), so one it placed
           at 0.80-0.90 is checked with the pair too instead of being skipped.
           A concept the learner marked as not known (model.mark_unknown) is learned like any
-          frontier node, and stays out of reviews and the small queues until its lesson.
+          frontier node, and stays out of reviews until its lesson.
   review  a studied node: the gain is how much a successful retrieval now lifts recall a week
           out, which is nothing for a fresh memory and a lot for one about to be lost. Topics
           the learner has been overconfident on are pulled forward.
 
-Reviews and new material therefore compete on one scale. A review is always a surface the
-learner has not seen; when the stock of those is empty the node is flagged for the nightly
-"prepare" job and, only as a last resort, an already-seen problem is reused (and counted for
-less by the learner model).
+Reviews and new material therefore compete on one scale (the plan's forecast uses the scores;
+Practice orders its questions in learner/queue.py). A review is always a surface the learner has
+not seen; when the stock of those is empty the node is flagged for the "prepare" job and, only
+as a last resort, an already-seen problem is reused (and counted for less by the learner model).
 """
 
 from __future__ import annotations
 
-import random
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
@@ -85,7 +84,7 @@ def load_graph(db: DB, book_id: int) -> Graph:
 # ------------------------------------------------------------------ stock of unseen items
 
 
-def unseen_items(db: DB, book_id: int, roles: tuple[str, ...] = ("variant", "recall", "micro", "oral")) -> dict[int, dict[str, list[Any]]]:
+def unseen_items(db: DB, book_id: int, roles: tuple[str, ...] = ("variant", "recall")) -> dict[int, dict[str, list[Any]]]:
     """{node_id: {role: [item rows the learner has never attempted]}}"""
     marks = ",".join("?" * len(roles))
     rows = db.all(
@@ -270,65 +269,7 @@ def interleave(g: Graph, node_ids: list[int]) -> list[int]:
     return out
 
 
-# ------------------------------------------------------------------ the small queues
-
-
-def micro_queue(db: DB, book_id: int, when: datetime | None = None, limit: int = 3) -> list[Any]:
-    """One-tap questions for the nodes most at risk of being forgotten."""
-    when = when or _now()
-    states = lm.states_for_book(db, book_id)
-    pool = unseen_items(db, book_id, ("micro",))
-    g = load_graph(db, book_id)
-    owed = awaiting_lesson(db, book_id, states)
-    ranked = sorted(
-        (nid for nid in pool if nid in states and nid not in g.excluded and nid not in owed and states[nid].stability is not None),
-        key=lambda nid: states[nid].recall(when) or 0.0,
-    )
-    return [pool[nid]["micro"][0] for nid in ranked[:limit]]
-
-
-def presleep_queue(db: DB, book_id: int, day_start: datetime, when: datetime | None = None, limit: int = 5) -> list[tuple[Any, bool]]:
-    """The day's hardest five: nodes answered wrongly today, confident misses first; a missed
-    pre-instruction prediction (the expected outcome for a new concept) only fills what is left.
-    Each comes back as a fresh surface when one is in stock, otherwise as a problem seen before."""
-    when = when or _now()
-    rows = db.all(
-        """SELECT e.node_id, e.item_id, e.error_type, e.p_after, e.id FROM learner_events e
-           WHERE e.book_id = ? AND e.ts >= ? AND e.correct < ? AND e.source IN ('practice', 'review', 'recall', 'micro', 'mission', 'oral', 'apprentice', 'try', 'predict')
-           ORDER BY (e.source = 'predict'), (e.error_type = 'confident_miss') DESC, e.p_after, e.id""",
-        [book_id, day_start.isoformat(timespec="seconds"), lm.PASS_SCORE],
-    )
-    pool = unseen_items(db, book_id, ("variant",))
-    states = lm.states_for_book(db, book_id)
-    out: list[tuple[Any, bool]] = []
-    seen_nodes: set[int] = set()
-    used: set[int] = set(_presleep_done(db, book_id, day_start))
-    owed = awaiting_lesson(db, book_id, states)
-    for r in rows:
-        if r["node_id"] in seen_nodes or r["node_id"] not in states or r["node_id"] in owed:
-            continue
-        seen_nodes.add(r["node_id"])
-        item, repeat = pick_item(db, r["node_id"], states[r["node_id"]], when, pool.get(r["node_id"]), used, ("variant",))
-        if item is None:
-            continue
-        used.add(item["id"])
-        out.append((item, repeat))
-        if len(out) >= limit:
-            break
-    return out
-
-
-def _presleep_done(db: DB, book_id: int, day_start: datetime) -> list[int]:
-    return [
-        r["item_id"]
-        for r in db.all(
-            "SELECT a.item_id FROM attempts a JOIN items i ON i.id = a.item_id WHERE i.book_id = ? AND a.context = 'presleep' AND a.ts >= ?",
-            [book_id, day_start.isoformat(timespec="seconds")],
-        )
-    ]
-
-
-# ------------------------------------------------------------------ what the nightly job should write
+# ------------------------------------------------------------------ what the prepare job should write
 
 
 def stock_needs(db: DB, book_id: int, when: datetime | None = None) -> dict[str, list[int]]:
@@ -348,10 +289,12 @@ def stock_needs(db: DB, book_id: int, when: datetime | None = None) -> dict[str,
         if n_unseen < s.review_stock and (st.due_at is None or st.due_at <= soon or not st.learned):
             review.append(nid)
     cands = candidates(db, book_id, when, plan_path_or_none(db, book_id, g), g, states)
-    # Upcoming concepts with no practice problems yet, and ones whose reading is not laid out.
+    # Upcoming concepts whose practice problems have not been written yet (Builder.build_concept;
+    # a concept whose problems were all rejected is not tried again), and ones whose reading is
+    # not laid out.
     from ..pipeline import reader
 
-    has_material = {r["node_id"] for r in db.all("SELECT DISTINCT node_id FROM items WHERE book_id = ? AND role IN ('prediction', 'variant')", [book_id])}
+    has_material = {r["node_id"] for r in db.all("SELECT DISTINCT node_id FROM items WHERE book_id = ? AND role = 'variant' AND node_id IS NOT NULL", [book_id])}
     upcoming = [c.node_id for c in cands if c.kind == "learn"]
     study = [nid for nid in upcoming if nid not in has_material][:6]
     return {"review": review, "study": study, "read": reader.needs_layout(db, upcoming[:6])}
@@ -361,31 +304,6 @@ def plan_path_or_none(db: DB, book_id: int, g: Graph | None = None) -> set[int] 
     from .plan import path_set
 
     return path_set(db, book_id, g)
-
-
-def ab_arm(db: DB, node_id: int, experiment: str = "apprentice") -> str:
-    """Which arm of the in-app A/B this node is in. Assigned once, by a biased coin that keeps
-    the two arms the same size (Efron), so the comparison on sealed transfer items is fair."""
-    row = db.one("SELECT arm FROM ab_assignments WHERE experiment = ? AND node_id = ?", [experiment, node_id])
-    if row:
-        return row["arm"]
-    arms = ("apprentice", "self_explain")
-    counts = {a: db.val("SELECT COUNT(*) FROM ab_assignments WHERE experiment = ? AND arm = ?", [experiment, a], 0) for a in arms}
-    seed = db.kv_get(f"ab_seed:{experiment}")
-    if seed is None:
-        seed = random.randrange(1, 2**31)
-        db.kv_set(f"ab_seed:{experiment}", seed)
-    u = random.Random(f"{seed}-{node_id}").random()
-    if counts[arms[0]] == counts[arms[1]]:
-        arm = arms[0] if u < 0.5 else arms[1]
-    else:
-        behind = min(arms, key=lambda a: counts[a])
-        arm = behind if u < 2 / 3 else next(a for a in arms if a != behind)
-    db.run(
-        "INSERT OR IGNORE INTO ab_assignments (experiment, node_id, arm, assigned_at) VALUES (?, ?, ?, ?)",
-        [experiment, node_id, arm, _now().isoformat(timespec="seconds")],
-    )
-    return db.val("SELECT arm FROM ab_assignments WHERE experiment = ? AND node_id = ?", [experiment, node_id])
 
 
 def options_count(item: Any) -> int:

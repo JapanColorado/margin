@@ -3,14 +3,16 @@
 Every step is idempotent (it checks what is already in the database) and every model call is
 cached, so a job that is cancelled, rate-limited or crashes can simply be run again.
 
-  chapter job (Stage 0):  pages -> chunks -> concepts -> per concept: a scenario with a
-                          simulation + practice variants -> sealed test forms -> the chapter
+  chapter job (Stage 0):  pages -> chunks -> concepts -> per concept: practice variants and
+                          its tempting wrong answer -> sealed test forms -> the chapter
                           laid out for reading (pipeline/reader.py)
                           -> placement items (not for baseline or experiment chapters)
   graph job (Stage 1):    pages -> chunks -> concepts for every chapter -> cross-chapter
                           reconciliation -> acyclic prerequisite graph
   diagnostic bank job:    placement items (+ sealed check items) for every node of the
                           chapters the placement quiz may cover (diagnostic/scope.py)
+  apprentice / mission:   one Flawed Apprentice episode or transfer mission for a concept,
+                          written the first time the learner opens it (pipeline/material.py)
 """
 
 from __future__ import annotations
@@ -24,13 +26,12 @@ from typing import Any
 
 from ..config import Settings, get_settings
 from ..db import DB, get_db
-from ..grading import prediction_tolerance
 from ..ingest import pdf as pdf_mod
 from ..ingest import transcribe as tr
 from ..ingest.chunk import chunk_chapter, render_for_prompt
 from ..ingest.structure import detect_chapters_with_model
 from ..llm import LLM, get_llm
-from ..util import jdump, jload, markdown_problem, now_iso
+from ..util import jdump, jload, now_iso
 from . import graphops, prompts, reader, verify
 
 
@@ -226,10 +227,13 @@ class Builder:
     # ================================================================== study material (Smith)
 
     async def build_concept(self, node_id: int, system: str, chunk_text: dict[int, str]) -> dict:
-        """A scenario with a simulation (tried after the concept's passage has been read) and
-        practice variants for one concept."""
+        """Practice variants for one concept, with the tempting wrong answer a learner who has not
+        taken the concept in would give on one of them (the Flawed Apprentice's seed)."""
         node = self.db.one("SELECT * FROM nodes WHERE id = ?", [node_id])
-        if self.db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role IN ('prediction', 'variant')", [node_id], 0) > 0:
+        # Built once: a concept whose problems were all rejected is not tried again (the repair
+        # round already had its say). A concept built with a prediction scenario and no variants
+        # has no problems that are served, so it is built.
+        if self.db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'variant'", [node_id], 0) > 0:
             return {"skipped": True}
         others = [n["name"] for n in self.active_nodes(node["chapter_id"]) if n["id"] != node_id]
         task = prompts.CONCEPT_TASK.format(
@@ -254,110 +258,64 @@ class Builder:
                     mat, res, repaired = mat2, res2, True
             except Exception as e:  # a failed repair must not lose the parts that passed
                 self.ctx.log(f"{node['name']}: repair attempt failed ({type(e).__name__}: {e})")
-        pred_rep, _ = res["prediction"]
-        # No explanation is written for the scenario any more: the concept is taught by the
-        # book's own text (pipeline/reader.py) and the simulation is offered after that reading.
         self._store_material(node, mat, res, repaired)
-        return {"prediction_ok": pred_rep.ok, "variants_ok": sum(1 for r, _ in res["variants"] if r.ok), "repaired": repaired}
+        return {"variants_ok": sum(1 for r, _ in res["variants"] if r.ok), "misconception": res["misconception"] is not None, "repaired": repaired}
 
     async def _verify_material(self, mat: dict, system: str | None = None, chunk_text: dict[int, str] | None = None) -> dict:
-        pred = {**mat["prediction"], "kind": "numeric", "figure_js": None}
-        variants = [dict(v) for v in mat.get("variants", [])]
+        variants = [dict(v) for v in mat.get("variants") or []]
         solver_model = self.s.models["solver"]
-
-        results = await asyncio.gather(verify.verify_local(pred, need_sim=True), *(verify.verify_local(v) for v in variants))
-        pred_rep, pred_facts = results[0]
-        var_res = list(results[1:])
+        var_res = list(await asyncio.gather(*(verify.verify_local(v) for v in variants)))
 
         # One blind-solver call for everything that passed locally.
-        batch, where, batch_facts = [], [], []
-        if pred_rep.ok and "exact" in pred_facts:
-            batch.append(pred)
-            where.append(("pred", 0))
-            batch_facts.append(pred_facts)
-        for i, (rep, vf) in enumerate(var_res):
-            if rep.ok:
-                batch.append(variants[i])
-                where.append(("var", i))
-                batch_facts.append(vf)
-        solved = await verify.blind_solve(self.llm, batch, job_id=self.job_id, facts=batch_facts)
-        disputes = []
-        for (kind, i), s in zip(where, solved):
-            if kind == "pred":
-                if not verify.judge_solver(pred, pred_facts.get("exact"), s, pred_rep, solver_model):
-                    disputes.append((pred, pred_facts.get("exact"), s, pred_rep))
-            else:
-                rep, facts = var_res[i]
-                if not verify.judge_solver(variants[i], facts.get("exact"), s, rep, solver_model, facts):
-                    disputes.append((variants[i], facts.get("exact"), s, rep))
-        # Author against solver: on drawn scenes and quantum items (or everywhere, by config) a
-        # third model adjudicates instead of the item being dropped outright.
-        for item, exact, s, rep in disputes:
-            if self.s.adjudicate == "all" or (self.s.adjudicate == "rich" and verify.is_rich(item)):
-                try:
-                    await verify.adjudicate(self.llm, item, exact, s, rep, self.s.models["adjudicator"], job_id=self.job_id)
-                except Exception as e:  # adjudication is a rescue attempt; its failure leaves the rejection standing
-                    self.ctx.log(f"adjudication failed ({type(e).__name__}: {e})")
+        where = [i for i, (rep, _) in enumerate(var_res) if rep.ok]
+        solved = await verify.blind_solve(self.llm, [variants[i] for i in where], job_id=self.job_id, facts=[var_res[i][1] for i in where])
+        for i, s in zip(where, solved):
+            rep, facts = var_res[i]
+            verify.judge_solver(variants[i], facts.get("exact"), s, rep, solver_model, facts)
 
         # Every drawing that survived is held to the book's own diagram.
-        await verify.check_diagrams(
-            self.llm, system, [(pred, pred_rep, pred_facts)] + [(v, r, f) for v, (r, f) in zip(variants, var_res)], chunk_text, model=solver_model, job_id=self.job_id
-        )
+        await verify.check_diagrams(self.llm, system, [(v, r, f) for v, (r, f) in zip(variants, var_res)], chunk_text, model=solver_model, job_id=self.job_id)
 
-        naive = None
-        if pred_rep.ok:
-            naive = await verify.check_naive(pred, pred_facts["exact"], prediction_tolerance(pred.get("answer") or {}))
+        # The tempting wrong answer: kept only on a verified numeric variant, and only if the
+        # number it gives there really is wrong.
+        m = mat.get("misconception")
+        mis = None
+        k = m.get("variant") if isinstance(m, dict) else None
+        if isinstance(k, int) and 0 <= k < len(variants) and var_res[k][0].ok and variants[k].get("kind", "numeric") == "numeric":
+            mis = await verify.check_misconception(m, var_res[k][1].get("exact"), bool((variants[k].get("answer") or {}).get("integer")))
+            if mis is not None:
+                mis["variant"] = k
 
         lines = []
-        if not pred_rep.ok:
-            lines.append(f"- prediction scenario REJECTED: {pred_rep.failures()}")
-        else:
-            lines.append("- prediction scenario: passed")
         for i, (rep, _) in enumerate(var_res):
             lines.append(f"- variant {i + 1} ({variants[i].get('title', '')}): " + ("passed" if rep.ok else f"REJECTED: {rep.failures()}"))
-        n_ok = int(pred_rep.ok) * 2 + sum(1 for r, _ in var_res if r.ok)
+        if m and mis is None:
+            lines.append("- misconception: REJECTED (it must name a passing numeric variant, and its wrong() must run and give a wrong answer there)")
         return {
-            "prediction": (pred_rep, pred_facts),
             "variants": var_res,
-            "naive": naive,
-            "all_ok": pred_rep.ok and all(r.ok for r, _ in var_res),
-            "n_ok": n_ok,
+            "misconception": mis,
+            "all_ok": bool(variants) and all(r.ok for r, _ in var_res) and (not m or mis is not None),
+            "n_ok": sum(1 for r, _ in var_res if r.ok) + int(mis is not None),
             "report_lines": lines,
         }
 
     def _store_material(self, node, mat: dict, res: dict, repaired: bool) -> None:
-        pred_rep, facts = res["prediction"]
-        p = mat["prediction"]
-        payload = {
-            "title": p.get("title"),
-            "setup_md": p.get("setup_md"),
-            "question_md": p.get("question_md"),
-            "answer": p.get("answer"),
-            "params": p.get("params") or [],
-            "estimand": p.get("estimand") or "mean",
-            "exact_py": p.get("exact_py"),
-            "sim_js": p.get("sim_js"),
-            "naive": res["naive"],
-            "exact_text": facts.get("exact_text"),
-            "outcome": facts.get("outcome", "numeric"),
-            "sim_kind": facts.get("sim_kind", "trial"),
-            "sweep_param": facts.get("sweep_param"),
-            "sim_range": facts.get("sim_range"),
-            "has_labels": facts.get("has_labels", False),
-            "scene": facts.get("scene"),
-            "diagram": p.get("diagram"),
-        }
-        ver = pred_rep.as_json()
-        ver["repaired"] = repaired
+        mis = res["misconception"]
+        variants = mat.get("variants") or []
         with self.db.tx() as con:
-            _insert_item(con, node, "prediction", "numeric", "generated", 0, pred_rep.ok, payload, facts.get("exact"), None, ver)
-            n_var = len(mat.get("variants", []))
-            for k, (v, (rep, vf)) in enumerate(zip(mat.get("variants", []), res["variants"])):
+            n_var = len(variants)
+            for k, (v, (rep, vf)) in enumerate(zip(variants, res["variants"])):
                 vv = rep.as_json()
                 vv["repaired"] = repaired
                 # The author orders them from easier to harder.
                 diff = round(-0.5 + k / max(1, n_var - 1), 2) if n_var > 1 else 0.0
-                _insert_item(con, node, "variant", v.get("kind", "numeric"), "generated", 0, rep.ok, _problem_payload(v, vf), vf.get("exact"), vf.get("correct_index"), vv, difficulty=diff)
+                payload = _problem_payload(v, vf)
+                if mis is not None and mis["variant"] == k and not any(x.get("value") == mis["value"] for x in payload["mistakes"]):
+                    # A learner who gives the tempting wrong answer is told why it is wrong.
+                    payload["mistakes"].append({"value": mis["value"], "why_md": mis["why_md"]})
+                item_id = _insert_item(con, node, "variant", v.get("kind", "numeric"), "generated", 0, rep.ok, payload, vf.get("exact"), vf.get("correct_index"), vv, difficulty=diff)
+                if mis is not None and mis["variant"] == k:
+                    con.execute("UPDATE nodes SET misconception = ? WHERE id = ?", [jdump({"why_md": mis["why_md"], "value": mis["value"], "item_id": item_id}), node["id"]])
 
     # ================================================================== sealed test (Stage 0)
 
@@ -462,12 +420,12 @@ class Builder:
         return "\n".join(lines) or "    - (none yet)"
 
     async def build_review_stock(self, chapter_id: int, node_ids: list[int]) -> dict:
-        """Fresh practice problems, a recall prompt, an oral prompt and two one-tap questions
-        for each node. Nothing here may be a surface the learner has seen."""
+        """Fresh practice problems and a recall prompt for each node. Nothing here may be a
+        surface the learner has seen."""
         ch, _book, system, chunk_text = self.chapter_context(chapter_id)
         nodes = [n for n in self.active_nodes(chapter_id) if n["id"] in set(node_ids)]
         if not nodes or not chunk_text:
-            return {"variants": 0, "free": 0, "micro": 0}
+            return {"variants": 0, "free": 0}
         by_key = {n["key"]: n for n in nodes}
         listing = "\n".join(f"- {n['key']}: {n['name']} ({n['kind']}). {n['description']}\n  existing problems:\n{self._surfaces(n['id'])}" for n in nodes)
         task = prompts.REVIEW_STOCK_TASK.format(
@@ -481,31 +439,23 @@ class Builder:
             node = by_key.get(entry.get("node"))
             if node is None:
                 continue
-            probs += [(node, "variant", v) for v in entry.get("variants") or []]
-            probs += [(node, "micro", m) for m in entry.get("micro") or []]
-            frees += [(node, role, entry[role]) for role in ("recall", "oral") if entry.get(role)]
-        as_problem = [verify.micro_as_problem(p) if role == "micro" else p for _, role, p in probs]
+            probs += [(node, v) for v in entry.get("variants") or []]
+            if entry.get("recall"):
+                frees.append((node, entry["recall"]))
         checked, free_checked = await asyncio.gather(
-            verify.verify_problems(self.llm, as_problem, solver_model=solver_model, job_id=self.job_id, system=system, chunks_by_id=chunk_text),
-            verify.verify_free(self.llm, [f for _, _, f in frees], chunk_text, job_id=self.job_id),
+            verify.verify_problems(self.llm, [p for _, p in probs], solver_model=solver_model, job_id=self.job_id, system=system, chunks_by_id=chunk_text),
+            verify.verify_free(self.llm, [f for _, f in frees], chunk_text, job_id=self.job_id),
         )
-        n = {"variants": 0, "free": 0, "micro": 0}
+        n = {"variants": 0, "free": 0}
         with self.db.tx() as con:
-            for (node, role, raw), prob, (rep, facts) in zip(probs, as_problem, checked):
-                if role == "micro":
-                    verify.check_micro(raw, rep)
-                    payload = {**_problem_payload(prob, facts), "why_md": raw.get("why_md")}
-                    _insert_item(con, node, "micro", "choice", "generated", 0, rep.ok, payload, None, facts.get("correct_index"), rep.as_json(), difficulty=-0.5)
-                    n["micro"] += int(rep.ok)
-                else:
-                    diff = DIFFICULTY_LOGIT.get(int(raw.get("difficulty") or 3), 0.0)
-                    _insert_item(con, node, "variant", prob.get("kind", "numeric"), "generated", 0, rep.ok, _problem_payload(prob, facts), facts.get("exact"), facts.get("correct_index"), rep.as_json(), difficulty=diff)
-                    n["variants"] += int(rep.ok)
-            for (node, role, f), (rep, facts) in zip(frees, free_checked):
-                payload = _free_payload(f, facts.get("citations") or [], seconds=90 if role == "oral" else None)
-                _insert_item(con, node, role, "free", "generated", 0, rep.ok, payload, None, None, rep.as_json(), difficulty=0.5 if role == "oral" else 0.0)
+            for (node, prob), (rep, facts) in zip(probs, checked):
+                diff = DIFFICULTY_LOGIT.get(int(prob.get("difficulty") or 3), 0.0)
+                _insert_item(con, node, "variant", prob.get("kind", "numeric"), "generated", 0, rep.ok, _problem_payload(prob, facts), facts.get("exact"), facts.get("correct_index"), rep.as_json(), difficulty=diff)
+                n["variants"] += int(rep.ok)
+            for (node, f), (rep, facts) in zip(frees, free_checked):
+                _insert_item(con, node, "recall", "free", "generated", 0, rep.ok, _free_payload(f, facts.get("citations") or []), None, None, rep.as_json(), difficulty=0.0)
                 n["free"] += int(rep.ok)
-        self.ctx.log(f"{ch['title']}: review stock for {len(nodes)} concept(s): {n['variants']} problem(s), {n['free']} free-text prompt(s), {n['micro']} one-tap question(s) verified")
+        self.ctx.log(f"{ch['title']}: review stock for {len(nodes)} concept(s): {n['variants']} problem(s), {n['free']} recall prompt(s) verified")
         return n
 
     def _prepare_cap(self, force: bool) -> None:
@@ -523,8 +473,10 @@ class Builder:
             )
 
     async def run_prepare_job(self, book_id: int, force: bool = False) -> None:
-        """Write what the next sessions will need: study material for the next concepts on the
-        frontier, fresh review material for concepts coming due, apprentice episodes, missions."""
+        """Write what the next days will need: the next chapters' reading, practice problems for
+        the next concepts on the frontier, fresh review material for concepts coming due.
+        Apprentice episodes and missions are written when they are first opened (run_apprentice_job,
+        run_mission_job)."""
         from ..learner import stock
 
         need = stock.needs(self.db, book_id)
@@ -540,7 +492,7 @@ class Builder:
         await self.prepare_text(chapters)
         ctx = {c: self.chapter_context(c) for c in chapters}
 
-        # The reading comes first: it is what the next session opens with.
+        # The reading comes first: it is what Today's "Continue reading" opens.
         for cid in by_chapter(need.get("read", [])):
             self._prepare_cap(force)
             await reader.build_reader(self, cid)
@@ -577,22 +529,6 @@ class Builder:
                 await grp(groups[0])
                 await asyncio.gather(*(grp(g) for g in groups[1:]))
 
-        for kind, fn in (("apprentice", self.build_apprentice), ("explain", self.build_explain), ("mission", self.build_mission)):
-            ids = need.get(kind, [])
-            if not ids or fn is None:
-                continue
-            self.ctx.stage(f"{kind} material", len(ids))
-
-            async def mat(nid: int, fn=fn) -> None:
-                try:
-                    self._prepare_cap(force)
-                    cid = self.db.val("SELECT chapter_id FROM nodes WHERE id = ?", [nid])
-                    await fn(nid, ctx[cid][2], ctx[cid][3])
-                finally:
-                    self.ctx.tick(1)
-
-            await asyncio.gather(*(mat(i) for i in ids))
-
     # ================================================================== Stage 3 material (see material.py)
 
     async def build_apprentice(self, node_id: int, system: str, chunk_text: dict[int, str]) -> bool:
@@ -605,29 +541,23 @@ class Builder:
 
         return await material.build_mission(self, node_id, system, chunk_text)
 
-    async def build_explain(self, node_id: int, system: str, chunk_text: dict[int, str]) -> bool:
-        from . import material
-
-        return await material.build_explain(self, node_id, system, chunk_text)
-
-    async def run_capstone_job(self, chapter_ids: list[int]) -> None:
-        from . import material
-
-        self.ctx.stage("capstone", len(chapter_ids))
-        await self.prepare_text(chapter_ids)
-        for cid in chapter_ids:
-            await material.build_capstone(self, cid)
-            self.ctx.tick(1)
-
-    async def run_cumulative_exam_job(self, book_id: int, n_items: int) -> None:
-        from . import material
-
-        await material.build_cumulative_exam(self, book_id, n_items)
-
-    async def run_profile_job(self, import_id: int) -> None:
-        from .. import profile
-
-        await profile.run_extraction(self.db, self.llm, import_id, self.ctx, self.job_id)
+    async def run_material_job(self, kind: str, node_id: int) -> None:
+        """One apprentice episode or one mission for a concept, written when the learner first
+        opens it (POST /api/concepts/{id}/apprentice or /mission). Idempotent: a verified one that
+        has not been used yet is left alone."""
+        table = "apprentice_episodes" if kind == "apprentice" else "missions"
+        if self.db.val(f"SELECT COUNT(*) FROM {table} WHERE node_id = ? AND status = 'verified' AND used_at IS NULL", [node_id], 0):
+            return
+        cid = self.db.val("SELECT chapter_id FROM nodes WHERE id = ?", [node_id])
+        await self.prepare_text([cid])
+        _ch, _b, system, chunk_text = self.chapter_context(cid)
+        self.ctx.stage(f"{'apprentice episode' if kind == 'apprentice' else 'transfer mission'}", 1)
+        fn = self.build_apprentice if kind == "apprentice" else self.build_mission
+        # The author tries again once if the first attempt is rejected by the verifier.
+        for _ in range(2):
+            if await fn(node_id, system, chunk_text):
+                break
+        self.ctx.tick(1)
 
     # ================================================================== jobs
 
@@ -653,8 +583,8 @@ class Builder:
                             r = await self.build_concept(node["id"], system, chunk_text)
                             if not r.get("skipped"):
                                 self.ctx.log(
-                                    f"{node['name']}: scenario {'ok' if r['prediction_ok'] else 'REJECTED'}, "
-                                    f"{r['variants_ok']} variant(s) ok" + (" (after repair)" if r["repaired"] else "")
+                                    f"{node['name']}: {r['variants_ok']} variant(s) ok, tempting wrong answer {'kept' if r['misconception'] else 'none'}"
+                                    + (" (after repair)" if r["repaired"] else "")
                                 )
                         finally:
                             self.ctx.tick(1, node["name"])
@@ -890,10 +820,7 @@ def _problem_payload(p: dict, facts: dict) -> dict:
         "setup_md": p.get("setup_md"),
         "question_md": p.get("question_md"),
         "answer": p.get("answer"),
-        "params": [],
-        "estimand": p.get("estimand") or "mean",
         "exact_py": p.get("exact_py"),
-        "sim_js": p.get("sim_js"),
         "options_md": p.get("options_md"),
         "solution_md": p.get("solution_md"),
         # The wrong answers the author foresaw, each with why it is wrong: shown only to a
@@ -954,11 +881,7 @@ async def run_job(job_id: int, db: DB | None = None, llm: LLM | None = None, set
         await b.run_structure_job(job["book_id"])
     elif job["kind"] == "prepare":
         await b.run_prepare_job(job["book_id"], bool(params.get("force")))
-    elif job["kind"] == "profile":
-        await b.run_profile_job(int(params["import_id"]))
-    elif job["kind"] == "capstone":
-        await b.run_capstone_job(params.get("chapter_ids", []))
-    elif job["kind"] == "cumulative_exam":
-        await b.run_cumulative_exam_job(job["book_id"], int(params.get("n_items") or 12))
+    elif job["kind"] in ("apprentice", "mission"):
+        await b.run_material_job(job["kind"], int(params["node_id"]))
     else:
         raise ValueError(f"unknown job kind {job['kind']!r}")

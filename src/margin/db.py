@@ -29,10 +29,11 @@ class DB:
         ("items", "difficulty", "REAL"),  # IRT-style difficulty on a logit scale; NULL = 0 (typical)
         ("attempts", "score", "REAL"),  # 0..1 for model-graded free text
         ("attempts", "grade", "TEXT"),  # JSON: the grader's per-point marks and feedback
-        ("attempts", "context", "TEXT"),  # practice | review | micro | presleep | ...
+        ("attempts", "context", "TEXT"),  # practice | review | prove (micro | presleep in older databases)
         ("attempts", "pending", "INTEGER NOT NULL DEFAULT 0"),  # free text waiting for a grade
         ("sealed_tests", "experiment_id", "INTEGER"),
         ("diagnostic_runs", "chapter_ids", "TEXT"),  # JSON: a top-up's chapters; NULL = the whole book
+        ("nodes", "misconception", "TEXT"),  # JSON {why_md, value, item_id}: the concept's tempting wrong answer
     ]
 
     def _migrate(self, con: sqlite3.Connection) -> None:

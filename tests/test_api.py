@@ -38,7 +38,7 @@ def test_health_and_library(built):
     # Chapter 1 is textbook only, so it has no placement questions: the bank covers chapter 2's three concepts.
     assert len(books) == 1 and books[0]["graph"]["status"] == "ready" and books[0]["diagnostic_bank"]["n_nodes_covered"] == 3
     by_id = {c["id"]: c for c in books[0]["chapters"]}
-    assert by_id[ch2]["stage0"] == {"status": "ready", "n_concepts": 3, "n_items": 12, "n_rejected": 0}
+    assert by_id[ch2]["stage0"] == {"status": "ready", "n_concepts": 3, "n_items": 9, "n_rejected": 0}
     assert by_id[ch1]["condition"] == "baseline"
     assert by_id[ch1]["placement"]["status"] == "excluded" and by_id[ch1]["placement"]["excluded_reason"] == "textbook_only"
     assert by_id[ch2]["placement"] == {"status": "ready", "excluded_reason": None, "n_nodes_covered": 3, "topup": False}
@@ -58,57 +58,39 @@ def test_study_flow_enforces_attempt_before_answer(built):
     assert len(detail["concepts"]) == 3
     node, node2 = detail["concepts"][0]["node_id"], detail["concepts"][1]["node_id"]
     sid = db.insert("sessions", kind="daily", book_id=book_id, started_at="2026-01-01T00:00:00+00:00")
-    # The study sessions, the explain step, the instruction and the bridge of the old flow are gone.
+    # The study sessions, the simulations and the prediction endpoints of the old flow are gone.
     assert client.post("/api/sessions", json={"kind": "study", "chapter_id": ch2}).status_code in (404, 405)
+    assert client.get(f"/api/concepts/{node}/scenario").status_code == 404
+    assert client.post("/api/books/1/daily-sessions", json={}).status_code in (404, 405)
 
-    sc = client.get(f"/api/concepts/{node}/scenario").json()
-    item = sc["item_id"]
-    assert "{{n}}" in sc["setup_md"] and sc["params"][0]["name"] == "n" and "function trial" in sc["sim"]["js"]
-    assert sc["sim"]["kind"] == "trial" and sc["sim"]["outcome"] == "bernoulli" and sc["sim"]["sweep_param"] is None
-    assert "exact" not in sc and "explanation_md" not in sc and "exact_py" not in json.dumps(sc)
+    # Practising one concept: its problems one at a time, nothing revealed before an answer.
+    def next_for(n):
+        return client.get("/api/practice/next", params={"book_id": book_id, "node_id": n}).json()
 
-    # Nothing is revealed before a prediction is committed.
-    assert client.get(f"/api/items/{item}/instruction", params={"session_id": sid}).status_code == 404
-    assert client.post(f"/api/items/{item}/exact", json={"session_id": sid, "params": {"n": 8}}).status_code == 403
-
-    bad = client.post(f"/api/items/{item}/predict", json={"session_id": sid, "text": "one sixth", "confidence": 3, "params": {}, "latency_ms": 10})
-    assert bad.status_code == 422 and "0.3" in bad.json()["detail"]
-    assert client.post(f"/api/items/{item}/predict", json={"session_id": sid, "text": "1.5", "confidence": 3, "params": {}, "latency_ms": 10}).status_code == 422
-
-    pr = client.post(f"/api/items/{item}/predict", json={"session_id": sid, "text": "1/6", "confidence": 3, "params": {"n": 6}, "latency_ms": 4000}).json()
-    assert pr["verdict"] == "miss" and pr["confident_miss"] is True and pr["exact"] == pytest.approx(1 / 11) and pr["value"] == pytest.approx(1 / 6)
-
-    # After the prediction: a note on the answer only because it is the tempting one, and the
-    # book's own passage. No model-written explanation, and no live tutor.
-    assert pr["misconception_md"].startswith("If you treat") and pr["citations"][0]["page"] == 2 and pr["citations"][0]["quote"]
-    assert pr["learner"]["p_mastery"] is not None
-    assert db.one("SELECT source, correct FROM learner_events WHERE attempt_id = ?", [pr["attempt_id"]])["source"] == "try"
-    assert client.post(f"/api/attempts/{pr['attempt_id']}/explain", json={"text": "x", "seconds": 1}).status_code in (404, 405)
-    assert client.post(f"/api/items/{item}/bridge", json={"attempt_id": pr["attempt_id"]}).status_code in (404, 405)
-    # Slider exploration: the exact value for other parameters comes from the sandbox.
-    assert client.post(f"/api/items/{item}/exact", json={"session_id": sid, "params": {"n": 8}}).json()["exact"] == pytest.approx(1 / 15)
-
-    variants = client.get(f"/api/concepts/{node}/variants").json()
-    assert len(variants) == 3 and all("solution_md" not in v and v["answer"]["kind"] == "probability" and v["seen"] is False for v in variants)
-    by_title = {v["title"]: v for v in variants}
-    right = client.post(f"/api/items/{by_title['Two Coins']['item_id']}/answer", json={"session_id": sid, "text": "75%", "confidence": 2, "latency_ms": 1}).json()
-    assert right["correct"] is True and right["solution_md"] and right["exact"] == pytest.approx(0.75)
-    wrong = client.post(f"/api/items/{by_title['Even Then High']['item_id']}/answer", json={"session_id": sid, "text": "0.5", "confidence": 3, "latency_ms": 1}).json()
-    assert wrong["correct"] is False and wrong["exact"] == pytest.approx(2 / 3)
-
-    # Practising a concept on demand: the problems not yet attempted come first.
-    again = client.get(f"/api/concepts/{node}/variants").json()
-    assert [v["seen"] for v in again] == [False, True, True] and again[0]["title"] not in ("Two Coins", "Even Then High")
-
-    # A hit carries no misconception note; and a simulation can be tried outside any sitting.
-    item2 = client.get(f"/api/concepts/{node2}/scenario").json()["item_id"]
-    hit = client.post(f"/api/items/{item2}/predict", json={"text": "0.09", "confidence": 1, "params": {}, "latency_ms": 1}).json()
-    assert hit["verdict"] == "hit" and hit["confident_miss"] is False and hit["misconception_md"] is None
-    assert client.post(f"/api/items/{item2}/exact", json={"params": {"n": 8}}).status_code == 200
+    nxt = next_for(node)
+    assert nxt["next"]["reason"] == "extra" and nxt["counts"]["extra"] == 3, "not read yet: extra practice, asked for by name"
+    view = nxt["next"]["item"]
+    assert "solution_md" not in view and "exact" not in json.dumps(view) and view["answer"]["kind"] == "probability"
+    titles = []
+    for _ in range(3):
+        view = next_for(node)["next"]["item"]
+        titles.append(view["title"])
+        if view["title"] == "Two Coins":
+            # The concept's tempting wrong answer gets its note.
+            wrong = client.post(f"/api/items/{view['item_id']}/answer", json={"session_id": sid, "text": "1/2", "confidence": 3, "latency_ms": 1, "context": "practice"}).json()
+            assert wrong["correct"] is False and wrong["exact"] == pytest.approx(0.75) and wrong["note_md"].startswith("If you take the two coins")
+        else:
+            right = client.post(f"/api/items/{view['item_id']}/answer", json={"text": str(db.val("SELECT exact FROM items WHERE id = ?", [view["item_id"]])), "confidence": 2, "latency_ms": 1}).json()
+            assert right["correct"] is True and right["solution_md"]
+    assert sorted(titles) == ["Both Heads", "Even Then High", "Two Coins"], "each problem once (the first concept's third was repaired)"
+    # Asked again, the answer is revealed: the item's own GET never holds it.
+    assert "exact" not in client.get(f"/api/items/{view['item_id']}").json()
 
     # Reporting an error retires the item.
+    item2 = next_for(node2)["next"]["item"]["item_id"]
     client.post(f"/api/items/{item2}/report", json={"reason": "wrong answer"})
-    assert client.get(f"/api/concepts/{node2}/scenario").status_code == 404
+    assert db.val("SELECT status FROM items WHERE id = ?", [item2]) == "retired"
+    assert next_for(node2)["next"]["item"]["item_id"] != item2
 
 
 def test_sealed_items_never_leak_and_tests_grade_leniently(built):
@@ -116,7 +98,6 @@ def test_sealed_items_never_leak_and_tests_grade_leniently(built):
     sealed = db.one("SELECT id FROM items WHERE sealed = 1 AND role = 'sealed_test' AND chapter_id = ?", [ch2])["id"]
     sid = db.insert("sessions", kind="daily", book_id=book_id, started_at="2026-01-01T00:00:00+00:00")
     assert client.post(f"/api/items/{sealed}/answer", json={"session_id": sid, "text": "0.5", "confidence": 2}).status_code == 404
-    assert client.post(f"/api/audit/{sealed}", json={"verdict": "correct"}).status_code == 404
 
     tests = client.get("/api/sealed-tests").json()
     t = next(x for x in tests if x["chapter_id"] == ch2)
@@ -160,24 +141,6 @@ def test_sealed_items_never_leak_and_tests_grade_leniently(built):
     units = {u["chapter_id"]: u for u in rep["units"]}
     assert units[ch2]["condition"] == "margin" and units[ch2]["efficiency"] == pytest.approx(body["score"] / 0.5, rel=1e-3)
     assert units[ch1]["efficiency"] == 0 and rep["summary"]["speedup"] is None and "pilot" not in rep["summary"]["note"]
-
-
-def test_audit_queue_and_error_rate(built):
-    client, db, book_id, ch1, ch2 = built
-    first = client.get("/api/audit/next", params={"book_id": book_id}).json()
-    item = first["item"]
-    assert first["stats"]["audited"] == 0 and item["verification"]["checks"] and item["book_id"] == book_id and item["sim"]["estimand"] == "mean"
-    assert db.val("SELECT COUNT(*) FROM items WHERE audit_sample = 1 AND sealed = 1") == 0  # sealed items are never sampled
-    stats = client.post(f"/api/audit/{item['item_id']}", json={"verdict": "wrong", "category": "wrong_answer", "note": "off by one"}).json()
-    assert stats["wrong"] == 1 and stats["error_rate"] == 1.0 and stats["by_category"] == {"wrong_answer": 1}
-    assert db.val("SELECT status FROM items WHERE id = ?", [item["item_id"]]) == "retired"
-    seen = {item["item_id"]}
-    for _ in range(4):
-        nxt = client.get("/api/audit/next", params={"book_id": book_id}).json()["item"]
-        assert nxt["item_id"] not in seen
-        seen.add(nxt["item_id"])
-        stats = client.post(f"/api/audit/{nxt['item_id']}", json={"verdict": "correct"}).json()
-    assert stats["audited"] == 5 and stats["error_rate"] == pytest.approx(0.2) and 0 < stats["ci_low"] < 0.2 < stats["ci_high"] < 1
 
 
 def test_graph_editing_keeps_the_graph_acyclic_and_logs_edits(built):

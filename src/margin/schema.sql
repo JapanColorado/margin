@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS nodes (
   mastery_source TEXT,
   studied_at TEXT,
   study_seconds REAL NOT NULL DEFAULT 0,
+  misconception TEXT,                -- JSON {why_md, value, item_id}: the tempting wrong answer, on one of its variants
   UNIQUE (chapter_id, key)
 );
 CREATE INDEX IF NOT EXISTS nodes_book ON nodes(book_id, status);
@@ -117,7 +118,8 @@ CREATE TABLE IF NOT EXISTS items (
   book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
   chapter_id INTEGER NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
   node_id INTEGER REFERENCES nodes(id) ON DELETE SET NULL,
-  role TEXT NOT NULL,                -- prediction | variant | diagnostic | sealed_test | sealed_check
+  role TEXT NOT NULL,                -- variant | recall | reader | apprentice | mission | diagnostic | sealed_test | sealed_check
+                                     -- (prediction, micro, oral, explain: older material, kept but never served)
   kind TEXT NOT NULL,                -- numeric | choice | free | graph (answered on its figure)
   source TEXT NOT NULL DEFAULT 'generated', -- generated | textbook_exercise | far_transfer
   sealed INTEGER NOT NULL DEFAULT 0,
@@ -133,14 +135,6 @@ CREATE TABLE IF NOT EXISTS items (
 CREATE INDEX IF NOT EXISTS items_node ON items(node_id, role, status);
 CREATE INDEX IF NOT EXISTS items_chapter ON items(chapter_id, role, status);
 
-CREATE TABLE IF NOT EXISTS item_audits (
-  id INTEGER PRIMARY KEY,
-  item_id INTEGER NOT NULL UNIQUE REFERENCES items(id) ON DELETE CASCADE,
-  verdict TEXT NOT NULL,             -- correct | wrong | unclear
-  category TEXT,
-  note TEXT,
-  ts TEXT NOT NULL
-);
 
 CREATE TABLE IF NOT EXISTS item_reports (
   id INTEGER PRIMARY KEY,
@@ -152,7 +146,7 @@ CREATE TABLE IF NOT EXISTS item_reports (
 
 CREATE TABLE IF NOT EXISTS sessions (
   id INTEGER PRIMARY KEY,
-  kind TEXT NOT NULL,                -- study | sealed_test | diagnostic
+  kind TEXT NOT NULL,                -- ambient (Practice, one per book per day) | offline | sealed_test | diagnostic
   book_id INTEGER,
   chapter_id INTEGER,
   ref_id INTEGER,                    -- sealed test id / diagnostic run id
@@ -167,7 +161,7 @@ CREATE TABLE IF NOT EXISTS attempts (
   id INTEGER PRIMARY KEY,
   session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
   item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
-  phase TEXT NOT NULL,               -- predict | answer | sealed | diagnostic
+  phase TEXT NOT NULL,               -- answer | sealed | diagnostic (predict: older logs)
   response TEXT,                     -- raw text the learner typed
   value REAL,
   choice_index INTEGER,
@@ -269,7 +263,7 @@ CREATE TABLE IF NOT EXISTS kv (
 );
 
 -- =====================================================================================
--- Stage 2: learner model, plan, daily sessions
+-- Stage 2: learner model, plan
 -- =====================================================================================
 
 -- What Margin believes about one knowledge component. See learner/model.py.
@@ -305,9 +299,9 @@ CREATE TABLE IF NOT EXISTS learner_events (
   attempt_id INTEGER,
   session_id INTEGER,
   ts TEXT NOT NULL,
-  source TEXT NOT NULL,              -- predict | practice | review | recall | micro | presleep | mission |
-                                     -- apprentice | oral | capstone | sealed | diagnostic | implicit | prior |
-                                     -- unknown (the learner marked a placed concept as not known)
+  source TEXT NOT NULL,              -- practice | review | recall | read | mission | apprentice | sealed | diagnostic |
+                                     -- implicit | unknown (the learner marked a placed concept as not known);
+                                     -- older logs also hold predict | try | micro | presleep | oral | capstone | prior
   correct REAL,                      -- 0..1
   credit REAL NOT NULL DEFAULT 1,    -- < 1 for implicit repetition
   confidence INTEGER,
@@ -345,25 +339,6 @@ CREATE TABLE IF NOT EXISTS plans (
 );
 
 -- A session across chapters, composed ahead of time by the Director (learner/director.py).
-CREATE TABLE IF NOT EXISTS daily_sessions (
-  id INTEGER PRIMARY KEY,
-  book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
-  session_id INTEGER,                -- sessions row (kind 'daily'), created when it starts
-  day TEXT NOT NULL,                 -- local date it was composed for
-  status TEXT NOT NULL DEFAULT 'planned', -- planned | active | done | abandoned
-  minutes INTEGER NOT NULL,
-  light INTEGER NOT NULL DEFAULT 0,
-  blocks TEXT NOT NULL,              -- JSON list
-  forecast REAL,                     -- the learner's forecast of their score, 0..1
-  actual REAL,
-  n_graded INTEGER,
-  tomorrow_forecast REAL,
-  summary TEXT,                      -- JSON
-  created_at TEXT NOT NULL,
-  started_at TEXT,
-  ended_at TEXT
-);
-CREATE INDEX IF NOT EXISTS daily_sessions_book ON daily_sessions(book_id, status);
 
 -- The learner's check on a model-graded free-text answer.
 CREATE TABLE IF NOT EXISTS grade_checks (
@@ -376,7 +351,7 @@ CREATE TABLE IF NOT EXISTS grade_checks (
 );
 
 -- =====================================================================================
--- Stage 3: Flawed Apprentice, transfer missions, profile, in-app A/B
+-- Stage 3: Flawed Apprentice, transfer missions
 -- =====================================================================================
 
 CREATE TABLE IF NOT EXISTS apprentice_episodes (
@@ -424,68 +399,9 @@ CREATE TABLE IF NOT EXISTS missions (
 );
 CREATE INDEX IF NOT EXISTS missions_node ON missions(node_id, status);
 
-CREATE TABLE IF NOT EXISTS ab_assignments (
-  id INTEGER PRIMARY KEY,
-  experiment TEXT NOT NULL,          -- 'apprentice'
-  node_id INTEGER NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
-  arm TEXT NOT NULL,                 -- apprentice | self_explain
-  assigned_at TEXT NOT NULL,
-  exposed_at TEXT,                   -- when the learner actually did the arm's activity
-  UNIQUE (experiment, node_id)
-);
-
--- What Margin knows about the learner beyond their answers. Editable; nothing raw is kept.
-CREATE TABLE IF NOT EXISTS profile_claims (
-  id INTEGER PRIMARY KEY,
-  kind TEXT NOT NULL,                -- interest | competence | confusion
-  text TEXT NOT NULL,
-  evidence TEXT,                     -- a (redacted) quote
-  source TEXT NOT NULL DEFAULT 'manual', -- manual | import
-  import_id INTEGER,
-  created_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS node_priors (
-  node_id INTEGER PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,
-  prior REAL NOT NULL,               -- capped at 0.6: chat history is weak evidence
-  claim_id INTEGER REFERENCES profile_claims(id) ON DELETE CASCADE,
-  evidence TEXT,
-  created_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS profile_imports (
-  id INTEGER PRIMARY KEY,
-  filename TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'redacted', -- redacted | extracting | done | deleted
-  stats TEXT NOT NULL DEFAULT '{}',  -- JSON: counts, redaction tallies
-  redacted_path TEXT,                -- the redacted text awaiting extraction; deleted afterwards
-  created_at TEXT NOT NULL
-);
-
 -- =====================================================================================
--- Stage 4: capstones, push notifications; the self-experiment proper
+-- Stage 4: push notifications; the self-experiment proper
 -- =====================================================================================
-
-CREATE TABLE IF NOT EXISTS capstones (
-  id INTEGER PRIMARY KEY,
-  book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
-  chapter_id INTEGER NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
-  kind TEXT NOT NULL,                -- sim | memo | derivation
-  status TEXT NOT NULL DEFAULT 'verified',
-  payload TEXT NOT NULL,
-  verification TEXT NOT NULL DEFAULT '{}',
-  created_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS capstone_submissions (
-  id INTEGER PRIMARY KEY,
-  capstone_id INTEGER NOT NULL REFERENCES capstones(id) ON DELETE CASCADE,
-  text TEXT,
-  js TEXT,
-  score REAL,
-  grade TEXT,                        -- JSON
-  ts TEXT NOT NULL
-);
 
 CREATE TABLE IF NOT EXISTS push_subscriptions (
   id INTEGER PRIMARY KEY,

@@ -57,7 +57,7 @@ services:
     tmpfs: ["/tmp:size=64m"]  # each child's empty working directory
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 640m  # two checks at a time (launch.py), each with SciPy or a Node simulation loaded
+    mem_limit: 640m  # two checks at a time (launch.py), each with SciPy or Node loaded
     pids_limit: 128
 
 volumes:

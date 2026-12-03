@@ -42,7 +42,6 @@ from ..util import now as _now
 # ------------------------------------------------------------------ constants
 
 PRIOR_DEFAULT = 0.10  # a node nothing is known about
-PRIOR_CAP_PROFILE = 0.60  # chat history is weak evidence (design, section 2.4)
 # Belief is capped below certainty on purpose. Knowledge tracing has no forgetting, so an
 # uncapped estimate would shrug off a failed review; with this cap one lapse takes a node out
 # of "mastered" (to about 0.85) and a second takes it out of "learned".
@@ -327,12 +326,9 @@ def _from_row(r) -> State_:
 
 def initial_p(db: DB, node) -> float:
     """Where belief starts for a node with no state: the diagnostic's estimate if there is
-    one, else a prior from the learner's profile (capped), else a low flat prior."""
+    one, else a low flat prior."""
     if node["p_mastery"] is not None:
         return clip(float(node["p_mastery"]))
-    prior = db.val("SELECT prior FROM node_priors WHERE node_id = ?", [node["id"]])
-    if prior is not None:
-        return clip(min(PRIOR_CAP_PROFILE, float(prior)))
     return PRIOR_DEFAULT
 
 
@@ -351,7 +347,6 @@ def get_state(db: DB, node_id: int) -> State_:
 def states_for_book(db: DB, book_id: int) -> dict[int, State_]:
     """State for every active node of a book (default state where none is stored)."""
     stored = {r["node_id"]: _from_row(r) for r in db.all("SELECT * FROM learner_state WHERE book_id = ?", [book_id])}
-    priors = {r["node_id"]: r["prior"] for r in db.all("SELECT p.node_id, p.prior FROM node_priors p JOIN nodes n ON n.id = p.node_id WHERE n.book_id = ?", [book_id])}
     out: dict[int, State_] = {}
     for n in db.all("SELECT id, book_id, p_mastery, mastery_source FROM nodes WHERE book_id = ? AND status = 'active'", [book_id]):
         placed = n["mastery_source"] == "diagnostic"
@@ -360,8 +355,6 @@ def states_for_book(db: DB, book_id: int) -> dict[int, State_]:
             out[n["id"]].placed = placed
         elif n["p_mastery"] is not None:
             out[n["id"]] = State_(n["id"], book_id, clip(float(n["p_mastery"])), placed=placed)
-        elif n["id"] in priors:
-            out[n["id"]] = State_(n["id"], book_id, clip(min(PRIOR_CAP_PROFILE, float(priors[n["id"]]))))
         else:
             out[n["id"]] = State_(n["id"], book_id, PRIOR_DEFAULT)
     return out
@@ -636,8 +629,7 @@ def rebuild_node(db: DB, node_id: int) -> State_:
     node = db.one("SELECT * FROM nodes WHERE id = ?", [node_id])
     target = get_settings().target_retention
     first = db.one("SELECT p_before FROM learner_events WHERE node_id = ? ORDER BY id LIMIT 1", [node_id])
-    prior = db.val("SELECT prior FROM node_priors WHERE node_id = ?", [node_id])
-    start = first["p_before"] if first and first["p_before"] is not None else (min(PRIOR_CAP_PROFILE, prior) if prior is not None else PRIOR_DEFAULT)
+    start = first["p_before"] if first and first["p_before"] is not None else PRIOR_DEFAULT
     st = State_(node_id=node_id, book_id=node["book_id"], p=clip(float(start)))
     surface: list[tuple[datetime, int]] = []
     updates: list[tuple] = []

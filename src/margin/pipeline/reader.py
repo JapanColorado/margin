@@ -46,7 +46,6 @@ MAX_STEPS = 6
 MAX_LADDERS = 2  # per unit
 READING_WPM = 180.0
 STOP_MINUTES = 1.0
-TRY_MINUTES = 3.0
 
 _FIGURE = re.compile(r"^\[(Figure|Fig\.)\s*([0-9A-Z]+(?:[.\-][0-9]+)*)\s*[:.]?\s*", re.I)
 _NOTE = re.compile(r"^>\s*(\*\*)?(Note|Footnote)\b", re.I)
@@ -728,8 +727,8 @@ async def build_reader(b, chapter_id: int) -> dict:
     return totals
 
 
-def unit_minutes(n_words: int, n_stops: int, n_try: int) -> float:
-    return round(n_words / READING_WPM + n_stops * STOP_MINUTES + n_try * TRY_MINUTES, 1)
+def unit_minutes(n_words: int, n_stops: int) -> float:
+    return round(n_words / READING_WPM + n_stops * STOP_MINUTES, 1)
 
 
 def needs_layout(db, node_ids: list[int]) -> list[int]:

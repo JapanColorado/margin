@@ -13,7 +13,7 @@ from margin.ingest.chunk import chunk_chapter
 from margin.ingest.pdf import TocEntry, chapters_from_toc, is_front_or_back_matter
 from margin.pipeline import graphops, verify
 from margin.pipeline import prompts
-from margin.sandbox.jsrunner import run_sim
+from margin.sandbox.jsrunner import run_figure
 from margin.sandbox.pyrunner import run_exact
 from margin.util import NumberParseError, parse_number, quote_in_text, wilson
 
@@ -195,77 +195,50 @@ async def test_python_sandbox_runs_good_code_and_blocks_bad():
     assert not slow[0].ok and "timed out" in slow[0].error
 
 
-async def test_js_sandbox_runs_sims_and_blocks_escape():
-    sim = "function trial(p, rng) { const a = rng.int(1, 6), b = rng.int(1, 6); if (a + b < 8) return null; return a === 6 || b === 6; }"
-    res = (await run_sim(sim, [{}], batches=20, batch_size=5000))[0]
-    assert res.ok and abs(res.estimate - 0.6) < 5 * res.se + 1e-9 and 0 < res.accepted < res.n
+async def test_js_sandbox_draws_figures_and_blocks_escape():
+    ok = "function figure(p) { return {x: {label: 'Q', min: 0, max: 10}, y: {label: 'P', min: 0, max: 10}, curves: [{id: 'D', label: 'D', points: SimCore.plot(q => 10 - q, 0, 10, 1)}]}; }"
+    (res,) = await run_figure(ok, [{}])
+    assert res.ok and res.scene["curves"][0]["points"][0] == [0, 10]
     for code in (
-        "function trial(p, rng) { return require('fs').readFileSync('/etc/passwd').length }",
-        "function trial(p, rng) { return process.pid }",
-        "function trial(p, rng) { return this.constructor.constructor('return process')().pid }",
-        "function trial(p, rng) { return 'not a number' }",
+        "function figure(p) { return require('fs').readFileSync('/etc/passwd').length }",
+        "function figure(p) { return process.pid }",
+        "function figure(p) { return this.constructor.constructor('return process')().pid }",
+        "function figure(p) { return 'not a drawing' }",
         "const nope = 1;",
     ):
-        bad = (await run_sim(code, [{}], batches=2, batch_size=10))[0]
+        (bad,) = await run_figure(code, [{}])
         assert not bad.ok, code
 
 
 # ---------------------------------------------------------------- the verifier
 
 
-def _item(exact_py, sim_js, params=None, kind="probability"):
+def _item(exact_py, kind="probability"):
     return {
-        "kind": "numeric", "setup_md": "A bag has {{red}} red and 2 blue marbles." if params else "A fair die is rolled.",
-        "question_md": "What is the probability?", "answer": {"kind": kind, "unit": None, "integer": False},
-        "params": params or [], "estimand": "mean", "exact_py": exact_py, "sim_js": sim_js,
+        "kind": "numeric", "setup_md": "A fair die is rolled.",
+        "question_md": "What is the probability?", "answer": {"kind": kind, "unit": None, "integer": False}, "exact_py": exact_py,
     }
 
 
-async def test_verifier_accepts_agreement_and_rejects_disagreement():
-    good = _item("from fractions import Fraction\ndef exact(p):\n    return Fraction(1, 3)\n", "function trial(p, rng) { return rng.int(1, 6) > 4; }")
-    rep, facts = await verify.verify_numeric_local(good, need_sim=True)
-    assert rep.ok and facts["exact"] == pytest.approx(1 / 3) and facts["outcome"] == "bernoulli"
-
-    wrong = _item("def exact(p):\n    return 0.5\n", "function trial(p, rng) { return rng.int(1, 6) > 4; }")
-    rep, _ = await verify.verify_numeric_local(wrong, need_sim=True)
-    assert not rep.ok and "disagree" in rep.failures()
-
-    not_a_probability = _item("def exact(p):\n    return 1.5\n", "function trial(p, rng) { return 1.5; }")
-    rep, _ = await verify.verify_numeric_local(not_a_probability, need_sim=True)
-    assert not rep.ok
-
-    no_sim = _item("def exact(p):\n    return 0.5\n", None)
-    assert not (await verify.verify_numeric_local(no_sim, need_sim=True))[0].ok
-    assert (await verify.verify_numeric_local(no_sim, need_sim=False))[0].ok
+async def test_the_exact_check_runs_the_author_code_and_checks_the_answer_kind():
+    good = _item("from fractions import Fraction\ndef exact(p):\n    return Fraction(1, 3)\n")
+    rep, facts = await verify.verify_numeric_local(good)
+    assert rep.ok and facts["exact"] == pytest.approx(1 / 3) and facts["exact_text"] == "1/3"
+    assert not (await verify.verify_numeric_local(_item("def exact(p):\n    return 1.5\n")))[0].ok, "not a probability"
+    assert not (await verify.verify_numeric_local(_item("def exact(p):\n    raise ValueError()\n")))[0].ok
+    assert not (await verify.verify_numeric_local(_item(None)))[0].ok
+    whole = {**_item("def exact(p):\n    return 2.5\n", kind="number"), "answer": {"kind": "number", "unit": None, "integer": True}}
+    assert not (await verify.verify_numeric_local(whole))[0].ok
 
 
-async def test_verifier_checks_every_corner_of_the_parameter_range():
-    params = [{"name": "red", "label": "Red", "min": 1, "max": 5, "step": 1, "default": 3, "integer": True}]
-    # Right at the default (3 red: 3/5) but wrong elsewhere: must be rejected.
-    fragile = _item(
-        "def exact(p):\n    return 0.6\n",
-        "function trial(p, rng) { return rng.int(1, p.red + 2) <= p.red; }",
-        params,
-    )
-    rep, _ = await verify.verify_numeric_local(fragile, need_sim=True)
-    assert not rep.ok
-    sound = _item(
-        "from fractions import Fraction\ndef exact(p):\n    return Fraction(p['red'], p['red'] + 2)\n",
-        "function trial(p, rng) { return rng.int(1, p.red + 2) <= p.red; }",
-        params,
-    )
-    rep, _ = await verify.verify_numeric_local(sound, need_sim=True)
-    assert rep.ok
-    bad_placeholder = {**sound, "setup_md": "A bag has {{green}} marbles."}
-    assert not (await verify.verify_numeric_local(bad_placeholder, need_sim=True))[0].ok
-
-
-def test_param_sets_and_rendering():
-    params = [{"name": "n", "label": "n", "min": 4, "max": 12, "step": 1, "default": 6, "integer": True}]
-    sets = verify.param_sets(params, "seed")
-    assert sets[0] == {"n": 6} and {"n": 4} in sets and {"n": 12} in sets
-    assert verify.render_text("Each die has {{n}} sides and {{ n }} faces.", {"n": 6}) == "Each die has 6 sides and 6 faces."
-    assert verify.fmt_value(0.25) == "0.25" and verify.fmt_value(3.0) == "3"
+async def test_a_misconception_is_kept_only_if_its_number_is_really_wrong():
+    m = {"wrong_py": "from fractions import Fraction\ndef wrong(params):\n    return Fraction(1, 2)\n", "why_md": "Treats the two coins as one."}
+    assert await verify.check_misconception(m, 0.75) == {"why_md": "Treats the two coins as one.", "value": 0.5}
+    assert await verify.check_misconception(m, 0.5) is None, "the right answer is no misconception"
+    assert await verify.check_misconception({**m, "why_md": " "}, 0.75) is None
+    assert await verify.check_misconception({**m, "wrong_py": "def wrong(params):\n    return 1 / 0\n"}, 0.75) is None
+    assert await verify.check_misconception(None, 0.75) is None
+    assert await verify.check_misconception(m, None) is None
 
 
 def test_citation_check_keeps_only_real_quotes():
@@ -367,92 +340,10 @@ def test_double_escaped_text_is_repaired_and_healthy_text_is_left_alone():
 
 
 async def test_verifier_rejects_text_with_escape_debris():
-    item = _item("from fractions import Fraction\ndef exact(p):\n    return Fraction(1, 3)\n", "function trial(p, rng) { return rng.int(1, 6) > 4; }")
+    item = _item("from fractions import Fraction\ndef exact(p):\n    return Fraction(1, 3)\n")
     item["solution_md"] = "Count them.\\n\\nThen divide: $$\\\\frac{2}{6}$$"
-    rep, _ = await verify.verify_numeric_local(item, need_sim=True)
+    rep, _ = await verify.verify_numeric_local(item)
     assert not rep.ok and "text" in rep.failures()
-
-
-# ---------------------------------------------------------------- deterministic "model" simulations
-
-
-def _market(model_js, exact_py=None, sweep="b", with_params=True):
-    """Buyers' price rise from a per-unit tax t on sellers, with demand Q = 100 - b p and supply Q = 10 + 3 p."""
-    return {
-        "kind": "numeric", "setup_md": "Demand is $Q = 100 - {{b}}p$, supply is $Q = 10 + 3p$, and sellers pay a tax of {{t}} per unit.",
-        "question_md": "By how much does the price buyers pay rise?", "answer": {"kind": "number", "unit": "dollars", "integer": False},
-        "params": [
-            {"name": "b", "label": "Demand slope", "min": 1, "max": 9, "step": 1, "default": 2, "integer": True},
-            {"name": "t", "label": "Tax per unit", "min": 1, "max": 5, "step": 1, "default": 2, "integer": True},
-        ] if with_params else [],
-        "estimand": "mean", "sweep_param": sweep,
-        "exact_py": exact_py or "from fractions import Fraction\ndef exact(p):\n    return Fraction(3 * p['t'], p['b'] + 3)\n",
-        "sim_js": model_js,
-    }
-
-
-BISECTION = """
-function model(p) {
-  // Equilibrium by bisection on excess demand, with and without the tax; no solved formula.
-  function price(tax) {
-    let lo = 0, hi = 200;
-    for (let i = 0; i < 200; i++) {
-      const mid = (lo + hi) / 2;
-      const excess = (100 - p.b * mid) - (10 + 3 * (mid - tax));
-      if (excess > 0) lo = mid; else hi = mid;
-    }
-    return (lo + hi) / 2;
-  }
-  return price(p.t) - price(0);
-}
-"""
-
-
-async def test_verifier_accepts_a_deterministic_model_and_checks_it_along_the_sweep():
-    from margin.sandbox.jsrunner import sim_kind
-
-    assert sim_kind(BISECTION) == "model" and sim_kind("function trial(p, rng) { return 1; }") == "trial" and sim_kind(None) == "trial"
-    rep, facts = await verify.verify_numeric_local(_market(BISECTION), need_sim=True)
-    assert rep.ok, rep.failures()
-    assert facts["sim_kind"] == "model" and facts["outcome"] == "deterministic" and facts["sweep_param"] == "b"
-    assert facts["exact"] == pytest.approx(6 / 5)
-    assert "along `b`" in rep.checks[-1]["detail"]
-
-    # An unknown sweep parameter falls back to the first one rather than failing the item.
-    rep, facts = await verify.verify_numeric_local(_market(BISECTION, sweep="nope"), need_sim=True)
-    assert rep.ok and facts["sweep_param"] == "b"
-
-
-async def test_verifier_rejects_a_model_that_disagrees_or_cannot_be_swept():
-    # Right at the defaults (b = 2, t = 2: 6/5) but wrong elsewhere: caught along the sweep.
-    fragile = _market("function model(p) { return 1.2; }")
-    rep, _ = await verify.verify_numeric_local(fragile, need_sim=True)
-    assert not rep.ok and "model and exact disagree" in rep.failures()
-
-    wrong_formula = _market(BISECTION, exact_py="def exact(p):\n    return p['b'] * p['t'] / (p['b'] + 3)\n")  # the sellers' share, not the buyers'
-    assert not (await verify.verify_numeric_local(wrong_formula, need_sim=True))[0].ok
-
-    crashes = _market("function model(p) { if (p.b > 6) throw new Error('no equilibrium'); return 3 * p.t / (p.b + 3); }")
-    rep, _ = await verify.verify_numeric_local(crashes, need_sim=True)
-    assert not rep.ok and "model() failed" in rep.failures()
-
-    # A prediction scenario with a model needs a slider to draw the curve against ...
-    fixed = _market("function model(p) { return 1.2; }", exact_py="def exact(p):\n    return 1.2\n", with_params=False)
-    fixed["setup_md"] = "Demand is $Q = 100 - 2p$, supply is $Q = 10 + 3p$, and sellers pay a tax of 2 per unit."
-    rep, _ = await verify.verify_numeric_local(fixed, need_sim=True)
-    assert not rep.ok and "needs at least one parameter" in rep.failures()
-    # ... but as a plain practice problem a parameter-free model is a fine cross-check.
-    assert (await verify.verify_numeric_local(fixed, need_sim=False))[0].ok
-
-
-def test_api_reports_simulation_kind_from_the_code():
-    from margin.api.common import sim_meta
-
-    model_item = _market(BISECTION)
-    assert sim_meta(model_item) == {"kind": "model", "estimand": "mean", "outcome": "deterministic", "sweep_param": "b"}
-    assert sim_meta({**model_item, "sweep_param": None})["sweep_param"] == "b"  # falls back to the first slider
-    trial_item = {"sim_js": "function trial(p, rng) { return rng() < 0.5; }", "answer": {"kind": "probability"}, "params": []}
-    assert sim_meta(trial_item) == {"kind": "trial", "estimand": "mean", "outcome": "bernoulli", "sweep_param": None}
 
 
 # ---------------------------------------------------------------- excerpts and clipped PDFs

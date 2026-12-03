@@ -17,7 +17,7 @@ from ..db import DB
 from ..ingest.pdf import is_front_or_back_matter
 from ..util import jload
 
-# Learner events that are not study: a placement result, a profile prior, a sealed test, and the
+# Learner events that are not study: a placement result, a profile prior (older databases), a sealed test, and the
 # learner marking a placed concept as not known.
 NOT_STUDY_SQL = "('diagnostic', 'prior', 'sealed', 'unknown')"
 ACTIVE_JOB_SQL = "('queued', 'running', 'paused')"

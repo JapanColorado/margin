@@ -1,4 +1,4 @@
-"""Web Push for the installed phone app: content-free pings ("3 quick questions are due").
+"""Web Push for the installed phone app: content-free pings ("3 reviews are due").
 
 The server holds a VAPID key pair (generated on first use, kept in the database). A ping
 carries a kind, a count and a book id: never a question, an answer or anything about the
@@ -6,9 +6,10 @@ learner. It travels, encrypted, through the browser vendor's push service, which
 way a web app that is not open can be reached. Requires HTTPS on the phone side (a public
 hostname behind Cloudflare Access, or `tailscale serve`).
 
-Pings are sent by `tick()`, called once a minute by the server: at each of the learner's
-micro-retrieval times if the micro queue is non-empty, and half an hour before their bedtime
-if the day's "hardest five" exist. Each slot fires at most once.
+Pings are sent by `tick()`, called once a minute by the server, at the local times each kind of
+ping in `KINDS` names, when something waits for it. Each slot fires at most once. There are no
+kinds at present (the quick questions and the bedtime five are gone); a daily reminder is to be
+added here, and the plumbing (keys, subscriptions, the log, the poll) is kept for it.
 
 A client that cannot receive Web Push (the Android app's WebView has no PushManager) polls
 `due()` instead, through `GET /api/push/due`: the same slots and counts, read-only, with the
@@ -21,15 +22,16 @@ import base64
 import json
 import logging
 import os
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from .db import DB
-from .util import jdump, jload, now, now_iso
+from .util import jdump, jload, now_iso
 
 log = logging.getLogger("margin.push")
 
 WINDOW = timedelta(minutes=20)  # a slot missed by more than this (server was off) is skipped
-PRESLEEP_LEAD = timedelta(minutes=30)
 # VAPID "sub": a contact for the push service, never a personal address. A server with a public hostname
 # sets MARGIN_PUSH_CONTACT to it (https://...), which every push service accepts; the default is a placeholder.
 CONTACT = os.environ.get("MARGIN_PUSH_CONTACT") or "mailto:margin-push@localhost"
@@ -106,42 +108,46 @@ def _at(local_now: datetime, hhmm: str) -> datetime:
     return local_now.replace(hour=h, minute=m, second=0, microsecond=0)
 
 
+@dataclass(frozen=True)
+class Kind:
+    """One kind of ping: the local times it fires at (from the learner's settings) and how many
+    things wait for it in a book."""
+
+    times: Callable[[dict], list[str]]  # user settings -> ["HH:MM", ...]
+    count: Callable[[DB, int], int]  # (db, book id) -> how many wait
+
+
+KINDS: dict[str, Kind] = {}
+
+
 def due_slots(settings: dict, local_now: datetime) -> list[tuple[str, str]]:
     """(kind, slot label) for every ping whose time has just come."""
     out = []
     day = local_now.date().isoformat()
-    for t in settings.get("micro_times") or []:
-        if timedelta(0) <= local_now - _at(local_now, t) < WINDOW:
-            out.append(("micro", f"{day} {t}"))
-    bed = settings.get("bedtime")
-    if bed:
-        when = _at(local_now, bed) - PRESLEEP_LEAD
-        if timedelta(0) <= local_now - when < WINDOW:
-            out.append(("presleep", f"{day} {bed}"))
+    for kind, k in KINDS.items():
+        for t in k.times(settings):
+            if timedelta(0) <= local_now - _at(local_now, t) < WINDOW:
+                out.append((kind, f"{day} {t}"))
     return out
 
 
 def next_slot(settings: dict, local_now: datetime) -> datetime | None:
     """The start of the next slot strictly after `local_now` (today's or tomorrow's); None with no slots."""
-    starts = [_at(local_now, t) for t in settings.get("micro_times") or []]
-    if settings.get("bedtime"):
-        starts.append(_at(local_now, settings["bedtime"]) - PRESLEEP_LEAD)
     out = None
-    for s in starts:
-        if s <= local_now:
-            s += timedelta(days=1)
-        out = s if out is None or s < out else out
+    for k in KINDS.values():
+        for t in k.times(settings):
+            s = _at(local_now, t)
+            if s <= local_now:
+                s += timedelta(days=1)
+            out = s if out is None or s < out else out
     return out
 
 
 def waiting(db: DB, kind: str) -> tuple[int, int] | None:
     """(count, book id) of the book with the most waiting for a ping of this kind; None when nothing waits."""
-    from .api.learn import day_start
-    from .learner import scheduler
-
     best: tuple[int, int] | None = None
     for b in db.all("SELECT id FROM books ORDER BY id"):
-        n = len(scheduler.micro_queue(db, b["id"])) if kind == "micro" else len(scheduler.presleep_queue(db, b["id"], day_start(), now()))
+        n = KINDS[kind].count(db, b["id"])
         if n and (best is None or n > best[0]):
             best = (n, b["id"])
     return best
