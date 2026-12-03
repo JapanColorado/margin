@@ -100,3 +100,24 @@ def test_context_on_page():
     page = "Some words before the quote. The firm’s equi-\nlibrium price is here. And after it comes more."
     assert anchors.context_on_page(page, "firm's equilibrium price") == ("Some words before the quote. The", "is here. And after it comes more.")
     assert anchors.context_on_page(page, "nowhere on this page") == ("", "")
+
+
+def test_long_quote_running_across_units(env):
+    _, db, _ = env
+    long_a = " ".join(f"Sentence {i} of the first part explains how a tax shifts the supply curve upward." for i in range(6))
+    long_b = " ".join(f"Sentence {i} of the second part shows who bears the burden of the tax." for i in range(6))
+    book, (u0, u1) = _book(db, [
+        [{"i": 0, "type": "text", "md": "Before it all.", "page": 4}, {"i": 1, "type": "text", "md": long_a, "page": 4}],
+        [{"i": 0, "type": "text", "md": long_b, "page": 5}, {"i": 1, "type": "text", "md": "After it all.", "page": 5}],
+    ])  # fmt: skip
+    a = anchors.place(db, book, long_a + " " + long_b, page=4)
+    assert a is not None and (a.unit_id, a.start_block, a.end_block, a.start_offset) == (u0, 1, 1, 0)
+    assert a.end_offset == len(long_a) - 1  # just past its last letter, as every anchor ends
+
+
+def test_short_quote_is_not_placed_far_from_its_page(env):
+    _, db, _ = env
+    book, (u0, u1) = _book(db, UNITS)
+    assert anchors.place(db, book, "elasticity matters", page=9).unit_id == u1
+    assert anchors.place(db, book, "Taxes fall mostly", page=4) is None  # only on page 9, and too short to trust there
+    assert anchors.place(db, book, "Taxes fall mostly", page=None).unit_id == u1

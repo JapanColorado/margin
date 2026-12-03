@@ -284,8 +284,15 @@ class Importer:
                     self.report.not_taken[table] = (n, why)
 
     def run(self) -> Report:
+        for sr_id, book_id in self.book_map.items():  # before anything is written
+            if self.db.one("SELECT 1 FROM books WHERE id = ?", [book_id]) is None:
+                raise StudyReaderImportError(f"--book {sr_id}={book_id}: Margin has no book {book_id}")
         with tempfile.TemporaryDirectory(prefix="margin-sr-") as tmp:
             self.open_source(Path(tmp))
+            missing = set(self.book_map) - {r[0] for r in self.sr.execute("SELECT id FROM books")}
+            if missing:
+                self.sr.close()
+                raise StudyReaderImportError(f"--book: Study Reader has no book {', '.join(map(str, sorted(missing)))}")
             try:
                 self.import_settings()
                 self.import_books()
@@ -378,8 +385,6 @@ class Importer:
             book_id, how, note = None, None, None
             if b["id"] in self.book_map:
                 book_id, how = self.book_map[b["id"]], "chosen"
-                if self.db.one("SELECT 1 FROM books WHERE id = ?", [book_id]) is None:
-                    raise StudyReaderImportError(f"--book {b['id']}={book_id}: Margin has no book {book_id}")
             elif prev is not None and prev["book_id"] is not None and self.db.one("SELECT 1 FROM books WHERE id = ?", [prev["book_id"]]):
                 book_id, how, note = prev["book_id"], prev["matched"], prev["note"]
             else:

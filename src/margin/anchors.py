@@ -35,6 +35,9 @@ MIN_QUOTE = 3  # reduced characters below which a quote is too short to place
 FUZZY_MIN = 24  # reduced characters below which only an exact match is accepted
 FUZZY_RATIO = 0.85  # how much of a quote a close match must share, in order
 NEAR_PAGES = 1  # units within this many pages of the stored page are searched first
+FAR_MIN = 40  # reduced characters below which a quote with a page is only placed near that page
+LONG_QUOTE = 300  # reduced characters from which a quote may run on past the end of its unit
+ENDS = 120  # reduced characters of a long quote's beginning and end, found on their own
 ANCHOR_COLUMNS = ("unit_id", "start_block", "start_offset", "end_block", "end_offset", "quote", "context_before", "context_after", "page")
 TABLES = ("passages", "notes")
 
@@ -231,6 +234,26 @@ def _find(units: list[_Unit], q: str) -> list[tuple[_Unit, int, int, float]]:
     return found
 
 
+def _run_on(text: BookText, q: str, page: int | None) -> list[tuple[_Unit, int, int, float]]:
+    """A long quote that runs across units (a selection of several pages): its beginning found in
+    a unit and its end later in the same unit or in one of the next three. It is anchored in the
+    unit where it starts, from its beginning to its end there (or the unit's end)."""
+    head, tail = q[:ENDS], q[-ENDS:]
+    order = {u.id: i for i, u in enumerate(text.units)}
+    heads = _find(text.near(page), head) if page is not None else []
+    heads = heads or _find(text.units, head)
+    out = []
+    for u, a, b, r in heads:
+        k = order[u.id]
+        for v in text.units[k : k + 4]:
+            ends = [(x, y) for x, y, _ in (_exact(v, tail) or _close(v, tail)) if v is not u or x > a]
+            if ends:
+                end = min(ends)[1] if v is u else len(u.text)
+                out.append((u, a, end, r * 0.99))  # a shade below a whole match
+                break
+    return out
+
+
 def place(db: DB, book_id: int, quote: str, context_before: str = "", context_after: str = "", page: int | None = None, *, text: BookText | None = None) -> Anchor | None:
     """The anchor of a quote in the book's Reader units, or None if it can't be placed (the book
     has no units, the quote is too short, or it isn't found). page: 1-based, where the quote was
@@ -241,8 +264,10 @@ def place(db: DB, book_id: int, quote: str, context_before: str = "", context_af
     if not text or len(q) < MIN_QUOTE:
         return None
     found = _find(text.near(page), q) if page is not None else []
-    if not found:
+    if not found and (page is None or len(q) >= FAR_MIN):  # a short quote elsewhere in the book is likely another place saying the same
         found = _find(text.units, q)
+    if not found and len(q) >= LONG_QUOTE:
+        found = _run_on(text, q, page)
     if not found:
         return None
     before, after = reduced(context_before)[-60:], reduced(context_after)[:60]
