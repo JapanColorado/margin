@@ -8,6 +8,10 @@ MathfieldElement.fontsDirectory = null;
 MathfieldElement.soundsDirectory = null;
 MathfieldElement.plonkSound = null;
 MathfieldElement.keypressSound = null;
+// MathLive would take the focus back into the last field it lost whenever the window regains
+// it, even one the app left on purpose (the answer box steps out so that 1, 2 or 3 pick how
+// sure you are, not type digits), and on a phone its keyboard would come back up with it.
+MathfieldElement.restoreFocusWhenDocumentFocused = false;
 
 export { MathfieldElement };
 

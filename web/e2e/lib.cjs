@@ -136,21 +136,24 @@ async function fillAnswer(page, target, text) {
     el.value = t;
     el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
     if (el.disabled) return;
-    // MathLive takes the focus a moment after focus(), and a popover that has just closed may hand
-    // it back to its button: settle when the field has held it for a few frames.
-    for (let i = 0, held = 0; i < 120 && held < 4; i++) {
-      if (document.activeElement === el) held++;
-      else {
-        held = 0;
+    // MathLive takes the focus 60 ms after focus(), a popover that has just closed may hand it back
+    // to its button, and on a touch screen MathLive brings its keyboard up 300 ms after any focus
+    // change. Settle by the clock (frames are slow on a busy machine): the field holds the focus
+    // with the keyboard down for longer than MathLive's timers run, re-focusing it and putting
+    // the keyboard away whenever either changes.
+    const kb = window.mathVirtualKeyboard;
+    const quiet = window.matchMedia("(pointer: coarse)").matches ? 500 : 100;
+    const start = performance.now();
+    let since = start;
+    while (performance.now() - since < quiet && performance.now() - start < 8000) {
+      if (document.activeElement !== el) {
         el.focus();
+        since = performance.now();
+      } else if (kb && kb.visible) {
+        kb.hide();
+        since = performance.now();
       }
       await frame();
-    }
-    const kb = window.mathVirtualKeyboard;
-    for (let i = 0; i < 10 && kb && !kb.visible && window.matchMedia("(pointer: coarse)").matches; i++) await frame();
-    if (kb && kb.visible) {
-      kb.hide();
-      for (let i = 0; i < 60 && kb.visible; i++) await frame();
     }
   }, text);
 }
