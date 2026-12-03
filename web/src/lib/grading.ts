@@ -1,7 +1,7 @@
 // The server's rules for reading and grading a typed number, ported so that an offline session
 // can grade from its bundle (and so the in-memory mock grades the way the server does).
 //
-//   parseNumber      margin/util.py  parse_number
+//   parseNumber      margin/util.py  parse_number (both on the calculator's engine)
 //   isCorrect        margin/grading.py  is_correct
 //   predictionVerdict  the rule stated in docs/api.md under "Offline grading rules"
 //   graphCorrect     margin/grading.py  graph_correct (docs/api.md, "Figures and graph questions")
@@ -9,165 +9,49 @@
 // Online, the page never grades: these run only against a decoded offline bundle, after the
 // attempt has been committed.
 import type { Figure, GraphAnswer, GraphSpec, Verdict } from "../api/types";
+import { CalcError, UnknownName, answerValue } from "../calc/engine.ts";
+import { floatOf, type Num } from "../calc/num.ts";
+import { pyStrip } from "../calc/parse.ts";
 
 export class NumberParseError extends Error {}
 
-const unreadable = (text: string) => new NumberParseError(`Could not read “${text.trim()}” as a number. Try 0.3, 3/10 or 30%.`);
-
-// The functions and constants an answer may use: the same list and rules as util.py (angles in
-// radians, `log` base 10 and `ln` natural, as the calculator reads them).
-const FUNCTIONS: Record<string, (x: number) => number> = {
-  sqrt: Math.sqrt, exp: Math.exp, ln: Math.log, log: Math.log10, log10: Math.log10, log2: Math.log2,
-  sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan,
-  abs: Math.abs,
-}; // prettier-ignore
-const factorial = (n: number): number => {
-  let v = 1;
-  for (let k = 2; k <= n; k++) v *= k;
-  return v;
-};
-const perm = (n: number, k: number): number => {
-  let v = 1;
-  for (let j = 0; j < k; j++) v *= n - j;
-  return k > n ? 0 : v;
-};
-const comb = (n: number, k: number): number => {
-  if (k > n) return 0;
-  const m = Math.min(k, n - k);
-  let v = 1;
-  for (let j = 1; j <= m; j++) v = (v * (n - m + j)) / j; // stays whole at every step
-  return Math.round(v);
-};
-const COUNTING: Record<string, ((n: number) => number) | ((n: number, k: number) => number)> = { factorial, comb, perm };
-const CONSTANTS: Record<string, number> = { pi: Math.PI, e: Math.E };
-const has = (table: object, name: string) => Object.prototype.hasOwnProperty.call(table, name);
+// A comma inside these is between arguments, not a thousands separator.
+const SEVERAL_ARGUMENTS = /(?<![\p{L}\p{N}_])(?:comb|perm|gcd|lcm|hypot|min|max|atan2)\s*\(/u;
+const THOUSANDS = /(?<=\p{Nd}),(?=\p{Nd}{3}(?![0-9A-Za-z_]))/gu;
+const UNREADABLE = new Set(["Couldn't read that expression", "Nothing to calculate"]);
+const MAX_ANSWER_CHARS = 200;
 
 /**
- * What a learner types as a numeric answer: 0.3, .3, 3/10, 30%, 1 - (5/6)^4, $1,250, 2*sqrt(3),
- * exp(-0.5), ln(2), comb(5, 2)/2^5, pi/4. Throws NumberParseError with a readable message
- * otherwise.
+ * What a learner types as a numeric answer, read with the calculator's language (calc/engine.ts,
+ * the same as the server's util.parse_number on margin.calc): 0.3, .3, 3/10, 30%, 1 - (5/6)^4,
+ * $1,250, 2*sqrt(3), exp(-0.5), ln(2), comb(5, 2)/2^5, pi/4, 2.5e-3. Throws NumberParseError with a
+ * readable message otherwise. tests/test_calc_parity.py holds the two to the same answers.
  */
 export function parseNumber(text: string): number {
-  let s = (text ?? "").trim();
+  const typed = pyStrip(text ?? "");
+  let s = typed;
   if (!s) throw new NumberParseError("Enter a number, e.g. 0.3, 3/10 or 30%.");
-  s = s.replace(/[−–]/g, "-").replace(/×/g, "*").replace(/÷/g, "/").replace(/\^/g, "**").replace(/[$£€]/g, "");
-  if (!s.includes("comb") && !s.includes("perm")) s = s.replace(/(\d),(?=\d{3}(?!\d))/g, "$1"); // thousands separators (there a comma separates arguments)
+  s = s.replaceAll("−", "-").replaceAll("–", "-").replaceAll("×", "*").replaceAll("÷", "/");
+  s = s.replace(/[$£€¥]/g, "");
+  if (!SEVERAL_ARGUMENTS.test(s)) s = s.replace(THOUSANDS, "");
   const percent = s.endsWith("%");
-  if (percent) s = s.slice(0, -1).trim();
-  if (s.length > 80) throw new NumberParseError("That answer is too long to be a number.");
-
-  let i = 0;
-  const peek = () => s[i];
-  const skip = () => {
-    while (i < s.length && /\s/.test(s[i])) i++;
-  };
-  const fail = (): never => {
-    throw unreadable(text);
-  };
-
-  function expr(): number {
-    let v = term();
-    for (;;) {
-      skip();
-      if (peek() === "+") {
-        i++;
-        v += term();
-      } else if (peek() === "-") {
-        i++;
-        v -= term();
-      } else return v;
-    }
+  if (percent) s = pyStrip(s.slice(0, -1));
+  if (Array.from(s).length > MAX_ANSWER_CHARS) throw new NumberParseError("That answer is too long to be a number.");
+  let value: Num;
+  try {
+    value = answerValue(s);
+  } catch (e) {
+    if (!(e instanceof CalcError)) throw e;
+    if (e instanceof UnknownName || UNREADABLE.has(e.message)) throw new NumberParseError(`Could not read “${typed}” as a number. Try 0.3, 3/10 or 30%.`);
+    throw new NumberParseError(e.message);
   }
-  function term(): number {
-    let v = factor();
-    for (;;) {
-      skip();
-      if (peek() === "*" && s[i + 1] !== "*") {
-        i++;
-        v *= factor();
-      } else if (peek() === "/") {
-        i++;
-        const d = factor();
-        if (d === 0) throw new NumberParseError("division by zero");
-        v /= d;
-      } else return v;
-    }
+  let out: number;
+  try {
+    out = floatOf(value);
+  } catch {
+    throw new NumberParseError("Result is too large");
   }
-  function factor(): number {
-    skip();
-    if (peek() === "-") {
-      i++;
-      return -factor();
-    }
-    if (peek() === "+") {
-      i++;
-      return factor();
-    }
-    return power();
-  }
-  function power(): number {
-    const base = atom();
-    skip();
-    if (peek() === "*" && s[i + 1] === "*") {
-      i += 2;
-      const e = factor(); // right-associative, binds tighter than a leading minus on the base
-      if (Math.abs(e) > 200 || Math.abs(base) > 1e6) throw new NumberParseError("exponent too large");
-      return Math.pow(base, e);
-    }
-    return base;
-  }
-  function atom(): number {
-    skip();
-    if (peek() === "(") {
-      i++;
-      const v = expr();
-      skip();
-      if (peek() !== ")") fail();
-      i++;
-      return v;
-    }
-    const name = /^[A-Za-z_][A-Za-z_0-9]*/.exec(s.slice(i))?.[0];
-    if (name) {
-      i += name.length;
-      skip();
-      if (peek() !== "(") {
-        if (has(CONSTANTS, name)) return CONSTANTS[name];
-        return fail();
-      }
-      i++;
-      const args: number[] = [];
-      skip();
-      if (peek() !== ")") {
-        for (;;) {
-          args.push(expr());
-          skip();
-          if (peek() !== ",") break;
-          i++;
-        }
-      }
-      if (peek() !== ")") fail();
-      i++;
-      if (has(FUNCTIONS, name) && args.length === 1) {
-        const v = FUNCTIONS[name](args[0]);
-        if (!Number.isFinite(v)) throw new NumberParseError(`${name}(${args[0]}) is not a real number`);
-        return v;
-      }
-      if (has(COUNTING, name) && args.length === COUNTING[name].length) {
-        if (args.some((a) => !Number.isInteger(a) || a < 0 || a > 170)) throw new NumberParseError(`${name} needs whole numbers from 0 to 170`);
-        return (COUNTING[name] as (...a: number[]) => number)(...args);
-      }
-      return fail();
-    }
-    const m = /^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/.exec(s.slice(i));
-    if (!m) return fail();
-    i += m[0].length;
-    return Number(m[0]);
-  }
-
-  const v = expr();
-  skip();
-  if (i < s.length) fail();
-  const out = percent ? v / 100 : v;
+  if (percent) out /= 100.0;
   if (!Number.isFinite(out)) throw new NumberParseError("That is not a finite number.");
   return out;
 }

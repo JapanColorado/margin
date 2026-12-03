@@ -2,7 +2,7 @@
 // stays beside the question and never covers it with a backdrop.
 import katex from "katex";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CalcError, Calculator, type Result } from "./engine";
+import { CalcError, Calculator, type Result } from "./engine_mathjs";
 import { givensIn, type Given } from "./givens";
 import { answerFor, closeCalculator, takeImports, useCalculatorState } from "./store";
 import "../styles/calculator.css";

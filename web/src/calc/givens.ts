@@ -6,7 +6,7 @@
 // calculator can read the result: a name set to a number, and a function of lower-case inputs
 // that are used in its formula. Anything else (an equation to solve, a probability statement,
 // a formula with units mixed into it) is left alone: a wrong import would be worse than none.
-import { Calculator, prepare, reserved } from "./engine";
+import { Calculator, prepare, reserved } from "./engine_mathjs";
 
 export interface Given {
   tex: string; // as printed in the question

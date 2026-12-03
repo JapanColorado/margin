@@ -47,36 +47,6 @@ def test_parse_number_rejects_bad_functions(text):
         parse_number(text)
 
 
-def test_browser_parser_agrees_with_the_server():
-    """web/src/lib/grading.ts is a hand port of parse_number: both must read, and refuse, the same answers."""
-    import json
-    import shutil
-    import subprocess
-    from pathlib import Path
-
-    node = shutil.which("node")
-    if not node:
-        pytest.skip("node is not available")
-    texts = ["0.3", ".3", "3/10", "30%", "1 - (5/6)^4", "$1,250", "2*sqrt(9)", "−0.5", "exp(-0.5)", "ln(2)", "log(1000)", "log2(8)", "sin(pi/6)", "atan(1)*4", "2*pi",
-             "e^2", "abs(-3)/4", "comb(5, 2)/2^5", "comb(120,119)", "comb(3, 5)", "factorial(5)", "perm(5,2)", "perm(2, 5)", "1e3", "-2^2", "2^-1", "2^3^2", "1,250,000/4",
-             "", "abc", "1/0", "x+1", "ln(0)", "sqrt(-1)", "comb(2.5, 1)", "factorial(500)", "exp(1, 2)", "pi()", "sin", "2pi", "asin(2)", "toString(2)", "constructor", "9**9**9"]  # fmt: skip
-    grading = Path(__file__).parent.parent / "web" / "src" / "lib" / "grading.ts"
-    script = (
-        "const { parseNumber } = await import(process.argv[1]);"
-        "console.log(JSON.stringify(JSON.parse(process.argv[2]).map((t) => { try { return parseNumber(t); } catch { return null; } })));"
-    )
-    out = subprocess.run([node, "--input-type=module", "-e", script, grading.as_uri(), json.dumps(texts)], capture_output=True, text=True, timeout=60)
-    assert out.returncode == 0, out.stderr
-    for text, theirs in zip(texts, json.loads(out.stdout.strip().splitlines()[-1])):
-        try:
-            ours = parse_number(text)
-        except NumberParseError:
-            ours = None
-        assert (ours is None) == (theirs is None), text
-        if ours is not None:
-            assert theirs == pytest.approx(ours), text
-
-
 @pytest.mark.parametrize("text", ["", "abc", "1/0", "__import__('os')", "9**9**9", "x+1", "1;2"])
 def test_parse_number_rejects(text):
     with pytest.raises(NumberParseError):
