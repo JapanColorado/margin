@@ -104,6 +104,11 @@ const fakePush = () => {
       has(/^\/index\.html$/) && has(/^\/assets\/index-.*\.js$/) && has(/^\/assets\/index-.*\.css$/) && has(/^\/assets\/GraphPage-.*\.js$/) && has(/^\/assets\/mock_api-.*\.js$/) && sw.paths.filter((p) => /\.woff2$/.test(p)).length >= 10 && has(/^\/manifest\.webmanifest$/) && has(/^\/icons\/icon-192\.png$/),
       `${sw.paths.length} entries: ${sw.paths.filter((p) => !/woff2$/.test(p)).join(" ")}`,
     );
+    check(
+      "Practice can open offline from a cold start: the calculator, MathLive's answer box and the KaTeX fonts it draws with are cached too",
+      has(/^\/assets\/Panel-.*\.js$/) && has(/^\/assets\/MathField-.*\.js$/) && has(/^\/assets\/MathField-.*\.css$/) && has(/^\/assets\/AnswerField-.*\.js$/) && has(/^\/assets\/KaTeX_Main-Regular-.*\.woff2$/),
+      sw.paths.filter((p) => /Panel|MathField|AnswerField|KaTeX_Main-Regular/.test(p)).join(" "),
+    );
     // Asking for something under /api/ goes straight to the network and leaves no trace.
     // (There is no server behind the mock build, so the test answers the request itself.)
     await ctx.route("**/api/health", (route) => route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true}' }));
