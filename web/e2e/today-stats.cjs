@@ -37,7 +37,7 @@ const { open } = require("./lib.cjs");
     check("today: Continue reading opens the next section", /^\/read\/\d+$/.test(await page.getAttribute('[data-testid="today-continue"]', "href")));
     check("today: streak, daily goal and XP", /day/.test(await text('[data-testid="streak"]')) && /\d+ \/ \d+/.test(await text('[data-testid="goal"]')) && /XP/.test(await text('[data-testid="player"]')));
     const book1 = '[data-testid="today-books"] .book-row[data-book-id="1"]';
-    check("today: one line per book", (await count('[data-testid="today-books"] .book-row')) === 2);
+    check("today: one line per book", (await count('[data-testid="today-books"] .book-row')) === 3); // the Read-only book (3) has one too
     check(
       "today: a book's line opens its next section, its page and its practice",
       /^\/read\/\d+$/.test(await page.getAttribute(`${book1} [data-testid="book-read"]`, "href")) &&

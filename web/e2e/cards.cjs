@@ -70,7 +70,7 @@ const BASE = process.env.BASE || "http://127.0.0.1:4173";
 
   check("decks listed with parents first", r.decks.length >= 6 && r.decks.every((d, i) => !d.parent_id || r.decks.slice(0, i).some((p) => p.id === d.parent_id)));
   check("every card type in the fixtures", r.types.length === 8, r.types.join(","));
-  check("scopes list a book with sections", r.scopes.books.length === 1 && r.scopes.books[0].sections.length >= 1);
+  check("scopes list a book with sections", r.scopes.books.length === 2 && r.scopes.books.every((b) => b.sections.length >= 1));
   check("prompt holds no answer", !r.leaked && r.prompt.choices.length === 4 && !("answer" in r.prompt));
   check("right at 95% is Easy", r.answered.verdict === "correct" && r.answered.rating === 4 && r.answered.xp, JSON.stringify(r.answered));
   check("explanation after the attempt", r.answered.explanation.length > 0);

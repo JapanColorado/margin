@@ -360,7 +360,7 @@ const RIVER_TEXT: Record<number, [string, string[]][]> = {
     ["Catchments", ["Every point on the land drains to some river. The area that drains to one point on a river is its catchment, and the line that separates two catchments is a divide.", "Divides are rarely sharp ridges. On a plateau the divide may be a barely noticeable swell, crossed by roads without anyone remarking on it."]],
   ],
   301: [
-    ["Steep above, gentle below", ["Drawn from source to mouth, the height of a river's bed makes a curve that is steep near the source and flattens towards the sea. This curve is the river's long profile.", "A river with a smooth, concave profile has had time to adjust its bed to the water and sediment it carries."]],
+    ["The long profile", ["Drawn from source to mouth, the height of a river's bed makes a curve that is steep near the source and flattens towards the sea. This curve is the river's long profile.", "A river with a smooth, concave profile has had time to adjust its bed to the water and sediment it carries."]],
     ["Knickpoints", ["Where a band of hard rock crosses the river, or where the sea level has fallen, the profile has a step in it, a knickpoint. Waterfalls and rapids mark them.", "Knickpoints move upstream as the river wears them back, sometimes by a few centimetres a year, sometimes in a single flood."]],
   ],
   302: [

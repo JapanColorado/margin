@@ -80,7 +80,7 @@ const { open } = require("./lib.cjs");
   await step("/today: every book on one page, and a book's own page", async () => {
     await page.goto(BASE + "/today");
     await page.waitForSelector('.book-row[data-book-id="1"] [data-testid="book-read"]');
-    check("today: one line per book, each with its title", (await count('[data-testid="today-books"] .book-row')) === 2 && (await count(".book-row-title")) === 2);
+    check("today: one line per book, each with its title", (await count('[data-testid="today-books"] .book-row')) === 3 && (await count(".book-row-title")) === 3); // with the Read-only book (3)
     await shot("today-books");
     await page.click('.book-row[data-book-id="1"] .book-row-title');
     await page.waitForURL(/\/books\/1\/graph/);
@@ -90,7 +90,7 @@ const { open } = require("./lib.cjs");
     check("book page: the plan's finish date and pace", /reach your goal on/.test(await text('[data-testid="plan-card"]')) && /45 min a day, 5 days a week/.test(await text('[data-testid="plan-details"]')), await text('[data-testid="plan-card"]'));
     check(
       "book page: preparing ahead, with what is still needed, Prepare now and the budget",
-      /Still needed: 2 concepts to study, 4 review questions/.test(await text('[data-testid="material-card"]')) && (await count('[data-testid="material-card"] [data-testid="prepare-now"]')) === 1 && /daily budget \(\$0\.420 used today\)/.test(await text('[data-testid="material-card"]')),
+      /Still needed: practice problems on 2 concepts to come, new review problems for 4 concepts/.test(await text('[data-testid="material-card"]')) && (await count('[data-testid="material-card"] [data-testid="prepare-now"]')) === 1 && /daily budget \(\$0\.420 used today\)/.test(await text('[data-testid="material-card"]')),
       await text('[data-testid="material-card"]'),
     );
     await shot("book-page");

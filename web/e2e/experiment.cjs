@@ -20,7 +20,7 @@ const { open } = require("./lib.cjs");
   await step("no experiment: protocol and pair builder", async () => {
     await page.goto(BASE + "/experiment");
     await page.waitForSelector('[data-testid="proper-link"]');
-    check("pilot report links to the experiment proper, per book", (await count("[data-proper-book]")) === 2 && /pilot/i.test(await text("h1")));
+    check("pilot report links to the experiment proper, per book", (await count("[data-proper-book]")) === 3 && /pilot/i.test(await text("h1")));
     await page.click('[data-proper-book="1"]');
     await page.waitForSelector('[data-testid="experiment-none"]');
     check("nav: Stats (holding Progress and the experiments) stays lit, and there is a way back to the pilot", /\bactive\b/.test((await page.getAttribute('.nav a[href="/stats"]', "class")) || "") && (await count('a:has-text("Pilot report")')) === 1);
