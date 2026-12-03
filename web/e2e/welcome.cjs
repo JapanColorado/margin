@@ -135,11 +135,11 @@ const { open } = require("./lib.cjs");
     await shot("welcome-6-start");
     await page.click('button:has-text("Open Today")');
     await page.waitForURL(/\/today$/);
-    await page.waitForSelector(`section[data-book-id="${bookId}"] [data-testid="door-read"]`);
-    check("Today, with the chosen book's two doors", path() === "/today" && (await count(`section[data-book-id="${bookId}"] [data-testid="door-practice"]`)) === 1, path());
+    await page.waitForSelector(`.book-row[data-book-id="${bookId}"] [data-testid="book-read"]`);
+    check("Today, with the chosen book's line: Read and Practice", path() === "/today" && (await count(`.book-row[data-book-id="${bookId}"] [data-testid="book-play"]`)) === 1, path());
     const g = await guide();
     check("the guide is finished", g.completed_at !== null && g.show === false, JSON.stringify(g));
-    check("something is ready to read", (await count('[data-testid="continue-reading"]')) === 1);
+    check("something is ready to read", (await count('[data-testid="book-read"]')) === 1 && (await count('[data-testid="today-continue"]')) === 1);
     await shot("welcome-7-today");
   });
 

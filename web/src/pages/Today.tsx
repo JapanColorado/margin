@@ -1,28 +1,26 @@
-// Today: what is waiting in Practice across every book and deck, with Start practice and
-// Continue reading; the streak, daily goal and XP (rewards.py, which Settings can switch off); then
-// two doors for each book in progress (Read opens the next unit, Practice starts that book's
-// questions and cards), its plan, the decks with a button that starts each straight away, the coming
-// week's forecast and the practice calendar; offline practice once, for the scope Practice's picker
-// remembers (offline/OfflinePanel.tsx), and without a connection the questions kept for it. A missed
-// day is planned around; a streak freeze covers one by itself. Unseen tests and the placement quiz
-// are on the book's page.
-import { useEffect, useRef } from "react";
+// Today, the page opened every day, kept short (the owner's choice, 3 December 2026): what is waiting
+// in Practice across every book and deck with Start practice and Continue reading; the streak, daily
+// goal and XP (rewards.py, which Settings can switch off); one line per book in progress (the next
+// section to read, or why there is none, what waits in Practice for it, and ▶ to practise it); the
+// decks, each with its ▶; and offline practice once, for the scope Practice's picker remembers
+// (offline/OfflinePanel.tsx). Without a connection: the questions kept for it. A book's plan and
+// preparing ahead are on its own page (components/BookStanding.tsx, on the concept map); the coming
+// week and the practice calendar on Stats; unseen tests and the placement quiz are reached from the
+// book. A missed day is planned around; a streak freeze covers one by itself.
+import { useEffect, useRef, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
-import { api, PracticeScopes, TodayBook, TodayView } from "../api";
+import { api, PracticeScopes, TodayBook, TodayRead, TodayView } from "../api";
+import { blockedOnPreparing, usePrepare } from "../components/BookStanding";
 import { ErrorNote, Spinner } from "../components/controls";
 import { Hint, ScreenIntro, Term } from "../components/help";
-import { isActive, JobCard } from "../components/JobCard";
 import { lastBook, rememberBook } from "../lib/book";
-import { errText, fmtDay, fmtMinutes, fmtUsd, plural } from "../lib/format";
-import { useAsync, useInterval } from "../lib/hooks";
+import { fmtDay } from "../lib/format";
+import { useAsync } from "../lib/hooks";
 import { unreachable, useOnline } from "../lib/online";
 import { OfflineHome, OfflineKeep } from "../offline/OfflinePanel";
 import { isEmpty, rememberedScope } from "../practice/scope";
-import { PlanForecastLine } from "../components/summary";
-import { PartIcon } from "../session/common";
-import { useState } from "react";
 import { countsLine, practiceUrl, waitingTotal } from "./Practice";
-import { ForecastStrip, Heatmap, PlayerBar } from "../practice/rewards";
+import { PlayerBar } from "../practice/rewards";
 import "../styles/learn.css";
 import "../styles/today.css";
 import "../styles/practice.css";
@@ -61,36 +59,28 @@ export function TodayPage() {
         </p>
       </ScreenIntro>
       <TodayPractice t={t} />
-      {rewards.data?.enabled && <PlayerBar r={rewards.data} />}
-      {t.books.length === 0 ? (
+      {rewards.data?.enabled && <PlayerBar r={rewards.data} compact />}
+      {t.books.length > 0 ? (
+        <BookList books={t.books} onChanged={today.reload} />
+      ) : (
         !scopes.data?.decks.length && (
           <div className="empty" data-testid="today-empty">
             No book is ready to read yet. Add a textbook in the <Link to="/">Library</Link>, or pick one from its shelf of starters.
           </div>
         )
-      ) : (
-        t.books.map((b) => <BookDoors key={b.book_id} book={b} many={t.books.length > 1} onChanged={today.reload} />)
       )}
       {scopes.data && scopes.data.decks.length > 0 && <DeckList scopes={scopes.data} />}
       <TodayOffline t={t} onSynced={() => (today.reload(), rewards.reload())} />
-      <ForecastStrip days={t.forecast} title="The coming week" />
-      {rewards.data && (
-        <div className="card card-flat" data-testid="calendar">
-          <h3 className="due-title">
-            Practice calendar
-            <Hint text="Each square is a day, a column a week: the darker, the more questions answered. A day a streak freeze covered is outlined." />
-          </h3>
-          <Heatmap heat={rewards.data.heat} />
-        </div>
-      )}
     </div>
   );
 }
 
-/** What is waiting everywhere, Start practice, and the next section to read. */
 /** Whether a section's title says its chapter already ("Chapter 1 Probability and Events"), or it has none. */
-const namesChapter = (r: { chapter_number: number | null; unit_title: string }) => r.chapter_number === null || /^chapter\s*\d/i.test(r.unit_title);
+const namesChapter = (r: Pick<TodayRead, "chapter_number" | "unit_title">) => r.chapter_number === null || /^chapter\s*\d/i.test(r.unit_title);
+/** A section, short: its title, after its chapter when the title does not say it ("6.1 …" does). */
+const sectionName = (r: TodayRead) => (namesChapter(r) || /^\d/.test(r.unit_title) ? r.unit_title : `Chapter ${r.chapter_number} · ${r.unit_title}`);
 
+/** What is waiting everywhere, Start practice, and the next section to read. */
 function TodayPractice({ t }: { t: TodayView }) {
   const c = t.practice;
   const total = waitingTotal(c);
@@ -136,10 +126,95 @@ function TodayPractice({ t }: { t: TodayView }) {
   );
 }
 
+/** The books in progress, one line each, most recently used first. */
+function BookList({ books, onChanged }: { books: TodayBook[]; onChanged: () => void }) {
+  return (
+    <div className="card card-flat book-list" data-testid="today-books">
+      <div className="today-line-head">
+        <h3>Books</h3>
+      </div>
+      {books.map((b) => (
+        <BookRow key={b.book_id} book={b} onChanged={onChanged} />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * One book: its title (to its page), the next section as a link that opens it, or why there is
+ * none (being prepared, Prepare now, all read, nothing ready), what waits in Practice for it, and ▶.
+ */
+function BookRow({ book: b, onChanged }: { book: TodayBook; onChanged: () => void }) {
+  const p = b.practice;
+  const due = p.due + p.cards_due + p.practice + p.prove;
+  const blocked = blockedOnPreparing(b);
+  // Only a book with nothing to read waits on its job: Today is read again when it stops.
+  const prep = usePrepare(b, onChanged, b.read === null);
+  const allRead = b.plan.forecast.n_remaining === 0 || (b.concepts.total > 0 && b.concepts.learned >= b.concepts.total);
+  const remember = () => rememberBook(b.book_id);
+  return (
+    <div className="book-row" data-book-id={b.book_id}>
+      <Link className="book-row-title" to={`/books/${b.book_id}/graph`} onClick={remember} title={b.title}>
+        {b.title}
+      </Link>
+      <span className="book-row-next" data-testid="book-next">
+        {b.read ? (
+          <>
+            <span className="muted">Next: </span>
+            <Link to={`/read/${b.read.unit_id}`} onClick={remember} data-testid="book-read">
+              {sectionName(b.read)}
+            </Link>
+          </>
+        ) : prep.running ? (
+          <span className="muted" data-testid="book-preparing">
+            Next: being <Term k="prepared">prepared</Term>…
+          </span>
+        ) : blocked ? (
+          <>
+            <span className="muted">
+              Next: not <Term k="prepared">prepared</Term> yet{" "}
+            </span>
+            <button className="btn btn-small" disabled={prep.busy} onClick={() => void prep.prepare()} data-testid="book-prepare">
+              Prepare now
+            </button>
+          </>
+        ) : allRead ? (
+          <span className="muted">Everything in your goal is read</span>
+        ) : (
+          <span className="muted">
+            Nothing ready to read
+            <Hint text="What comes next needs a concept you have not learned yet, or its chapter is not prepared. The book's map shows its chapters; any chapter prepared can be read from there." />
+          </span>
+        )}
+        {prep.note && <span className="field-hint"> {prep.note}</span>}
+        {prep.error && <span className="field-error"> {prep.error}</span>}
+      </span>
+      <span className="book-row-count" data-testid="book-waiting">
+        {due + p.cards_new === 0 ? (
+          <span className="muted">nothing waiting</span>
+        ) : (
+          <>
+            <b className={`due-c${due ? "" : " is-zero"}`}>{due}</b> waiting
+            {p.cards_new > 0 && (
+              <>
+                {" · "}
+                <b className="new-c">{p.cards_new}</b> new
+              </>
+            )}
+          </>
+        )}
+      </span>
+      <Link className="btn btn-small btn-ghost deck-play" to={practiceUrl({ books: [b.book_id] })} onClick={remember} aria-label={`Practise ${b.title}`} data-testid="book-play">
+        ▶
+      </Link>
+    </div>
+  );
+}
+
 /** Offline practice, once: for the scope Practice's picker remembers on this device. */
 function TodayOffline({ t, onSynced }: { t: TodayView; onSynced: () => void }) {
   const [scope] = useState(rememberedScope);
-  return <OfflineKeep scope={scope} counts={isEmpty(scope) ? t.practice : undefined} onSynced={onSynced} />;
+  return <OfflineKeep scope={scope} counts={isEmpty(scope) ? t.practice : undefined} onSynced={onSynced} compact />;
 }
 
 /** The decks, with what is waiting in each and a button that starts it straight away. */
@@ -203,191 +278,6 @@ function DeckList({ scopes }: { scopes: PracticeScopes }) {
           </div>
         );
       })}
-    </div>
-  );
-}
-
-function BookDoors({ book: b, many, onChanged }: { book: TodayBook; many: boolean; onChanged: () => void }) {
-  const p = b.practice;
-  const waiting = waitingTotal(p);
-  const blocked = b.read === null && b.stock.read_needed > 0;
-  const needed = b.stock.review_needed + b.stock.study_needed + b.stock.read_needed;
-  return (
-    <section className="today-book" data-book-id={b.book_id} aria-label={b.title}>
-      {many && (
-        <h2 className="today-book-title">
-          <Link to={`/books/${b.book_id}/graph`} onClick={() => rememberBook(b.book_id)}>
-            {b.title}
-          </Link>
-        </h2>
-      )}
-      <div className="doors">
-        {blocked ? (
-          <MaterialCard today={b} blocking onChanged={onChanged} />
-        ) : (
-          <div className="card door" data-part="concept" data-testid="door-read">
-            <div className="door-head">
-              <span className="door-icon">
-                <PartIcon part="concept" />
-              </span>
-              <h3>Read</h3>
-            </div>
-            {b.read ? (
-              <>
-                <p className="door-what">
-                  {namesChapter(b.read) ? "" : `Chapter ${b.read.chapter_number} · `}
-                  {b.read.unit_title}
-                </p>
-                <p className="muted small door-detail">
-                  About {fmtMinutes(b.read.est_minutes)}
-                  {b.read.new_concepts.length ? ` · new: ${b.read.new_concepts.slice(0, 3).join(", ")}${b.read.new_concepts.length > 3 ? ", …" : ""}` : ""}
-                </p>
-                <Link className="btn btn-primary btn-large" to={`/read/${b.read.unit_id}`} onClick={() => rememberBook(b.book_id)} data-testid="continue-reading">
-                  Continue reading
-                </Link>
-              </>
-            ) : (
-              <>
-                <p className="muted door-detail">{b.concepts.total && b.concepts.learned >= b.concepts.total ? "You have read everything in your goal." : "Nothing new is ready to read: what comes next needs a concept you have not learned yet, or its chapter is not prepared."}</p>
-                <Link className="btn btn-large" to={`/books/${b.book_id}/graph`}>
-                  Open the map
-                </Link>
-              </>
-            )}
-          </div>
-        )}
-        <div className="card door" data-part="apply" data-testid="door-practice">
-          <div className="door-head">
-            <span className="door-icon">
-              <PartIcon part="apply" />
-            </span>
-            <h3>
-              <Term k="practice">Practice</Term>
-            </h3>
-          </div>
-          <p className="door-what" data-testid="practice-waiting">
-            {waiting ? `${waiting} waiting` : "Nothing waiting"}
-          </p>
-          <p className="muted small door-detail">
-            {waiting
-              ? [
-                  p.due ? `${plural(p.due, "concept")} due for review` : "",
-                  p.practice ? `${p.practice} just read` : "",
-                  p.prove ? `${p.prove} to confirm` : "",
-                  p.cards_due ? `${plural(p.cards_due, "card")} due` : "",
-                  p.cards_new ? plural(p.cards_new, "new card") : "",
-                ]
-                  .filter(Boolean)
-                  .join(" · ")
-              : p.answered_today
-                ? `${plural(p.answered_today, "question")} answered today.`
-                : "Read on, and the problems on what you read come here."}
-          </p>
-          <Link className={`btn btn-large${waiting ? " btn-primary" : ""}`} to={`/practice?book=${b.book_id}`} onClick={() => rememberBook(b.book_id)} data-testid="start-practice">
-            Start practice
-          </Link>
-        </div>
-      </div>
-      <PlanLine book={b} />
-      {!blocked && (needed > 0 || b.stock.job_id !== null) && <MaterialCard today={b} blocking={false} onChanged={onChanged} />}
-    </section>
-  );
-}
-
-function PlanLine({ book: b }: { book: TodayBook }) {
-  const p = b.plan;
-  return (
-    <div className="card card-flat today-line" data-testid="plan-card">
-      <div className="today-line-head">
-        <h3>
-          <Term k="plan">Plan</Term>
-        </h3>
-        <Link className="btn btn-small" to={`/books/${b.book_id}/plan`}>
-          {p.is_default ? "Set a plan" : "Edit plan"}
-        </Link>
-      </div>
-      <PlanForecastLine forecast={p.forecast} examDate={p.exam_date} />
-      <p className="muted small" style={{ margin: "6px 0 0" }} data-testid="plan-details">
-        {plural(b.concepts.learned, "concept")} learned of {b.concepts.total} · {p.daily_minutes} min a day, {p.days_per_week} {p.days_per_week === 1 ? "day" : "days"} a week
-        {p.exam_date ? ` · exam ${fmtDay(p.exam_date, false)}` : ""}.
-      </p>
-    </div>
-  );
-}
-
-function stillNeeded(t: TodayBook): string {
-  const parts: string[] = [];
-  if (t.stock.study_needed > 0) parts.push(`${plural(t.stock.study_needed, "concept")} to study`);
-  if (t.stock.review_needed > 0) parts.push(`${plural(t.stock.review_needed, "review question")}`);
-  if (t.stock.read_needed > 0) parts.push(`the questions for your next sections of the book (${plural(t.stock.read_needed, "concept")} to come)`);
-  return parts.join(", ");
-}
-
-function MaterialCard({ today: t, blocking, onChanged }: { today: TodayBook; blocking: boolean; onChanged: () => void }) {
-  const [jobId, setJobId] = useState<number | null>(t.stock.job_id);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [note, setNote] = useState<string | null>(null);
-  const job = useAsync(() => (jobId !== null ? api.job(jobId) : Promise.resolve(null)), [jobId]);
-  const running = !!job.data && isActive(job.data);
-  useInterval(() => job.reload(), 2000, running);
-  useEffect(() => {
-    if (t.stock.job_id !== null) setJobId(t.stock.job_id);
-  }, [t.stock.job_id]);
-  // When the job settles, Today has changed: more is ready to learn.
-  const status = job.data?.status;
-  useEffect(() => {
-    if (status === "done" || status === "error" || status === "cancelled") onChanged();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status]);
-
-  const prepare = async () => {
-    setBusy(true);
-    setError(null);
-    setNote(null);
-    try {
-      const r = await api.prepare(t.book_id);
-      if (r.job_id === null) setNote("Nothing needs preparing right now.");
-      else setJobId(r.job_id);
-    } catch (e) {
-      setError(errText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  // Nothing new can be read until the next section's questions are written.
-  const waiting = t.read === null && t.stock.read_needed > 0;
-  const n = t.stock.read_needed;
-  const needed = t.stock.review_needed + t.stock.study_needed + t.stock.read_needed;
-  // In the Read door's place it is the book's main card; otherwise one of the small ones below.
-  const Heading = blocking ? "h2" : "h3";
-  return (
-    <div className={`card${blocking ? "" : " card-flat"}`} data-testid="material-card">
-      <Heading>{running ? "The next concepts are being prepared" : waiting ? "The next concepts have to be prepared first" : "Preparing ahead"}</Heading>
-      {waiting ? (
-        <p>
-          {plural(n, "concept")} {n === 1 ? "is" : "are"} next, but {n === 1 ? "its" : "their"} questions are not <Term k="prepared">prepared</Term> yet.{" "}
-          {blocking ? "Until they are, there is nothing new to read." : "Practice can go ahead meanwhile."}
-        </p>
-      ) : (
-        <p className="muted">Questions for the next concepts and fresh review questions are prepared ahead of time, in the background.</p>
-      )}
-      {job.data && <JobCard job={job.data} onChanged={() => job.reload()} />}
-      {note && <div className="field-hint">{note}</div>}
-      {error && <div className="field-error">{error}</div>}
-      {!running && (waiting || needed > 0) && (
-        <div className="actions">
-          <button className={`btn${blocking ? " btn-primary" : ""}`} disabled={busy} onClick={() => void prepare()}>
-            Prepare now
-          </button>
-        </div>
-      )}
-        <p className="muted small" style={{ margin: "10px 0 0" }}>
-          {t.stock.auto ? "Preparing normally happens by itself as you read on, within a daily budget" : "Automatic preparing is switched off in the configuration"}
-          {t.stock.spent_today_usd > 0 ? ` (${fmtUsd(t.stock.spent_today_usd)} used today)` : ""}. “Prepare now” starts straight away, ignoring the budget. It takes a few minutes and uses your Claude access.
-          {needed > 0 ? ` Still needed: ${stillNeeded(t)}.` : ""}
-        </p>
     </div>
   );
 }

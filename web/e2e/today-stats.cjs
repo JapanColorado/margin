@@ -1,8 +1,9 @@
 // Today and Stats, against the MOCK build (see run.cjs): Today's counts across books and decks,
-// Start practice and Continue reading, the streak, goal and XP, a deck started from its ▶, the
-// coming week and the practice calendar; the Reader's entry in the bar; Stats for every card, one
-// deck and one book (charts drawn), rewards with achievements, and the links to Progress and unseen
-// tests. Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see
+// Start practice and Continue reading, the streak, goal and XP, one line per book, a deck started
+// from its ▶, and nothing more (no plan, preparing card, week or calendar), within about a screen
+// on a phone; the Reader's entry in the bar; Stats for every card, one deck and one book (charts
+// drawn), the coming week and the one practice calendar (the rewards'), rewards with achievements,
+// and the links to Progress and unseen tests. Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see
 // lib.cjs) or any browser console error.
 //
 //   VIEW=phone|desktop  SCHEME=light|dark
@@ -24,19 +25,37 @@ const { open } = require("./lib.cjs");
       }),
     );
 
-  await step("today: counts, the two buttons, rewards, decks, the week and the calendar", async () => {
+  await step("today: counts, the two buttons, rewards, the books and the decks, and nothing else", async () => {
     await page.goto(BASE + "/today");
     await page.waitForSelector('[data-testid="today-practice"]');
     await page.waitForSelector('[data-testid="player"]');
     await page.waitForSelector('[data-testid="today-decks"]');
+    await page.waitForSelector('[data-testid="today-books"]');
     const counts = await text('[data-testid="today-counts"]');
     check("today: due from both sides", /concepts? due/.test(counts) && /cards? due/.test(counts) && /new card/.test(counts), counts);
     check("today: Start practice covers everything", (await page.getAttribute('[data-testid="today-start"]', "href")) === "/practice?all=1");
     check("today: Continue reading opens the next section", /^\/read\/\d+$/.test(await page.getAttribute('[data-testid="today-continue"]', "href")));
     check("today: streak, daily goal and XP", /day/.test(await text('[data-testid="streak"]')) && /\d+ \/ \d+/.test(await text('[data-testid="goal"]')) && /XP/.test(await text('[data-testid="player"]')));
-    check("today: the coming week", (await count('[data-testid="forecast"] .due-day')) === 7);
-    check("today: the practice calendar", (await count('[data-testid="calendar"] .heat-cell')) > 50);
+    const book1 = '[data-testid="today-books"] .book-row[data-book-id="1"]';
+    check("today: one line per book", (await count('[data-testid="today-books"] .book-row')) === 2);
+    check(
+      "today: a book's line opens its next section, its page and its practice",
+      /^\/read\/\d+$/.test(await page.getAttribute(`${book1} [data-testid="book-read"]`, "href")) &&
+        (await page.getAttribute(`${book1} .book-row-title`, "href")) === "/books/1/graph" &&
+        (await page.getAttribute(`${book1} [data-testid="book-play"]`, "href")) === "/practice?book=1",
+    );
+    check("today: what waits for the book", /\d+ waiting · \d+ new/.test(await text(`${book1} [data-testid="book-waiting"]`)), await text(`${book1} [data-testid="book-waiting"]`));
+    check(
+      "today: no plan, preparing card, coming week or calendar",
+      (await count('[data-testid="plan-card"], [data-testid="material-card"], [data-testid="forecast"], [data-testid="heatmap"]')) === 0,
+    );
     await shot("today-00");
+    // Without the introduction, Today is about one screen: the decks begin on the first one.
+    await page.locator('[data-testid="screen-intro"] button:has-text("Got it")').click();
+    const top = await page.evaluate(() => document.querySelector('[data-testid="today-decks"]').getBoundingClientRect().top);
+    const vh = await page.evaluate(() => window.innerHeight);
+    check("today: the decks begin on the first screen", top < vh * 0.85, `${Math.round(top)} of ${vh}`);
+    await shot("today-01-short");
     // A deck opens onto its subdecks; its ▶ starts it straight away.
     await page.locator('[data-testid="today-decks"] [data-deck="3"] .picker-twist').click();
     await page.waitForSelector('[data-testid="today-decks"] [data-deck="4"]');
@@ -66,11 +85,25 @@ const { open } = require("./lib.cjs");
     check("stats: six charts drawn (answers, forecast, four spreads)", charts.length === 6 && charts.every((n) => n > 50), JSON.stringify(charts));
     check("stats: rewards with achievements", (await count('[data-testid="stats-rewards"] .ach')) > 10 && (await count('[data-testid="stats-rewards"] .ach:not(.locked)')) >= 1);
     check("stats: Progress and unseen tests linked", (await count('[data-testid="stats-more"] a[href="/books/1/progress"]')) === 1 && (await count('[data-testid="stats-more"] a[href="/tests"]')) === 1);
+    await page.waitForSelector('[data-testid="stats-week"] .due-day');
+    check("stats: the coming week, concepts and cards", (await count('[data-testid="stats-week"] .due-day')) === 7 && /concepts/.test(await text('[data-testid="stats-week"]')));
+    const cal = '[data-testid="stats-calendar"]';
+    check(
+      "stats: one calendar, the rewards' (concepts and cards, freezes outlined), with the streak",
+      (await count(".stats-page .heatmap")) === 1 && (await page.getAttribute(cal, "data-source")) === "rewards" && (await count(`${cal} .heat-cell`)) > 50 && (await count(`${cal} .heat-frozen`)) >= 1 && /current run \d+ days? · longest \d+ days?/.test(await text(cal)),
+      await text(`${cal} p`),
+    );
     await shot("stats-00-all");
     const all = await text('[data-testid="stats-counts"] .stat-total b');
     await page.selectOption('[data-testid="stats-scope"]', "deck:3");
     await page.waitForFunction((a) => document.querySelector('[data-testid="stats-counts"] .stat-total b')?.textContent !== a, all);
     check("stats: one deck counts only its cards", Number(await text('[data-testid="stats-counts"] .stat-total b')) < Number(all), `${await text('[data-testid="stats-counts"] .stat-total b')} of ${all}`);
+    // A deck holds cards only: its week has no concepts in it.
+    await page.waitForFunction(() => {
+      const bars = [...document.querySelectorAll('[data-testid="stats-week"] .due-bar .due-concepts')];
+      return bars.length === 7 && bars.every((i) => i.style.height === "0%");
+    });
+    check("stats: a deck's week, cards only", true);
     await shot("stats-01-deck");
     await page.selectOption('[data-testid="stats-scope"]', "book:1");
     await page.waitForTimeout(400);

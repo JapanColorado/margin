@@ -1,55 +1,98 @@
-/* Today (its two doors, the plan line, reviews coming due) and the plan editor. */
+/* Today (one line per book, the decks' header), a book's plan and preparing on its page
+   (components/BookStanding.tsx), and the plan editor. */
 
-/* ---------- one book: Read and Practice ---------- */
+/* ---------- Today: the date beside the heading, and one line per book ---------- */
 
-.today-book {
-  margin-bottom: 22px;
+.today .page-head > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 12px;
 }
-.today-book-title {
-  margin: 0 0 10px;
-  font-size: 1.05rem;
+.today .page-head h1 {
+  margin: 0;
 }
-.doors {
+.today .page-head p {
+  margin: 0;
+}
+
+.book-row {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-.card.door {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-}
-.door-head {
-  display: flex;
+  grid-template-columns: minmax(6em, 1fr) minmax(0, 1.7fr) auto 44px;
+  grid-template-areas: "title next count play";
   align-items: center;
-  gap: 10px;
+  gap: 2px 12px;
+  min-height: 44px;
+  padding: 2px 0 2px 4px;
+  border-top: 1px solid var(--border);
 }
-.door-head h3 {
-  margin: 0;
+.book-list .today-line-head {
+  margin-bottom: 8px;
 }
-.door-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  background: var(--accent-soft);
-  color: var(--accent);
-  flex-shrink: 0;
-}
-.door-what {
-  margin: 0;
+.book-row-title {
+  grid-area: title;
   font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.door-detail {
+.book-row-next {
+  grid-area: next;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.92rem;
+}
+.book-row-next .btn {
+  margin-left: 4px;
+}
+.book-row-count {
+  grid-area: count;
+  white-space: nowrap;
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+}
+.book-row-count b.is-zero {
+  color: var(--muted);
+  opacity: 0.6;
+}
+.book-row .deck-play {
+  grid-area: play;
+}
+
+/* ---------- a book's page: the plan and preparing ahead, under the map's toolbar ---------- */
+
+.book-standing {
+  padding: 4px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.standing-row {
+  display: grid;
+  grid-template-columns: 8.5em minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 4px 14px;
+  padding: 6px 0;
+}
+.standing-row + .standing-row {
+  border-top: 1px solid var(--border);
+}
+.standing-row h3 {
+  margin: 2px 0 0;
+  font-size: 0.95rem;
+}
+.standing-body > p {
   margin: 0;
 }
-.door > .btn {
-  margin-top: auto;
-  align-self: flex-start;
+.standing-body > p + p,
+.standing-body > .job,
+.standing-body > p + .field-hint {
+  margin-top: 4px;
+}
+.standing-body .job {
+  margin-bottom: 4px;
 }
 
 .plan-line {
@@ -72,15 +115,9 @@
 .today-line-head h3 {
   margin: 0;
 }
-.today-line .plan-line {
+.standing-body .plan-line {
   margin: 0;
 }
-.due-title {
-  display: flex;
-  align-items: center;
-  margin: 0;
-}
-
 /* ways in (the book picker of the bare /today) */
 .entries {
   display: grid;
@@ -123,42 +160,6 @@
   color: var(--muted);
 }
 
-/* reviews coming due: a week of small bars */
-.due-strip {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
-  gap: 6px;
-  margin-top: 10px;
-}
-.due-day {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  font-size: 0.76rem;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.due-bar {
-  display: flex;
-  align-items: flex-end;
-  width: 100%;
-  max-width: 44px;
-  height: 46px;
-  border-bottom: 1px solid var(--border-strong);
-}
-.due-bar i {
-  display: block;
-  width: 100%;
-  min-height: 0;
-  border-radius: 3px 3px 0 0;
-  background: var(--chart-bar);
-}
-.due-n {
-  color: var(--text);
-}
-
 /* plan editor */
 .goal-choice {
   display: grid;
@@ -198,12 +199,36 @@
 }
 
 @media (max-width: 640px) {
-  .doors {
-    grid-template-columns: 1fr;
+  /* Start practice and Continue reading side by side, which keeps Today to about one screen. */
+  .today-hero .hero-actions {
+    flex-wrap: nowrap;
   }
-  .door > .btn {
-    align-self: stretch;
+  .today-hero .hero-actions .btn {
+    flex: 1 1 0;
     justify-content: center;
+    padding-inline: 8px;
+    white-space: nowrap;
+  }
+  /* The row wraps to two lines and stays one row: the title, what waits and ▶, then what to read. */
+  .book-row {
+    grid-template-columns: minmax(0, 1fr) auto 44px;
+    grid-template-areas:
+      "title count play"
+      "next next play";
+    padding: 6px 0 6px 2px;
+  }
+  .book-row-next {
+    white-space: normal;
+  }
+  .standing-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .standing-row .standing-body {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .book-standing {
+    padding: 2px 12px;
   }
   .days-pick button {
     min-width: 40px;

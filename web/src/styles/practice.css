@@ -550,6 +550,68 @@
 .player-goal.is-met .ring-fill {
   stroke: var(--ok);
 }
+/* Today's: smaller marks, and on a phone still one row */
+.player-compact {
+  padding: 10px 14px;
+  gap: 10px 26px;
+}
+.player-compact > div {
+  gap: 8px;
+}
+.player-compact .level-badge {
+  width: 34px;
+  height: 34px;
+}
+.player-compact .streak-flame {
+  font-size: 1.35rem;
+}
+.player-compact .player-goal svg {
+  width: 34px;
+  height: 34px;
+}
+@media (max-width: 640px) {
+  .player-compact {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 8px 10px;
+  }
+  .player-compact > div {
+    gap: 5px;
+    flex: none;
+  }
+  .player-compact > .player-level {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  .player-compact .player-text {
+    line-height: 1.15;
+    min-width: 0;
+  }
+  .player-compact .player-text > * {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .player-compact .player-text b {
+    font-size: 0.92rem;
+  }
+  .player-compact .player-text .small {
+    font-size: 0.76rem;
+  }
+  .player-compact .level-badge,
+  .player-compact .player-goal svg {
+    flex: none;
+    width: 30px;
+    height: 30px;
+  }
+  .player-compact .level-badge {
+    font-size: 0.9rem;
+  }
+  .player-compact .streak-flame {
+    font-size: 1.2rem;
+  }
+}
 
 .heatmap {
   display: grid;
@@ -618,6 +680,42 @@
   display: block;
   font-size: 0.78rem;
   color: var(--muted);
+}
+
+/* the coming week (Stats): a week of small bars, concepts and cards stacked */
+.due-strip {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 6px;
+  margin-top: 10px;
+}
+.due-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-size: 0.76rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.due-bar {
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  max-width: 44px;
+  height: 46px;
+  border-bottom: 1px solid var(--border-strong);
+}
+.due-bar i {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  border-radius: 3px 3px 0 0;
+  background: var(--chart-bar);
+}
+.due-n {
+  color: var(--text);
 }
 
 .due-bar-stack {

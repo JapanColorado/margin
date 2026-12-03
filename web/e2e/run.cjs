@@ -41,13 +41,13 @@ function waitFor(url, tries = 60) {
     // (VIEW=phone|desktop), each once at each size and in each scheme.
     const runs = [
       ["pages.cjs", "light"],
-      // Today's two doors, Practice, and the apprentice and missions opened from a concept.
+      // Today's book lines, Practice, and the apprentice and missions opened from a concept.
       ["practice.cjs", "light", "phone"],
       ["practice.cjs", "dark", "desktop"],
       // Practice with cards: the picker, every card type and a concept problem, the summary, a quick session.
       ["practice-cards.cjs", "light", "desktop"],
       ["practice-cards.cjs", "dark", "phone"],
-      // Today (counts from both sides, rewards, decks, the week, the calendar), the Reader's entry, Stats.
+      // Today (counts from both sides, rewards, the books, the decks, nothing else), the Reader's entry, Stats (the week, the calendar).
       ["today-stats.cjs", "light", "desktop"],
       ["today-stats.cjs", "dark", "phone"],
       ["stage23.cjs", "light", "desktop"],

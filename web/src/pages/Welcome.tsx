@@ -408,7 +408,7 @@ function PlanStep({ bookId, onSaved }: { bookId: number; onSaved: (p: Plan) => v
         How much time you give <b>{book.data.title}</b>, and what to aim for. You can change all of it later from Today.
         {plan.data.is_default && offered && <> The goal starts with the chapters {offered.why}.</>}
       </p>
-      <PlanForm key={bookId} bookId={bookId} chapters={planChapters(book.data)} initial={plan.data} defaultChapterIds={offered?.ids} onSaved={onSaved} todayLink={false} forecastAfterSave />
+      <PlanForm key={bookId} bookId={bookId} chapters={planChapters(book.data)} initial={plan.data} defaultChapterIds={offered?.ids} onSaved={onSaved} backLink={false} forecastAfterSave />
     </>
   );
 }

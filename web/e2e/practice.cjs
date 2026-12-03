@@ -1,6 +1,7 @@
 // Today's two doors, Practice, and what is opened from a concept, against the MOCK build (see
-// run.cjs): reviews answered in Practice with the book's cards in the same queue, a section read
-// through "Continue reading", practice on what was just read, a chapter's and a concept's practice,
+// run.cjs): each book's line on Today (its next section, what waits, ▶) and the book's plan on its
+// page, reviews answered in Practice with the book's cards in the same queue, a section read from
+// the book's line, practice on what was just read, a chapter's and a concept's practice,
 // the apprentice and a mission opened from a concept (one written on first open). Screenshots into e2e/shots/. Exits non-zero on a
 // failed check, a layout problem (see lib.cjs) or any browser console error.
 //
@@ -14,7 +15,7 @@ const { open, fillAnswer } = require("./lib.cjs");
   const confidence = (n) => page.locator(".conf-btn").nth(n - 1).click();
   const clickText = (label) => page.locator(`button:has-text("${label}")`).first().click();
   const waitItem = (id) => page.waitForSelector(`.item-answer[data-item-id="${id}"]`);
-  const book1 = 'section[data-book-id="1"]';
+  const book1 = '[data-testid="today-books"] .book-row[data-book-id="1"]';
   // The book's cards come in the same queue as its concepts: answer each one that turns up (rated
   // Easy, so it is not back within the session) and count them.
   let cards = 0;
@@ -48,21 +49,27 @@ const { open, fillAnswer } = require("./lib.cjs");
     }, path);
 
   // ---------------------------------------------------------------- Today
-  await step("today: two doors", async () => {
+  await step("today: a line per book, with both doors", async () => {
     await page.goto(BASE + "/today");
-    await page.waitForSelector(`${book1} [data-testid="door-read"]`);
-    check("today: a Read door and a Practice door", (await count(`${book1} [data-testid="door-read"]`)) === 1 && (await count(`${book1} [data-testid="door-practice"]`)) === 1);
-    check("today: Read names the next section", /6\.1 Conditional probability/.test(await text(`${book1} [data-testid="door-read"]`)), await text(`${book1} [data-testid="door-read"]`));
-    check("today: Practice says what is waiting, concepts and cards", /\d+ waiting/.test(await text(`${book1} [data-testid="practice-waiting"]`)) && /due for review/.test(await text(`${book1} [data-testid="door-practice"]`)) && /cards? due/.test(await text(`${book1} [data-testid="door-practice"]`)), await text(`${book1} [data-testid="door-practice"]`));
-    check("today: the plan's finish date", /reach your goal on/.test(await text(`${book1} [data-testid="plan-card"]`)), await text(`${book1} [data-testid="plan-card"]`));
-    check("today: the coming week, concepts and cards", (await count('[data-testid="forecast"] .due-day')) === 7);
-    check("today: a new book asks for its material first", (await count('section[data-book-id="2"] [data-testid="door-read"]')) === 0 && (await count('section[data-book-id="2"] [data-testid="door-practice"]')) === 1);
+    await page.waitForSelector(`${book1} [data-testid="book-read"]`);
+    check("today: the book's line has Read and Practice", (await count(`${book1} [data-testid="book-read"]`)) === 1 && (await count(`${book1} [data-testid="book-play"]`)) === 1);
+    check("today: Read names the next section", /6\.1 Conditional probability/.test(await text(`${book1} [data-testid="book-read"]`)), await text(`${book1} [data-testid="book-read"]`));
+    check("today: what is waiting for the book, concepts and cards", /5 waiting · 3 new/.test(await text(`${book1} [data-testid="book-waiting"]`)), await text(`${book1} [data-testid="book-waiting"]`));
+    check("today: what is waiting everywhere, concepts and cards", /concepts? due/.test(await text('[data-testid="today-counts"]')) && /cards? due/.test(await text('[data-testid="today-counts"]')), await text('[data-testid="today-counts"]'));
+    check("today: a new book asks for its material first", (await count('.book-row[data-book-id="2"] [data-testid="book-read"]')) === 0 && (await count('.book-row[data-book-id="2"] [data-testid="book-prepare"]')) === 1);
     check("today: streak, daily goal and XP", (await count('[data-testid="player"]')) === 1 && /XP/.test(await text('[data-testid="player"]')) && /daily goal/.test(await text('[data-testid="goal"]')));
     check("today: everything waiting, with Start practice and Continue reading", /\d+/.test(await text('[data-testid="today-due"]')) && (await page.getAttribute('[data-testid="today-start"]', "href")) === "/practice?all=1" && (await count('[data-testid="today-continue"]')) === 1);
     check("today: the decks, each with a button that starts it", (await count('[data-testid="today-decks"] [data-testid="deck-play"]')) >= 1);
-    check("today: the practice calendar", (await count('[data-testid="calendar"] .heat-cell')) > 50);
+    check("today: the plan, the week and the calendar are elsewhere", (await count('[data-testid="plan-card"], [data-testid="forecast"], [data-testid="heatmap"]')) === 0);
     await shot("practice-00-today");
-    await page.click(`${book1} [data-testid="start-practice"]`);
+    // The book's title opens its page, which has the plan's finish date.
+    await page.click(`${book1} .book-row-title`);
+    await page.waitForURL(/\/books\/1\/graph$/);
+    await page.waitForSelector('[data-testid="plan-card"]');
+    check("book page: the plan's finish date", /reach your goal on/.test(await text('[data-testid="plan-card"]')), await text('[data-testid="plan-card"]'));
+    await page.locator('.nav a:has-text("Today")').click(); // in the app: a reload would reset the mock
+    await page.waitForSelector(`${book1} [data-testid="book-play"]`);
+    await page.click(`${book1} [data-testid="book-play"]`);
     await page.waitForURL(/\/practice\?book=1$/);
   });
 
@@ -144,9 +151,9 @@ const { open, fillAnswer } = require("./lib.cjs");
 
   // ---------------------------------------------------------------- the Read door
   await step("read: continue reading", async () => {
-    await page.waitForSelector(`${book1} [data-testid="door-practice"]`);
-    check("today: Practice has nothing waiting now", /Nothing waiting/.test(await text(`${book1} [data-testid="practice-waiting"]`)) && new RegExp(`${4 + cards} questions answered today`).test(await text(`${book1} [data-testid="door-practice"]`)), await text(`${book1} [data-testid="door-practice"]`));
-    await page.click(`${book1} [data-testid="continue-reading"]`);
+    await page.waitForSelector(`${book1} [data-testid="book-waiting"]`);
+    check("today: nothing waiting for the book now", /nothing waiting/.test(await text(`${book1} [data-testid="book-waiting"]`)) && new RegExp(`${4 + cards} questions answered today`).test(await text('[data-testid="today-counts"]')), `${await text(`${book1} [data-testid="book-waiting"]`)} / ${await text('[data-testid="today-counts"]')}`);
+    await page.click(`${book1} [data-testid="book-read"]`);
     await page.waitForURL(/\/read\/601$/);
     await page.waitForSelector('[data-testid="reader-unit"]');
     check("read: no simulation stop", (await count('[data-testid="reader-stop"][data-kind="try"]')) === 0);
@@ -168,10 +175,10 @@ const { open, fillAnswer } = require("./lib.cjs");
 
   await step("practice: what was just read", async () => {
     await page.locator('.nav a:has-text("Today")').click(); // in the app: a reload would reset the mock
-    await page.waitForSelector(`${book1} [data-testid="door-practice"]`);
-    check("today: Read moves on to the next section", !/6\.1 Conditional probability/.test(await text(`${book1} [data-testid="door-read"]`)), await text(`${book1} [data-testid="door-read"]`));
-    check("today: Practice has what was just read", /1 waiting/.test(await text(`${book1} [data-testid="practice-waiting"]`)) && /1 just read/.test(await text(`${book1} [data-testid="door-practice"]`)), await text(`${book1} [data-testid="door-practice"]`));
-    await page.click(`${book1} [data-testid="start-practice"]`);
+    await page.waitForSelector(`${book1} [data-testid="book-waiting"]`);
+    check("today: Read moves on to the next section", !/6\.1 Conditional probability/.test(await text(`${book1} [data-testid="book-next"]`)), await text(`${book1} [data-testid="book-next"]`));
+    check("today: Practice has what was just read", /^1 waiting$/.test(await text(`${book1} [data-testid="book-waiting"]`)) && /1 just read/.test(await text('[data-testid="today-counts"]')), `${await text(`${book1} [data-testid="book-waiting"]`)} / ${await text('[data-testid="today-counts"]')}`);
+    await page.click(`${book1} [data-testid="book-play"]`);
     await waitItem(5101);
     check("practice: reason is new", (await text('[data-testid="reason-tag"]')) === "new");
     check("practice: a concept just read is named up front", /Conditional probability/.test(await text(".item-head")), await text(".item-head"));

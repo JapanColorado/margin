@@ -222,7 +222,7 @@ const tally = (page, cardIds) =>
     await shot("offline-2-practice");
     await page.goto(BASE + "/today");
     await page.waitForSelector('[data-testid="offline-home"]');
-    check("Today, opened offline from the cache, offers them too", (await count('[data-testid="offline-start"]')) === 1 && (await count('[data-testid="continue-reading"]')) === 0);
+    check("Today, opened offline from the cache, offers them too", (await count('[data-testid="offline-start"]')) === 1 && (await count('[data-testid="today-books"]')) === 0);
     await page.click('[data-testid="offline-start"]');
     await page.waitForURL(/\/practice\/offline$/);
     await page.waitForSelector('[data-testid="offline-banner"]');
@@ -312,7 +312,7 @@ const tally = (page, cardIds) =>
     );
     // Moving within the app keeps the mock's memory of what it has applied (a reload would not).
     await page.locator('.nav a:has-text("Today")').click();
-    await page.waitForSelector('[data-testid="door-practice"]');
+    await page.waitForSelector('[data-testid="today-books"]');
     await page.locator('.nav a:has-text("Practice")').click();
     await page.waitForSelector('[data-testid="offline-to-sync"]');
     check("the device says they are waiting", new RegExp(`${offlineAnswers.length} offline answers to sync`).test(await text('[data-testid="offline-to-sync"]')), await text('[data-testid="offline-to-sync"]'));

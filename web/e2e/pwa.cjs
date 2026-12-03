@@ -120,7 +120,7 @@ const fakePush = () => {
   });
 
   await step("offline: the app still starts", async () => {
-    await page.waitForSelector('[data-testid="door-read"]');
+    await page.waitForSelector('[data-testid="book-read"]');
     await ctx.setOffline(true);
     await page.reload();
     await page.waitForSelector(".topbar .brand");
@@ -139,7 +139,7 @@ const fakePush = () => {
   await step("access token: asked once, a wrong one is refused, the request is retried", async () => {
     await page.goto(BASE + "/today?mocktoken=1");
     await page.waitForSelector('[data-testid="token-gate"]');
-    check("one prompt, over the whole screen, nothing loaded behind it", (await count('[data-testid="token-gate"]')) === 1 && (await count('[data-testid="door-practice"]')) === 0 && /Access token/.test(await text('[data-testid="token-gate"]')));
+    check("one prompt, over the whole screen, nothing loaded behind it", (await count('[data-testid="token-gate"]')) === 1 && (await count('[data-testid="today-practice"]')) === 0 && /Access token/.test(await text('[data-testid="token-gate"]')));
     check("cannot submit an empty token", await page.locator('[data-testid="token-gate"] button[type=submit]').isDisabled());
     await page.fill('[data-testid="token-gate"] input', "nope");
     await shot("pwa-2-token");
@@ -148,8 +148,8 @@ const fakePush = () => {
     check("a wrong token says so and the prompt stays", /That is not the access token\./.test(await text('[data-testid="token-error"]')) && (await count('[data-testid="token-gate"]')) === 1);
     await page.fill('[data-testid="token-gate"] input', "let-me-in");
     await page.keyboard.press("Enter");
-    await page.waitForSelector('section[data-book-id="1"] [data-testid="door-practice"]');
-    check("the right token closes the prompt and the page loads without a reload", (await count('[data-testid="token-gate"]')) === 0 && /due for review/.test(await text('section[data-book-id="1"] [data-testid="door-practice"]')));
+    await page.waitForSelector('.book-row[data-book-id="1"] [data-testid="book-waiting"]');
+    check("the right token closes the prompt and the page loads without a reload", (await count('[data-testid="token-gate"]')) === 0 && /\d+ waiting/.test(await text('.book-row[data-book-id="1"] [data-testid="book-waiting"]')));
     await page.click('[data-testid="nav-settings"]');
     await page.waitForSelector('[data-testid="settings-card"]');
     check("not asked again on the next screen", (await count('[data-testid="token-gate"]')) === 0);

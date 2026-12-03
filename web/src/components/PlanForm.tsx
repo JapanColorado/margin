@@ -16,8 +16,9 @@ export const planChapters = (book: Book): PlanChapter[] => book.chapters.map((c)
 
 /**
  * `defaultChapterIds`: the goal to offer while the plan is still the default one (the guide
- * offers the chapters that are ready). `onSaved` hears every saved plan; `todayLink` adds
- * "Back to Today"; `forecastAfterSave` shows the forecast only once a plan has been saved.
+ * offers the chapters that are ready). `onSaved` hears every saved plan; `backLink` adds the way
+ * back to the book's page (its map, where the plan is shown); `forecastAfterSave` shows the forecast
+ * only once a plan has been saved.
  */
 export function PlanForm({
   bookId,
@@ -25,7 +26,7 @@ export function PlanForm({
   initial,
   defaultChapterIds,
   onSaved,
-  todayLink = true,
+  backLink = true,
   forecastAfterSave = false,
 }: {
   bookId: number;
@@ -33,7 +34,7 @@ export function PlanForm({
   initial: Plan;
   defaultChapterIds?: number[];
   onSaved?: (p: Plan) => void;
-  todayLink?: boolean;
+  backLink?: boolean;
   forecastAfterSave?: boolean;
 }) {
   const [plan, setPlan] = useState<Plan>(initial);
@@ -165,9 +166,9 @@ export function PlanForm({
           <button className="btn btn-primary btn-large" disabled={busy || !!problem} onClick={() => void save()}>
             Save plan
           </button>
-          {todayLink && (
-            <Link className="btn" to={`/books/${bookId}/today`}>
-              Back to Today
+          {backLink && (
+            <Link className="btn" to={`/books/${bookId}/graph`}>
+              Back to the book's map
             </Link>
           )}
         </div>

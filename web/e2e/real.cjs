@@ -36,7 +36,7 @@ fs.mkdirSync(OUT, { recursive: true });
   await shot("01-library");
 
   await page.goto(BASE + "/today");
-  await page.waitForSelector('[data-testid="door-practice"], [data-testid="today-empty"]', { timeout: 20000 });
+  await page.waitForSelector('[data-testid="today-books"], [data-testid="today-empty"]', { timeout: 20000 });
   await shot("01b-today");
 
   await page.goto(`${BASE}/chapters/${CHAPTER}`);

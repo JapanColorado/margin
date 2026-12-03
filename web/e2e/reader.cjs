@@ -1,4 +1,4 @@
-// The Reader against the MOCK build (see run.cjs): Today's "Continue reading" (the book's text
+// The Reader against the MOCK build (see run.cjs): the next section from the book's line on Today (the book's text
 // up to the first question and no further; a question on what was just read, answered with the
 // mistake the author foresaw; "I have no idea" on a prediction, and the held-back passage
 // appearing; two problems worked step by step; finishing), the chapter page's concept list and
@@ -36,9 +36,9 @@ const TAP = () => {
   const answered = (itemId) => page.waitForSelector(`.reader-question[data-item-id="${itemId}"][data-answered="1"]`);
 
   // ---------------------------------------------------------------- from Today
-  await step("today: Continue reading opens the next section", async () => {
+  await step("today: the book's next section opens it", async () => {
     await page.goto(BASE + "/today");
-    await page.click('section[data-book-id="1"] [data-testid="continue-reading"]');
+    await page.click('.book-row[data-book-id="1"] [data-testid="book-read"]');
     await page.waitForURL(/\/read\/601$/);
     await page.waitForSelector('[data-testid="reader-unit"]');
   });

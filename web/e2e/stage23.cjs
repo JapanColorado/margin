@@ -1,6 +1,7 @@
 // Smoke test of the Stage 2-3 screens other than Today's doors and Practice (practice.cjs),
-// against the MOCK build (see run.cjs): navigation, Today with every book on one page, a
-// brand-new book (material has to be prepared), the plan editor, Progress (three tabs, with
+// against the MOCK build (see run.cjs): navigation, Today with a line for every book, a book's page
+// with its plan and preparing ahead, a brand-new book (material has to be prepared, from Today and
+// from its page), the plan editor, Progress (three tabs, with
 // data and empty), settings with the interests field, the knowledge map's memory colouring, and
 // an apprentice exchange left in the middle.
 // Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see
@@ -76,14 +77,26 @@ const { open } = require("./lib.cjs");
     await page.setViewportSize(size);
   });
 
-  await step("/today: every book on one page", async () => {
+  await step("/today: every book on one page, and a book's own page", async () => {
     await page.goto(BASE + "/today");
-    await page.waitForSelector('section[data-book-id="1"] [data-testid="door-read"]');
-    check("today: one section per book, each with its title", (await count("section.today-book")) === 2 && (await count(".today-book-title a")) === 2);
+    await page.waitForSelector('.book-row[data-book-id="1"] [data-testid="book-read"]');
+    check("today: one line per book, each with its title", (await count('[data-testid="today-books"] .book-row')) === 2 && (await count(".book-row-title")) === 2);
     await shot("today-books");
-    await page.click('section[data-book-id="1"] .today-book-title a');
+    await page.click('.book-row[data-book-id="1"] .book-row-title');
     await page.waitForURL(/\/books\/1\/graph/);
     check("nav: Library is lit on a book's map", (await page.getAttribute('.nav a:has-text("Library")', "class")) === "active");
+    // The book's page: its plan and what is being prepared, above the chapters.
+    await page.waitForSelector('[data-testid="book-standing"] [data-testid="material-card"]');
+    check("book page: the plan's finish date and pace", /reach your goal on/.test(await text('[data-testid="plan-card"]')) && /45 min a day, 5 days a week/.test(await text('[data-testid="plan-details"]')), await text('[data-testid="plan-card"]'));
+    check(
+      "book page: preparing ahead, with what is still needed, Prepare now and the budget",
+      /Still needed: 2 concepts to study, 4 review questions/.test(await text('[data-testid="material-card"]')) && (await count('[data-testid="material-card"] [data-testid="prepare-now"]')) === 1 && /daily budget \(\$0\.420 used today\)/.test(await text('[data-testid="material-card"]')),
+      await text('[data-testid="material-card"]'),
+    );
+    await shot("book-page");
+    await page.click('[data-testid="chapter-list"] [data-chapter]');
+    await page.waitForSelector('[data-testid="chapter-panel"]');
+    check("book page: a chapter opened shows the map alone", (await count('[data-testid="book-standing"]')) === 0);
     // Progress is no longer in the bar: the bare /progress knows the book, and Stats links each one.
     await page.evaluate(() => {
       history.pushState({}, "", "/progress");
@@ -145,8 +158,9 @@ const { open } = require("./lib.cjs");
   // ---------------------------------------------------------------- plan editor
   await step("plan editor", async () => {
     await nav("Today");
-    await page.waitForSelector('section[data-book-id="1"] [data-testid="plan-card"]');
-    await page.click('section[data-book-id="1"] [data-testid="plan-card"] a:has-text("plan")');
+    await page.click('.book-row[data-book-id="1"] .book-row-title');
+    await page.waitForSelector('[data-testid="plan-card"]');
+    await page.click('[data-testid="plan-card"] a:has-text("plan")');
     await page.waitForSelector('[data-testid="plan-result"]');
     check("plan: chapters listed", (await count('[data-testid="chapter-pick"] li')) === 12);
     check("plan: four chapters chosen", (await page.locator('[data-testid="chapter-pick"] input:checked').count()) === 4);
@@ -166,9 +180,10 @@ const { open } = require("./lib.cjs");
     await page.click("text=The whole book");
     await clickText("Save plan");
     await page.waitForFunction(() => /the whole book/.test(document.querySelector('[data-testid="plan-result"]')?.textContent || ""));
-    await page.click('a:has-text("Back to Today")');
-    await page.waitForSelector('section[data-book-id="1"] [data-testid="plan-details"]');
-    check("today: reflects the saved plan", /10 min a day, 1 day a week/.test(await text('section[data-book-id="1"] [data-testid="plan-details"]')), await text('section[data-book-id="1"] [data-testid="plan-details"]'));
+    await page.click(`a:has-text("Back to the book's map")`);
+    await page.waitForURL(/\/books\/1\/graph$/);
+    await page.waitForSelector('[data-testid="plan-details"]');
+    check("book page: reflects the saved plan", /10 min a day, 1 day a week/.test(await text('[data-testid="plan-details"]')), await text('[data-testid="plan-details"]'));
   });
 
   // ---------------------------------------------------------------- settings
@@ -277,17 +292,31 @@ const { open } = require("./lib.cjs");
 
   await step("new book: material has to be prepared", async () => {
     await nav("Today");
-    const book2 = 'section[data-book-id="2"]';
-    await page.waitForSelector(`${book2} [data-testid="material-card"]`);
-    check("today: explains that material must be prepared, in the Read door's place", /have to be prepared first/.test(await text(`${book2} [data-testid="material-card"]`)) && (await count(`${book2} [data-testid="door-read"]`)) === 0);
-    check("today: Practice is there, with nothing waiting", /Nothing waiting/.test(await text(`${book2} [data-testid="practice-waiting"]`)));
+    const book2 = '.book-row[data-book-id="2"]';
+    await page.waitForSelector(`${book2} [data-testid="book-prepare"]`);
+    check("today: the book's line says its next sections are not prepared, with Prepare now", /not prepared yet/.test(await text(`${book2} [data-testid="book-next"]`)) && (await count(`${book2} [data-testid="book-read"]`)) === 0);
+    check("today: its Practice is there, with nothing waiting", /nothing waiting/.test(await text(`${book2} [data-testid="book-waiting"]`)) && (await count(`${book2} [data-testid="book-play"]`)) === 1);
+    // Its page says why at more length, with the same Prepare now.
+    await page.click(`${book2} .book-row-title`);
+    await page.waitForURL(/\/books\/2\/graph$/);
+    await page.waitForSelector('[data-testid="material-card"]');
+    check("book page: nothing new to read until the questions are prepared", /nothing new to read/.test(await text('[data-testid="material-card"]')) && /btn-primary/.test(await page.getAttribute('[data-testid="prepare-now"]', "class")), await text('[data-testid="material-card"]'));
+    await shot("book-page-waiting");
+    await nav("Today");
+    await page.waitForSelector(`${book2} [data-testid="book-prepare"]`);
     await shot("today-waiting");
-    await page.locator(`${book2} [data-testid="material-card"] button:has-text("Prepare now")`).click();
-    await page.waitForSelector(`${book2} [data-testid="material-card"] .job`);
-    check("today: prepare job labelled, with progress", /Preparing material/.test(await text(`${book2} [data-testid="material-card"] .job`)));
+    await page.click(`${book2} [data-testid="book-prepare"]`);
+    await page.waitForSelector(`${book2} [data-testid="book-preparing"]`);
+    check("today: the line says it is being prepared", /being prepared/.test(await text(`${book2} [data-testid="book-next"]`)) && (await count(`${book2} [data-testid="book-prepare"]`)) === 0);
     await shot("today-preparing");
-    await page.waitForSelector(`${book2} [data-testid="continue-reading"]`, { timeout: 20000 });
-    await page.click(`${book2} [data-testid="continue-reading"]`);
+    // The job, labelled and with its progress, is on the book's page.
+    await page.click(`${book2} .book-row-title`);
+    await page.waitForSelector('[data-testid="material-card"] .job');
+    check("book page: prepare job labelled, with progress", /Preparing material/.test(await text('[data-testid="material-card"] .job')) && (await count('[data-testid="prepare-now"]')) === 0);
+    await shot("book-page-preparing");
+    await nav("Today");
+    await page.waitForSelector(`${book2} [data-testid="book-read"]`, { timeout: 20000 });
+    await page.click(`${book2} [data-testid="book-read"]`);
     // A new book's first sitting: the book's text alone, not laid out with questions yet.
     await page.waitForSelector('[data-testid="reader-unit"] [data-testid="reader-plain"]');
     await page.locator('[data-testid="reader-end"] button:has-text("Finished reading")').click();

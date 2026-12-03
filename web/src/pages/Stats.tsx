@@ -1,18 +1,20 @@
 // Stats: Study Reader's statistics for cards (stats.py through GET /api/cards/stats), for every card,
-// one deck or one book: today, the cards by state, the practice calendar, answers over the last 30
-// days, the next 30 days' forecast, true retention, and the spread of intervals, stability,
-// difficulty and recall chance. Then rewards (level, streak freezes, achievements). Concept
-// measures (calibration, the learner model's accuracy, unseen tests) stay on each book's Progress
-// page, linked from here.
+// one deck or one book: today, the cards by state, the coming week (concepts and cards, from GET
+// /api/practice/forecast, which Today showed until 3 December 2026), the practice calendar (with
+// rewards on, rewards.py's: every answer, concepts and cards, and the days a streak freeze covered;
+// otherwise the cards'), answers over the last 30 days, the next 30 days' forecast, true retention,
+// and the spread of intervals, stability, difficulty and recall chance. Then rewards (level, streak
+// freezes, achievements). Concept measures (calibration, the learner model's accuracy, unseen
+// tests) stay on each book's Progress page, linked from here.
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { api, CardScope, CardStats, PracticeScopes } from "../api";
+import { api, CardScope, CardStats, PracticeForecastDay, PracticeScope, PracticeScopes, Rewards } from "../api";
 import { ErrorNote, Spinner } from "../components/controls";
 import { Hint, ScreenIntro, Term } from "../components/help";
 import { BarChart } from "../components/plots";
 import { fmtPct, plural } from "../lib/format";
 import { useAsync } from "../lib/hooks";
-import { AchievementGrid, Heatmap, PlayerBar } from "../practice/rewards";
+import { AchievementGrid, ForecastStrip, Heatmap, PlayerBar } from "../practice/rewards";
 import "../styles/practice.css";
 import "../styles/progress.css";
 
@@ -30,12 +32,14 @@ function remembered(): Pick {
 }
 
 const scopeOf = (p: Pick): CardScope => (p.kind === "deck" ? { deck: [p.id] } : p.kind === "book" ? { book: [p.id] } : {});
+const practiceScopeOf = (p: Pick): PracticeScope => (p.kind === "deck" ? { decks: [p.id] } : p.kind === "book" ? { books: [p.id] } : {});
 const valueOf = (p: Pick) => (p.kind === "all" ? "all" : `${p.kind}:${p.id}`);
 
 export function StatsPage() {
   const [pick, setPick] = useState<Pick>(remembered);
   const scopes = useAsync(() => api.practiceScopes(), []);
   const stats = useAsync(() => api.cardStats(scopeOf(pick)), [valueOf(pick)]);
+  const week = useAsync(() => api.practiceForecast(practiceScopeOf(pick), 7).catch(() => null), [valueOf(pick)]);
   const rewards = useAsync(() => api.rewards().catch(() => null), []);
   const choose = (v: string) => {
     const [kind, id] = v.split(":");
@@ -59,7 +63,7 @@ export function StatsPage() {
       <ScreenIntro id="stats" title="Your cards in numbers">
         <p>
           What your <Term k="card">cards</Term> show: how many you answered, how many you remembered when they came back (true retention), and when they come back next. Pick a <Term k="deck">deck</Term> or a book to see only its cards.
-          For your books' concepts, each book's Progress page has the rest.
+          The coming week and the calendar count your concepts too; for the rest on concepts, each book has its Progress page.
         </p>
       </ScreenIntro>
       <div className="stats-scope">
@@ -88,14 +92,13 @@ export function StatsPage() {
           </select>
         </label>
       </div>
-      {stats.error ? <ErrorNote error={stats.error} onRetry={stats.reload} /> : !stats.data ? <Spinner /> : <CardStatsView s={stats.data} />}
+      {stats.error ? <ErrorNote error={stats.error} onRetry={stats.reload} /> : !stats.data ? <Spinner /> : <CardStatsView s={stats.data} week={week.data ?? null} rewards={rewards.data ?? null} />}
       {rewards.data?.enabled && (
         <section className="stats-section" data-testid="stats-rewards">
           <h2>Rewards</h2>
           <PlayerBar r={rewards.data} />
           <p className="muted small">
-            Longest streak {plural(rewards.data.longest_streak, "day")} · {plural(rewards.data.freezes, "streak freeze")} held of {rewards.data.max_freezes} · {rewards.data.achievements.filter((a) => a.unlocked_at).length} of{" "}
-            {rewards.data.achievements.length} achievements
+            {plural(rewards.data.freezes, "streak freeze")} held of {rewards.data.max_freezes} · {rewards.data.achievements.filter((a) => a.unlocked_at).length} of {rewards.data.achievements.length} achievements
           </p>
           <AchievementGrid achievements={rewards.data.achievements} />
         </section>
@@ -105,7 +108,7 @@ export function StatsPage() {
   );
 }
 
-function CardStatsView({ s }: { s: CardStats }) {
+function CardStatsView({ s, week, rewards }: { s: CardStats; week: PracticeForecastDay[] | null; rewards: Rewards | null }) {
   const day = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
   const t = s.today;
   const c = s.counts;
@@ -147,14 +150,17 @@ function CardStatsView({ s }: { s: CardStats }) {
         </p>
       </section>
 
-      <section className="stats-section" data-testid="stats-calendar">
-        <h2>Calendar</h2>
-        <p className="muted small">
-          Practised on {plural(s.calendar.studied, "day")} of {s.calendar.span}
-          {s.calendar.studied_pct !== null ? ` (${fmtPct(s.calendar.studied_pct)})` : ""} · current run {plural(s.calendar.streak, "day")} · longest {plural(s.calendar.longest, "day")}
-        </p>
-        <Heatmap heat={{ start: s.calendar.start, end: s.calendar.end, days: s.calendar.days, frozen: [] }} />
-      </section>
+      {week && week.length > 0 && (
+        <section className="stats-section" data-testid="stats-week">
+          <h2>
+            The coming week
+            <Hint text="Concepts and cards falling due on each day, in what is picked above; today's bar includes anything overdue. A day you skip is not lost: what was due waits in Practice." />
+          </h2>
+          <ForecastStrip days={week} />
+        </section>
+      )}
+
+      <Calendar s={s} rewards={rewards} />
 
       <section className="stats-section" data-testid="stats-reviews">
         <h2>Answers, the last 30 days</h2>
@@ -231,6 +237,39 @@ function CardStatsView({ s }: { s: CardStats }) {
         ))}
       </section>
     </>
+  );
+}
+
+/**
+ * One practice calendar. With rewards on it is rewards.py's: every question answered, concepts and
+ * cards in every deck and book, with the days a streak freeze covered; otherwise the picked cards'.
+ */
+function Calendar({ s, rewards: r }: { s: CardStats; rewards: Rewards | null }) {
+  if (r?.enabled) {
+    const studied = r.heat.days.filter((d) => d.count > 0).length;
+    const span = Math.round((Date.parse(`${r.heat.end}T12:00:00`) - Date.parse(`${r.heat.start}T12:00:00`)) / 86_400_000) + 1;
+    return (
+      <section className="stats-section" data-testid="stats-calendar" data-source="rewards">
+        <h2>
+          Calendar
+          <Hint text="Every question you answered, concepts and cards, in every deck and book whatever is picked above. Each square is a day, a column a week: the darker, the more questions. A day a streak freeze covered is outlined." />
+        </h2>
+        <p className="muted small">
+          Practised on {plural(studied, "day")} of {span} ({fmtPct(studied / span)}) · current run {plural(r.streak, "day")} · longest {plural(r.longest_streak, "day")}
+        </p>
+        <Heatmap heat={r.heat} />
+      </section>
+    );
+  }
+  return (
+    <section className="stats-section" data-testid="stats-calendar" data-source="cards">
+      <h2>Calendar</h2>
+      <p className="muted small">
+        Practised on {plural(s.calendar.studied, "day")} of {s.calendar.span}
+        {s.calendar.studied_pct !== null ? ` (${fmtPct(s.calendar.studied_pct)})` : ""} · current run {plural(s.calendar.streak, "day")} · longest {plural(s.calendar.longest, "day")}
+      </p>
+      <Heatmap heat={{ start: s.calendar.start, end: s.calendar.end, days: s.calendar.days, frozen: [] }} />
+    </section>
   );
 }
 

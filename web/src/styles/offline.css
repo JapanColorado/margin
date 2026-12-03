@@ -46,6 +46,33 @@
   gap: 8px;
   align-items: center;
 }
+/* Today's: the heading and the buttons on one line; anything more (answers to sync, a report,
+   what is kept) on lines of its own between them. */
+.offline-keep-compact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+.offline-keep-compact > * {
+  flex: 1 1 100%;
+}
+.offline-keep-compact > h3,
+.offline-keep-compact > .offline-actions {
+  flex: 0 1 auto;
+  margin: 0;
+}
+.offline-keep-compact > .note,
+.offline-keep-compact > p {
+  margin: 0;
+}
+@media (max-width: 640px) {
+  .offline-keep-compact > h3 {
+    display: none;
+  }
+}
 .sync-report {
   border-bottom: 1px solid var(--border);
   padding-bottom: 10px;

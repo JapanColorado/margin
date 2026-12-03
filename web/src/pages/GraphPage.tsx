@@ -1,6 +1,8 @@
-// The concept map. A book has hundreds of concepts, so the page never draws them all: it opens
-// on one tile per chapter, and a chapter opens to its own concepts. The side panel says what is
-// selected in plain words, with where you stand on it; the tools for correcting the map are folded away.
+// The concept map, which is the book's own page (Today's book titles open it). A book has hundreds of
+// concepts, so the page never draws them all: it opens on one tile per chapter, with the book's plan
+// and preparing ahead above them (components/BookStanding.tsx), and a chapter opens to its own
+// concepts. The side panel says what is selected in plain words, with where you stand on it; the
+// tools for correcting the map are folded away.
 //
 // The address holds the place: ?chapter=<id> (a chapter is open), &node=<id> (a concept is
 // selected), ?check=1 (the link check).
@@ -9,6 +11,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, EdgeType, Graph, GraphEdge, GraphNode, LearnerView, MasteryState, NodeDetail, NodeKind, ReviewNext, ReviewStats, ReviewVerdict, Weather } from "../api";
 import { Badge, Citations, ErrorNote, MarkUnknownButton, Meter, Modal, Spinner, Stat, UnmarkUnknownButton } from "../components/controls";
 import { ChapterInfo, chaptersOf, GraphCanvas, GraphColorMode, GraphView, RECALL_ORDER, recallOf, STATUS_ORDER } from "../components/GraphCanvas";
+import { BookStanding } from "../components/BookStanding";
 import { Hint, MoreDetails, ScreenIntro, Term } from "../components/help";
 import { rememberBook } from "../lib/book";
 import { errText, fmtDate, fmtDue, fmtPct } from "../lib/format";
@@ -265,6 +268,8 @@ export function GraphPage() {
     <div className="graph-layout">
       <div className="graph-main">
         {toolbar}
+        {/* The book's own page: its plan and preparing ahead, above the chapters (not inside one). */}
+        {!open && <BookStanding bookId={bookId} />}
         <div className="graph-canvas">
           {g.nodes.length === 0 ? (
             <div className="empty" style={{ margin: 30 }}>

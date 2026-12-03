@@ -87,8 +87,12 @@ function KeptLine({ b }: { b: StoredBatch }) {
   );
 }
 
-/** The control on Practice (for the scope picked there) and on Today (for the scope Practice remembers). */
-export function OfflineKeep({ scope, counts, onSynced }: { scope: PracticeScope; counts?: PracticeCounts | null; onSynced?: () => void }) {
+/**
+ * The control on Practice (for the scope picked there) and on Today (for the scope Practice
+ * remembers). `compact` (Today): the heading and the buttons share a line (on a phone, the buttons
+ * alone), and Keep is a plain button: Start practice and Continue reading are the page's main ones.
+ */
+export function OfflineKeep({ scope, counts, onSynced, compact }: { scope: PracticeScope; counts?: PracticeCounts | null; onSynced?: () => void; compact?: boolean }) {
   const { held, error: storeError } = useHeld();
   const own = useAsync(() => (counts === undefined ? api.practiceNext(scope).then((r) => r.counts) : Promise.resolve(null)), [scopeKey(scope), counts === undefined]);
   const c = counts ?? own.data ?? null;
@@ -139,7 +143,7 @@ export function OfflineKeep({ scope, counts, onSynced }: { scope: PracticeScope;
     });
 
   return (
-    <section className="card card-flat offline-keep" data-testid="offline-keep">
+    <section className={`card card-flat offline-keep${compact ? " offline-keep-compact" : ""}`} data-testid="offline-keep">
       <h3>
         <Term k="offline">Offline practice</Term>
       </h3>
@@ -163,7 +167,7 @@ export function OfflineKeep({ scope, counts, onSynced }: { scope: PracticeScope;
           </Link>
         )}
         {c && n > 0 ? (
-          <button className={`btn btn-small${b ? "" : " btn-primary"}`} disabled={busy !== null} onClick={() => void download()} data-testid="offline-download" title="Download the questions waiting in what you picked, so they can be answered without a connection">
+          <button className={`btn btn-small${b || compact ? "" : " btn-primary"}`} disabled={busy !== null} onClick={() => void download()} data-testid="offline-download" title="Download the questions waiting in what you picked, so they can be answered without a connection">
             {busy === "download" ? "Keeping…" : b ? `Replace them with ${plural(n, "question")}` : `Keep ${plural(n, "question")} for offline`}
           </button>
         ) : c ? (

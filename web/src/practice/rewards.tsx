@@ -14,7 +14,11 @@ const ICONS: Record<string, string> = {
 };
 export const iconOf = (name: string) => ICONS[name] ?? "🏅";
 
-/** Level and XP, the streak with its freezes, and today against the daily goal. */
+/**
+ * Level and XP, the streak with its freezes, and today against the daily goal. `compact` (Today):
+ * one row on a phone too, with shorter second lines (the freezes left out while the streak waits
+ * for today's practice) and no XP bar or explanation.
+ */
 export function PlayerBar({ r, compact }: { r: Rewards; compact?: boolean }) {
   if (!r.enabled) return null;
   const pct = r.need ? Math.min(100, (100 * r.into) / r.need) : 0;
@@ -24,9 +28,11 @@ export function PlayerBar({ r, compact }: { r: Rewards; compact?: boolean }) {
         <span className="level-badge">{r.level}</span>
         <span className="player-text">
           <b>{r.title}</b>
-          <span className="xp-track" aria-hidden="true">
-            <i style={{ width: `${pct}%` }} />
-          </span>
+          {!compact && (
+            <span className="xp-track" aria-hidden="true">
+              <i style={{ width: `${pct}%` }} />
+            </span>
+          )}
           <span className="muted small">{r.xp.toLocaleString()} XP</span>
         </span>
       </div>
@@ -37,8 +43,8 @@ export function PlayerBar({ r, compact }: { r: Rewards; compact?: boolean }) {
         <span className="player-text">
           <b>{plural(r.streak, "day")}</b>
           <span className="muted small">
-            {r.at_risk ? "practise today to keep it" : "streak"}
-            {r.freezes ? ` · ${r.freezes} ❄` : ""}
+            {r.at_risk ? (compact ? "practise today" : "practise today to keep it") : "streak"}
+            {r.freezes && !(compact && r.at_risk) ? ` · ${r.freezes} ❄` : ""}
           </span>
         </span>
         {!compact && <Hint text={`Days in a row with some practice. A streak freeze is earned every ${r.freeze_every} streak days (at most ${r.max_freezes} held) and covers a missed day by itself.`} />}
@@ -97,16 +103,12 @@ export function Heatmap({ heat }: { heat: Rewards["heat"] }) {
   );
 }
 
-/** The coming days: concepts and cards falling due, stacked. */
-export function ForecastStrip({ days, title = "Coming due" }: { days: PracticeForecastDay[]; title?: string }) {
+/** The coming days: concepts and cards falling due, stacked (Stats' "The coming week"). */
+export function ForecastStrip({ days }: { days: PracticeForecastDay[] }) {
   if (!days.length) return null;
   const max = Math.max(1, ...days.map((d) => d.concepts + d.cards));
   return (
-    <div className="card card-flat" data-testid="forecast">
-      <h3 className="due-title">
-        {title}
-        <Hint text="Concepts and cards falling due on each day; today's bar includes anything overdue. A day you skip is not lost: what was due waits in Practice." />
-      </h3>
+    <div data-testid="forecast">
       <div className="due-strip" role="img" aria-label={`Due over the next ${days.length} days: ${days.map((d) => d.concepts + d.cards).join(", ")}`}>
         {days.map((d, i) => (
           <div className="due-day" key={d.date}>
