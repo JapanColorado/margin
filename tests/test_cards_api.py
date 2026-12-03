@@ -70,6 +70,8 @@ def test_cards_of_every_type(client):
     assert c.get(f"/api/cards/{made['image_labels'][0]['id']}").json()["media"] == ["/api/media/abc.png"]
     assert c.get("/api/cards/99999").status_code == 404
     assert c.get("/api/cards/tags").json() == ["exam", "Zorblatt::Ch_1"]
+    back = c.get("/api/cards/practice/next", params={"card": made["both_ways"][1]["id"]}).json()["card"]
+    assert back["type"] == "both_ways" and back["prompt"]["type"] == "self_check" and back["prompt"]["question"] == "zero"  # its own type, drawn as a self-check
 
 
 def test_browsing_and_editing(client):

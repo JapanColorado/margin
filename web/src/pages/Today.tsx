@@ -84,6 +84,9 @@ export function TodayPage() {
 }
 
 /** What is waiting everywhere, Start practice, and the next section to read. */
+/** Whether a section's title says its chapter already ("Chapter 1 Probability and Events"), or it has none. */
+const namesChapter = (r: { chapter_number: number | null; unit_title: string }) => r.chapter_number === null || /^chapter\s*\d/i.test(r.unit_title);
+
 function TodayPractice({ t }: { t: TodayView }) {
   const c = t.practice;
   const total = waitingTotal(c);
@@ -121,7 +124,7 @@ function TodayPractice({ t }: { t: TodayView }) {
       {reading?.read && (
         <p className="muted small" style={{ margin: "8px 0 0" }}>
           Next to read: {t.books.length > 1 ? `${reading.title}, ` : ""}
-          {reading.read.chapter_number !== null ? `chapter ${reading.read.chapter_number}, ` : ""}
+          {namesChapter(reading.read) ? "" : `chapter ${reading.read.chapter_number}, `}
           {reading.read.unit_title}
         </p>
       )}
@@ -222,7 +225,7 @@ function BookDoors({ book: b, many, onChanged }: { book: TodayBook; many: boolea
             {b.read ? (
               <>
                 <p className="door-what">
-                  {b.read.chapter_number !== null ? `Chapter ${b.read.chapter_number} · ` : ""}
+                  {namesChapter(b.read) ? "" : `Chapter ${b.read.chapter_number} · `}
                   {b.read.unit_title}
                 </p>
                 <p className="muted small door-detail">

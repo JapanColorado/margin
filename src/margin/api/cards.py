@@ -129,12 +129,13 @@ def schedule_view(d, row) -> dict:
 def practice_card(d, row, now: float) -> dict:
     data = variants.shown(row)
     deck = store.deck(d, row["deck_id"])
-    return {
-        "id": row["id"], "type": data.get("type"), "version": variants.version(data), "varied": variants.is_varied(row) and data != json.loads(row["data"]),
+    group = store.group(d, row["group_id"])
+    return {  # type: the card's own (a both-ways card's prompt is drawn as a self-check: prompt.type)
+        "id": row["id"], "type": group["kind"], "version": variants.version(data), "varied": variants.is_varied(row) and data != json.loads(row["data"]),
         "prompt": prompt_view(data), "deck": {"id": row["deck_id"], "name": deck["name"] if deck else ""}, "book_id": row["book_id"], "node_id": row["node_id"],
         "page": row["page"], "new": row["stage"] == 0, "tier": schedule.tier(row, now), "self_rated": data.get("type") in model.SELF_RATED,
         "previews": {str(k): v for k, v in schedule.previews(d, row, now).items()}, "retrievability": schedule.retrievability(d, row, now),
-        "flag": row["flag"], "tags": store.group(d, row["group_id"])["tags"].split(),
+        "flag": row["flag"], "tags": group["tags"].split(),
     }  # fmt: skip
 
 
