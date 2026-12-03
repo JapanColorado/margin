@@ -732,6 +732,22 @@ class _Evaluation:
         return 0.0 if root == 0 else root
 
 
+ANSWER_STEPS = PREVIEW_STEPS
+
+
+def answer_value(expr: str) -> Number:
+    """An answer as typed, read with the calculator's language (Margin's `util.parse_number` and the
+    page's `parseNumber`): a fresh calculator, so no `ans`, variables or functions, and none of the forms
+    that do the work a question may ask for (derivatives, integrals, sums, products, solve). Raises
+    CalcError."""
+    calc = Calculator()
+    tree = calc._parse(expr)
+    for n in ast.walk(tree.body):
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in SPECIAL:
+            raise CalcError(f"An answer can't use {n.func.id}(…): work it out first")
+    return calc.compute(expr, steps=ANSWER_STEPS)
+
+
 def _friendly(e: Exception) -> str:
     text = str(e)
     if "math domain error" in text:

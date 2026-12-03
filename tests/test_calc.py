@@ -374,3 +374,46 @@ def test_quiz_calculation_grading():
 def test_a_calculation_answer_too_large_to_grade_is_an_input_error():
     with pytest.raises((CalcError, OverflowError)):
         _quiz_grade("2", "10^{400}")
+
+
+# -- Margin's answers are read with the calculator's language ----------------------------------------------
+from margin.util import NumberParseError, parse_number  # noqa: E402
+
+
+@pytest.mark.parametrize("text, value", [
+    ("3/8", 0.375), ("sqrt(2)/2", math.sqrt(2) / 2), ("2e-3", 0.002), ("1.5 × 10^3", 1500), ("6.02e23", 6.02e23),
+    ("pi/4", math.pi / 4), ("-1/3", -1 / 3), ("2^-2", 0.25), ("0.1+0.2", 0.3), ("(1+sqrt(5))/2", (1 + math.sqrt(5)) / 2),
+    ("ln(2)", math.log(2)), ("log(8, 2)", 3), ("log10(1000)", 3), ("100%7", 2), ("7//2", 3), ("10**-2", 0.01),
+    ("3 ÷ 4", 0.75), ("−5", -5), (" 42 ", 42), ("1,000", 1000), ("round(2.5)", 3), ("round(-2.5)", -3),
+    ("round(2.675, 2)", 2.68), ("gcd(8/2, 6)", 2), ("cbrt(-27)", -3), ("comb(52, 5)", 2598960), ("€5", 5), ("£3.50", 3.5),
+    ("12.5%", 0.125), ("hypot(3, 4)", 5), ("max(1/3, 0.3)", 1 / 3), ("2 sqrt(2)", None),
+])  # fmt: skip
+def test_answers_read_the_calculators_language(text, value):
+    if value is None:
+        with pytest.raises(NumberParseError):
+            parse_number(text)
+    else:
+        assert parse_number(text) == pytest.approx(value)
+
+
+@pytest.mark.parametrize("latex, value", [
+    (r"\frac{\sqrt{2}}{2}", math.sqrt(2) / 2), (r"\$1{,}250", 1250), (r"50\%", 0.5), (r"1.5\times10^{-3}", 0.0015),
+    (r"\frac{3}{8}", 0.375), (r"2\pi", 2 * math.pi), (r"\exponentialE^{2}", math.exp(2)), (r"\sqrt[3]{27}", 3),
+    (r"\log_{2}\left(8\right)", 3), (r"\left|-3\right|", 3), (r"5!", 120), (r"\operatorname{comb}\left(5,2\right)", 10),
+    (r"1-\left(\frac{5}{6}\right)^4", 1 - (5 / 6) ** 4), (r"12\,500", 12500),
+])  # fmt: skip
+def test_answers_typed_in_the_math_field(latex, value):
+    """The page converts what the math field holds with latex_to_expr (calculator mode, no functions of
+    its own) before sending it: what reaches the server is a plain expression."""
+    assert parse_number(latex_to_expr(latex, set())) == pytest.approx(value)
+
+
+@pytest.mark.parametrize("text, message", [
+    ("integral(x^2, x, 0, 1)", "can't use integral"), ("solve(x = 2, x)", "can't use solve"), ("diff(x^2, x)", "can't use diff"),
+    ("sum(n, n, 1, 3)", "can't use sum"), ("abc", "Could not read “abc” as a number"), ("1 +", "Could not read"),
+    ("ans", "No previous answer"), ("1/0", "Division by zero"), ("sqrt(-1)", "Outside the function's domain"),
+    ("sin", "is a function"), ("10^400", "too large"), ("inf", "not a finite number"), ("x = 2", "Could not read"),
+])  # fmt: skip
+def test_answer_errors_say_what_is_wrong(text, message):
+    with pytest.raises(NumberParseError, match=message):
+        parse_number(text)
