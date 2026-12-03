@@ -93,7 +93,7 @@ export function createOfflineApi(stored: StoredBundle, run: OfflineRun, persist:
         const { sealed: _sealed, ...entry } = first;
         next = { ...entry, item: { ...entry.item, can_mark_unknown: false } };
       }
-      return { next, counts: { due: nodes("review"), practice: nodes("practice"), prove: nodes("prove"), extra: 0, answered_today: run.events.length }, book_id: stored.book_id };
+      return { next, counts: { due: nodes("review"), practice: nodes("practice"), prove: nodes("prove"), extra: 0, cards_due: 0, cards_new: 0, cards_total: 0, answered_today: run.events.length }, book_id: stored.book_id };
     },
     item: async (itemId) => entryOf(itemId).item,
     answer: async (itemId, body): Promise<AnswerResult> => {

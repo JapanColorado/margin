@@ -329,6 +329,82 @@ function deckRows(t = now()): CardDeck[] {
     });
 }
 
+// ---------------------------------------------------------------- Practice's one queue (mock_learn.ts merges it)
+
+/** Where a card sits, for deciding whether a Practice scope holds it. */
+export interface CardPlace {
+  id: number;
+  deck_id: number;
+  book_id: number | null;
+  node_id: number | null;
+  page: number | null;
+  tags: string[];
+}
+type Holds = (c: CardPlace) => boolean;
+
+/** A deck and every deck under it. */
+export const deckSubtree = (id: number): number[] => subtree(id);
+export const hasTag = (c: CardPlace, tag: string) => c.tags.some((x) => x.toLowerCase() === tag.toLowerCase() || x.toLowerCase().startsWith(tag.toLowerCase() + "::"));
+
+export const cardSide = {
+  /** Due cards (least likely recalled first), new ones within today's allowance (oldest first), learning ones due within 20 minutes. */
+  waiting(holds: Holds, t = now()): { tier: "due" | "new" | "ahead"; key: number; card: PracticeCard }[] {
+    const pool = cards.filter((c) => holds(c) && !c.suspended);
+    const due = pool.filter((c) => isDue(c, t)).map((c) => ({ tier: "due" as const, key: retrievability(c, t) ?? 0, card: practiceCard(c, t) }));
+    const fresh = newLeft(t)
+      ? pool
+          .filter(isNew)
+          .sort((a, b) => a.created - b.created || a.id - b.id)
+          .slice(0, 2)
+          .map((c, i) => ({ tier: "new" as const, key: i, card: practiceCard(c, t) }))
+      : [];
+    const ahead = pool
+      .filter((c) => (c.stage === 1 || c.stage === 3) && c.due > t && c.due <= t + 20 * MIN)
+      .sort((a, b) => a.due - b.due)
+      .slice(0, 2)
+      .map((c, i) => ({ tier: "ahead" as const, key: i, card: practiceCard(c, t) }));
+    return [...due, ...fresh, ...ahead];
+  },
+  counts(holds: Holds, t = now()) {
+    const here = cards.filter(holds);
+    return { cards_due: here.filter((c) => isDue(c, t)).length, cards_new: Math.min(here.filter(isNew).length, newLeft(t)), cards_total: here.length };
+  },
+  answeredToday(holds: Holds, t = now()): number {
+    return cards.filter(holds).reduce((n, c) => n + c.reviews.filter((r) => r.source !== "import" && Date.parse(r.reviewed_at) >= dayStart(t)).length, 0);
+  },
+  /** The card answered last today, and when (ms). */
+  lastAnswered(t = now()): { id: number; at: number } | null {
+    let best: { id: number; at: number } | null = null;
+    for (const c of cards)
+      for (const r of c.reviews) {
+        const at = Date.parse(r.reviewed_at);
+        if (r.source === "practice" && at >= dayStart(t) && (!best || at > best.at)) best = { id: c.id, at };
+      }
+    return best;
+  },
+  /** Cards falling due on each of the next `days` practice days (today holds the overdue). */
+  forecast(holds: Holds, days: number, t = now()): number[] {
+    const start = dayStart(t);
+    const out = new Array(days).fill(0);
+    for (const c of cards) {
+      if (!holds(c) || c.suspended || c.stage === 0) continue;
+      const d = c.due < start + DAY ? 0 : Math.floor((c.due - start) / DAY);
+      if (d < days) out[d]++;
+    }
+    return out;
+  },
+  /** Every card's place and state, for the picker's counts. */
+  places(t = now()): (CardPlace & { due: boolean; isNew: boolean })[] {
+    return cards.map((c) => ({ id: c.id, deck_id: c.deck_id, book_id: c.book_id, node_id: c.node_id, page: c.page, tags: c.tags, due: isDue(c, t), isNew: isNew(c) }));
+  },
+  decks: (t = now()) => deckRows(t),
+  newLeft: (t = now()) => newLeft(t),
+  newPerDay: NEW_PER_DAY,
+};
+
+/** XP for a concept answer (decision 7): the same as a card's. */
+export const earnAttempt = (first: boolean): RewardEvent[] => earn(first);
+
 const cardOr404 = (id: number) => cards.find((c) => c.id === id) ?? fail(404, "card not found");
 
 // ---------------------------------------------------------------- fixtures
@@ -393,6 +469,8 @@ add("both_ways", { front: "Coulomb's law", back: "$F = k \\dfrac{q_1 q_2}{r^2}$"
 add("image_labels", { image: HEART_SVG, header: "Name the vessel marked.", extra: "", shapes: [{ ord: 1, shape: "rect", left: 0.45, top: 0.05, width: 0.1, height: 0.22, text: "Aorta" }, { ord: 2, shape: "rect", left: 0.61, top: 0.12, width: 0.08, height: 0.17, text: "Pulmonary artery" }] }, "Biology::Anatomy", { tags: ["anatomy"] });
 add("self_check", { front: "水 (みず)", back: "water" }, "Languages::Japanese", { sched: learned(40, 12), flag: 3 });
 add("self_check", { front: "火 (ひ)", back: "fire" }, "Languages::Japanese", { suspended: true, sched: learned(8, 2) });
+// Due today, with a table on its back (cards keep the HTML Anki gave them).
+add("self_check", { front: "Which way does the electric field point around a positive charge?", back: "<b>Away from it</b>, along lines leading outward.<br><table><tr><td>positive</td><td>outward</td></tr><tr><td>negative</td><td>inward</td></tr></table>", extra: "Field lines start on positive charges and end on negative ones." }, "Physics::Electrostatics", { sched: learned(10, -1) });
 
 // ---------------------------------------------------------------- rewards
 
@@ -601,6 +679,22 @@ function vary(c: MockCard): void {
   c.variant = { ...f, question: "Three fair coins are tossed and at least one lands heads. What is the probability that all three do?", answer: "1/7", explanation: "Seven equally likely cases remain once TTT is ruled out." };
 }
 
+// ---------------------------------------------------------------- FSRS weights
+
+const DEFAULT_WEIGHTS = [0.212, 1.2931, 2.3065, 8.2956, 6.4133, 0.8334, 3.0194, 0.001, 1.8722, 0.1666, 0.796, 1.4835, 0.0614, 0.2629, 1.6483, 0.6014, 1.8729, 0.5425, 0.0912, 0.0658, 0.1542];
+/** min: lowered by the e2e (window.__marginMockFsrs) to try a fit. */
+export const fsrs = { custom: false, min: 400 };
+(globalThis as unknown as { __marginMockFsrs?: typeof fsrs }).__marginMockFsrs = fsrs;
+function fsrsStatus() {
+  return {
+    custom: fsrs.custom,
+    parameters: fsrs.custom ? DEFAULT_WEIGHTS.map((w, i) => +(w * (1 + ((i % 5) - 2) / 40)).toFixed(4)) : DEFAULT_WEIGHTS,
+    optimizable_reviews: cards.reduce((n, c) => n + Math.max(c.reviews.length - 1, 0), 0),
+    min_optimize_reviews: fsrs.min,
+    can_optimize: true,
+  };
+}
+
 // ---------------------------------------------------------------- statistics
 
 function statsOf(scope: CardScope = {}): CardStats {
@@ -710,6 +804,9 @@ export const mockCards: Pick<
   | "rewards"
   | "rewardsFinished"
   | "uploadMedia"
+  | "cardFsrs"
+  | "optimizeFsrs"
+  | "resetFsrs"
 > = {
   decks: () => delay(deckRows()),
   createDeck: (name) => {
@@ -923,6 +1020,17 @@ export const mockCards: Pick<
     if (body.caught_up) add("caught_up");
     if (body.quick) add("quick");
     return delay(rewardsStatus(before));
+  },
+  cardFsrs: () => delay(fsrsStatus()),
+  optimizeFsrs: () => {
+    const reviews = cards.reduce((n, c) => n + Math.max(c.reviews.length - 1, 0), 0);
+    if (reviews < fsrs.min) fail(409, `There are ${reviews} reviews to learn from; fitting needs at least ${fsrs.min} (reviews of cards after their first). Until then FSRS's defaults are a better bet.`);
+    fsrs.custom = true;
+    return delay({ ...fsrsStatus(), changed: true }, 900);
+  },
+  resetFsrs: () => {
+    fsrs.custom = false;
+    return delay({ ...fsrsStatus(), changed: true });
   },
   uploadMedia: (file, filename) =>
     new Promise((resolve, reject) => {

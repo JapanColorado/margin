@@ -1,5 +1,5 @@
 import { SignedOutError } from "./auth";
-import { Api, ApiError } from "./types";
+import { Api, ApiError, PracticeScope } from "./types";
 
 /**
  * Behind Cloudflare Access, an expired login is answered by Access, not the server: a redirect to
@@ -75,6 +75,9 @@ function cardQuery(params: object): string {
   return parts.length ? `?${parts.join("&")}` : "";
 }
 
+/** A Practice scope as the query's repeated keys. */
+const practiceQuery = (s: PracticeScope) => ({ deck: s.decks, book: s.books, chapter: s.chapters, tag: s.tags, node: s.nodes });
+
 type CardsApi = Pick<
   Api,
   | "decks"
@@ -97,6 +100,9 @@ type CardsApi = Pick<
   | "rewards"
   | "rewardsFinished"
   | "uploadMedia"
+  | "cardFsrs"
+  | "optimizeFsrs"
+  | "resetFsrs"
 >;
 
 const cardsHttp: CardsApi = {
@@ -124,6 +130,9 @@ const cardsHttp: CardsApi = {
     form.append("file", file, filename ?? (file instanceof File ? file.name : "image"));
     return post("/api/media", form);
   },
+  cardFsrs: () => get("/api/cards/fsrs"),
+  optimizeFsrs: () => post("/api/cards/fsrs/optimize"),
+  resetFsrs: () => post("/api/cards/fsrs/reset"),
 };
 
 export const httpApi: Api = {
@@ -192,7 +201,9 @@ export const httpApi: Api = {
   diagnosticFinish: (runId) => post(`/api/diagnostic/${runId}/finish`),
 
   today: () => get("/api/today"),
-  practiceNext: (scope) => get(`/api/practice/next${q({ book_id: scope.book_id, chapter_id: scope.chapter_id, node_id: scope.node_id })}`),
+  practiceNext: (scope) => get(`/api/practice/next${cardQuery(practiceQuery(scope))}`),
+  practiceScopes: () => get("/api/practice/scopes"),
+  practiceForecast: (scope, days = 7) => get(`/api/practice/forecast${cardQuery({ ...practiceQuery(scope), days })}`),
   plan: (bookId) => get(`/api/books/${bookId}/plan`),
   savePlan: (bookId, body) => put(`/api/books/${bookId}/plan`, body),
   prepare: (bookId) => post(`/api/books/${bookId}/prepare`),

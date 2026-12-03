@@ -654,7 +654,7 @@ export interface TodayRead {
   new_concepts: string[];
 }
 
-/** What Practice has waiting (also the `counts` of GET /api/practice/next). */
+/** What Practice has waiting (also the `counts` of GET /api/practice/next): concepts and cards. */
 export interface PracticeCounts {
   /** Concepts with a review due now. */
   due: number;
@@ -662,10 +662,23 @@ export interface PracticeCounts {
   practice: number;
   /** Concepts the placement quiz left borderline: a two-question check. */
   prove: number;
-  /** With a chapter or concept chosen: its unanswered problems beyond the queue. */
+  /** With chapters or concepts chosen: their unanswered problems beyond the queue. */
   extra: number;
-  /** Questions answered in Practice today, in this book. */
+  /** Cards due today (learning ones due now). */
+  cards_due: number;
+  /** New cards that can be introduced today. */
+  cards_new: number;
+  /** Cards in the scope, suspended ones included. */
+  cards_total: number;
+  /** Questions answered in Practice today in this scope: concept problems and cards. */
   answered_today: number;
+}
+
+/** One of the coming practice days (from 4 am): what falls due on each side. Today holds the overdue. */
+export interface PracticeForecastDay {
+  date: string;
+  concepts: number;
+  cards: number;
 }
 
 export interface TodayBook {
@@ -692,14 +705,18 @@ export interface TodayBook {
 export interface TodayView {
   day: string;
   books: TodayBook[];
+  /** All of Practice: every book's concepts and every card. */
+  practice: PracticeCounts;
+  /** The coming 7 practice days, both sides. */
+  forecast: PracticeForecastDay[];
 }
 
 // ---- Practice: one question at a time ----
 
 export type PracticeReason = "due" | "overconfident" | "shaky" | "new" | "borderline" | "extra";
 
-/** One thing to do in Practice. `kind` says what it is; only "item" exists so far. */
-export interface PracticeEntry {
+/** A concept problem in Practice. */
+export interface PracticeItemEntry {
   kind: "item";
   /** Pass as `context` when answering. */
   context: AnswerContext;
@@ -709,25 +726,68 @@ export interface PracticeEntry {
   node_id: number;
   node_name: string;
   chapter_id: number;
+  /** The concept's book (not in the offline batch). */
+  book_id?: number;
   item: ItemView;
 }
+
+/** A card in Practice: answer it with answerCard, or revealCard when it is self-rated. */
+export interface PracticeCardEntry {
+  kind: "card";
+  /** ahead: in learning, due within the next 20 minutes. */
+  reason: "due" | "new" | "ahead";
+  card: PracticeCard;
+}
+
+/** One thing to do in Practice; `kind` says which. */
+export type PracticeEntry = PracticeItemEntry | PracticeCardEntry;
 
 /** GET /api/practice/next */
 export interface PracticeNext {
   next: PracticeEntry | null;
   counts: PracticeCounts;
-  /** The book practised (given, or found from the chapter or concept). */
-  book_id: number;
+  /** The book, when the scope is some or all of one book's concepts (no decks or tags). */
+  book_id: number | null;
 }
 
 /**
- * What Practice is scoped to (query parameters of /practice and GET /api/practice/next). The book
- * may be left out when a chapter or concept is given.
+ * What Practice covers (the query of /practice and of GET /api/practice/next): the union of what it
+ * names; nothing is everything. Decks (with subdecks) and tags (card sections) hold cards only;
+ * books, chapters and concepts hold their concepts and the cards about them.
  */
 export interface PracticeScope {
-  book_id?: number;
-  chapter_id?: number;
-  node_id?: number;
+  decks?: number[];
+  books?: number[];
+  chapters?: number[];
+  tags?: string[];
+  nodes?: number[];
+}
+
+/** GET /api/practice/scopes: the picker's tree. due: concepts waiting and cards due; new: new cards within today's allowance. */
+export interface PracticeScopes {
+  all: { due: number; new: number };
+  decks: CardDeck[];
+  books: PracticeBookScope[];
+  new_left_today: number;
+  new_per_day: number;
+}
+export interface PracticeBookScope {
+  id: number;
+  title: string;
+  due: number;
+  new: number;
+  /** In reading order. */
+  chapters: PracticeChapterScope[];
+  /** Card sections in no chapter. */
+  sections: CardSection[];
+}
+export interface PracticeChapterScope {
+  id: number;
+  number: number | null;
+  title: string;
+  due: number;
+  new: number;
+  sections: CardSection[];
 }
 
 /**
@@ -1029,7 +1089,7 @@ export interface OfflineBundle {
   generated_at: string;
   calibration_levels: [number, number, number];
   /** In the order Practice would serve them if every answer were right; no question twice. */
-  batch: (PracticeEntry & { sealed: string })[]; // sealed: base64(JSON) answer; decode it only after the attempt is committed
+  batch: (PracticeItemEntry & { sealed: string })[]; // sealed: base64(JSON) answer; decode it only after the attempt is committed
 }
 
 /** One answer given offline, replayed through the item-answer endpoint on sync. */
@@ -1225,6 +1285,8 @@ export interface Api {
   today(): Promise<TodayView>;
   /** The next question in Practice; answer it with `answer(item_id, {context})`, then ask again. */
   practiceNext(scope: PracticeScope): Promise<PracticeNext>;
+  practiceScopes(): Promise<PracticeScopes>;
+  practiceForecast(scope: PracticeScope, days?: number): Promise<PracticeForecastDay[]>;
   plan(bookId: number): Promise<Plan>;
   savePlan(bookId: number, body: PlanBody): Promise<Plan>;
   prepare(bookId: number): Promise<{ job_id: number | null }>;
@@ -1851,6 +1913,18 @@ export interface Rewards {
   /** After `since`. */
   events: RewardEvent[];
 }
+/** The FSRS weights cards are scheduled with (GET /api/cards/fsrs). */
+export interface CardFsrs {
+  /** Fitted or imported weights in use; else FSRS's defaults. */
+  custom: boolean;
+  parameters: number[];
+  /** Reviews of cards after their first: what a fit learns from. */
+  optimizable_reviews: number;
+  min_optimize_reviews: number;
+  /** The optimiser (PyTorch) is installed on the server. */
+  can_optimize: boolean;
+  changed?: boolean;
+}
 export interface MediaUpload {
   name: string;
   /** What fields refer to the image by: /api/media/<name>. */
@@ -1880,4 +1954,7 @@ export interface Api {
   rewards(since?: number): Promise<Rewards>;
   rewardsFinished(body: { caught_up: boolean; quick: boolean }): Promise<Rewards>;
   uploadMedia(file: Blob, filename?: string): Promise<MediaUpload>;
+  cardFsrs(): Promise<CardFsrs>;
+  optimizeFsrs(): Promise<CardFsrs>;
+  resetFsrs(): Promise<CardFsrs>;
 }

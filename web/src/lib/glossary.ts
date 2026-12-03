@@ -138,6 +138,42 @@ export const GLOSSARY = {
     name: "confidence",
     group: "Reading and practice",
     short: "With each answer you say how sure you are. It does not change your mark; it shows where you think you know something and do not.",
+    more: "On a card it also sets how soon the card comes back: a right answer at 40, 70 or 95% is rated Shaky, Got it or Easy. You can change the rating before moving on.",
+  },
+  card: {
+    name: "card",
+    group: "Reading and practice",
+    short: "A question you wrote, imported from Anki or made from the book: a front and back, a fill-in, a labelled picture, a choice, a calculation or a short answer. Cards sit in decks and come up in Practice with the concepts.",
+  },
+  deck: {
+    name: "deck",
+    group: "Reading and practice",
+    short: "A named group of cards, which can hold smaller decks. Practising a deck includes the decks inside it.",
+  },
+  new_card: {
+    name: "new card",
+    group: "Reading and practice",
+    short: "A card you have not practised yet. Only so many come up a day (set under Settings, Practice), so new cards never crowd out what is due.",
+  },
+  rating: {
+    name: "rating",
+    group: "Reading and practice",
+    short: "How well you knew a card: Missed, Shaky, Got it or Easy. It decides when the card comes back; each button shows when that would be.",
+  },
+  streak: {
+    name: "streak",
+    group: "Reading and practice",
+    short: "Days in a row on which you practised something. A streak freeze, earned along the way, covers a day you miss.",
+  },
+  daily_goal: {
+    name: "daily goal",
+    group: "Reading and practice",
+    short: "How many questions you mean to answer a day, cards and concepts together. Set it, or turn rewards off, under Settings, Practice.",
+  },
+  xp: {
+    name: "XP",
+    group: "Reading and practice",
+    short: "Points for each answer, more for harder questions and for runs without a long pause. They add up to your level; they do not affect what you are asked.",
   },
   spot_mistake: {
     name: "argue with the apprentice",
