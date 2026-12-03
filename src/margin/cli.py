@@ -14,6 +14,8 @@
     margin usage                       model usage by role
     margin starter list                openly licensed textbooks whose builds ship with the repository
     margin starter import <slug>       put one in the library (fetches the book's file from its publisher)
+    margin study-reader-pack out.tar.gz   on the laptop: Study Reader's data, copied safely into one file
+    margin import-study-reader out.tar.gz bring that into Margin (again and again: only what changed); --dry-run first
     margin serve                       web UI + API on http://127.0.0.1:8000
 """
 
@@ -336,6 +338,70 @@ def usage() -> None:
         total += r["cost"] or 0
         typer.echo(f"{r['role']:<13} {r['model']:<20} {r['n']:>5} calls  ${r['cost']:>8.2f}  in {r['inp']:>10,}  out {r['out']:>9,}")
     typer.echo(f"total ${total:.2f}")
+
+
+# ---------------------------------------------------------------- Study Reader (Phase 4)
+
+
+@app.command("study-reader-pack")
+def study_reader_pack(
+    out: Path = typer.Argument(..., help="Where to write the pack: a .tar.gz file, or else a new folder."),
+    data: Path = typer.Option(None, "--data", help="Study Reader's data folder (default: ~/.local/share/study-reader, or $STUDY_READER_DATA)."),
+) -> None:
+    """On the laptop: pack Study Reader's data into one file for `margin import-study-reader`.
+
+    Its database is copied by SQLite's online backup (safe while it runs), with its images, saved
+    web pages and every book file it points at. Nothing of Study Reader's is changed."""
+    from .imports import study_reader_pack as pk
+
+    try:
+        m = pk.pack(data or pk.default_data_dir(), out, log=typer.echo)
+    except pk.PackError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from None
+    c = m["counts"]
+    typer.echo(
+        f"packed {out}: {c.get('questions', 0)} cards, {c.get('attempts', 0)} attempts, {c.get('decks', 0)} decks, {c.get('chats', 0)} chats, "
+        f"{c.get('notes', 0)} notes; {len(m['books']) - len(m['missing_books'])} of {len(m['books'])} book files"
+        + (f" (missing: {', '.join(f'book {i}' for i in m['missing_books'])})" if m["missing_books"] else "")
+        + (f"; time zone {m['timezone']}" if m["timezone"] else "; time zone unknown")
+    )
+
+
+@app.command("import-study-reader")
+def import_study_reader(
+    pack: Path = typer.Argument(..., help="A pack from `margin study-reader-pack`: the .tar.gz or its folder."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Do everything on a copy of the database and throw it away: see what would happen."),
+    book: list[str] = typer.Option(None, "--book", help="Match a Study Reader book to a Margin book by hand: SR_ID=MARGIN_ID (repeatable)."),
+    keep_settings: bool = typer.Option(False, "--keep-settings", help="Leave Margin's card and reward settings as they are."),
+    report: Path = typer.Option(None, "--report", help="Also write the full reconciliation as JSON here (ids and counts, no card text)."),
+) -> None:
+    """Bring Study Reader's cards, reviews, settings, rewards, books, chats and notes into Margin.
+
+    Safe to run again: it adds what is new and updates what changed. No model is called and no
+    job started. Restart a running server afterwards so it reads the new settings."""
+    import json
+
+    from .imports import study_reader as sr
+
+    book_map = {}
+    for pair in book or []:
+        try:
+            a, b = pair.split("=", 1)
+            book_map[int(a)] = int(b)
+        except ValueError:
+            raise typer.BadParameter(f"--book {pair}: expected SR_ID=MARGIN_ID") from None
+    try:
+        out = sr.run_import(pack, dry_run=dry_run, book_map=book_map, keep_settings=keep_settings)
+    except sr.StudyReaderImportError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from None
+    typer.echo(out.text())
+    if report:
+        report.write_text(json.dumps(out.as_json(), indent=2, ensure_ascii=False))
+        typer.echo(f"full report: {report}")
+    if not out.ok:
+        raise typer.Exit(2)
 
 
 @app.command()
