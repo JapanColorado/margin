@@ -338,8 +338,6 @@ CREATE TABLE IF NOT EXISTS plans (
   updated_at TEXT NOT NULL
 );
 
--- A session across chapters, composed ahead of time by the Director (learner/director.py).
-
 -- The learner's check on a model-graded free-text answer.
 CREATE TABLE IF NOT EXISTS grade_checks (
   id INTEGER PRIMARY KEY,
@@ -414,7 +412,7 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
 
 CREATE TABLE IF NOT EXISTS push_log (
   id INTEGER PRIMARY KEY,
-  kind TEXT NOT NULL,                -- micro | presleep | test
+  kind TEXT NOT NULL,                -- test (older logs: micro | presleep)
   slot TEXT NOT NULL,                -- e.g. "2026-11-23 10:30": one ping per slot
   n_items INTEGER NOT NULL DEFAULT 0,
   n_sent INTEGER NOT NULL DEFAULT 0,

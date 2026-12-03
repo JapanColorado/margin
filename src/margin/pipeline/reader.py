@@ -16,8 +16,7 @@ A stop is a verified problem (role `reader`) placed after a block:
            last step, then about half the steps, then all of them). Every step asked for is a
            verified problem of its own.
 
-Each concept of the chapter is anchored to the block that introduces it (from its citations);
-its verified simulation, if it has one, is offered there, after the reading and never before.
+Each concept of the chapter is anchored to the block that introduces it (from its citations).
 
 Steps are idempotent: units exist or not, and a unit is laid out (`status = 'ready'`) or not.
 """

@@ -3,7 +3,7 @@
     margin doctor                      check the installation and auth mode
     margin add book.pdf                register a PDF or EPUB and list its chapters
     margin books                       list books and chapters
-    margin build chapter 1 6           prepare chapter 6 of book 1: its reading, simulations, practice, sealed test
+    margin build chapter 1 6           prepare chapter 6 of book 1: its reading, practice, sealed test
     margin build chapter 1 7 --baseline   sealed test only (the textbook-only arm)
     margin build graph 1               Stage 1: knowledge graph for the whole book
     margin build diagnostic 1          Stage 1: placement items for every node
@@ -153,8 +153,8 @@ def build_chapter(
     chapters: list[str] = typer.Argument(..., help="Chapter numbers, or #N for the Nth entry of an unnumbered chapter."),
     baseline: bool = typer.Option(False, help="Build only the sealed test: the textbook-only arm of the self-experiment."),
 ) -> None:
-    """Prepare chapters: concepts, the reading laid out with its questions, a simulation and
-    practice problems per concept, and a sealed test. Safe to run again on a prepared chapter:
+    """Prepare chapters: concepts, the reading laid out with its questions, practice problems and
+    a tempting wrong answer per concept, and a sealed test. Safe to run again on a prepared chapter:
     it then only adds what is missing (for instance the reading layout)."""
     _setup()
     from .db import get_db
