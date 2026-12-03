@@ -81,6 +81,8 @@ function waitFor(url, tries = 60) {
       // Settings: the tabs at one width, the plan / API switch, configuration, a book reset, the token.
       ["settings.cjs", "light", "phone"],
       ["settings.cjs", "dark", "desktop"],
+      // Cards: the mock of the cards API, driven as the Practice page will drive it (no screen yet).
+      ["cards.cjs", "light"],
     ];
     // `npm run e2e -- session` runs only the scripts whose name contains "session".
     const only = process.argv[2];

@@ -64,7 +64,70 @@ const q = (params: Record<string, string | number | boolean | undefined>) => {
   return parts.length ? `?${parts.join("&")}` : "";
 };
 
+// Cards (docs/api.md, "Cards"). Scope parameters repeat: ?deck=1&deck=2.
+function cardQuery(params: object): string {
+  const parts: string[] = [];
+  for (const [k, v] of Object.entries(params)) {
+    for (const x of Array.isArray(v) ? v : [v]) {
+      if (x !== undefined && x !== null && x !== "") parts.push(`${encodeURIComponent(k)}=${encodeURIComponent(String(x))}`);
+    }
+  }
+  return parts.length ? `?${parts.join("&")}` : "";
+}
+
+type CardsApi = Pick<
+  Api,
+  | "decks"
+  | "createDeck"
+  | "renameDeck"
+  | "deleteDeck"
+  | "cards"
+  | "cardTags"
+  | "card"
+  | "createCard"
+  | "editCard"
+  | "deleteCard"
+  | "bulkCards"
+  | "cardScopes"
+  | "nextCard"
+  | "answerCard"
+  | "revealCard"
+  | "rateCardReview"
+  | "cardStats"
+  | "rewards"
+  | "rewardsFinished"
+  | "uploadMedia"
+>;
+
+const cardsHttp: CardsApi = {
+  decks: () => get("/api/decks"),
+  createDeck: (name) => post("/api/decks", { name }),
+  renameDeck: (id, name) => patch(`/api/decks/${id}`, { name }),
+  deleteDeck: (id) => del(`/api/decks/${id}`),
+  cards: (query = {}) => get(`/api/cards${cardQuery(query)}`),
+  cardTags: () => get("/api/cards/tags"),
+  card: (id) => get(`/api/cards/${id}`),
+  createCard: (body) => post("/api/cards", body),
+  editCard: (id, body) => patch(`/api/cards/${id}`, body),
+  deleteCard: (id) => del(`/api/cards/${id}`),
+  bulkCards: (body) => post("/api/cards/bulk", body),
+  cardScopes: () => get("/api/cards/scopes"),
+  nextCard: (scope = {}, opts = {}) => get(`/api/cards/practice/next${cardQuery({ ...scope, ...opts })}`),
+  answerCard: (id, body) => post(`/api/cards/${id}/answer`, body),
+  revealCard: (id, body = {}) => post(`/api/cards/${id}/reveal`, body),
+  rateCardReview: (reviewId, body) => post(`/api/cards/reviews/${reviewId}/rate`, body),
+  cardStats: (scope = {}) => get(`/api/cards/stats${cardQuery(scope)}`),
+  rewards: (since) => get(`/api/rewards${cardQuery({ since })}`),
+  rewardsFinished: (body) => post("/api/rewards/finished", body),
+  uploadMedia: (file, filename) => {
+    const form = new FormData();
+    form.append("file", file, filename ?? (file instanceof File ? file.name : "image"));
+    return post("/api/media", form);
+  },
+};
+
 export const httpApi: Api = {
+  ...cardsHttp,
   health: () => get("/api/health"),
   usage: () => get("/api/usage"),
   memoryModel: () => get("/api/memory-model"),

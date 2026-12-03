@@ -1829,3 +1829,431 @@ export interface OfflineReaderUnit {
   view: ReaderUnit;
   sealed: string;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Cards (docs/api.md, "Cards"): Study Reader's questions in decks, scheduled by their own FSRS.
+// ---------------------------------------------------------------------------------------------
+
+export type CardType = "self_check" | "both_ways" | "fill_in" | "image_labels" | "choice" | "truefalse" | "calculation" | "short_answer";
+export type CardState = "new" | "learning" | "learned" | "relearning";
+/** 1 Missed, 2 Shaky, 3 Got it, 4 Easy (FSRS's Again..Easy). */
+export type CardRating = 1 | 2 | 3 | 4;
+export type CardVerdict = "correct" | "partial" | "incorrect";
+
+/** What a session, a count or a listing covers: the union of what it names; empty, every card. */
+export interface CardScope {
+  /** Decks, with their subdecks. */
+  deck?: number[];
+  book?: number[];
+  /** A tag and the tags under it, e.g. a section tag Book::Chapter::Section. */
+  tag?: string[];
+  /** Concepts the cards are linked to. */
+  node?: number[];
+  card?: number[];
+}
+
+export interface SelfCheckFields {
+  front: string;
+  back: string;
+  extra?: string;
+}
+export interface FillInFields {
+  /** {{c1::answer}} or {{c1::answer::hint}} blanks. */
+  text: string;
+  extra?: string;
+}
+export interface CardShape {
+  /** Which card asks for it (blank number). Positions are fractions of the image size. */
+  ord: number;
+  shape: string;
+  left?: number;
+  top?: number;
+  width?: number;
+  height?: number;
+  rx?: number;
+  ry?: number;
+  angle?: number;
+  points?: [number, number][];
+  oi?: boolean;
+  /** The label: the answer, never in a prompt. */
+  text?: string;
+}
+export interface ImageLabelsFields {
+  /** A /api/media URL. */
+  image: string;
+  header?: string;
+  extra?: string;
+  shapes: CardShape[];
+}
+export interface QuestionFields {
+  question: string;
+  explanation?: string;
+  /** choice: index; truefalse: boolean; calculation: number or expression; short_answer: model answer. */
+  answer: number | boolean | string;
+  choices?: string[];
+  unit?: string;
+  /** Absolute; without it, 1% of the answer. */
+  tolerance?: number;
+  /** "- point\n- point" */
+  rubric?: string;
+  /** calculation, choice: false means never a new version. */
+  varies?: boolean;
+  html?: boolean;
+}
+export type CardFields = SelfCheckFields | FillInFields | ImageLabelsFields | QuestionFields;
+
+export interface CardDeck {
+  id: number;
+  /** "A::B" */
+  name: string;
+  /** "B" */
+  short: string;
+  parent_id: number | null;
+  depth: number;
+  /** Subdecks included; new: waiting, not capped by today's allowance. */
+  due: number;
+  new: number;
+  total: number;
+}
+
+export interface CardRow {
+  id: number;
+  group_id: number;
+  ord: number;
+  type: CardType;
+  deck: { id: number; name: string };
+  book_id: number | null;
+  node_id: number | null;
+  /** 0-based page of the book. */
+  page: number | null;
+  /** Plain text of the first field, and of the answer. */
+  question: string;
+  answer: string;
+  tags: string[];
+  state: CardState;
+  due: string | null;
+  interval_days: number | null;
+  stability: number | null;
+  difficulty: number | null;
+  retrievability: number | null;
+  reps: number;
+  lapses: number;
+  suspended: boolean;
+  /** 0 none, 1-7 Anki's flag colours. */
+  flag: number;
+  /** A verified new version is waiting. */
+  varied: boolean;
+  varies: boolean | null;
+  created_at: string;
+  updated_at: string;
+  source_ref: string | null;
+}
+export interface CardReview {
+  id: number;
+  rating: CardRating;
+  confidence: Confidence | null;
+  verdict: CardVerdict | null;
+  source: "practice" | "offline" | "import";
+  reviewed_at: string;
+  duration_ms: number;
+  was_new: boolean;
+}
+export interface CardDetail extends CardRow {
+  fields: CardFields;
+  /** What practice shows of the card as written. */
+  data: Record<string, unknown>;
+  /** The new version practice will show. */
+  variant: Record<string, unknown> | null;
+  siblings: number[];
+  media: string[];
+  reviews: CardReview[];
+}
+export interface CardListPage {
+  total: number;
+  cards: CardRow[];
+}
+export type CardSort =
+  | "question"
+  | "deck"
+  | "type"
+  | "due"
+  | "interval"
+  | "stability"
+  | "difficulty"
+  | "retrievability"
+  | "reps"
+  | "lapses"
+  | "added"
+  | "modified"
+  | "reviewed"
+  | "tags"
+  | "book";
+export interface CardListQuery extends CardScope {
+  /** Anki's search syntax. */
+  q?: string;
+  sort?: CardSort;
+  desc?: boolean;
+  offset?: number;
+  limit?: number;
+}
+export interface CardIn {
+  type: CardType | string;
+  fields: CardFields;
+  /** By id, or by name (made if need be); neither: "Default". */
+  deck_id?: number;
+  deck?: string;
+  tags?: string[];
+  book_id?: number | null;
+  node_id?: number | null;
+  page?: number | null;
+}
+/** type, fields, tags and varies change the whole group; the rest, this card. */
+export interface CardPatch {
+  type?: CardType;
+  fields?: CardFields;
+  tags?: string[];
+  varies?: boolean;
+  deck_id?: number;
+  deck?: string;
+  suspended?: boolean;
+  flag?: number;
+  book_id?: number | null;
+  node_id?: number | null;
+  page?: number | null;
+}
+export type CardBulkAction = "suspend" | "unsuspend" | "flag" | "move" | "delete" | "forget" | "add_tags" | "remove_tags";
+export interface CardBulkBody {
+  ids: number[];
+  action: CardBulkAction;
+  flag?: number;
+  deck_id?: number;
+  deck?: string;
+  tags?: string[];
+}
+
+/** What practice shows before an attempt: nothing of the answer, explanation or rubric. */
+export interface CardPrompt {
+  type: CardType;
+  question: string;
+  html: boolean;
+  /** In the written order: shuffle on the page, answer with the written index. */
+  choices?: string[];
+  unit?: string;
+  /** image_labels: mask every shape, ask for `active`. */
+  image?: string;
+  active?: number;
+  shapes?: CardShape[];
+}
+export type CardPreviews = Record<"1" | "2" | "3" | "4", string>;
+export interface PracticeCard {
+  id: number;
+  type: CardType;
+  /** Send back with the answer. */
+  version: string;
+  /** A new version, not the card as written. */
+  varied: boolean;
+  prompt: CardPrompt;
+  deck: { id: number; name: string };
+  book_id: number | null;
+  node_id: number | null;
+  page: number | null;
+  new: boolean;
+  tier: "due" | "new" | "ahead";
+  self_rated: boolean;
+  /** When each rating would bring it back: "1m", "10m", "3d". */
+  previews: CardPreviews;
+  retrievability: number | null;
+  flag: number;
+  tags: string[];
+}
+export interface CardCounts {
+  due: number;
+  /** What today's allowance lets in. */
+  new: number;
+  new_total: number;
+  total: number;
+  suspended: number;
+}
+export interface CardNext {
+  card: PracticeCard | null;
+  counts: CardCounts;
+  left: number;
+  next_due: string | null;
+}
+export type CardResponse = { choice: number } | { value: boolean } | { text: string };
+export interface CardAnswerBody {
+  response: CardResponse;
+  confidence: Confidence;
+  version?: string;
+  duration_ms?: number;
+}
+export interface CardShownAnswer {
+  answer: unknown;
+  explanation: string;
+  rubric?: string;
+  unit?: string;
+  /** calculation: the answer as a number. */
+  value?: number | null;
+  shapes?: CardShape[];
+  active?: number;
+}
+export interface CardGrade {
+  score: number;
+  points: { point_md: string; met: boolean; note: string }[];
+  wrong_claims: string[];
+  feedback_md: string;
+}
+export interface CardSchedule {
+  state: CardState;
+  due: string;
+  in: string | null;
+  reps: number;
+  lapses: number;
+}
+export interface CardAnswerResult {
+  review_id: number;
+  verdict: CardVerdict | null;
+  rating: CardRating;
+  /** The learner should rate it: a revealed self-rated card, or a short answer the grader couldn't grade. */
+  pending: boolean;
+  answer: CardShownAnswer;
+  grade: CardGrade | null;
+  /** For changing the rating. */
+  previews: CardPreviews;
+  schedule: CardSchedule;
+  rewards: RewardEvent[];
+}
+export interface CardRateBody {
+  rating?: CardRating;
+  verdict?: CardVerdict;
+}
+export interface CardRateResult {
+  review_id: number;
+  rating: CardRating;
+  verdict: CardVerdict | null;
+  schedule: CardSchedule;
+}
+export interface CardSection {
+  tag: string;
+  name: string;
+  parent: string | null;
+  due: number;
+  new: number;
+  total: number;
+  page: number | null;
+}
+export interface CardScopes {
+  decks: CardDeck[];
+  books: { id: number; title: string; due: number; new: number; total: number; sections: CardSection[] }[];
+  counts: CardCounts;
+  new_left_today: number;
+  new_per_day: number;
+}
+
+type CardRate = { passed: number; total: number; rate: number | null };
+type CardBuckets = { label: string; count: number }[];
+export interface CardStats {
+  today: { reviews: number; minutes: number; missed: number; passed: number; new: number; pass_rate: number | null };
+  counts: { new: number; learning: number; relearning: number; young: number; mature: number; suspended: number; total: number };
+  calendar: {
+    start: string;
+    end: string;
+    days: { date: string; count: number }[];
+    streak: number;
+    longest: number;
+    studied: number;
+    span: number;
+    studied_pct: number | null;
+  };
+  /** The last 30 days. */
+  reviews: { date: string; first: number; missed: number; passed: number; minutes: number }[];
+  /** The next 30 days. */
+  forecast: { day: number; date: string; count: number }[];
+  retention: Record<"today" | "week" | "month" | "year", Record<"young" | "mature" | "all", CardRate>>;
+  distributions: Record<"interval" | "stability" | "difficulty" | "retrievability", CardBuckets>;
+  estimated: { average_retrievability: number | null; remembered: number; scheduled: number };
+  added: { date: string; count: number }[];
+  settings: { desired_retention: number; custom_parameters: boolean; total_reviews: number; optimizable_reviews: number; min_optimize_reviews: number };
+}
+
+/** at: Unix seconds of the attempt that earned it. */
+export type RewardEvent = { id: number; at: number } & (
+  | { kind: "xp"; xp: number; combo: number; multiplier: number }
+  | { kind: "level"; level: number; title: string; xp: number; into: number; need: number }
+  | { kind: "combo"; combo: number; multiplier: number }
+  | { kind: "milestone"; n: number }
+  | { kind: "freeze"; freezes: number }
+  | { kind: "freeze_spent"; day: string; freezes: number }
+  | { kind: "goal"; goal: number }
+  | { kind: "welcome"; days: number }
+  | { kind: "achievement"; achievement: string; icon: string; name: string; desc: string }
+);
+export interface Achievement {
+  id: string;
+  /** A name the page draws: sprout, flame, target, ... */
+  icon: string;
+  name: string;
+  desc: string;
+  unlocked_at: number | null;
+}
+export interface Rewards {
+  /** rewards.enabled: false hides them (they are still kept). */
+  enabled: boolean;
+  level: number;
+  title: string;
+  xp: number;
+  into: number;
+  need: number;
+  streak: number;
+  longest_streak: number;
+  freezes: number;
+  max_freezes: number;
+  freeze_every: number;
+  /** A streak not yet kept today. */
+  at_risk: boolean;
+  lapsed: boolean;
+  /** Attempts today, cards and concepts. */
+  today: number;
+  goal: number;
+  goal_met: boolean;
+  combo: number;
+  multiplier: number;
+  /** Attempts without a 30-minute pause. */
+  sitting: { attempts: number; xp: number; best_combo: number } | null;
+  /** 18 weeks. */
+  heat: { start: string; end: string; days: { date: string; count: number }[]; frozen: string[] };
+  achievements: Achievement[];
+  last_event_id: number;
+  /** After `since`. */
+  events: RewardEvent[];
+}
+export interface MediaUpload {
+  name: string;
+  /** What fields refer to the image by: /api/media/<name>. */
+  url: string;
+}
+
+// The cards part of the Api (declaration merging with the interface above).
+export interface Api {
+  decks(): Promise<CardDeck[]>;
+  createDeck(name: string): Promise<CardDeck>;
+  renameDeck(id: number, name: string): Promise<CardDeck>;
+  deleteDeck(id: number): Promise<{ deleted_cards: number }>;
+  cards(query?: CardListQuery): Promise<CardListPage>;
+  cardTags(): Promise<string[]>;
+  card(id: number): Promise<CardDetail>;
+  createCard(body: CardIn): Promise<{ group_id: number; cards: CardRow[] }>;
+  editCard(id: number, body: CardPatch): Promise<CardDetail>;
+  deleteCard(id: number): Promise<{ deleted: number }>;
+  bulkCards(body: CardBulkBody): Promise<{ changed: number }>;
+  cardScopes(): Promise<CardScopes>;
+  /** skip: not again yet unless nothing else is left (the one just answered); exclude: never (skipped this session). */
+  nextCard(scope?: CardScope, opts?: { skip?: number[]; exclude?: number[] }): Promise<CardNext>;
+  answerCard(id: number, body: CardAnswerBody): Promise<CardAnswerResult>;
+  revealCard(id: number, body?: { version?: string; duration_ms?: number }): Promise<CardAnswerResult>;
+  rateCardReview(reviewId: number, body: CardRateBody): Promise<CardRateResult>;
+  cardStats(scope?: CardScope): Promise<CardStats>;
+  rewards(since?: number): Promise<Rewards>;
+  rewardsFinished(body: { caught_up: boolean; quick: boolean }): Promise<Rewards>;
+  uploadMedia(file: Blob, filename?: string): Promise<MediaUpload>;
+}

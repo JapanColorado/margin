@@ -1,7 +1,8 @@
 // The whole in-memory API (VITE_MOCK=1): Stages 0-1 from mock.ts, Stage 2 from mock_learn.ts,
 // Stage 3 from mock_stage3.ts, the Reader from mock_reader.ts, Stage 4 and the experiment from mock_stage4.ts, the offline
 // bundle and its sync from mock_offline.ts, the starter textbooks and the first-run guide from
-// mock_starters.ts, the memory model's parameters from mock_memory.ts.
+// mock_starters.ts, the memory model's parameters from mock_memory.ts, cards, decks, rewards and card
+// statistics from mock_cards.ts.
 import { SignedOutError } from "./auth";
 import { Api, ApiError } from "./types";
 import { mockCore } from "./mock";
@@ -12,8 +13,9 @@ import { mockOffline } from "./mock_offline";
 import { mockStarters } from "./mock_starters";
 import { mockMemory } from "./mock_memory";
 import { mockReader } from "./mock_reader";
+import { mockCards } from "./mock_cards";
 
-const online = { ...mockCore, ...mockLearn, ...mockConfig, ...mockStage3, ...mockStage4, ...mockStarters, ...mockMemory, ...mockReader, ...withSessionBookkeeping({ ...mockCore, ...mockStage3 }) };
+const online = { ...mockCore, ...mockLearn, ...mockConfig, ...mockStage3, ...mockStage4, ...mockStarters, ...mockMemory, ...mockReader, ...mockCards, ...withSessionBookkeeping({ ...mockCore, ...mockStage3 }) };
 const assembled: Api = { ...online, ...mockOffline(online as unknown as Api) };
 
 // The fixtures signal an error by throwing on the spot. The HTTP client never does that: it
