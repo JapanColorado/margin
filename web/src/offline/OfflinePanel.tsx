@@ -1,157 +1,119 @@
-// Today's side of offline practice: download a batch of practice questions to the device, see
-// what is stored, practise from it when there is no connection, and sync the answers once the
-// server can be reached again.
-import { useCallback, useEffect, useState } from "react";
+// Offline practice on the screens that need the server: "Keep N questions for offline" for the
+// scope picked in Practice (on Practice, and once on Today), what the device holds, the answers
+// waiting to be synced with "Sync now" and the report of the last sync; and, without a
+// connection, the page Today and Practice show instead, which opens the kept questions.
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { OfflineSyncResult, RubricMark, serverApi } from "../api";
-import { ErrorNote, Modal, Spinner } from "../components/controls";
+import { api, PracticeCounts, PracticeScope, serverApi } from "../api";
+import { ErrorNote, Spinner } from "../components/controls";
 import { Hint, Term } from "../components/help";
 import { errText, fmtDate, fmtPct, plural } from "../lib/format";
-import { allBundles, deleteRun, getBundle, leftIn, OfflineRun, removeBundle, runsOf, saveBundle, StoredBundle, toLog } from "./store";
+import { useAsync } from "../lib/hooks";
+import { isEmpty, scopeKey, tidy } from "../practice/scope";
+import { getBatch, leftIn, onChanged, queued, removeBatch, saveBatch, StoredBatch } from "./store";
+import { lastReport, syncNow, SyncReport } from "./sync";
 import "../styles/offline.css";
 
-/** How many questions a downloaded batch holds. */
-export const BATCH_SIZE = 20;
+/** Where the images of kept cards are kept (public/sw.js answers /api/media/ from it offline). */
+export const MEDIA_CACHE = "margin-media";
+const BATCH_MIN = 20;
+const BATCH_MAX = 300;
 
-interface Stored {
-  bundle: StoredBundle | null;
-  runs: OfflineRun[];
+/** About how many questions a day's batch for a scope holds (learner/practice.py: batch): one
+ * problem per concept due, two per concept just read or to confirm, the cards due and new. */
+export function batchEstimate(c: PracticeCounts, scope: PracticeScope): number {
+  const day = c.due + 2 * c.practice + 2 * c.prove + c.cards_due + c.cards_new;
+  const narrowed = !!(scope.chapters?.length || scope.nodes?.length);
+  return Math.min(day + (narrowed ? Math.min(c.extra, Math.max(BATCH_MIN - day, 0)) : 0), BATCH_MAX);
 }
 
-/** What this device holds for a book. `null` until read; `reload` after anything changes. */
-function useStored(bookId: number): { stored: Stored | null; error: string | null; reload: () => Promise<void> } {
-  const [stored, setStored] = useState<Stored | null>(null);
+interface Held {
+  batch: StoredBatch | null;
+  /** Answers, ratings and scores waiting to be synced. */
+  waiting: number;
+  /** Of them, answers. */
+  answers: number;
+}
+
+/** What this device holds; read again whenever it changes. */
+export function useHeld(): { held: Held | null; error: string | null } {
+  const [held, setHeld] = useState<Held | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const reload = useCallback(async () => {
+  const read = useCallback(async () => {
     try {
-      const [bundle, runs] = await Promise.all([getBundle(bookId), runsOf(bookId)]);
-      setStored({ bundle: bundle ?? null, runs });
+      const [batch, events] = await Promise.all([getBatch(), queued()]);
+      setHeld({ batch: batch ?? null, waiting: events.length, answers: events.filter((q) => q.event.kind === "item" || q.event.kind === "card").length });
       setError(null);
     } catch (e) {
-      setStored({ bundle: null, runs: [] });
+      setHeld({ batch: null, waiting: 0, answers: 0 });
       setError(errText(e));
     }
-  }, [bookId]);
+  }, []);
   useEffect(() => {
-    void reload();
-  }, [reload]);
-  return { stored, error, reload };
+    void read();
+    return onChanged(() => void read());
+  }, [read]);
+  return { held, error };
 }
 
-const left = (s: Stored) => (s.bundle ? leftIn(s.bundle, s.runs) : 0);
+/** Keep the batch's card images, for offline use. Best effort: a missing image shows as missing. */
+async function keepMedia(urls: string[]): Promise<void> {
+  if (!urls.length || typeof caches === "undefined") return;
+  const cache = await caches.open(MEDIA_CACHE);
+  await Promise.all(
+    urls.map(async (u) => {
+      try {
+        if (await cache.match(u)) return;
+        const r = await fetch(u, { credentials: "same-origin" });
+        if (r.ok) await cache.put(u, r);
+      } catch {
+        /* the image will be missing offline */
+      }
+    }),
+  );
+}
 
-/** "20 questions, downloaded Nov 23, 20:31; 12 left." */
-function StoredLine({ stored }: { stored: Stored }) {
-  const b = stored.bundle as StoredBundle;
-  const n = b.bundle.batch.length;
-  const k = left(stored);
+/** "40 questions kept on this device, Dec 3, 10:12; 28 left." */
+function KeptLine({ b }: { b: StoredBatch }) {
+  const n = b.batch.batch.length;
+  const k = leftIn(b).length;
+  const cards = b.batch.batch.filter((e) => e.kind === "card").length;
   return (
     <p data-testid="offline-stored">
-      <b>{plural(n, "practice question")} stored on this device</b>, downloaded {fmtDate(b.stored_at)}. {k < n ? (k > 0 ? `${k} of them ${k === 1 ? "is" : "are"} left.` : "All of them have been answered.") : ""}
+      <b>{plural(n, "question")} kept on this device</b>
+      {cards > 0 && cards < n ? ` (${plural(n - cards, "problem")}, ${plural(cards, "card")})` : ""}, {fmtDate(b.stored_at)}
+      {isEmpty(b.batch.scope as PracticeScope) ? "" : ", from what you had picked"}. {k < n ? (k > 0 ? `${k} of them ${k === 1 ? "is" : "are"} left.` : "All of them have been answered.") : ""}
     </p>
   );
 }
 
-// ---------------------------------------------------------------- online: the tile on Today
-
-interface SyncRow {
-  label: string;
-  self: number | null;
-  score: number | null;
-  points: RubricMark[] | undefined;
-  /** The grader could not be reached during the sync either; the learner's own score was recorded. */
-  selfGraded: boolean;
-  pending: boolean;
-}
-interface SyncedRun {
-  started_at: string;
-  duplicate: boolean;
-  n: number;
-  correct: number;
-  graded: number;
-  rows: SyncRow[];
-  failed: string[];
-}
-
-async function sync(bookId: number, done: OfflineRun[]): Promise<SyncedRun[]> {
-  const res: OfflineSyncResult = await serverApi.offlineSync(bookId, done.map(toLog));
-  const out: SyncedRun[] = [];
-  for (const r of res.sessions) {
-    const s = done.find((x) => x.started_at === r.started_at);
-    if (!s) continue;
-    const rows: SyncRow[] = [];
-    const failed: string[] = [];
-    let graded = 0;
-    let correct = 0;
-    // The server answers one result per event, in the order they were sent.
-    for (const [i, ev] of r.events.entries()) {
-      if (!ev.ok) failed.push(`${ev.item_id ? `question ${ev.item_id}` : "an answer"}: ${ev.error ?? "refused"}`);
-      if (ev.ok && typeof ev.correct === "boolean") {
-        graded++;
-        if (ev.correct) correct++;
-      }
-      const note = s.free[String(i)];
-      if (!note) continue;
-      let selfGraded = false;
-      if (ev.ok && ev.pending && ev.attempt_id !== undefined && note.self_score !== null) {
-        // Still no grader: the learner's own score is the grade, as it is online.
-        selfGraded = await serverApi.spotCheck(ev.attempt_id, { agree: false, score: note.self_score }).then(
-          () => true,
-          () => false,
-        );
-      }
-      rows.push({ label: note.label, self: note.self_score, score: ev.pending ? null : (ev.score ?? null), points: ev.points, selfGraded, pending: !!ev.pending });
-    }
-    out.push({ started_at: r.started_at, duplicate: r.duplicate, n: s.events.length, correct, graded, rows, failed });
-    // Synced (or already there from an earlier attempt): the device's copy has done its job.
-    await deleteRun(s.id);
-  }
-  return out;
-}
-
-/** Today's "Practise offline" tile. It opens the offline card in a dialog. */
-export function OfflineTile({ bookId, onSynced }: { bookId: number; onSynced: () => void }) {
-  const { stored, reload } = useStored(bookId);
-  const [open, setOpen] = useState(false);
-  if (!stored) return null;
-  const n = left(stored);
-  const toSync = stored.runs.filter((r) => r.events.length > 0).length;
-  const close = () => {
-    setOpen(false);
-    void reload();
-    onSynced();
-  };
-  return (
-    <li>
-      <button type="button" className="entry" onClick={() => setOpen(true)} data-testid="to-offline">
-        <span className="entry-title">
-          {n > 0 ? <span className="entry-count">{n}</span> : null}
-          {toSync ? "Offline answers to sync" : stored.bundle ? "Stored offline" : "Practise offline"}
-        </span>
-        <span className="entry-text">
-          {toSync ? "Send the answers you gave without a connection" : stored.bundle ? (n > 0 ? `${plural(n, "question")} kept on this device for when you have no connection` : "The stored questions are used up: refresh them") : `Keep ${BATCH_SIZE} practice questions on this device`}
-        </span>
-      </button>
-      <Hint k="offline" />
-      {open && (
-        <Modal title="Offline practice" onClose={close} wide>
-          <OfflineCard bookId={bookId} onSynced={onSynced} />
-        </Modal>
-      )}
-    </li>
-  );
-}
-
-export function OfflineCard({ bookId, onSynced }: { bookId: number; onSynced: () => void }) {
-  const { stored, error: storeError, reload } = useStored(bookId);
+/** The control on Practice (for the scope picked there) and on Today (for the scope Practice remembers). */
+export function OfflineKeep({ scope, counts, onSynced }: { scope: PracticeScope; counts?: PracticeCounts | null; onSynced?: () => void }) {
+  const { held, error: storeError } = useHeld();
+  const own = useAsync(() => (counts === undefined ? api.practiceNext(scope).then((r) => r.counts) : Promise.resolve(null)), [scopeKey(scope), counts === undefined]);
+  const c = counts ?? own.data ?? null;
   const [busy, setBusy] = useState<null | "download" | "sync" | "remove">(null);
   const [error, setError] = useState<string | null>(null);
-  const [report, setReport] = useState<SyncedRun[] | null>(null);
+  const [report, setReport] = useState<SyncReport | null>(lastReport);
+  // A sync finished (Sync now, or one that ran by itself): show its report, and the page reads its counts again.
+  const synced = useRef(onSynced);
+  synced.current = onSynced;
+  const seen = useRef(report);
+  useEffect(
+    () =>
+      onChanged(() => {
+        const r = lastReport();
+        if (r === seen.current) return;
+        seen.current = r;
+        setReport(r);
+        synced.current?.();
+      }),
+    [],
+  );
 
-  if (!stored) return null;
-  const toSync = stored.runs.filter((r) => r.events.length > 0);
-  const bundle = stored.bundle;
-
+  if (!held) return null;
+  const b = held.batch;
+  const n = c ? batchEstimate(c, scope) : 0;
   const act = async (what: "download" | "sync" | "remove", fn: () => Promise<void>) => {
     if (busy) return;
     setBusy(what);
@@ -161,173 +123,128 @@ export function OfflineCard({ bookId, onSynced }: { bookId: number; onSynced: ()
     } catch (e) {
       setError(errText(e));
     } finally {
-      await reload();
       setBusy(null);
     }
   };
   const download = () =>
     act("download", async () => {
-      const b = await serverApi.offlineBundle(bookId, BATCH_SIZE);
-      if (b.batch.length === 0) {
-        // Nothing to keep: drop a used-up batch rather than store an empty one.
-        await removeBundle(bookId);
-        throw new Error("No practice question is waiting right now, so nothing was stored. Read on, and try again later.");
-      }
-      await saveBundle({ book_id: bookId, stored_at: new Date().toISOString(), bundle: b });
+      const got = await serverApi.offlineBatch(tidy(scope));
+      if (got.batch.length === 0) throw new Error("Nothing is waiting in what you picked, so nothing was kept.");
+      await saveBatch(got);
+      await keepMedia(got.media);
     });
-  const remove = () => act("remove", () => removeBundle(bookId));
-  const syncNow = () =>
+  const sync = () =>
     act("sync", async () => {
-      setReport(await sync(bookId, toSync));
-      onSynced();
+      await syncNow(); // its report arrives through onChanged
     });
 
   return (
-    <div className="card card-flat offline-card" data-testid="offline-card">
+    <section className="card card-flat offline-keep" data-testid="offline-keep">
       <h3>
         <Term k="offline">Offline practice</Term>
       </h3>
-
-      {toSync.length > 0 && (
+      {held.waiting > 0 && (
         <div className="note note-info" data-testid="offline-to-sync">
           <span>
-            <b>{plural(toSync.reduce((k, r) => k + r.events.length, 0), "offline answer")} to sync.</b> Syncing sends them to the server and grades the written ones.
+            <b>{held.answers ? `${plural(held.answers, "offline answer")} to sync.` : "Offline ratings to sync."}</b> They are sent by themselves once the server can be reached; written answers are graded then.
           </span>
-          <button className="btn btn-primary" disabled={busy !== null} onClick={() => void syncNow()} data-testid="offline-sync">
+          <button className="btn btn-primary" disabled={busy !== null} onClick={() => void sync()} data-testid="offline-sync">
             {busy === "sync" ? "Syncing…" : "Sync now"}
           </button>
         </div>
       )}
       {busy === "sync" && <Spinner label="Sending the answers and grading the written ones…" />}
-      {report && <SyncReport report={report} stale={!!bundle} busy={busy !== null} onRefresh={() => void download()} />}
-
-      {!bundle ? (
-        <>
-          <p className="muted offline-facts">Keep the next {BATCH_SIZE} practice questions on this device, for when you have no connection.</p>
-          <div className="actions" style={{ marginTop: 0 }}>
-            <button className="btn btn-wrap" disabled={busy !== null} onClick={() => void download()} data-testid="offline-download">
-              {busy === "download" ? "Downloading…" : "Download practice for offline use"}
-            </button>
-          </div>
-        </>
-      ) : (
-        <div className="offline-stored">
-          <StoredLine stored={stored} />
-          <div className="row">
-            {left(stored) > 0 && (
-              <Link className="btn btn-small" to={`/books/${bookId}/offline`} data-testid="offline-practise">
-                Practise now
-              </Link>
-            )}
-            <button className="btn btn-small" disabled={busy !== null} onClick={() => void download()} data-testid="offline-refresh">
-              {busy === "download" ? "Downloading…" : "Refresh"}
-            </button>
-            <button className="btn btn-ghost btn-small" disabled={busy !== null} onClick={() => void remove()} data-testid="offline-remove">
-              Remove
-            </button>
-          </div>
-        </div>
-      )}
-      <p className="muted small" style={{ margin: "10px 0 0" }}>
-        When this device has no connection, Today offers the stored questions. Their answers are stored on the device in encoded form, so that numbers, choices and drawings can be checked without the server; written answers are graded when you
-        sync. Reading, the apprentice and missions need the server.
-      </p>
+      {report && <SyncReportView report={report} />}
+      {b && <KeptLine b={b} />}
+      <div className="row offline-actions">
+        {b && leftIn(b).length > 0 && (
+          <Link className="btn btn-small" to="/practice/offline" data-testid="offline-practise">
+            Practise offline
+          </Link>
+        )}
+        {c && n > 0 ? (
+          <button className={`btn btn-small${b ? "" : " btn-primary"}`} disabled={busy !== null} onClick={() => void download()} data-testid="offline-download" title="Download the questions waiting in what you picked, so they can be answered without a connection">
+            {busy === "download" ? "Keeping…" : b ? `Replace them with ${plural(n, "question")}` : `Keep ${plural(n, "question")} for offline`}
+          </button>
+        ) : c ? (
+          <span className="muted small" data-testid="offline-nothing-waiting">
+            Nothing is waiting in what you picked, so there is nothing to keep.
+          </span>
+        ) : null}
+        {b && (
+          <button className="btn btn-ghost btn-small" disabled={busy !== null} onClick={() => void act("remove", removeBatch)} data-testid="offline-remove">
+            Remove
+          </button>
+        )}
+        <Hint text="The questions waiting in what you picked in Practice (enough for a day), kept on this device with their answers in encoded form, so that numbers, choices and cards can be checked without a connection. Written answers are graded when you sync. Keeping them again replaces the ones kept before." label="About offline practice" />
+      </div>
       {(error || storeError) && (
         <div className="field-error" role="alert" data-testid="offline-error">
           {error ?? storeError}
         </div>
       )}
+    </section>
+  );
+}
+
+function SyncReportView({ report: r }: { report: SyncReport }) {
+  const fresh = r.answers - r.duplicates;
+  return (
+    <div className="sync-report" data-testid="sync-report">
+      <p style={{ margin: 0 }} data-testid="sync-summary">
+        Synced {fmtDate(r.at)}: {plural(fresh, "answer")}
+        {r.duplicates ? ` (${r.duplicates} had been synced before, and were not counted twice)` : ""}. {r.graded > 0 ? `${r.right} of ${r.graded} right. ` : ""}
+        {r.xp > 0 ? `+${r.xp.toLocaleString()} XP.` : ""}
+      </p>
+      {r.rows.length > 0 && (
+        <table className="sync-table stack" data-testid="sync-grades">
+          <thead>
+            <tr>
+              <th>Written answer</th>
+              <th className="num">Your score</th>
+              <th className="num">The grader's</th>
+              <th>Key points</th>
+            </tr>
+          </thead>
+          <tbody>
+            {r.rows.map((row, i) => (
+              <tr key={i}>
+                <td className="stack-head">{row.label}</td>
+                <td className="num" data-label="Your provisional score">
+                  {row.self === null ? "–" : fmtPct(row.self)}
+                </td>
+                <td className="num" data-label="The grader's score">
+                  {row.score === null ? (row.selfGraded ? "unreachable: yours stands" : "not graded yet") : <b>{fmtPct(row.score)}</b>}
+                </td>
+                <td data-label="Key points">{row.met !== null && row.points ? `${row.met} of ${row.points} met` : "–"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {r.failed.length > 0 && (
+        <ul className="sync-failed" data-testid="sync-failed">
+          {r.failed.map((f, i) => (
+            <li key={i}>Could not be counted: {f}</li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
 
-function SyncReport({ report, stale, busy, onRefresh }: { report: SyncedRun[]; stale: boolean; busy: boolean; onRefresh: () => void }) {
+/** Today or Practice without the server: the questions kept on this device. */
+export function OfflineHome({ title, error, onRetry }: { title: string; error: unknown; onRetry: () => void }) {
+  const { held, error: storeError } = useHeld();
+  if (!held) return <Spinner />;
+  const b = held.batch;
+  const left = b ? leftIn(b).length : 0;
   return (
-    <div data-testid="sync-report">
-      {report.map((s) => (
-        <div className="sync-session" key={s.started_at} data-duplicate={s.duplicate}>
-          <h4>Practice of {fmtDate(s.started_at)}</h4>
-          {s.duplicate ? (
-            <p className="muted" style={{ margin: 0 }}>
-              These answers had already been synced, so nothing was sent twice.
-            </p>
-          ) : (
-            <>
-              <p style={{ margin: 0 }} data-testid="sync-summary">
-                {plural(s.n, "answer")} sent. {s.graded > 0 ? `${s.correct} of ${s.graded} graded right (${fmtPct(s.correct / s.graded)}).` : ""}
-              </p>
-              {s.rows.length > 0 && (
-                <table className="sync-table stack" data-testid="sync-grades">
-                  <thead>
-                    <tr>
-                      <th>Written answer</th>
-                      <th className="num">Your score</th>
-                      <th className="num">The grader's</th>
-                      <th>Key points</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {s.rows.map((r, i) => (
-                      <tr key={i}>
-                        <td className="stack-head">{r.label}</td>
-                        <td className="num" data-label="Your provisional score">
-                          {r.self === null ? "–" : fmtPct(r.self)}
-                        </td>
-                        <td className="num" data-label="The grader's score">
-                          {r.pending ? (r.selfGraded ? "unreachable: yours stands" : "not graded yet") : <b>{fmtPct(r.score)}</b>}
-                        </td>
-                        <td data-label="Key points">{r.points && !r.pending ? `${r.points.filter((p) => p.met).length} of ${r.points.length} met` : "–"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-              {s.failed.length > 0 && (
-                <ul className="sync-failed" data-testid="sync-failed">
-                  {s.failed.map((f, i) => (
-                    <li key={i}>Could not be replayed: {f}</li>
-                  ))}
-                </ul>
-              )}
-            </>
-          )}
-        </div>
-      ))}
-      <div className="note" style={{ marginTop: 12 }} data-testid="sync-done">
-        <span>Synced, and removed from this device.{stale ? " The questions still stored here were chosen before this sync, so they may no longer match what is due: refresh them." : ""}</span>
-        {stale && (
-          <button className="btn btn-small" disabled={busy} onClick={onRefresh} data-testid="sync-refresh">
-            Refresh the stored questions
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------- offline: Today without the server
-
-/** Today without the server: every book with questions stored on this device. */
-export function OfflineToday({ error, onRetry }: { error: unknown; onRetry: () => void }) {
-  const [books, setBooks] = useState<{ bundle: StoredBundle; runs: OfflineRun[] }[] | null>(null);
-  const [storeError, setStoreError] = useState<string | null>(null);
-  useEffect(() => {
-    (async () => {
-      const bundles = await allBundles();
-      setBooks(await Promise.all(bundles.map(async (b) => ({ bundle: b, runs: await runsOf(b.book_id) }))));
-    })().catch((e) => {
-      setBooks([]);
-      setStoreError(errText(e));
-    });
-  }, []);
-  if (!books) return <Spinner />;
-  const waiting = books.reduce((k, b) => k + b.runs.reduce((j, r) => j + r.events.length, 0), 0);
-  return (
-    <div className="page-narrow today offline-today" style={{ margin: "0 auto" }} data-testid="offline-today">
+    <div className="page-narrow offline-home" style={{ margin: "0 auto" }} data-testid="offline-home">
       <div className="page-head">
         <div>
-          <h1>Today</h1>
-          <p className="muted">The server cannot be reached: {errText(error)}</p>
+          <h1>{title}</h1>
+          <p className="muted">The server cannot be reached. {errText(error)}</p>
         </div>
         <div className="linkrow">
           <button className="btn btn-small" onClick={onRetry}>
@@ -335,36 +252,30 @@ export function OfflineToday({ error, onRetry }: { error: unknown; onRetry: () =
           </button>
         </div>
       </div>
-
-      {books.filter((b) => leftIn(b.bundle, b.runs) > 0).length === 0 ? (
-        <div className="card">
-          <h2>Nothing is stored for offline use</h2>
-          <p className="muted" style={{ marginBottom: 0 }} data-testid="offline-nothing">
-            {books.length ? "Every question stored on this device has been answered. " : "No practice is stored on this device. "}
-            When there is a connection again, “Practise offline” on Today stores the next {BATCH_SIZE} questions of a book.
-          </p>
+      {b && left > 0 ? (
+        <div className="card door" data-part="apply" data-testid="offline-kept">
+          <h2>Practice kept on this device</h2>
+          <KeptLine b={b} />
+          <p className="muted small">Numbers, choices and cards are checked on this device. Written answers get their grade when you sync. Nothing is lost if the app is closed.</p>
+          <div className="actions">
+            <Link className="btn btn-primary btn-large" to="/practice/offline" data-testid="offline-start">
+              Start practice
+            </Link>
+          </div>
         </div>
       ) : (
-        books
-          .filter((b) => leftIn(b.bundle, b.runs) > 0)
-          .map((b) => (
-            <div className="card door" key={b.bundle.book_id} data-part="apply" data-testid="offline-book">
-              <h2 style={{ marginTop: 0 }}>Practice stored on this device</h2>
-              <StoredLine stored={{ bundle: b.bundle, runs: b.runs }} />
-              <p className="muted small">Numbers, choices and drawings are checked on this device. Written answers get their grade when you sync. Nothing is lost if the app is closed.</p>
-              <div className="actions">
-                <Link className="btn btn-primary btn-large" to={`/books/${b.bundle.book_id}/offline`} data-testid="offline-start">
-                  Start practice
-                </Link>
-              </div>
-            </div>
-          ))
+        <div className="card">
+          <h2>Nothing is kept for offline practice</h2>
+          <p className="muted" style={{ marginBottom: 0 }} data-testid="offline-nothing">
+            {b ? "Every question kept on this device has been answered. " : "No practice is kept on this device. "}
+            With a connection, Practice can keep the questions waiting in what you picked there for offline use.
+          </p>
+        </div>
       )}
-
-      {waiting > 0 && (
+      {held.answers > 0 && (
         <div className="note note-info" data-testid="offline-waiting">
           <span>
-            {plural(waiting, "offline answer")} {waiting === 1 ? "waits" : "wait"} on this device. Syncing is offered on Today as soon as the server can be reached.
+            {plural(held.answers, "offline answer")} {held.answers === 1 ? "waits" : "wait"} on this device. They are synced as soon as the server can be reached.
           </span>
         </div>
       )}

@@ -2,8 +2,10 @@
 // Continue reading; the streak, daily goal and XP (rewards.py, which Settings can switch off); then
 // two doors for each book in progress (Read opens the next unit, Practice starts that book's
 // questions and cards), its plan, the decks with a button that starts each straight away, the coming
-// week's forecast and the practice calendar. A missed day is planned around; a streak freeze covers
-// one by itself. Unseen tests and the placement quiz are on the book's page.
+// week's forecast and the practice calendar; offline practice once, for the scope Practice's picker
+// remembers (offline/OfflinePanel.tsx), and without a connection the questions kept for it. A missed
+// day is planned around; a streak freeze covers one by itself. Unseen tests and the placement quiz
+// are on the book's page.
 import { useEffect, useRef } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { api, PracticeScopes, TodayBook, TodayView } from "../api";
@@ -14,7 +16,8 @@ import { lastBook, rememberBook } from "../lib/book";
 import { errText, fmtDay, fmtMinutes, fmtUsd, plural } from "../lib/format";
 import { useAsync, useInterval } from "../lib/hooks";
 import { unreachable, useOnline } from "../lib/online";
-import { OfflineTile, OfflineToday } from "../offline/OfflinePanel";
+import { OfflineHome, OfflineKeep } from "../offline/OfflinePanel";
+import { isEmpty, rememberedScope } from "../practice/scope";
 import { PlanForecastLine } from "../components/summary";
 import { PartIcon } from "../session/common";
 import { useState } from "react";
@@ -39,7 +42,7 @@ export function TodayPage() {
   const scopes = useAsync(() => api.practiceScopes().catch(() => null), []);
   if (today.loading && !today.data) return <Spinner />;
   // No connection, or no answer from the server: what is stored on the device is what there is.
-  if (!online || (today.error && unreachable(today.error))) return <OfflineToday error={today.error ?? "This device is offline."} onRetry={today.reload} />;
+  if (!online || (today.error && unreachable(today.error))) return <OfflineHome title="Today" error={today.error ?? "This device is offline."} onRetry={today.reload} />;
   if (today.error || !today.data) return <ErrorNote error={today.error ?? "Not found"} onRetry={today.reload} />;
   const t = today.data;
 
@@ -69,6 +72,7 @@ export function TodayPage() {
         t.books.map((b) => <BookDoors key={b.book_id} book={b} many={t.books.length > 1} onChanged={today.reload} />)
       )}
       {scopes.data && scopes.data.decks.length > 0 && <DeckList scopes={scopes.data} />}
+      <TodayOffline t={t} onSynced={() => (today.reload(), rewards.reload())} />
       <ForecastStrip days={t.forecast} title="The coming week" />
       {rewards.data && (
         <div className="card card-flat" data-testid="calendar">
@@ -130,6 +134,12 @@ function TodayPractice({ t }: { t: TodayView }) {
       )}
     </section>
   );
+}
+
+/** Offline practice, once: for the scope Practice's picker remembers on this device. */
+function TodayOffline({ t, onSynced }: { t: TodayView; onSynced: () => void }) {
+  const [scope] = useState(rememberedScope);
+  return <OfflineKeep scope={scope} counts={isEmpty(scope) ? t.practice : undefined} onSynced={onSynced} />;
 }
 
 /** The decks, with what is waiting in each and a button that starts it straight away. */
@@ -280,9 +290,6 @@ function BookDoors({ book: b, many, onChanged }: { book: TodayBook; many: boolea
       </div>
       <PlanLine book={b} />
       {!blocked && (needed > 0 || b.stock.job_id !== null) && <MaterialCard today={b} blocking={false} onChanged={onChanged} />}
-      <ul className="entries today-more">
-        <OfflineTile bookId={b.book_id} onSynced={onChanged} />
-      </ul>
     </section>
   );
 }

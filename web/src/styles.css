@@ -2351,6 +2351,16 @@ details[open] > summary {
 }
 
 /* ---------- push notifications (Settings) ---------- */
+.reminder-row {
+  display: flex;
+  align-items: center;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+}
+.reminder-time {
+  width: 130px;
+  min-height: 40px;
+}
 .push-row {
   display: flex;
   align-items: center;

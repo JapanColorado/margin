@@ -5,7 +5,9 @@
 // the buttons that start a session. With a query (?deck=&book=&chapter=&tag=&node=, each
 // repeatable, or ?all=1 for everything) a session starts straight away, as Today's doors and a
 // deck's ▶ do. Each answer moves the scheduler, so the next question is asked for afresh. The
-// offline page shows the same session with its own api installed (no cards, no rewards).
+// overview also keeps the scope's questions for offline use (offline/OfflinePanel.tsx), and
+// without a connection offers those instead; the offline page (/practice/offline) shows the
+// same session with its own api installed (no rewards until the answers are synced).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, PracticeCounts, PracticeNext, PracticeScope, PracticeScopes, RewardEvent, Rewards } from "../api";
@@ -15,6 +17,8 @@ import { Hint, ScreenIntro, Term } from "../components/help";
 import { fmtClock, plural } from "../lib/format";
 import { useAsync, useKey } from "../lib/hooks";
 import { useOfflineMode } from "../lib/mode";
+import { unreachable, useOnline } from "../lib/online";
+import { OfflineHome, OfflineKeep } from "../offline/OfflinePanel";
 import { CardAnswer } from "../practice/CardAnswer";
 import { Picker } from "../practice/Picker";
 import { PlayerBar, useCelebrations } from "../practice/rewards";
@@ -72,6 +76,18 @@ function PracticeOverview() {
     setScope(next);
   };
   const pick = (picks: Pick[]) => choose(scopeOf(picks, scope));
+  const online = useOnline();
+  const wasOnline = useRef(online);
+  useEffect(() => {
+    // Back online: ask the server again (and the offline page gives way to the real one).
+    if (online && !wasOnline.current) {
+      counts.reload();
+      scopes.reload();
+      rewards.reload();
+    }
+    wasOnline.current = online;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [online]);
   const c = counts.data;
   const total = c ? waitingTotal(c) : 0;
   const go = (quick?: "questions" | "time") => navigate(practiceUrl(scope, quick), { state: { back: "/practice" } });
@@ -88,6 +104,9 @@ function PracticeOverview() {
     },
     [total, c?.extra, scopeKey(scope)],
   );
+
+  // No connection, or no answer from the server: what is kept on the device is what there is.
+  if (!online || (counts.error && unreachable(counts.error))) return <OfflineHome title="Practice" error={counts.error ?? "This device is offline."} onRetry={counts.reload} />;
 
   return (
     <div className="page-narrow practice" style={{ margin: "0 auto" }}>
@@ -161,6 +180,14 @@ function PracticeOverview() {
       </section>
       {rewards.data && <PlayerBar r={rewards.data} />}
       {scopes.error ? <ErrorNote error={scopes.error} onRetry={scopes.reload} /> : !scopes.data ? <Spinner /> : <Picker scopes={scopes.data} picks={picksOf(scope)} onPick={pick} />}
+      <OfflineKeep
+        scope={scope}
+        counts={c ?? null}
+        onSynced={() => {
+          counts.reload();
+          rewards.reload();
+        }}
+      />
       {scope.nodes?.length ? (
         <p className="muted small" data-testid="practice-nodes">
           Also {plural(scope.nodes.length, "concept")} from the concept map.{" "}
@@ -398,7 +425,9 @@ export function PracticeView({
           {tally.answered > 0 && summary}
           <p className="muted">
             {tally.answered ? `You answered ${plural(tally.answered, "question")}. ` : ""}
-            {what
+            {offline
+              ? "Every question kept on this device has been answered. Your answers are synced as soon as the server can be reached."
+              : what
               ? `No problem on ${what} is waiting.`
               : isEmpty(scope) || scope.decks?.length || scope.tags?.length
                 ? "Nothing is due, no new card is left for today, and nothing you have read is waiting for practice."

@@ -237,7 +237,7 @@ function retrievability(c: MockCard, t: number): number | null {
 
 const isDue = (c: MockCard, t: number) => !c.suspended && ((c.stage === 2 && c.due < nextDayStart(t)) || ((c.stage === 1 || c.stage === 3) && c.due <= t));
 const isNew = (c: MockCard) => !c.suspended && c.stage === 0;
-const introducedToday = (t: number) => cards.reduce((n, c) => n + c.reviews.filter((r) => r.was_new && r.source === "practice" && Date.parse(r.reviewed_at) >= dayStart(t)).length, 0);
+const introducedToday = (t: number) => cards.reduce((n, c) => n + c.reviews.filter((r) => r.was_new && r.source !== "import" && Date.parse(r.reviewed_at) >= dayStart(t)).length, 0);
 const newLeft = (t: number) => Math.max(NEW_PER_DAY - introducedToday(t), 0);
 
 function inScope(c: MockCard, s: CardScope = {}): boolean {
@@ -348,14 +348,15 @@ export const hasTag = (c: CardPlace, tag: string) => c.tags.some((x) => x.toLowe
 
 export const cardSide = {
   /** Due cards (least likely recalled first), new ones within today's allowance (oldest first), learning ones due within 20 minutes. */
-  waiting(holds: Holds, t = now()): { tier: "due" | "new" | "ahead"; key: number; card: PracticeCard }[] {
+  /** The cards waiting in a scope: due, new (the next two; for an offline batch, `allNew`: as many as today allows), ahead. */
+  waiting(holds: Holds, t = now(), allNew = false): { tier: "due" | "new" | "ahead"; key: number; card: PracticeCard }[] {
     const pool = cards.filter((c) => holds(c) && !c.suspended);
     const due = pool.filter((c) => isDue(c, t)).map((c) => ({ tier: "due" as const, key: retrievability(c, t) ?? 0, card: practiceCard(c, t) }));
     const fresh = newLeft(t)
       ? pool
           .filter(isNew)
           .sort((a, b) => a.created - b.created || a.id - b.id)
-          .slice(0, 2)
+          .slice(0, allNew ? newLeft(t) : 2)
           .map((c, i) => ({ tier: "new" as const, key: i, card: practiceCard(c, t) }))
       : [];
     const ahead = pool
@@ -400,7 +401,49 @@ export const cardSide = {
   decks: (t = now()) => deckRows(t),
   newLeft: (t = now()) => newLeft(t),
   newPerDay: NEW_PER_DAY,
+  /** An offline batch's key for a card (api/offline.py: card_key): what its answer shows, and what grading needs. */
+  key(id: number): Record<string, unknown> {
+    const c = cardOr404(id);
+    const data = shown(c);
+    const out: Record<string, unknown> = { type: c.type, ...answerOf(data) };
+    if (c.type === "calculation") out.tolerance = data.tolerance ?? null;
+    if (c.type === "short_answer") out.points = rubricLines(data);
+    return out;
+  },
+  /** A card answered (or revealed) on a phone, synced: recorded at its own time with the rating the
+   * phone gave; a short answer the learner did not rate there is graded now. */
+  offline(id: number, ev: { at: number; response: Record<string, unknown> | null; confidence?: number; verdict?: CardVerdict; rating?: CardRating; duration_ms?: number; version?: string }, ratedLater: boolean) {
+    const c = cardOr404(id);
+    const data = shown(c);
+    const isNewCard = c.stage === 0;
+    let rating: CardRating = 1;
+    let verdict: CardVerdict | null = null;
+    let grade: CardAnswerResult["grade"] = null;
+    let pending = false;
+    if (ev.response === null) rating = 1;
+    else if (c.type === "short_answer") {
+      pending = true;
+      if (!ratedLater && String(ev.response.text ?? "").trim()) {
+        ({ verdict, grade } = gradeShort(data, String(ev.response.text)));
+        rating = ratingFor(verdict, ev.confidence ?? null);
+        pending = false;
+      }
+    } else {
+      verdict = ev.verdict ?? null;
+      rating = ev.rating ?? (verdict ? ratingFor(verdict, ev.confidence ?? null) : 1);
+    }
+    const review = record(c, rating, { confidence: (ev.confidence ?? null) as CardReview["confidence"], verdict, source: "offline", duration_ms: ev.duration_ms ?? 0 }, Math.min(ev.at, now()));
+    earn(isNewCard);
+    return { card_id: id, review_id: review.id, rating, verdict, pending, grade };
+  },
 };
+
+function rubricLines(data: Record<string, unknown>): string[] {
+  return String(data.rubric || data.answer || "")
+    .split("\n")
+    .map((l) => l.replace(/^\s*[-*+]\s+/, "").trim())
+    .filter(Boolean);
+}
 
 /** XP for a concept answer (decision 7): the same as a card's. */
 export const earnAttempt = (first: boolean): RewardEvent[] => earn(first);
@@ -605,10 +648,16 @@ function earn(isNewCard: boolean): RewardEvent[] {
 
 // ---------------------------------------------------------------- practice
 
-function record(c: MockCard, rating: CardRating, extra: Partial<CardReview>): CardReview {
-  const t = now();
+function record(c: MockCard, rating: CardRating, extra: Partial<CardReview>, t = now()): CardReview {
   const wasNew = c.stage === 0;
   const r: CardReview = { id: nextReview++, rating, confidence: null, verdict: null, source: "practice", reviewed_at: iso(t), duration_ms: 0, was_new: wasNew, ...extra };
+  if (c.last_review !== null && t < c.last_review) {
+    // Older than the card's last review (an answer synced from a phone): in its place, and the card replayed.
+    c.reviews.push({ ...r, was_new: false });
+    c.reviews.sort((a, b) => Date.parse(a.reviewed_at) - Date.parse(b.reviewed_at) || a.id - b.id);
+    replay(c);
+    return r;
+  }
   c.reviews.push(r);
   Object.assign(c, after(c, rating, t));
   c.reps++;
@@ -659,10 +708,7 @@ function versionShown(c: MockCard, version?: string): Record<string, unknown> {
 }
 
 function gradeShort(data: Record<string, unknown>, text: string) {
-  const points = String(data.rubric || data.answer || "")
-    .split("\n")
-    .map((l) => l.replace(/^\s*[-*+]\s+/, "").trim())
-    .filter(Boolean);
+  const points = rubricLines(data);
   const words = new Set(text.toLowerCase().match(/[a-z]{5,}/g) ?? []);
   const marks = points.map((p) => ({ point_md: p, met: text.split(/\s+/).length >= 3 && (p.toLowerCase().match(/[a-z]{5,}/g) ?? []).filter((w) => words.has(w)).length >= 2, note: "" }));
   const score = marks.length ? marks.filter((m) => m.met).length / marks.length : 0;

@@ -1,5 +1,6 @@
 // Settings the learner changes at run time: their interests (read when a mission is written),
-// notifications on this device, and the time zone. Shown on the General tab of Settings (/settings).
+// notifications on this device, the daily reminder, and the time zone. Shown on the General tab of
+// Settings (/settings).
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, Settings } from "../api";
@@ -35,21 +36,23 @@ export function SettingsCard() {
 function SettingsForm({ settings }: { settings: Settings }) {
   const [timezone, setTimezone] = useState(settings.timezone);
   const [interests, setInterests] = useState(settings.interests);
+  const [reminder, setReminder] = useState(settings.reminder_at ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const zone = browserZone();
-  const dirty = timezone !== settings.timezone || interests !== settings.interests;
+  const dirty = timezone !== settings.timezone || interests !== settings.interests || reminder !== (settings.reminder_at ?? "");
   const touch = () => setSaved(false);
 
   const save = async () => {
     setBusy(true);
     setError(null);
     try {
-      const s = await api.saveSettings({ timezone: timezone.trim(), interests });
+      const s = await api.saveSettings({ timezone: timezone.trim(), interests, reminder_at: reminder });
       setSettings(s);
       setTimezone(s.timezone);
       setInterests(s.interests);
+      setReminder(s.reminder_at ?? "");
       setSaved(true);
     } catch (e) {
       setError(errText(e));
@@ -82,6 +85,37 @@ function SettingsForm({ settings }: { settings: Settings }) {
         </label>
 
         <PushSetting settings={settings} />
+
+        <div className="field" data-testid="reminder-setting">
+          <span>Daily reminder</span>
+          <div className="reminder-row">
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={reminder !== ""}
+                onChange={(e) => {
+                  setReminder(e.target.checked ? "19:00" : "");
+                  touch();
+                }}
+                data-testid="reminder-on"
+              />
+              <span>Remind me to practise at</span>
+            </label>
+            <input
+              type="time"
+              className="input reminder-time"
+              value={reminder}
+              disabled={reminder === ""}
+              aria-label="Time of the daily reminder"
+              onChange={(e) => {
+                setReminder(e.target.value);
+                touch();
+              }}
+              data-testid="reminder-time"
+            />
+          </div>
+          <div className="field-hint">One notification a day, saying how many questions are waiting in Practice; none on a day nothing waits or your daily goal is already met. It needs notifications on this device, above.</div>
+        </div>
 
         <div className="field">
           <span>Time zone</span>

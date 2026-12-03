@@ -194,7 +194,12 @@ These are rules of the product, enforced in the API and asserted in tests. Do no
 Every screen calls the single `api` object in `web/src/api/index.ts`, which forwards to the HTTP
 client, the in-memory mock (`VITE_MOCK=1`), or offline practice's stand-in
 (`offline/api.ts`, built from a stored practice batch and installed with `setApiOverride`).
-Offline practice reuses the same Practice view as online.
+Offline practice reuses the same Practice view as online, cards and concept problems alike: it
+grades on the device by the server's rules (`lib/grading.ts`, and `cards/grading.py`'s for
+cards), records every answer as an event in IndexedDB before showing anything of its answer,
+and `offline/sync.ts` sends the events to `POST /api/practice/offline-sync`, which applies each
+id once at its own time (`api/offline.py`). A change to how a card or item is graded online
+must be made offline too.
 
 **One answer grammar, two engines.** A typed numeric answer is read with the calculator's own
 language: `util.parse_number` / `api/common.py::grade` on the server call `margin.calc`

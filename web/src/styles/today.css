@@ -62,10 +62,6 @@
   color: var(--warn);
 }
 
-/* below the fold: one line and an action each */
-.today-more {
-  scroll-margin-top: 70px;
-}
 .today-line-head {
   display: flex;
   align-items: center;
@@ -222,13 +218,3 @@
   }
 }
 
-/* the offline tile under a book */
-ul.today-more {
-  list-style: none;
-  padding: 0;
-}
-ul.today-more li {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}

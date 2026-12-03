@@ -2,7 +2,8 @@
 // both-ways, fill-in, image labels (recall, Show answer, then Missed / Shaky / Got it / Easy), and
 // choice, true / false, calculation and short answer (a confidence tap, Check, then the rating the
 // answer earned, which a key or a tap changes). Nothing of the answer is on the page before the
-// attempt is recorded: the server sends it with the result.
+// attempt is recorded: the server sends it with the result (offline, offline/api.ts unseals it
+// once the attempt is on the device). Offline a short answer is rated by the learner.
 import { ReactNode, useMemo, useRef, useState } from "react";
 import { api, CardAnswerResult, CardRating, CardShape, CardVerdict, Confidence, PracticeCard } from "../api";
 import { RubricMarks } from "../components/answer";
@@ -11,6 +12,7 @@ import { AnswerInput, ConfidenceTap, ErrorNote } from "../components/controls";
 import { Markdown, mediaUrl } from "../components/Markdown";
 import { CalculatorSiteContext, useButtonBesideAnswer, useCalculatorSite } from "../calc/store";
 import { useKey } from "../lib/hooks";
+import { useOfflineMode } from "../lib/mode";
 import { CardActions } from "./CardEdit";
 
 export const RATING_LABELS: Record<CardRating, string> = { 1: "Missed", 2: "Shaky", 3: "Got it", 4: "Easy" };
@@ -52,6 +54,7 @@ export interface CardDone {
 export function CardAnswer({ card, head, onAnswered, onDone, onSkip }: { card: PracticeCard; head?: ReactNode; onAnswered: () => void; onDone: (d: CardDone) => void; onSkip: () => void }) {
   const p = card.prompt;
   const auto = !card.self_rated;
+  const offline = useOfflineMode();
   const order = useMemo(() => (p.type === "choice" && p.choices ? choiceOrder(p.choices) : null), [p]);
   const started = useRef(Date.now());
   const [confidence, setConfidence] = useState<Confidence | null>(null);
@@ -103,10 +106,11 @@ export function CardAnswer({ card, head, onAnswered, onDone, onSkip }: { card: P
     }
   };
 
-  /** Rate (or keep) and move on. A self-rated card's reveal recorded Missed; anything else replaces it. */
+  /** Rate (or keep) and move on. A self-rated card's reveal recorded Missed; anything else replaces it.
+   * A rating the learner was asked for is always sent, Missed too: offline it says the rating is theirs. */
   const rate = async (r: CardRating) => {
     if (!result || busy) return;
-    if (r !== rating) {
+    if (r !== rating || result.pending) {
       setBusy(true);
       try {
         await api.rateCardReview(result.review_id, { rating: r });
@@ -173,7 +177,7 @@ export function CardAnswer({ card, head, onAnswered, onDone, onSkip }: { card: P
           {head}
           <CardMeta card={card} />
         </span>
-        <CardActions card={card} onChanged={onSkip} answered={!!result} />
+        {!offline && <CardActions card={card} onChanged={onSkip} answered={!!result} />}
       </div>
       <CardPromptBox card={card} revealed={!!result} answerText={shown?.answer}>
         {p.type === "image_labels" && <ImageLabels image={p.image ?? ""} shapes={shown?.shapes ?? p.shapes ?? []} active={p.active ?? 0} showing={!!result} />}
@@ -277,7 +281,11 @@ export function CardAnswer({ card, head, onAnswered, onDone, onSkip }: { card: P
               {VERDICT_LABELS[verdict]}
             </div>
           )}
-          {result.pending && auto && <p className="muted" data-testid="card-pending">The grader could not mark this answer just now. Compare it with the model answer and rate it yourself.</p>}
+          {result.pending && auto && (
+            <p className="muted" data-testid="card-pending">
+              {offline ? "Written answers cannot be graded without a connection. Compare yours with the model answer and rate it yourself: your rating stands." : "The grader could not mark this answer just now. Compare it with the model answer and rate it yourself."}
+            </p>
+          )}
           {p.type === "self_check" || p.type === "both_ways" ? (
             <div className="card-back" data-testid="card-back">
               <Markdown rich={p.html}>{String(shown?.answer ?? "")}</Markdown>

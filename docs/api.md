@@ -55,7 +55,7 @@ interface ItemView {                          // an item WITHOUT its answer
   book_id: number;                            // the item's book: the calculator keeps one history per book
   // Only from GET /api/items/{id} and /api/practice/next: the item's concept was placed by the
   // placement quiz and never taught, so the learner may mark it as not known
-  // (POST /api/concepts/{node_id}/mark-unknown). Absent elsewhere and in offline bundles.
+  // (POST /api/concepts/{node_id}/mark-unknown). Absent elsewhere and false in an offline batch.
   can_mark_unknown?: boolean;
 }
 ```
@@ -580,7 +580,7 @@ interface PracticeItemEntry {
   reason: "due" | "overconfident" | "shaky" | "new" | "borderline" | "extra";
   repeat: boolean;                             // seen before: no unseen surface was left in stock
   node_id: number; node_name: string; chapter_id: number;
-  book_id?: number;                            // the concept's book (from /api/practice/next; not in the offline batch)
+  book_id?: number;                            // the concept's book (from /api/practice/next, and in an offline batch)
   item: ItemView;                              // with can_mark_unknown
 }
 interface PracticeCardEntry {
@@ -622,7 +622,7 @@ interface PracticeChapterScope {
 | DELETE | `/api/concepts/{node_id}/mark-unknown` | | `{node: GraphNode}` — takes the mark back, while no lesson has taught the concept since (`marked_unknown`); 409 otherwise. The `unknown` event is deleted and the concept's state replayed from the rest of its log, so the quiz's estimate, its review schedule and any answers given before or after the mark count again, and the concept can be marked again |
 | POST | `/api/books/{id}/prepare` | | `{job_id: number \| null}` — write upcoming material now (ignores the daily budget) |
 | GET | `/api/settings` | | `Settings` |
-| PUT | `/api/settings` | any of `{timezone, push, interests}` | `Settings` — 422 for an unknown time zone or interests over 2000 characters (they are stored trimmed) |
+| PUT | `/api/settings` | any of `{timezone, push, interests, reminder_at}` | `Settings` — 422 for an unknown time zone, interests over 2000 characters (they are stored trimmed) or a reminder time that is not `HH:MM` (stored as `07:05`) |
 
 ```ts
 interface Settings {
@@ -631,6 +631,7 @@ interface Settings {
                                                // Notifications are per device (subscribe / unsubscribe it)
   interests: string;                           // a few lines on the learner's work and interests; a mission
                                                // is set in a situation drawn from them
+  reminder_at: string;                         // "HH:MM", local time of the daily reminder; "" (the default): off
   calibration_levels: [number, number, number]; // what confidence taps 1 / 2 / 3 stand for
   target_retention: number; prepare_auto: boolean;   // from config.toml; change them with PUT /api/config
 }
@@ -815,7 +816,7 @@ interface GraphReveal {
 ```
 
 Answering: `AnswerBody.graph` (and `graph` in a sealed-test answer, a placement answer and an
-offline `answer` event) carries a `GraphAnswer`. Grading (`grading.py::graph_correct`, ported as
+offline `item` event) carries a `GraphAnswer`. Grading (`grading.py::graph_correct`, ported as
 `lib/grading.ts::graphCorrect`): `regions` is right when the set of ids equals the key's set;
 `point` and `curve` when the one id matches; `shift` when curve and direction both match; `place`
 when the point is within 6 % of the plot of the target, each axis scaled by its range:
@@ -825,7 +826,7 @@ nothing marked is `422` in study and wrong in a test or the placement quiz.
 Marks in a served figure carry neutral labels (letters) where a label would name the answer, and
 the key is never in an `ItemView`: the target of a `place` question is not in the served figure
 at all, and the moved curve of a `shift` question is only in `figure_after`. `GraphReveal` comes
-back only with the graded answer (never for a sealed item), and in an offline bundle only inside
+back only with the graded answer (never for a sealed item), and in an offline batch only inside
 `sealed`.
 
 ## The Reader (new material is read in the book's own text)
@@ -922,11 +923,11 @@ The kinds of stop:
 Answers to reader questions are recorded with learner-event source `read` (they move the mastery
 estimate, not the memory model: an answer given with the text in front of you is not a retrieval).
 
-## Stage 4 — push notifications, access token, offline
+## Stage 4 — push notifications (the daily reminder), access token, offline practice
 
 ```ts
 // Payload of a push message (JSON): never any content.
-interface PushPing { kind: string; n: number; book_id: number | null; }   // only "test" is sent at present
+interface PushPing { kind: string; n: number; book_id: number | null; }   // "reminder" (book_id null) or "test"
 ```
 
 | Method | Path | Body | Returns |
@@ -935,15 +936,18 @@ interface PushPing { kind: string; n: number; book_id: number | null; }   // onl
 | POST | `/api/push/subscribe` | `{subscription: PushSubscriptionJSON}` | `{ok: true, n_devices}` |
 | POST | `/api/push/unsubscribe` | `{endpoint: string}` | `{ok: true, n_devices}` |
 | POST | `/api/push/test` | | `{sent: number, n_devices: number}` — send a test ping now |
-| GET | `/api/push/due` | | `{due: {kind: string, slot: string, n: number, book_id: number \| null}[], next_at: string \| null}` — for a client that polls instead of receiving Web Push (the Android app): the slots whose time has come now, each with the count and book a push would carry (`n` 0: nothing waits, show nothing), and `next_at`, the UTC instant the next slot starts (null with no times set). Read-only: it sends and records nothing; the client shows each `slot` at most once. With no scheduled kinds (the quick questions and the bedtime five are gone) it answers `{due: [], next_at: null}` |
+| GET | `/api/push/due` | | `{due: {kind: string, slot: string, n: number, book_id: number \| null}[], next_at: string \| null}` — for a client that polls instead of receiving Web Push (the Android app): the slots whose time has come now, each with the count and book a push would carry (`n` 0: nothing waits, show nothing), and `next_at`, the UTC instant the next slot starts (null with no reminder set). Read-only: it sends and records nothing; the client shows each `slot` at most once. The one scheduled kind is `reminder` |
 | GET | `/api/auth` | | `{required: boolean, ok: boolean}` — is a token configured, and does this client hold it |
 | POST | `/api/auth` | `{token: string}` | `{ok: true, required}` and an HttpOnly cookie; 401 for a wrong token |
-| GET | `/api/books/{id}/offline-bundle?n=20` | | `OfflineBundle` — a practice batch of up to `n` (1-40) questions |
-| POST | `/api/books/{id}/offline-sync` | `{sessions: OfflineRunLog[]}` | `{sessions: {started_at, duplicate: boolean, session_id: number \| null, events: {type, item_id, ok: boolean, error?: string, attempt_id?: number, correct?, score?, points?, feedback_md?, pending?}[]}[]}` — each run's answers replayed in order, with their original timestamps, through the same code as a live answer (`POST /items/{id}/answer`), under a session of kind `offline`; one result per event. A run already synced (same `started_at`) comes back `duplicate` and nothing is replayed. A learner's own provisional score for a written answer is not part of the log: keep it on the device, and if the synced answer comes back `pending`, post it through spot-check |
+| GET | `/api/practice/offline-batch?deck=&book=&chapter=&tag=&node=&n=` | | `OfflineBatch` — Practice's questions in a scope (the same query as `/api/practice/next`), for answering without a connection; without `n` (1-300), a day's worth (below). Records nothing |
+| POST | `/api/practice/offline-sync` | `{events: OfflineEvent[]}` (at most 2000) | `OfflineSyncResult` — the events replayed in the order given, each at its own time and once only (below) |
 
-The push plumbing (subscriptions, the minute tick, `/api/push/due`) is kept for a later kind of
-ping; `push.KINDS` is empty, so only the test ping is sent. A click on a notification opens its
-`url` (`/today` for every kind). Web Push needs HTTPS (or localhost) on the device. The Android
+The daily reminder (plan decision 6) is the one ping sent on a schedule: once a day at
+`Settings.reminder_at` (off by default), `{kind: "reminder", n, book_id: null}`, where `n` is what
+Practice has waiting across everything (concepts due, just read or to confirm, cards due and new
+within today's allowance). It is skipped on a day with nothing waiting, and once the day's practice
+is done (the daily goal met, when rewards are on). The service worker shows "12 questions are
+waiting in Practice", and a click opens `/practice` (`/today` for the test). Web Push needs HTTPS (or localhost) on the device. The Android
 app (`android/`) does not use Web Push: it polls `/api/push/due` with the Bearer token at each
 `next_at` and shows the same fixed texts itself.
 
@@ -952,32 +956,67 @@ without it (cookie from `POST /api/auth`, or `Authorization: Bearer`). The clien
 401, ask for the token once, POST it, and retry.
 
 ```ts
-interface OfflineBundle {
-  book_id: number; generated_at: string;
+interface OfflineBatch {
+  generated_at: string;
+  scope: { decks: number[]; books: number[]; chapters: number[]; tags: string[]; nodes: number[] };
   calibration_levels: [number, number, number];
-  batch: (PracticeEntry & { sealed: string })[];   // in the order Practice would serve them if every
-                                                    // answer were right (learner/queue.py batch); no question twice
+  batch: OfflineBatchEntry[];                  // in the order Practice would serve them if every answer were
+                                               // right (learner/practice.py batch); no question twice
+  media: string[];                             // /api/media/... the batch's cards show, for the page to keep
 }
+type OfflineBatchEntry = (PracticeItemEntry & { book_id: number; sealed: string })
+                       | (PracticeCardEntry & { sealed: string });
 // `sealed` is base64(JSON). It exists so the phone can grade without the server; it is encoded,
-// not encrypted. Decode it only after the learner has committed the answer.
-//   { kind, solution_md, citations, exact?, integer?, correct_index?, points?, graph?,
-//     mistakes?: {option, value, why_md}[] }   (numeric, choice; option is a DISPLAY index)
-//   (graph: GraphReveal, for kind "graph"; points: the rubric, for kind "free")
+// not encrypted. Decode it only after the attempt has been recorded on the device.
+//   an item: { kind, solution_md, citations, exact?, integer?, correct_index?, points?, graph?,
+//              mistakes?: {option, value, why_md}[] }   (numeric, choice; option is a DISPLAY index)
+//              (graph: GraphReveal, for kind "graph"; points: the rubric, for kind "free")
+//   a card:  { type, ...CardShownAnswer, tolerance? (calculation), points? (short_answer) }
 
-interface OfflineRunLog {
-  started_at: string; ended_at?: string;       // ISO; started_at identifies the run (re-sending is a no-op)
-  events: OfflineEvent[];                      // in the order they happened
-}
-interface OfflineEvent {
-  type: "answer";
-  ts: string;                                  // when it happened on the phone
-  item_id: number;
-  text?: string; choice_index?: number; graph?: GraphAnswer;
-  confidence?: Confidence; latency_ms?: number;
-  context?: "practice" | "review" | "prove";   // the batch entry's context
-  unknown?: boolean;                           // "I have no idea"
+// Everything done on the device, in the order it happened, each with an id the device made.
+type OfflineEvent = { id: string; ts: string } & (            // ts: when, on the device (ISO, with its zone)
+  | { kind: "item"; item_id: number; text?: string; choice_index?: number; graph?: GraphAnswer;
+      confidence?: Confidence; latency_ms?: number; context?: "practice" | "review" | "prove";
+      unknown?: boolean }                                       // an answer to a concept problem
+  | { kind: "card"; card_id: number; version?: string;
+      response: CardResponse | null;                            // null: revealed (Show answer)
+      confidence?: Confidence; verdict?: CardVerdict; rating?: CardRating; duration_ms?: number }
+  | { kind: "rate"; of: string; rating?: CardRating; verdict?: CardVerdict }   // of: the card event's id
+  | { kind: "score"; of: string; score: number }               // own score for a written answer (of: its item event)
+);
+interface OfflineSyncResult {
+  events: {                                    // one per event, in order
+    id: string; kind: OfflineEvent["kind"]; ok: boolean;
+    duplicate: boolean;                        // applied by an earlier sync: nothing done twice
+    error?: string;                            // ok false: it can never be applied (its question is gone)
+    item_id?, attempt_id?, correct?, score?, points?, feedback_md?, pending?;     // item: as POST /items/{id}/answer
+    card_id?, review_id?, rating?, verdict?, grade?;                              // card, rate
+    self_score?: number; self_graded?: boolean;                                   // score: whether the learner's stands
+  }[];
+  rewards: RewardEvent[];                      // what the synced answers earned
 }
 ```
+
+How the sync replays (`api/offline.py`):
+
+- Every event id is applied once (`offline_events`); one sent again comes back `duplicate` with
+  what the first sync answered, and changes nothing. An event that cannot be applied (its question
+  or card is gone) is `ok: false` and kept as applied. The device drops every event answered for.
+- `item`: through the same code as a live answer, at the event's time (a time ahead of the
+  server's clock is taken as now), under a session of kind `offline` (one per book per local day).
+  A written answer is graded now. An answer older than something already in the concept's
+  history is put in its place: the concept is replayed in time order (`rebuild_node`).
+- `card`: recorded at its time with the verdict and rating the device showed (`cards/schedule.py`
+  puts a review older than the card's last in its place and replays the card, `rebuild_card`).
+  A short answer the learner rated on the device (a `rate` event for it in the same sync) keeps
+  that rating and is not graded; one left unrated is graded now, its rating following from the
+  verdict and the confidence tap.
+- `rate`: as `POST /api/cards/reviews/{id}/rate` on the card event's review.
+- `score`: the learner's own score for a written answer stands only if the grader could not mark
+  it during the sync either (as the spot-check does online).
+- Rewards are counted from the synced attempts at their own times (`rewards.catch_up`): XP as
+  online, a combo of their own when they are older than the live one, and a streak freeze spent
+  on a day they turn out to cover is given back.
 
 A typed numeric answer (`util.parse_number`, ported as `lib/grading.ts::parseNumber`) is read
 with the calculator's own language (`margin.calc`, ported as `web/src/calc/`): a decimal, a
@@ -991,10 +1030,13 @@ At most 200 characters. The UI types numeric answers in a MathLive field and sen
 expression it converts to (`1/4` for a stacked fraction), so the server always receives text.
 `tests/test_calc_parity.py` holds the two readers to the same results.
 
-Offline grading rules (the same as `grading.py`): a numeric answer is right if within 2 % of
-`exact`, or equal to `exact` rounded to 2, 3 or 4 significant figures; `integer` answers must be
-exact. Free-text answers cannot be graded offline: show the model answer and its points, let the
-learner score themselves, and take the real grade from the sync response.
+Offline grading rules (the same as `grading.py` and `cards/grading.py`): a numeric answer is
+right if within 2 % of `exact`, or equal to `exact` rounded to 2, 3 or 4 significant figures;
+`integer` answers must be exact. A calculation card is right within its `tolerance` (none: 1 % of
+the answer). A card's rating follows from the verdict and the confidence tap as online (wrong:
+Missed; right at 1 / 2 / 3: Shaky / Got it / Easy). Written answers cannot be graded offline:
+a concept problem's shows the model answer and its points, the learner scores it, and the real
+grade comes from the sync; a short-answer card shows its answer and points and the learner rates it.
 
 ## The self-experiment proper
 

@@ -446,20 +446,34 @@ function practiceForecast(scope: PracticeScope, days: number): PracticeForecastD
   return Array.from({ length: days }, (_v, i) => ({ date: dayOf(i), concepts: concepts[i], cards: cardDays[i] }));
 }
 
-/** What the offline batch carries: the queue as it stands, without answers. */
-export function practiceBatch(bookId: number, n: number): PracticeItemEntry[] {
-  const out: PracticeItemEntry[] = [];
-  for (const sl of slotsOf(bookId).slots.slice(0, n)) {
-    const view = items[sl.id].view;
-    const node = nodeOf(view.node_id as number);
-    out.push({ kind: "item", context: sl.context, reason: sl.reason, repeat: false, node_id: node.id, node_name: node.name, chapter_id: node.chapter_id, item: { ...view, can_mark_unknown: false } });
+/** What an offline batch carries (learner/practice.py: batch): the queue as it stands in a scope,
+ * both sides, in Practice's order, without answers. */
+export function practiceBatch(scope: PracticeScope): (Omit<PracticeItemEntry, "book_id"> & { book_id: number } | { kind: "card"; reason: "due" | "new" | "ahead"; card: PracticeCard })[] {
+  checkScope(scope);
+  const rank = ["due", "fresh", "prove", "new", "extra", "ahead"];
+  type Waiting = { tier: string; key: number; item?: { slot: Slot; bookId: number }; card?: PracticeCard };
+  const waiting: Waiting[] = [];
+  const parts = conceptParts(scope);
+  for (const part of parts) {
+    slotsOf(part.bookId, part).slots.forEach((sl, i) => {
+      const tier = sl.reason === "extra" ? "extra" : sl.context === "review" ? "due" : sl.context === "practice" ? "fresh" : "prove";
+      waiting.push({ tier, key: tier === "due" ? 0.2 + i * 0.05 : i, item: { slot: sl, bookId: part.bookId } });
+    });
   }
-  // The second batch's review, answered on the figure, after the rest.
-  if (bookId === 1 && out.length < n && servable(5607)) {
-    const view = items[5607].view;
+  for (const w of cardSide.waiting(holdsCard(scope), undefined, true)) waiting.push({ tier: w.tier, key: w.key, card: w.card });
+  waiting.sort((a, b) => rank.indexOf(a.tier) - rank.indexOf(b.tier) || a.key - b.key);
+  const out: ReturnType<typeof practiceBatch> = [];
+  const itemEntry = (id: number, context: PracticeItemEntry["context"], reason: PracticeReason, bookId: number) => {
+    const view = items[id].view;
     const node = nodeOf(view.node_id as number);
-    out.push({ kind: "item", context: "review", reason: "due", repeat: false, node_id: node.id, node_name: node.name, chapter_id: node.chapter_id, item: { ...view, can_mark_unknown: false } });
+    return { kind: "item" as const, context, reason, repeat: false, node_id: node.id, node_name: node.name, chapter_id: node.chapter_id, book_id: bookId, item: { ...view, can_mark_unknown: false } };
+  };
+  for (const w of waiting) {
+    if (w.card) out.push({ kind: "card", reason: w.tier as "due" | "new" | "ahead", card: w.card });
+    else out.push(itemEntry(w.item!.slot.id, w.item!.slot.context, w.item!.slot.reason, w.item!.bookId));
   }
+  // Book 1's review on a figure, answered by placing a point: carried after the rest.
+  if (parts.some((p) => p.bookId === 1 && !p.chapters.length && !p.nodes.length) && servable(5607)) out.push(itemEntry(5607, "review", "due", 1));
   return out;
 }
 
@@ -557,6 +571,7 @@ const settings: Settings = {
   timezone: "",
   push: false,
   interests: "",
+  reminder_at: "",
   calibration_levels: CALIBRATION_LEVELS,
   target_retention: 0.9,
   prepare_auto: true,
@@ -946,6 +961,11 @@ export const mockLearn = {
       settings.timezone = body.timezone;
     }
     if (body.push !== undefined) settings.push = body.push;
+    if (body.reminder_at !== undefined) {
+      const m = /^(\d{1,2}):(\d{2})$/.exec(body.reminder_at.trim());
+      if (body.reminder_at && (!m || Number(m[1]) > 23 || Number(m[2]) > 59)) fail(422, "reminder_at: a time of day as HH:MM");
+      settings.reminder_at = m ? `${m[1].padStart(2, "0")}:${m[2]}` : "";
+    }
     if (body.interests !== undefined) {
       if (body.interests.length > 2000) fail(422, "Keep your interests under 2000 characters.");
       settings.interests = body.interests.trim();

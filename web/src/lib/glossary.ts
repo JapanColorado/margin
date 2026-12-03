@@ -195,7 +195,7 @@ export const GLOSSARY = {
   offline: {
     name: "offline practice",
     group: "Planning",
-    short: "A batch of practice questions downloaded to this device, to answer without a connection. Your answers are sent, and written ones marked, when you are back online.",
+    short: "The questions waiting in what you picked in Practice, cards and concept problems, kept on this device to answer without a connection. Numbers, choices and cards are checked on the device; your answers are sent, and written ones marked, when you are back online.",
   },
   plan: {
     name: "plan",

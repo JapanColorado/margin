@@ -1,4 +1,4 @@
-/* Offline sessions: the card on Today, the offline Today, the banner over an offline session. */
+/* Offline practice: the control on Practice and Today, the page without a connection, the banner over an offline session. */
 
 .offline-banner {
   max-width: 800px;
@@ -12,38 +12,6 @@
 }
 .offline-banner b {
   color: var(--text);
-}
-.offline-card h3 {
-  margin-top: 0;
-}
-.offline-card .note {
-  align-items: center;
-  flex-wrap: wrap;
-}
-.offline-facts {
-  margin: 0 0 10px;
-}
-.offline-stored {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px 16px;
-  flex-wrap: wrap;
-  padding: 10px 0;
-  border-top: 1px solid var(--border);
-}
-.offline-stored p {
-  margin: 0;
-  flex: 1 1 260px;
-}
-.sync-session {
-  border-top: 1px solid var(--border);
-  padding-top: 12px;
-  margin-top: 12px;
-}
-.sync-session h4 {
-  margin: 0 0 4px;
-  font-size: 0.95rem;
 }
 .sync-table {
   font-size: 0.88rem;
@@ -62,6 +30,27 @@
   font-size: 0.85rem;
   color: var(--bad);
 }
-.offline-today .card h2 {
+.offline-keep h3 {
+  margin-top: 0;
+}
+.offline-keep .note {
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.offline-keep > p {
+  margin: 0 0 10px;
+}
+.offline-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.sync-report {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+}
+.offline-home .card h2 {
   margin-top: 0;
 }

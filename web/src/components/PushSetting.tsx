@@ -1,5 +1,4 @@
-// Push notifications on this device. Nothing sends one at present except the test (see push.py);
-// the plumbing stays for a daily reminder.
+// Push notifications on this device: the daily reminder (Settings.reminder_at, push.py) and the test.
 //
 // Turning it on: (1) the browser must be able to (a secure context, a service worker, Web
 // Push); (2) the learner allows notifications; (3) the device subscribes with the server's

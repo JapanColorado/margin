@@ -26,12 +26,12 @@ bundled, so the UI works offline.
 
 | Path | What |
 |---|---|
-| `src/api/` | `types.ts` (the contract), `client.ts` (HTTP), `index.ts` (the `api` object every screen calls: it forwards to the HTTP client, the mock, or offline practice's stand-in, and retries after the access-token prompt), `auth.ts` (that prompt's state), and the in-memory mock (`VITE_MOCK=1` only): `mock.ts` (Stages 0-1, plus the items, learner model, stand-in grader and jobs every stage shares), `mock_learn.ts` (Stage 2: Today, Practice's queue, plan, settings, measures), `mock_stage3.ts` (the apprentice and missions, opened and written on demand), `mock_stage4.ts` (grading record, token, push, the experiment), `mock_offline.ts` (the practice batch and its sync), `mock_starters.ts` (starter textbooks and the setup guide), `mock_reader.ts` (the Reader's sittings), `mock_cards.ts` (decks, cards of every type, card practice, rewards, card statistics and the cards' FSRS parameters; `cardSide` is what `mock_learn.ts` merges into Practice's queue), `mock_figures.ts` (the figure fixtures), `mock_api.ts` (assembles them) |
-| `src/components/` | `FigureView` (a question's figure, and a graph question answered on it: see "Figures and graph questions"), `drawing.ts` (the canvas pieces of a figure: axes, regions, curves, labels placed off the ink, hit testing), `chart.ts` (shared canvas helpers), `plots.tsx` (the Progress charts), `GraphCanvas` (cytoscape: chapter tiles, or one chapter's concepts), `help.tsx` (`Term`, `Hint`, `ScreenIntro`, `MoreDetails`: see "Built-in explanations"), `Markdown`, form controls (`controls.tsx`), `BookPassage` in `controls.tsx` (the book's own words beside an answer: the first passage quoted, every source as a chip), `answer.tsx` (`ItemAnswer`: answering one item; rubric marks, spot-check, the note on what an answer did to the learner model), `Calculator` and `CalcImport` (see "The calculator"), `PushSetting`, `TokenGate`, `SignInGate`, `summary.tsx` (the plan's forecast in a line), `SettingsCard` (time zone, interests, push), `ConfigFields` (a card of config.toml values on a Settings tab: typed inputs, percentages, back to the default, environment locks), `SettingsHead` (`SettingsPage`: the Settings heading, tabs and shared width), `MemoryModelCard`, `JobCard`, `StarterShelf` (a card per starter textbook: licence and credit line, what is prebuilt, import and retry; the Library and the setup guide), `BookUpload` (the Library's drop zone, also in the guide), `PlanForm` (goal, minutes, days, exam date and the forecast: the Plan page and the guide) |
+| `src/api/` | `types.ts` (the contract), `client.ts` (HTTP), `index.ts` (the `api` object every screen calls: it forwards to the HTTP client, the mock, or offline practice's stand-in, and retries after the access-token prompt), `auth.ts` (that prompt's state), and the in-memory mock (`VITE_MOCK=1` only): `mock.ts` (Stages 0-1, plus the items, learner model, stand-in grader and jobs every stage shares), `mock_learn.ts` (Stage 2: Today, Practice's queue, plan, settings, measures), `mock_stage3.ts` (the apprentice and missions, opened and written on demand), `mock_stage4.ts` (grading record, token, push, the experiment), `mock_offline.ts` (the offline batch for a scope and its sync, applying each event once), `mock_starters.ts` (starter textbooks and the setup guide), `mock_reader.ts` (the Reader's sittings), `mock_cards.ts` (decks, cards of every type, card practice, rewards, card statistics and the cards' FSRS parameters; `cardSide` is what `mock_learn.ts` merges into Practice's queue), `mock_figures.ts` (the figure fixtures), `mock_api.ts` (assembles them) |
+| `src/components/` | `FigureView` (a question's figure, and a graph question answered on it: see "Figures and graph questions"), `drawing.ts` (the canvas pieces of a figure: axes, regions, curves, labels placed off the ink, hit testing), `chart.ts` (shared canvas helpers), `plots.tsx` (the Progress charts), `GraphCanvas` (cytoscape: chapter tiles, or one chapter's concepts), `help.tsx` (`Term`, `Hint`, `ScreenIntro`, `MoreDetails`: see "Built-in explanations"), `Markdown`, form controls (`controls.tsx`), `BookPassage` in `controls.tsx` (the book's own words beside an answer: the first passage quoted, every source as a chip), `answer.tsx` (`ItemAnswer`: answering one item; rubric marks, spot-check, the note on what an answer did to the learner model), `Calculator` and `CalcImport` (see "The calculator"), `PushSetting`, `TokenGate`, `SignInGate`, `summary.tsx` (the plan's forecast in a line), `SettingsCard` (time zone, interests, push, the daily reminder), `ConfigFields` (a card of config.toml values on a Settings tab: typed inputs, percentages, back to the default, environment locks), `SettingsHead` (`SettingsPage`: the Settings heading, tabs and shared width), `MemoryModelCard`, `JobCard`, `StarterShelf` (a card per starter textbook: licence and credit line, what is prebuilt, import and retry; the Library and the setup guide), `BookUpload` (the Library's drop zone, also in the guide), `PlanForm` (goal, minutes, days, exam date and the forecast: the Plan page and the guide) |
 | `src/reader/` | The Reader (see "The Reader"): `UnitView` (one sitting: the book's blocks and the questions between them), `Question.tsx` (a question asked in the reading, and its result), `ReaderPage` (`/read/:unitId`), `ContentsPage` (`/chapters/:id/read`), `engine.ts` (the server's rules for a sitting and for grading its answers, used by the mock) |
 | `src/practice/` | Practice's pieces (see "Today and Practice"): `CardAnswer.tsx` (a card of any type, its rating row, `choiceOrder`, the image-label masks), `CardEdit.tsx` (Suspend, Flag, the Edit dialog), `Picker.tsx` (decks or books, chapters, sections; Ctrl/Shift/long press), `scope.ts` (a scope as the query, as picker rows, and remembered on the device), `rewards.tsx` (player bar, goal ring, calendar, forecast strip, achievements, the quiet notes) |
 | `src/session/` | What is opened from a concept: `Apprentice.tsx` (the Flawed Apprentice exchange), `Mission.tsx` (a transfer mission), `common.tsx` (their shared pieces); `pages/ConceptActivity.tsx` opens them |
-| `src/offline/` | Offline practice: `idb.ts` (a promise wrapper over IndexedDB), `store.ts` (what the device keeps), `api.ts` (an `Api` built from the batch, with local grading and the answer log), `OfflinePanel.tsx` (Today's offline dialog: download, stored, start, sync) |
+| `src/offline/` | Offline practice: `idb.ts` (a promise wrapper over IndexedDB), `store.ts` (what the device keeps: the batch and the events), `api.ts` (an `Api` built from the batch, with local grading, records every event), `sync.ts` (sends the events, the report, syncing by itself), `OfflinePanel.tsx` (`OfflineKeep`, the control on Practice and Today: keep, what is kept, Sync now and the report; `OfflineHome`, Today and Practice without a connection) |
 | `src/pwa/` | `register.ts` (registers `public/sw.js`, production builds only) |
 | `src/lib/` | `grading.ts` (the server's number parser, on the calculator's engine, and grading rules, `graphMarked` / `graphCorrect` for graph answers, for offline grading), `settings.ts` (settings fetched once and shared), `online.ts`, `mode.ts` (is this offline practice), `book.ts` (the last-used book), `glossary.ts`, `unknown.ts` (the last concept marked as not known), `native.ts` (the Android app's bridge), `theme.ts`, `format.ts`, `hooks.ts` |
 | `src/pages/` | One file per route |
@@ -46,12 +46,12 @@ bundled, so the UI works offline.
 |---|---|
 | `/` | Library: upload; the chapter list leaves out covers, contents and indexes, and shows appendices on request; each book card has a progress trail (added, mapped, first chapter ready, placement quiz (optional), studying), exactly one primary next step, a button under the Map and Progress links (Map its concepts, Prepare chapter N, Take the placement quiz with Skip, or Study today; a running build's job card takes its place until a chapter is ready), top-up offers for chapters prepared after the quiz, the chapter table, links to the map and Progress, and Manage this book (map again, placement questions for the rest, retake, delete). Starter textbooks open in a dialog from a Choose starter button beside Choose file (the main button while the library is empty), listing those not imported yet. A first visit is sent to `/welcome` (see below) |
 | `/welcome` | The setup guide: Setup (what Margin is, the health checks, with the fix for a missing Claude sign-in or Node) → Book (a starter, an upload, or a book already in the library) → You (interests, a few lines that missions are set in; optional) → Plan (minutes, days, goal: the chapters that are ready by default; the forecast once saved) → Start (summary, "Your first day": the two doors, then Open Today, the diagnostic and the map). The server remembers the step and the book; "Skip setup" and finishing end it |
-| `/today` | Today: what waits in Practice across every book and deck (concepts due, cards due, just read, to confirm, new cards) with **Start practice** (`/practice?all=1`) and **Continue reading** (the next section, in the book last used); the level, streak and daily goal (hidden when rewards are off); then for every book in progress (most recently used first, each under its title when there are several), two doors. **Read** names the next section of the book (chapter, title, reading time, the concepts new in it) with "Continue reading" to `/read/:unitId`; when the next section's questions are not written yet, the "have to be prepared first" card takes its place. **Practice** says what waits in that book, concepts and cards, with "Start practice" to `/practice?book=ID`. Under the doors: the plan's finish date and pace, Prepare now when material is still needed, and a tile for practising offline (a dialog). Then the decks (due and new, each opening onto its subdecks, with ▶ to `/practice?deck=ID`), the coming week (concepts and cards stacked) and the practice calendar. Without a connection: what is stored on the device, and "Start practice" from it |
+| `/today` | Today: what waits in Practice across every book and deck (concepts due, cards due, just read, to confirm, new cards) with **Start practice** (`/practice?all=1`) and **Continue reading** (the next section, in the book last used); the level, streak and daily goal (hidden when rewards are off); then for every book in progress (most recently used first, each under its title when there are several), two doors. **Read** names the next section of the book (chapter, title, reading time, the concepts new in it) with "Continue reading" to `/read/:unitId`; when the next section's questions are not written yet, the "have to be prepared first" card takes its place. **Practice** says what waits in that book, concepts and cards, with "Start practice" to `/practice?book=ID`. Under the doors: the plan's finish date and pace, Prepare now when material is still needed. Then the decks (due and new, each opening onto its subdecks, with ▶ to `/practice?deck=ID`), offline practice once (`OfflineKeep`, for the scope Practice's picker remembers), the coming week (concepts and cards stacked) and the practice calendar. Without a connection: what is kept on the device, and "Start practice" from it |
 | `/books/:id/today` | Redirects to `/today` (old links) |
 | `/practice` | Practice. Without a query, the overview: the counts, **Start practice**, "Just 5 questions", "5 minutes", the player bar and the picker (tabs Decks and Books; a book opens onto its chapters in reading order and their card sections, with due and new for each; a click picks one, Ctrl+click or a long press adds one, Shift+click a range; kept in `localStorage`, `margin.practice.scope`). With a query (`?deck=`, `?book=`, `?chapter=`, `?tag=`, `?node=`, each repeatable and combined as a union, or `?all=1`; `&quick=questions` or `&quick=time`) a session: one question at a time from `GET /api/practice/next`, a concept problem answered with `ItemAnswer` or a card with `CardAnswer`; the counts in the head, the reason tag, a quick session's progress, the run of answers; at the end Study Reader's summary |
 | `/reader` | The bar's Reader: the next section to read (in the book last used, else the first with one), or which books have nothing ready |
 | `/stats` | Stats: card statistics for every card, a deck or a book (kept in `localStorage`, `margin.stats.scope`): today, counts by state, the calendar, answers over 30 days, the 30-day forecast, true retention, the four spreads (canvas bars, `BarChart` in `components/plots.tsx`); rewards with achievements; links to each book's Progress (calibration) and the unseen tests |
-| `/books/:id/offline` | Practice from the batch stored on the device: the same Practice view, talking to `offline/api.ts` |
+| `/practice/offline` | Practice from the questions kept on the device: the same Practice view, talking to `offline/api.ts` |
 | `/progress`, `/map` | Redirect to the last-used book (kept in `localStorage`), or the only book; otherwise a short list to pick from |
 | `/books/:id/plan` | Plan editor: whole book or chosen chapters, minutes a day, days a week, exam date; shows the resulting forecast (finish date, study days left) |
 | `/books/:id/progress` | Progress: Memory, Self-judgement and Experiments tabs (`?tab=calibration`, `?tab=experiments`). Memory: how much is learned (four tiles and a bar), recall chance by band beside the unseen-test scores, then the memory model's own track record. The calibration curve of the learner's confidence is on Self-judgement only, with the record of checks on the grader. Experiments holds the self-experiment's state with its way in, and the pilot report. Nothing on the page is folded |
@@ -66,7 +66,7 @@ bundled, so the UI works offline.
 | `/books/:id/graph` | Concept map, at two levels so it never draws a whole book: one tile per chapter, then one chapter's concepts (`?chapter=ID`, `&node=ID`); Options: colours by status or by recall chance, other kinds of link, the plan's goal; the link check (`?check=1`) |
 | `/books/:id/diagnostic` | Placement quiz (adaptive); `?chapters=<ids>` is a top-up over those chapters only |
 | `/help` | How it works: the loop in six steps, what each screen is for, and every term in plain words (the glossary the popovers read from) |
-| `/settings` | Settings → General (the cog in the top bar): theme (Auto / Light / Dark), time zone, interests (read when a mission is written), push notifications for this device, "Run the setup guide again"; a failing health check in plain words. `/system` redirects here |
+| `/settings` | Settings → General (the cog in the top bar): theme (Auto / Light / Dark), time zone, interests (read when a mission is written), push notifications for this device, the daily reminder ("Remind me to practise at", off by default), "Run the setup guide again"; a failing health check in plain words. `/system` redirects here |
 | `/settings/claude` | Settings → Claude: the one switch between the Claude plan and an API key (and the key: from the environment, or pasted and saved on the server, shown only by its last four characters), spending and preparing, the model and effort of each role (refusing a solver equal to the author), usage so far |
 | `/settings/studying` | Settings → Studying: reviews and practice (target retention, stock, confidence levels, study time a day for a new plan, the apprentice), the placement quiz, preparing material, the memory model (fit / defaults) |
 | `/settings/practice` | Settings → Practice: cards (new cards a day, desired retention, new versions of cards), rewards (on or off, the daily goal), and the cards' memory model: how many answers it can learn from, **Optimize FSRS parameters** once there are enough, and Back to defaults |
@@ -141,8 +141,8 @@ Today (`pages/Today.tsx`) composes nothing: it shows `GET /api/today` (the count
 and the week's forecast, then the books), `GET /api/rewards` (the player bar and the calendar) and
 `GET /api/practice/scopes` (the decks). Read is `/read/:unitId` for `TodayRead.unit_id`; a book's
 Practice door is `/practice?book=ID`, the top's Start practice `/practice?all=1`, a deck's ▶
-`/practice?deck=ID`. The plan's finish date (`PlanForecastLine`), the material card and the
-offline tile sit under each book's doors. Unseen tests and the placement quiz are reached from
+`/practice?deck=ID`. The plan's finish date (`PlanForecastLine`) and the material card sit
+under each book's doors; offline practice (`OfflineKeep`) once, after the decks. Unseen tests and the placement quiz are reached from
 the book's own pages, not from Today.
 
 `pages/Practice.tsx` (`PracticeView`, shared with offline practice) asks
@@ -172,7 +172,8 @@ HTML, sanitised; `\htmlClass{cloze}` allowed in math; bare image names served fr
 `/api/media/`). Suspend and Edit ask for the next entry; an edit to a card already answered keeps
 the answer on screen. Rewards: after each answer `api.rewards(since)` brings the events earned
 (a fading "+N XP"; a quiet note for a level, the daily goal, a freeze, an achievement); a session
-caught up or a quick one finished sends `api.rewardsFinished`. Offline, rewards are left out.
+caught up or a quick one finished sends `api.rewardsFinished`. Offline, rewards are left out
+until the sync, which reports the XP the answers earned.
 
 The result shows the note on a foreseen wrong answer (`note_md`, under "About this answer") when
 there is one, the working, and the book's passage quoted in full under "From the book".
@@ -247,8 +248,8 @@ engine, its panel (`calculator.html`) and its MathLive typing.
 - `calc/store.ts` knows where the calculator is offered ("sites": item prompts on screen, each
   with its level and book) and which numeric answer boxes exist. It is small and imported by the
   pages; the panel, the engine and MathLive are lazy chunks loaded on first use, which the
-  service worker caches like any other, so the calculator works in an offline session once it
-  has been opened online.
+  service worker caches like any other (it follows the entry script's references to them), so
+  the calculator works in offline practice after one online visit.
 - `calc/engine.ts` is `src/margin/calc/engine.py` line for line: Python's expression grammar
   (`parse.ts`) evaluated over a fixed list of nodes and functions, with Python's numbers
   (`num.ts`: whole numbers and decimals stay exact as BigInt fractions, floats behave as
@@ -332,7 +333,7 @@ it belongs). Unseen tests and the placement quiz send `graph` and show no reveal
 unseen tests (`Tests`) and the placement quiz (`Diagnostic`). Offline practice grades a graph
 answer from the sealed key with `graphCorrect`, the server's rule
 (sets equal for regions; the one id for a point or a curve; curve and direction for a shift; for
-a place, within 6% of the plot, each axis scaled by its range), and logs it in the `answer`
+a place, within 6% of the plot, each axis scaled by its range), and records it in the `item`
 event's `graph`.
 
 ## The mock (`npm run dev:mock`)
@@ -358,8 +359,8 @@ State lives in memory and is lost on a full page load, so follow links rather th
 - Graph questions: Practice on "The tax wedge" (`/practice?node=49`) gives graph questions in
   every mode (`regions` on a tax diagram lettered A-D, `point`, `curve`, `shift`, `place`) and a
   numeric question with a figure (`mock_figures.ts`). The chapter 1 unseen test ends with a graph
-  question, the placement quiz's third question is one, and the offline batch ends with a
-  `place` question.
+  question, the placement quiz's third question is one, and the offline batch of book 1 (or of
+  everything) ends with a `place` question.
 - Cards (`mock_cards.ts`, in Practice's queue through `cardSide`): decks `Odds and Ends::Chapter 2`,
   `Physics::Electrostatics`, `Biology::Anatomy` and `Languages::Japanese` (with their parents) hold
   cards of all eight types: new ones, a learning card due now, learned ones due today (a self-check
@@ -424,7 +425,7 @@ console error fails a script. Screenshots go to `e2e/shots/`, named after the vi
 | `placement.cjs` | a book from upload to study: the progress trail and the one primary step at each stage, the job card naming the chapter and its stage, the placement quiz (Resume and "Discard and start again" for a run in progress, the summary's copy, Back), a chapter queued behind another job and not queued twice, the top-up offer on the card and the chapter page, the top-up quiz scoped to that chapter |
 | `settings.cjs` | every Settings tab at one width; the plan / API switch refused without a key, a key pasted (only its end shown) and forgotten; a spending value saved and back to its default; a value locked by an environment variable; the models card's solver guard; the Studying tab's percentages refused out of order, then saved; the Practice tab's cards and rewards saved, FSRS fitted (the mock's threshold lowered) and put back; a chapter reset (counted, typed confirmation, done); the access token; `/system` redirecting |
 | `cards.cjs` | the cards mock driven through `window.__marginMock` as the Practice page drives it: decks with their parents, every card type, a prompt with no answer in it, a derived rating then a changed one, a self-rated card revealed then rated, a wrong calculation Missed whatever the tap and a new version after it, an unreadable answer refused, rewards and statistics, a fill-in making one card per blank |
-| `offline.cjs` | download the practice batch, go offline, practise from it (numeric, choice, a written answer scored by the learner, a reload in the middle, a `place` question graded on the device), sync with the real grades beside the provisional ones, a used-up batch not stored again, a duplicate sync |
+| `offline.cjs` | keep Practice's questions for offline (cards and concept problems, answers sealed), Remove, the same control once on Today; one answered online and then skipped offline; offline, Practice and Today offer what is kept; every card type (an unreadable calculation refused, a short answer rated by the learner), numeric, choice, written answers scored by the learner and a `place` question, with a reload in the middle; the events in IndexedDB; back online, the sync by itself on leaving, the report, counts up by exactly the answers; the same events sent again: nothing doubles |
 
 What the tests fake, because a headless browser cannot do the real thing: the push subscription
 (`PushManager.subscribe` returns a made-up one) and push delivery (the worker's `push` handler
@@ -475,14 +476,18 @@ worker's scope is the whole app. It is registered by production builds only (not
 - navigations: network first, the answer kept as the app shell, the shell served when the
   network fails;
 - `/assets/*`, `/icons/*`, the manifest: cache first (asset names are content-hashed);
-- `/api/*`: never touched, never cached;
+- `/api/media/*` (card images): network first, else the copy the page kept in the cache
+  `margin-media` with an offline batch (that cache is the page's and survives a new `VERSION`);
+- the rest of `/api/*`: never touched, never cached;
 - nothing is precached by name. On installation, and on every online start, it reads the
-  shell and caches what the shell refers to: the entry script and stylesheet, the chunks named
-  in the entry script, the `woff2` fonts named in the stylesheet. One online visit is enough
-  to start offline;
-- `push`: a notification with fixed text from `{kind}` alone ("Test notification"; any other
-  kind, should the server send one later, "Something is waiting on Today"); `notificationclick`
-  focuses an open window and routes it (or opens one) to `/today`;
+  shell and caches what the shell refers to, following references until nothing new turns up:
+  the entry script and stylesheet, the chunks they load (the calculator, MathLive's answer box),
+  the `woff2` fonts (KaTeX's, which MathLive draws with too). One online visit is enough for
+  Practice to open offline from a cold start;
+- `push`: a notification with fixed text from `{kind, n}` alone ("12 questions are waiting in
+  Practice" for the daily reminder, "Test notification" for the test; any other kind
+  "Something is waiting on Today"); `notificationclick` focuses an open window and routes it
+  (or opens one) to `/practice` (`/today` for the test);
 - the cache is versioned (`VERSION` in `sw.js`); older versions are deleted on activation.
 
 Limits: assets of earlier deployments stay in the cache until `VERSION` is bumped. A page
@@ -495,43 +500,60 @@ context, a service worker and Web Push, and says which is missing; then it asks 
 notification permission, subscribes with the server's VAPID key (`api.pushKey()`), sends the
 subscription (`api.pushSubscribe`) and sets `Settings.push`. Switching it off unsubscribes this
 device and sets `push: false`. A ping carries only `{kind, n, book_id}`, and passes through the
-browser vendor's push service. The server schedules no pings at present (the quick questions and
-the bedtime five are gone); the toggle and the test ping are kept for a later reminder.
+browser vendor's push service. The one ping the server schedules is the daily reminder, at the
+time set under "Remind me to practise at" on the same card (`Settings.reminder_at`, "" when off):
+how many questions are waiting in Practice, and none when nothing waits or the day's goal is met.
+The Android app shows the same reminder by polling `/api/push/due`.
 
 ### Offline practice
 
-On Today, the "Practise offline" tile opens a dialog: "Download practice for offline use" stores
-`api.offlineBundle(bookId, 20)` (the next questions of Practice's queue, each with its answer
-encoded) in IndexedDB (`margin-offline`, stores `bundles` and `sessions`). A batch with nothing
-in it is not stored. Without a connection (`navigator.onLine` false, or a request that got no
-answer at all), Today shows what is stored and "Start practice".
+On Practice, under the picker, `OfflineKeep` offers "Keep N questions for offline" for the scope
+picked there (N estimated from Practice's counts); Today shows the same control once, for the
+scope Practice remembers. It stores `api.offlineBatch(scope)` (Practice's queue for the scope as
+if every answer were right, cards and concept problems, each with its answer `sealed`) in
+IndexedDB (`margin-offline`: the store `batch`, one record; the store `events`), and puts the
+cards' images in the cache `margin-media`. Keeping again replaces the batch; Remove deletes it.
+A question answered online while a batch is kept (`onAnsweredOnline` in `api/index.ts`, wired in
+`main.tsx`) is marked in the batch and skipped offline. Without a connection (`navigator.onLine`
+false, or a request that got no answer at all), Today and Practice show `OfflineHome`: what is
+kept and "Start practice".
 
-Offline practice runs on the **same** Practice view as online. `pages/OfflinePractice.tsx` builds
-an `Api` from the batch (`offline/api.ts`) and installs it with `setApiOverride`: while it is on
-screen, every `api.x()` call is answered on the device. That stand-in:
+Offline practice (`/practice/offline`) runs on the **same** Practice view as online.
+`pages/OfflinePractice.tsx` builds an `Api` from the batch (`offline/api.ts`) and installs it with
+`setApiOverride`: while it is on screen, every `api.x()` call is answered on the device. That
+stand-in:
 
-- serves the batch's questions in order, skipping those already answered on the device;
-- reads a `sealed` blob (base64 of JSON: encoded, not encrypted) only after the answer it
-  belongs to has been written to the log;
-- grades numeric, choice and graph answers (and "I have no idea", logged as `unknown: true`, with
-  the note on a foreseen mistake from the sealed `mistakes`) by the server's rules, ported in
-  `lib/grading.ts` (the number parser; within 2%, or the exact value rounded to 2-4 significant
-  figures; whole numbers exact; `graphCorrect`);
-- answers free text as `pending`, with the model answer and the rubric points; the existing
-  "score yourself" path then collects a provisional score, which stays on the device;
-- has no learner-model notes;
-- writes every answer, in the contract's `OfflineEvent` form with its time, to IndexedDB before
+- serves the batch's questions in order, skipping those answered on the device or online;
+- reads a `sealed` blob (base64 of JSON: encoded, not encrypted) only after the attempt it
+  belongs to has been written to IndexedDB;
+- grades numeric, choice and graph problems (and "I have no idea", with the note on a foreseen
+  mistake from the sealed `mistakes`) by the server's rules, ported in `lib/grading.ts`, and
+  choice, true / false and calculation cards (a calculation within its tolerance, else 1%),
+  refusing what the server would refuse (an unreadable number) before recording anything; a
+  card's rating follows from the verdict and the confidence tap as online;
+- reveals self-rated cards (recorded Missed) and records the rating given after (`rate`);
+- answers a concept problem's free text as `pending`, with the model answer and the rubric
+  points: the "score yourself" path records the learner's own score (`score`); answers a short
+  answer as `pending` too, with the model answer and what a full answer covers, and the learner
+  rates it (the rating is sent even when it is Missed, so the server knows it is theirs);
+- hides edit, flag, suspend and Report, and has no learner-model notes or rewards;
+- writes every event (`item`, `card`, `rate`, `score`: the contract's `OfflineEvent`, with an id
+  and its time) to IndexedDB, with the batch's "answered" mark in the same transaction, before
   the call answers. A reload or a closed tab resumes where it was.
 
-Back online, Today's tile reads "Offline answers to sync" → `api.offlineSync`. The report says how
-many answers were sent and how many of the graded ones were right and, for each written answer,
-the grader's score beside the provisional one. If the grader was unreachable during the sync too
-(`pending`), the provisional score is sent through the spot-check for that attempt and stands as
-the grade. The synced run is deleted (a `duplicate` run is treated the same), and downloading a
-fresh batch is offered, because the stored one was chosen before those answers counted.
+`offline/sync.ts` sends the events in order, in chunks, to `api.offlineSync`: when the app loads,
+when the connection returns, when offline practice is left, and on "Sync now"; never while
+offline practice is on screen; one at a time (Web Locks). Every event the server answered for
+is deleted from the device (applied, a `duplicate`, or refused for good); one it never answered
+for waits for the next try. The report on `OfflineKeep` says how many answers were synced (and
+how many had been synced before), how many of the graded ones were right, the XP they earned,
+and for each written answer the learner's score beside the grader's; when the grader could not
+be reached during the sync either, the learner's own score stands. A short answer the learner
+rated keeps that rating; the server grades only short answers left unrated.
 
-Limits: reading, the apprentice and missions need the server (they are not in the batch);
-reporting an item needs the server.
+Limits: reading, the apprentice and missions need the server (they are not in the batch); the
+device does not schedule, so each question kept is asked once offline; the batch was chosen
+before those answers counted, so keeping again after a sync gives a fresh one.
 
 ## Rules the UI relies on the server for
 

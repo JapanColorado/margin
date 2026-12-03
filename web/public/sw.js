@@ -8,22 +8,29 @@
  *     once it has been opened online.
  *   - /assets/*, /icons/*, the manifest: cache first. Asset names carry a content hash, so a
  *     cached copy is never stale.
- *   - /api/*: never touched and never cached. Offline sessions keep their data in IndexedDB,
- *     through the page, not here.
+ *   - /api/media/* (card images): network first; when the network fails, the copy the page kept
+ *     in the cache "margin-media" when it kept questions for offline practice (offline/OfflinePanel.tsx).
+ *     That cache is the page's: a new VERSION does not drop it.
+ *   - The rest of /api/*: never touched and never cached. Offline practice keeps its questions and
+ *     answers in IndexedDB, through the page, not here.
  *   - /cdn-cgi/*: never touched. Behind Cloudflare Access these are its login's own steps.
- *   - Push: shows a notification with fixed text built from {kind, n} alone. A push message
- *     carries no content, and none is put on the lock screen.
+ *   - Push: shows a notification with fixed text built from {kind, n} alone (the daily reminder:
+ *     "12 questions are waiting"). A push message carries no content, and none is put on the
+ *     lock screen.
  *
  * Nothing is precached by name, because the names are hashed. Instead, when the worker is
  * installed (and whenever the page asks: {type: "warm"}), it reads the shell it has just
- * fetched and caches what the shell refers to: the entry script and stylesheet, the chunks
- * they load later, and the fonts. One online visit is then enough to start offline.
+ * fetched and caches what the shell refers to, following references until there are no new
+ * ones: the entry script and stylesheet, the chunks they load later (the calculator, MathLive's
+ * answer box), and the fonts (KaTeX's, which MathLive draws with too). One online visit is then
+ * enough for Practice to open offline from a cold start.
  *
  * Bump VERSION to drop every cached file on the next activation.
  */
-const VERSION = "v8";
+const VERSION = "v9";
 const CACHE = "margin-" + VERSION;
 const SHELL = "/index.html";
+const MEDIA = "margin-media"; // the page's (offline/OfflinePanel.tsx: MEDIA_CACHE)
 
 const isAsset = (path) => path.startsWith("/assets/") || path.startsWith("/icons/") || path === "/manifest.webmanifest";
 
@@ -41,7 +48,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
       for (const key of await caches.keys()) {
-        if (key.startsWith("margin-") && key !== CACHE) await caches.delete(key);
+        if (key.startsWith("margin-") && key !== CACHE && key !== MEDIA) await caches.delete(key);
       }
       await self.clients.claim();
     })(),
@@ -61,8 +68,9 @@ async function warm() {
   for (const m of html.matchAll(/(?:src|href)="(\/(?:assets|icons)\/[^"]+)"/g)) wanted.add(m[1]);
   let n = 1;
   const seen = new Set();
-  // Breadth first: the shell names the entry files, which name the lazy chunks and the fonts.
-  for (let round = 0; round < 3 && wanted.size > seen.size; round++) {
+  // Breadth first: the shell names the entry files, which name the lazy chunks and the fonts,
+  // which may name more; until nothing new turns up (a few rounds; the cap is a safety net).
+  for (let round = 0; round < 8 && wanted.size > seen.size; round++) {
     for (const path of Array.from(wanted)) {
       if (seen.has(path)) continue;
       seen.add(path);
@@ -109,6 +117,10 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith("/api/media/")) {
+    event.respondWith(media(req));
+    return;
+  }
   if (url.pathname.startsWith("/api/")) return; // the server's answers are never cached
   if (url.pathname.startsWith("/cdn-cgi/")) return; // Cloudflare's (the Access login), not Margin's
   if (req.mode === "navigate") {
@@ -134,6 +146,18 @@ async function navigation(req) {
   }
 }
 
+/** A card image: from the network, else the copy kept for offline practice. */
+async function media(req) {
+  try {
+    return await fetch(req);
+  } catch (e) {
+    const cache = await caches.open(MEDIA);
+    const kept = await cache.match(req, { ignoreSearch: true, ignoreVary: true });
+    if (kept) return kept;
+    throw e;
+  }
+}
+
 async function cacheFirst(req) {
   // Hashed names: the URL alone identifies the content, whatever headers the server varies on.
   const cached = await caches.match(req, { ignoreSearch: true, ignoreVary: true });
@@ -148,9 +172,13 @@ async function cacheFirst(req) {
 
 // ---------------------------------------------------------------- push
 
-/** The fixed words for a ping. Only its kind and a count are known; the test is the only kind sent at present. */
+/** The fixed words for a ping. Only its kind and a count are known. */
 function wording(ping) {
   if (ping.kind === "test") return { body: "Test notification", url: "/today", tag: "margin-test" };
+  if (ping.kind === "reminder") {
+    const n = Number(ping.n) || 0;
+    return { body: n === 1 ? "1 question is waiting in Practice" : n + " questions are waiting in Practice", url: "/practice", tag: "margin-reminder" };
+  }
   return { body: "Something is waiting on Today", url: "/today", tag: "margin-" + String(ping.kind || "ping").replace(/[^a-z_]/g, "") };
 }
 

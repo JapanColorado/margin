@@ -1,8 +1,10 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
-import { initApi } from "./api";
+import { initApi, onAnsweredOnline } from "./api";
 import { App } from "./App";
+import { markAnsweredOnline } from "./offline/store";
+import { startAutoSync } from "./offline/sync";
 import { registerServiceWorker } from "./pwa/register";
 import "@fontsource-variable/dm-sans/wght.css";
 import "@fontsource-variable/bricolage-grotesque/wght.css";
@@ -12,6 +14,10 @@ import "./styles/theme.css";
 registerServiceWorker();
 
 void initApi().then(() => {
+  // Offline practice: a question answered online is skipped in the batch kept on the device, and
+  // what was answered offline is sent whenever the server can be reached.
+  onAnsweredOnline((key) => void markAnsweredOnline(key).catch(() => undefined));
+  startAutoSync();
   createRoot(document.getElementById("root") as HTMLElement).render(
     <StrictMode>
       <BrowserRouter>

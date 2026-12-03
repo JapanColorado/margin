@@ -61,8 +61,8 @@ export interface ItemView {
   book_id?: number | null;
   /**
    * The item's concept was placed by the placement quiz and never taught, so the learner may say
-   * the quiz was wrong (Api.markUnknown). Set by the item and Practice endpoints; absent in
-   * offline bundles.
+   * the quiz was wrong (Api.markUnknown). Set by the item and Practice endpoints; false in an
+   * offline batch.
    */
   can_mark_unknown?: boolean;
 }
@@ -107,7 +107,7 @@ export interface GraphAnswer {
   y?: number;
 }
 
-/** Comes back only with the graded answer (never for a sealed item), and inside an offline bundle's `sealed`. */
+/** Comes back only with the graded answer (never for a sealed item), and inside an offline batch's `sealed`. */
 export interface GraphReveal {
   /** The right marks; for "place", where the point belongs. */
   correct: GraphAnswer;
@@ -726,7 +726,7 @@ export interface PracticeItemEntry {
   node_id: number;
   node_name: string;
   chapter_id: number;
-  /** The concept's book (not in the offline batch). */
+  /** The concept's book. */
   book_id?: number;
   item: ItemView;
 }
@@ -825,12 +825,14 @@ export interface Settings {
   push: boolean;
   /** A few lines on the learner's work and interests: where transfer missions are set. */
   interests: string;
+  /** The daily reminder's local time, "HH:MM"; "" = off. */
+  reminder_at: string;
   calibration_levels: [number, number, number]; // what confidence taps 1 / 2 / 3 stand for
   target_retention: number; // from config.toml (changed through /api/config)
   prepare_auto: boolean; // from config.toml (changed through /api/config)
 }
 
-export type SettingsBody = Partial<Pick<Settings, "timezone" | "push" | "interests">>;
+export type SettingsBody = Partial<Pick<Settings, "timezone" | "push" | "interests" | "reminder_at">>;
 
 // ---- configuration (config.toml, edited from the Settings page) ----
 
@@ -1077,25 +1079,37 @@ export interface GradingStats {
 
 /** Payload of a push message (JSON): never any content. */
 export interface PushPing {
-  /** "test" only, for now: the daily reminder comes later. */
+  /** "reminder": the daily reminder (n questions waiting in Practice); "test": Settings' test. */
   kind: string;
   n: number;
   book_id: number | null;
 }
 
-/** GET /api/books/{id}/offline-bundle: a batch of Practice's questions to answer without the server. */
-export interface OfflineBundle {
-  book_id: number;
+/** GET /api/practice/offline-batch: Practice's questions in a scope, to answer without the server. */
+export interface OfflineBatch {
   generated_at: string;
+  /** The scope it was made for (the query's ids). */
+  scope: { decks: number[]; books: number[]; chapters: number[]; tags: string[]; nodes: number[] };
   calibration_levels: [number, number, number];
   /** In the order Practice would serve them if every answer were right; no question twice. */
-  batch: (PracticeItemEntry & { sealed: string })[]; // sealed: base64(JSON) answer; decode it only after the attempt is committed
+  batch: OfflineBatchEntry[];
+  /** The images its cards show (/api/media/...), for the page to keep. */
+  media: string[];
 }
+/** sealed: base64(JSON) of the answer; decode it only after the attempt is recorded on the device. */
+export type OfflineBatchEntry = (PracticeItemEntry & { book_id: number; sealed: string }) | (PracticeCardEntry & { sealed: string });
 
-/** One answer given offline, replayed through the item-answer endpoint on sync. */
-export interface OfflineEvent {
-  type: "answer";
-  ts: string; // when it happened on the phone
+/** One thing done on the device without a connection, as POST /api/practice/offline-sync takes it. */
+export type OfflineEvent = OfflineItemEvent | OfflineCardEvent | OfflineRateEvent | OfflineScoreEvent;
+interface OfflineEventBase {
+  /** Made on the device; the sync applies each id once. */
+  id: string;
+  /** When it happened on the device (ISO, with its zone). */
+  ts: string;
+}
+/** An answer to a concept problem. */
+export interface OfflineItemEvent extends OfflineEventBase {
+  kind: "item";
   item_id: number;
   text?: string;
   choice_index?: number;
@@ -1105,38 +1119,62 @@ export interface OfflineEvent {
   context?: AnswerContext;
   unknown?: boolean; // "I have no idea"
 }
-
-/** A run of offline practice, as POST /offline-sync takes it. */
-export interface OfflineRunLog {
-  started_at: string; // identifies the run (re-sending is a no-op)
-  ended_at?: string;
-  events: OfflineEvent[]; // in the order they happened
+/** A card answered (response) or revealed (response null), with what the device made of it. */
+export interface OfflineCardEvent extends OfflineEventBase {
+  kind: "card";
+  card_id: number;
+  version?: string;
+  response: CardResponse | null;
+  confidence?: Confidence;
+  verdict?: CardVerdict;
+  rating?: CardRating;
+  duration_ms?: number;
+}
+/** The learner's rating (or verdict) for a card answered earlier: `of` is that event's id. */
+export interface OfflineRateEvent extends OfflineEventBase {
+  kind: "rate";
+  of: string;
+  rating?: CardRating;
+  verdict?: CardVerdict;
+}
+/** The learner's own score for a written answer to a concept problem (`of`). */
+export interface OfflineScoreEvent extends OfflineEventBase {
+  kind: "score";
+  of: string;
+  score: number;
 }
 
-/** One replayed answer in the response to offline-sync. */
-export interface OfflineSyncEvent {
-  type: string;
-  item_id?: number | null;
+/** What the sync made of one event, in the order sent. */
+export interface OfflineEventResult {
+  id: string;
+  kind: OfflineEvent["kind"];
   ok: boolean;
+  /** Applied by an earlier sync: nothing was done twice (the rest is what that sync said). */
+  duplicate: boolean;
+  /** Why it could not be applied (ok false): its question is gone, say. It never will be. */
   error?: string;
+  item_id?: number;
   attempt_id?: number;
   correct?: boolean | null;
   score?: number | null;
   points?: RubricMark[];
   feedback_md?: string;
   pending?: boolean;
+  card_id?: number;
+  review_id?: number;
+  rating?: CardRating;
+  verdict?: CardVerdict | null;
+  grade?: CardGrade | null;
+  /** score: the learner's own score, and whether it stands (the grader could not be reached). */
+  self_score?: number;
+  self_graded?: boolean;
 }
 
-export interface OfflineSyncSession {
-  started_at: string;
-  /** This run had already been synced: nothing was replayed. */
-  duplicate: boolean;
-  session_id: number | null;
-  events: OfflineSyncEvent[];
-}
-
+/** POST /api/practice/offline-sync */
 export interface OfflineSyncResult {
-  sessions: OfflineSyncSession[];
+  events: OfflineEventResult[];
+  /** What the synced answers earned, at the times they were given. */
+  rewards: RewardEvent[];
 }
 
 /** `GET /api/push/due`: for a client that polls instead of receiving Web Push (the Android app). */
@@ -1321,9 +1359,9 @@ export interface Api {
   pushDue(): Promise<PushDue>;
   authState(): Promise<AuthState>;
   auth(token: string): Promise<{ ok: true; required: boolean }>;
-  /** A batch of up to `n` (20) Practice questions to answer offline. */
-  offlineBundle(bookId: number, n?: number): Promise<OfflineBundle>;
-  offlineSync(bookId: number, runs: OfflineRunLog[]): Promise<OfflineSyncResult>;
+  /** Practice's questions in a scope, a day's worth, to answer offline. */
+  offlineBatch(scope: PracticeScope): Promise<OfflineBatch>;
+  offlineSync(events: OfflineEvent[]): Promise<OfflineSyncResult>;
 
   // The self-experiment proper
   /** The book's newest experiment, or null. */

@@ -62,6 +62,14 @@ function wrap(target: Record<string, unknown>, prop: string): unknown {
   };
 }
 
+// Answers given online, for the questions kept for offline practice (offline/store.ts): one
+// answered here since the batch was made is skipped there.
+const ANSWERS: Record<string, string> = { answer: "item", answerCard: "card", revealCard: "card" };
+let answeredOnline: ((key: string) => void) | null = null;
+export function onAnsweredOnline(fn: (key: string) => void): void {
+  answeredOnline = fn;
+}
+
 // A stable object whose methods always forward to the active implementation.
 export const api: Api = new Proxy({} as Api, {
   get(_t, prop: string) {
@@ -71,7 +79,14 @@ export const api: Api = new Proxy({} as Api, {
       // Building an image URL needs no request: the server's own answer stands.
       return prop === "pageImageUrl" || prop === "readerFigureUrl" ? (impl as unknown as Record<string, unknown>)[prop] : notOffline;
     }
-    return wrap(impl as unknown as Record<string, unknown>, prop);
+    const fn = wrap(impl as unknown as Record<string, unknown>, prop);
+    const side = ANSWERS[prop];
+    if (!side || typeof fn !== "function") return fn;
+    return (...args: unknown[]) =>
+      (fn as (...a: unknown[]) => Promise<unknown>)(...args).then((r) => {
+        answeredOnline?.(`${side}:${args[0]}`);
+        return r;
+      });
   },
 });
 

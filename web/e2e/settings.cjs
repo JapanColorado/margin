@@ -3,7 +3,8 @@
 // last four characters, back to the plan, the key forgotten); a spending value saved and taken
 // back to its default; a value set by the environment shown locked; the models card's guard
 // that the checker differs from the writer; the Studying tab's percentages; a book reset (whole
-// book and chosen chapters: counted first, confirmed by typing, then done); the access token.
+// book and chosen chapters: counted first, confirmed by typing, then done); the access token;
+// the daily reminder on the General tab.
 // Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see lib.cjs)
 // or any browser console error.
 //
@@ -42,6 +43,23 @@ const { open } = require("./lib.cjs");
     check("and starts at the same place", new Set(lefts).size === 1, JSON.stringify(lefts));
     check("at most 860px", ws[0] <= 860, String(ws[0]));
     check("the cog stays lit on every tab", (await count('.topbar a[data-testid="nav-settings"].active')) === 1);
+  });
+
+  await step("General: the daily reminder, off by default", async () => {
+    await page.click('[data-testid="settings-tabs"] a:has-text("General")');
+    await page.waitForSelector('[data-testid="reminder-setting"]');
+    check("off at first, the time box waits", !(await page.locator('[data-testid="reminder-on"]').isChecked()) && (await page.locator('[data-testid="reminder-time"]').isDisabled()));
+    await page.locator('[data-testid="reminder-on"]').check();
+    check("turned on at 19:00", (await page.inputValue('[data-testid="reminder-time"]')) === "19:00");
+    await page.fill('[data-testid="reminder-time"]', "07:30");
+    await page.locator('button:has-text("Save settings")').click();
+    await page.waitForSelector('[data-testid="settings-card"] .actions :text("Saved.")');
+    check("saved on the server", (await mock(() => window.__marginMock.settings())).reminder_at === "07:30");
+    await shot("settings-reminder");
+    await page.locator('[data-testid="reminder-on"]').uncheck();
+    await page.locator('button:has-text("Save settings")').click();
+    await page.waitForFunction(() => /Saved/.test(document.querySelector('[data-testid="settings-card"] .actions')?.textContent || ""));
+    check("and off again", (await mock(() => window.__marginMock.settings())).reminder_at === "");
   });
 
   await step("Claude: the switch needs a key", async () => {

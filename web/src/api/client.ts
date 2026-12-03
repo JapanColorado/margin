@@ -233,8 +233,8 @@ export const httpApi: Api = {
   pushDue: () => get("/api/push/due"),
   authState: () => get("/api/auth"),
   auth: (token) => post("/api/auth", { token }),
-  offlineBundle: (bookId, n) => get(`/api/books/${bookId}/offline-bundle${q({ n })}`),
-  offlineSync: (bookId, runs) => post(`/api/books/${bookId}/offline-sync`, { sessions: runs }),
+  offlineBatch: (scope) => get(`/api/practice/offline-batch${cardQuery(practiceQuery(scope))}`),
+  offlineSync: (events) => post("/api/practice/offline-sync", { events }),
 
   experiment: (bookId) => get(`/api/books/${bookId}/experiment`),
   createExperiment: (bookId, body) => post(`/api/books/${bookId}/experiment`, body),

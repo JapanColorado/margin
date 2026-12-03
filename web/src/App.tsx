@@ -38,10 +38,10 @@ const GraphPage = lazy(() => import("./pages/GraphPage").then((m) => ({ default:
 // These patterns keep the nav entries lit on every screen that belongs to them. A book's map,
 // chapters and placement quiz belong to the Library; its Progress, the experiments and unseen
 // tests to Stats (they are reached from there and from the book).
-const TODAY = /^\/(today$|books\/\d+\/(plan|offline)$)/;
+const TODAY = /^\/(today$|books\/\d+\/plan$)/;
 const LIBRARY = /^\/($|map$|books\/\d+\/(graph|diagnostic)|chapters\/\d+$|concepts\/)/;
 const READER = /^\/(reader$|read\/|chapters\/\d+\/read$)/;
-const PRACTICE = /^\/practice$/;
+const PRACTICE = /^\/practice(\/offline)?$/;
 const STATS = /^\/(stats$|progress$|experiment$|tests(\/|$)|books\/\d+\/(progress|experiment)$)/;
 const SETTINGS = /^\/settings(\/|$)/;
 
@@ -140,6 +140,7 @@ export function App() {
           <Route path="/" element={<LibraryPage />} />
           <Route path="/today" element={<TodayPage />} />
           <Route path="/practice" element={<PracticePage />} />
+          <Route path="/practice/offline" element={<OfflinePracticePage />} />
           <Route path="/reader" element={<ReaderRedirect />} />
           <Route path="/stats" element={<StatsPage />} />
           <Route path="/progress" element={<BookRedirect to="progress" />} />
@@ -147,7 +148,6 @@ export function App() {
           <Route path="/books/:id/today" element={<Navigate to="/today" replace />} />
           <Route path="/books/:id/plan" element={<PlanPage />} />
           <Route path="/books/:id/progress" element={<ProgressPage />} />
-          <Route path="/books/:id/offline" element={<OfflinePracticePage />} />
           <Route path="/chapters/:id" element={<ChapterPage />} />
           <Route path="/concepts/:nodeId/practise" element={<PractiseRedirect />} />
           <Route path="/concepts/:nodeId/apprentice" element={<ApprenticePage />} />
