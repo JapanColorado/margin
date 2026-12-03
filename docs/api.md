@@ -1326,3 +1326,115 @@ attempts in a row without a two-minute pause, up to ×2). A streak freeze is ear
 days (at most 2 held) and spent on a missed day. Reviews imported from another app count for the
 streak and calendar but earn no XP; `rewards.set_baseline` adds another app's XP, days,
 freezes and achievements.
+
+## Chats and notes (beside the Reader and Practice)
+
+Conversations with Claude about the book (`chat.py`, `api/chat.py`), the Reader's highlights, and
+notes on passages (`notes.py`). A chat belongs to a book (and to the chapter it was started in), to
+a card or problem it was started beside in Practice, or to nothing. Replies are written by the
+`chat` role (Settings, "Chats"); titles by `titler`. Nothing a chat writes enters practice.
+
+How a message reaches Claude: one Claude Code session per (book, chapter) is primed with the
+chapter's text from its Reader units (page markers, every passage a predict stop holds back left
+out) and the book's contents with each chapter's concepts; new chats fork from it, follow-ups
+resume the chat's own session, and regenerate and edit fork at the reply before. A chat whose
+session is gone (Claude Code prunes old transcripts; chats imported from Study Reader never had
+one) forks the base afresh with its transcript replayed. A chat with no chapter gets the book's
+contents only; one with no book, a fresh session. Reply instructions travel with every message.
+
+The rules of the rest of the API hold:
+
+- **No answer before an attempt.** A message sent with a practice `question` carries, until the
+  page says it has been answered **and** an attempt for it is recorded (an `attempts` row with
+  `phase = 'answer'`; for a card, a review), only what practice shows of it. After, its answer,
+  explanation or solution and the learner's answer.
+- **Unseen tests are never discussed.** A chat about a sealed item or a placement question is a
+  `403`, as is a message that carries one.
+- **Held-back passages stay held back.** No base holds the blocks a predict stop keeps back; once
+  the stop is answered they are sent with the next message of each chat on the chapter. A figure
+  inside a held-back passage cannot be asked about (`403`).
+
+A reply runs on the server whatever the connection does. `POST .../messages`, `.../regenerate` and
+`.../edit` answer with **server-sent events** (`text/event-stream`), each `data:` line one
+`ChatEvent`; `GET .../stream` follows the reply on its way from its beginning (a page that left and
+came back), or sends only `end`. A comment line every 15 s keeps a quiet connection open. A
+second message while a reply is on its way is a `409`.
+
+```ts
+interface ChatPassage {                        // what a message quoted
+  id: number;
+  kind: "text" | "image" | "figure";           // image: imported screenshots; figure: a Reader figure
+  quote: string;                               // text: the passage (formulas as $TeX$); figure: its label
+  page: number | null;                         // 1-based, for display
+  unit_id: number | null;                      // placed in the Reader (anchors.py); null: unplaced
+  start_block: number | null; start_offset: number | null;
+  end_block: number | null; end_offset: number | null;   // offsets into the blocks' Markdown
+  image_url: string | null;                    // image and figure
+}
+interface ChatQuestion { card_id?: number; item_id?: number; answered: boolean }   // the practice question sent with a message
+interface ChatMessage {
+  id: number; role: "user" | "assistant" | "error"; text: string;
+  stopped: boolean;                            // a reply stopped partway: text is what arrived
+  created_at: string; passages: ChatPassage[]; question: ChatQuestion | null;
+}
+interface ChatSummary {
+  id: number; book_id: number | null; book_title: string | null; chapter_id: number | null; chapter_title: string | null;
+  card_id: number | null; item_id: number | null;   // started beside this card or problem
+  title: string; model: string;                // "": the default (models.chat)
+  throwaway: boolean;                          // deleted when left, unless saved
+  imported: boolean;                           // brought over from Study Reader
+  n_messages: number;
+  context: "chapter" | "book" | "none";        // what Claude has been given of the book
+  streaming: boolean;                          // a reply is on its way
+  created_at: string; updated_at: string;
+}
+interface ChatDetail extends ChatSummary {
+  messages: ChatMessage[];
+  reply: { text: string; status: string } | null;   // the reply on its way, so far
+}
+interface ChatPassageIn {                      // a passage chosen in the Reader
+  kind: "text" | "figure"; unit_id: number;
+  quote?: string; context_before?: string; context_after?: string; page?: number | null;   // text
+  block?: number;                              // figure
+}
+type ChatEvent =
+  | { type: "user"; message: ChatMessage }     // the message as stored (first)
+  | { type: "status"; text: string }           // e.g. the chapter being shared; "" when done
+  | { type: "delta"; text: string }
+  | { type: "done" | "stopped"; message: ChatMessage }
+  | { type: "error"; message: ChatMessage; resets_at: string | null }   // the error, saved in the chat; resets_at: a usage limit
+  | { type: "title"; title: string }           // after the first reply
+  | { type: "end" };
+interface ChatMark { id: number; chat_id: number; chat_title: string; quote: string;
+  start_block: number | null; start_offset: number | null; end_block: number | null; end_offset: number | null }
+interface Note {
+  id: number; book_id: number | null; body: string;   // Markdown with $math$
+  quote: string; page: number | null;
+  unit_id: number | null; start_block: number | null; start_offset: number | null; end_block: number | null; end_offset: number | null;
+  unit_title: string | null; chapter_id: number | null; chapter_title: string | null;
+  created_at: string; updated_at: string;
+}
+```
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/chats` | query `book_id` \| `card_id` \| `item_id` (none: all) | `{ chats: ChatSummary[] }`: kept chats (not throwaway), newest first |
+| POST | `/api/chats` | `{ book_id?, unit_id?, chapter_id?, card_id?, item_id?, title?, model?, throwaway? }` | `ChatDetail`. `unit_id` sets the book and chapter; `card_id` the card's book (and the chapter of its page); `item_id` the problem's. 403 for an unseen-test or placement question |
+| GET | `/api/chats/{id}` | – | `ChatDetail` |
+| PATCH | `/api/chats/{id}` | `{ title?, throwaway?, model? }` | `ChatDetail`. `throwaway: false` keeps a throwaway chat (and names it); a title set by hand is never replaced |
+| DELETE | `/api/chats/{id}` | – | `{ deleted: true }`: the chat, its messages and its Claude sessions (stopping a reply on its way) |
+| POST | `/api/chats/{id}/messages` | `{ text, passages?: ChatPassageIn[], question?: ChatQuestion }` | event stream. Empty `text` with a passage asks "Explain this."; 422 for neither, or a passage too short; 403 for a sealed question or a held-back figure; 409 while a reply is on its way |
+| GET | `/api/chats/{id}/stream` | – | event stream of the reply on its way (only `end` if none) |
+| POST | `/api/chats/{id}/stop` | – | `{ stopped }`: what arrived is kept as a reply marked `stopped`; the next message tells Claude how much was seen |
+| POST | `/api/chats/{id}/messages/{message_id}/regenerate` | – | event stream: the reply (or error) asked for again; it and every message after it are replaced. 422 for a message of the learner's |
+| POST | `/api/chats/{id}/messages/{message_id}/edit` | `{ text, passages?, question?, remove_passages?: number[] }` | event stream: the learner's message changed and asked again; the messages after it are replaced |
+| GET | `/api/reader/units/{unit_id}/marks` | – | `{ unit_id, passages: ChatMark[], notes: Note[] }`: what to highlight in a unit |
+| GET | `/api/books/{book_id}/notes` | – | `{ book_id, title, notes: Note[] (reading order), unplaced: Note[] (by page) }` |
+| GET | `/api/books/{book_id}/notes/export` | – | the notes as a Markdown file (`text/markdown`, an attachment named "<title> notes.md") |
+| POST | `/api/notes` | `{ unit_id, quote, context_before?, context_after?, page?, body? }` | `Note` (placed in the unit's text, or unplaced); 422 for a passage too short |
+| PATCH | `/api/notes/{id}` | `{ body }` | `Note` |
+| DELETE | `/api/notes/{id}` | – | `{ deleted: true }` |
+
+Throwaway chats left behind by a server that stopped are deleted when it starts. Chat turns are
+metered in `llm_calls` (role `chat`, no response stored; a stopped turn has `usage = {"stopped":
+true}`) and never cached.

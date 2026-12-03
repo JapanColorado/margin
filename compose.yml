@@ -23,7 +23,7 @@ services:
     env_file: .env
     environment:
       MARGIN_HOME: /app/data
-      HOME: /app/data/home  # Claude Code's own small config (~/.claude.json); it keeps no transcripts (llm.py)
+      HOME: /app/data/home  # Claude Code's own config (~/.claude.json), and chats' session transcripts (~/.claude/projects; builds keep none, llm.py)
       TMPDIR: /app/data/tmp  # uploads are spooled here, not in memory
       MARGIN_SANDBOX_SOCKET: /run/sandbox/sandbox.sock
       # One model call at a time: each starts a Claude Code process of 200-400 MB, and the VPS is small.

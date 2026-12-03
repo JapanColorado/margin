@@ -26,17 +26,18 @@ bundled, so the UI works offline.
 
 | Path | What |
 |---|---|
-| `src/api/` | `types.ts` (the contract), `client.ts` (HTTP), `index.ts` (the `api` object every screen calls: it forwards to the HTTP client, the mock, or offline practice's stand-in, and retries after the access-token prompt), `auth.ts` (that prompt's state), and the in-memory mock (`VITE_MOCK=1` only): `mock.ts` (Stages 0-1, plus the items, learner model, stand-in grader and jobs every stage shares), `mock_learn.ts` (Stage 2: Today, Practice's queue, plan, settings, measures), `mock_stage3.ts` (the apprentice and missions, opened and written on demand), `mock_stage4.ts` (grading record, token, push, the experiment), `mock_offline.ts` (the offline batch for a scope and its sync, applying each event once), `mock_starters.ts` (starter textbooks and the setup guide), `mock_reader.ts` (the Reader's sittings), `mock_cards.ts` (decks, cards of every type, card practice, rewards, card statistics and the cards' FSRS parameters; `cardSide` is what `mock_learn.ts` merges into Practice's queue), `mock_figures.ts` (the figure fixtures), `mock_api.ts` (assembles them) |
+| `src/api/` | `types.ts` (the contract), `client.ts` (HTTP), `index.ts` (the `api` object every screen calls: it forwards to the HTTP client, the mock, or offline practice's stand-in, and retries after the access-token prompt), `auth.ts` (that prompt's state), and the in-memory mock (`VITE_MOCK=1` only): `mock.ts` (Stages 0-1, plus the items, learner model, stand-in grader and jobs every stage shares), `mock_learn.ts` (Stage 2: Today, Practice's queue, plan, settings, measures), `mock_stage3.ts` (the apprentice and missions, opened and written on demand), `mock_stage4.ts` (grading record, token, push, the experiment), `mock_offline.ts` (the offline batch for a scope and its sync, applying each event once), `mock_starters.ts` (starter textbooks and the setup guide), `mock_reader.ts` (the Reader's sittings), `mock_cards.ts` (decks, cards of every type, card practice, rewards, card statistics and the cards' FSRS parameters; `cardSide` is what `mock_learn.ts` merges into Practice's queue), `mock_figures.ts` (the figure fixtures), `mock_chat.ts` (chats with scripted, streamed replies, notes and a unit's highlights), `mock_api.ts` (assembles them) |
 | `src/components/` | `FigureView` (a question's figure, and a graph question answered on it: see "Figures and graph questions"), `drawing.ts` (the canvas pieces of a figure: axes, regions, curves, labels placed off the ink, hit testing), `chart.ts` (shared canvas helpers), `plots.tsx` (the Progress charts), `GraphCanvas` (cytoscape: chapter tiles, or one chapter's concepts), `help.tsx` (`Term`, `Hint`, `ScreenIntro`, `MoreDetails`: see "Built-in explanations"), `Markdown`, form controls (`controls.tsx`), `BookPassage` in `controls.tsx` (the book's own words beside an answer: the first passage quoted, every source as a chip), `answer.tsx` (`ItemAnswer`: answering one item; rubric marks, spot-check, the note on what an answer did to the learner model), `Calculator` and `CalcImport` (see "The calculator"), `PushSetting`, `TokenGate`, `SignInGate`, `summary.tsx` (the plan's forecast in a line), `SettingsCard` (time zone, interests, push, the daily reminder), `ConfigFields` (a card of config.toml values on a Settings tab: typed inputs, percentages, back to the default, environment locks), `SettingsHead` (`SettingsPage`: the Settings heading, tabs and shared width), `MemoryModelCard`, `JobCard`, `StarterShelf` (a card per starter textbook: licence and credit line, what is prebuilt, import and retry; the Library and the setup guide), `BookUpload` (the Library's drop zone, also in the guide), `PlanForm` (goal, minutes, days, exam date and the forecast: the Plan page and the guide), `BookStanding` (a book's plan and preparing ahead, on its page; `usePrepare`, the prepare job and Prepare now, shared with Today's book lines) |
 | `src/reader/` | The Reader (see "The Reader"): `UnitView` (one sitting: the book's blocks and the questions between them), `Question.tsx` (a question asked in the reading, and its result), `ReaderPage` (`/read/:unitId`), `ContentsPage` (`/chapters/:id/read`), `engine.ts` (the server's rules for a sitting and for grading its answers, used by the mock) |
 | `src/practice/` | Practice's pieces (see "Today and Practice"): `CardAnswer.tsx` (a card of any type, its rating row, `choiceOrder`, the image-label masks), `CardEdit.tsx` (Suspend, Flag, the Edit dialog), `Picker.tsx` (decks or books, chapters, sections; Ctrl/Shift/long press), `scope.ts` (a scope as the query, as picker rows, and remembered on the device), `rewards.tsx` (player bar, goal ring, calendar, forecast strip, achievements, the quiet notes) |
+| `src/chat/` | Chats and notes (see "Chats and notes"): `store.ts` (the panel's state: open, which view, the chat on screen, the place it was opened from, the passages waiting to be sent), `ChatPanel.tsx` (`ChatDock`, the panel; the list of chats; a chat with its messages, composer, Stop, regenerate, edit, rename, throwaway and delete), `NotesPanel.tsx` (a book's notes, edit, delete, export, a new note), `ReaderTools.tsx` (the Reader's bar, the selection popup, the highlights, Ask about this figure), `PracticeChat.tsx` (Open chat on a card or problem), `Viz.tsx` (a reply's visualisation in a sandboxed frame), `text.ts` (a selection's text with its formulas as TeX, and finding a quote in the page) |
 | `src/session/` | What is opened from a concept: `Apprentice.tsx` (the Flawed Apprentice exchange), `Mission.tsx` (a transfer mission), `common.tsx` (their shared pieces); `pages/ConceptActivity.tsx` opens them |
 | `src/offline/` | Offline practice: `idb.ts` (a promise wrapper over IndexedDB), `store.ts` (what the device keeps: the batch and the events), `api.ts` (an `Api` built from the batch, with local grading, records every event), `sync.ts` (sends the events, the report, syncing by itself), `OfflinePanel.tsx` (`OfflineKeep`, the control on Practice and Today: keep, what is kept, Sync now and the report; `OfflineHome`, Today and Practice without a connection) |
 | `src/pwa/` | `register.ts` (registers `public/sw.js`, production builds only) |
 | `src/lib/` | `grading.ts` (the server's number parser, on the calculator's engine, and grading rules, `graphMarked` / `graphCorrect` for graph answers, for offline grading), `settings.ts` (settings fetched once and shared), `online.ts`, `mode.ts` (is this offline practice), `book.ts` (the last-used book), `glossary.ts`, `unknown.ts` (the last concept marked as not known), `native.ts` (the Android app's bridge), `theme.ts`, `format.ts`, `hooks.ts` |
 | `src/pages/` | One file per route |
-| `src/styles.css`, `src/styles/` | The base stylesheet, and one file per group of screens (`learn.css` shared idioms, `session.css` (Practice's items, the apprentice and missions), `practice.css` (Practice's overview, cards, ratings, summary, rewards, Stats), `today.css` (Today's book lines, a book's plan and preparing ahead on its page, the plan editor), `reader.css`, `progress.css`, `experiment.css`, `offline.css`, `calculator.css`, `settings.css`, `library.css`, `help.css`, `welcome.css` (the setup guide and the starter shelf)), each imported by the pages that use it |
-| `public/` | Served as it is from the site root: `manifest.webmanifest`, `sw.js` (the service worker, plain JS), `icons/` |
+| `src/styles.css`, `src/styles/` | The base stylesheet, and one file per group of screens (`learn.css` shared idioms, `session.css` (Practice's items, the apprentice and missions), `practice.css` (Practice's overview, cards, ratings, summary, rewards, Stats), `today.css` (Today's book lines, a book's plan and preparing ahead on its page, the plan editor), `reader.css`, `progress.css`, `experiment.css`, `offline.css`, `calculator.css`, `settings.css`, `library.css`, `help.css`, `welcome.css` (the setup guide and the starter shelf), `chat.css` (the chat and notes panels, the Reader's highlights)), each imported by the pages that use it |
+| `public/` | Served as it is from the site root: `manifest.webmanifest`, `sw.js` (the service worker, plain JS), `icons/`, `viz/` (D3 and Chart.js, inlined into a chat's visualisation when its code uses them) |
 | `scripts/` | `make-icons.cjs` (draws the icons with Playwright) |
 | `e2e/` | Playwright smoke tests against the mock build (see "Smoke tests"); `lib.cjs` is their shared plumbing and layout checks; `real.cjs` runs against a live server |
 
@@ -240,6 +241,50 @@ wrote is shown as reading; the model only labels blocks and places questions bet
   answers so far, and how one answer is graded (with the note on a foreseen mistake). The mock
   uses it. Reading needs a connection: offline there is only practice.
 
+## Chats and notes
+
+The chat panel (`chat/ChatPanel.tsx`, mounted once in `App.tsx`) sits on the right of a wide
+screen, the page narrowing beside it (`html.chat-open`), and as a sheet over the lower part of a
+phone's. Its tabs are the chat, All chats (the place's book's chats, newest first; New chat and
+New throwaway chat) and Notes. It opens from the Reader's bar (Ask Claude, Chats, Notes), a
+selection, a highlight, a figure, or Practice's Open chat; `chat/store.ts` holds which.
+
+- **Where it was opened.** A page sets the panel's place (`setPlace`): the Reader its book and
+  unit, Practice the book and the question on screen (`card_id` or `item_id`, and whether it has
+  been answered on this page). A new chat is made on its first message with that place, so the
+  server knows its chapter, card or problem. Leaving the page clears the place and closes the
+  panel.
+- **A chat.** Messages are Markdown with maths; a reply streams in as it comes (the events of
+  `POST /api/chats/{id}/messages`, read in `client.ts::events`, which follows the reply again
+  through `GET .../stream` if the connection drops), with a status line while the chapter is
+  shared with Claude. Stop keeps what arrived, marked stopped. Every reply has Regenerate (a
+  confirmation first when later messages would go), every message of the learner's Edit;
+  both replace what came after. Rename, Delete (confirmed), and for a throwaway chat Keep this
+  chat; a throwaway chat is deleted when the panel leaves it. A practice chat shows the question
+  as a chip on the composer ("not answered yet" until it is), sent with each message unless
+  taken off; a message sent with one carries a question mark icon. The line under the title
+  says what Claude has been given (the chapter, the book's contents, or nothing) with a `Hint`.
+- **Passages.** A selection in the Reader (`ReaderTools.tsx`) opens a popup: Ask in a new chat,
+  Add to the current chat (when one is open), Note. Its text is taken from the page with each
+  formula's TeX from KaTeX's annotation (`text.ts::sourceText`), so the server can anchor it
+  in the block's Markdown. A passage waits on the composer as a chip. A message's passages show
+  with "Show in the text" (scrolls and flashes the place) or, elsewhere, "Open in the Reader".
+- **Highlights.** `GET /api/reader/units/{id}/marks` gives the unit's asked-about passages and
+  notes; they are painted with the CSS Custom Highlight API (`::highlight(margin-chat)` violet,
+  `::highlight(margin-note)` blue), found in the rendered blocks by their quote
+  (`text.ts::findQuote`), and repainted when the unit's DOM changes (a question answered). A tap
+  on a highlight opens its chat or note, or asks which when there are several.
+- **Ask about this figure** (`FigureAsk`) on each of the book's figures the unit shows.
+- **Visualisations** (`Viz.tsx`): a `visualization` fenced block in a reply (an HTML fragment) runs in an iframe with
+  `sandbox="allow-scripts"` and a CSP of `default-src 'none'` (inline script and style only): no
+  network, no access to the page. The theme's colours are passed in as CSS variables and
+  `window.vizTheme`; D3 or Chart.js (from `public/viz/`) is inlined when the code names it. The
+  frame reports its height by `postMessage`; "Open larger" shows it in a dialog.
+- **Notes** (`NotesPanel.tsx`): the book's notes in reading order under their chapter and
+  section, those the text no longer holds apart by page; each opens its place, and is edited
+  or deleted there; Export as Markdown downloads `GET /api/books/{id}/notes/export`. A note
+  from a selection is written in the same panel.
+
 ## The calculator
 
 Arithmetic, routine algebra and routine calculus are rarely what an item tests, so every item
@@ -402,6 +447,14 @@ State lives in memory and is lost on a full page load, so follow links rather th
   (`placedUntaught` in `mock.ts`), among them "General addition rule" in the map. Marking one
   sends it back to not seen yet; the undo (offered on the spot, and on the concept in the map)
   restores it.
+- Chats (`mock_chat.ts`): book 1 has a chat brought over from Study Reader ("Why divide by the
+  probability of B?") on a passage of 6.1, a note on 6.1 and one the text no longer holds. A
+  reply streams in word by word; the first message on each chapter first shows "Sharing the
+  chapter with Claude". What it says follows the message: one with `everything`
+  is long and slow (to stop), one with `visual`, `plot` or `draw` holds a visualisation (the six
+  faces of a die, with a checkbox), one with a figure talks about the figure, and one carrying a
+  question gives a hint until the question is answered and the working after. A chat is named
+  after its first reply.
 - `window.__marginMock` is the mock API itself, for the smoke tests (seeing what a screen sent,
   reading the mock's state).
 
@@ -429,6 +482,7 @@ console error fails a script. Screenshots go to `e2e/shots/`, named after the vi
 | `placement.cjs` | a book from upload to study: the progress trail and the one primary step at each stage, the job card naming the chapter and its stage, the placement quiz (Resume and "Discard and start again" for a run in progress, the summary's copy, Back), a chapter queued behind another job and not queued twice, the top-up offer on the card and the chapter page, the top-up quiz scoped to that chapter |
 | `settings.cjs` | every Settings tab at one width; the daily reminder (off at first, 19:00 when turned on, a time saved, off again); the plan / API switch refused without a key, a key pasted (only its end shown) and forgotten; a spending value saved and back to its default; a value locked by an environment variable; the models card's solver guard; the Studying tab's percentages refused out of order, then saved; the Practice tab's cards and rewards saved, FSRS fitted (the mock's threshold lowered) and put back; a chapter reset (counted, typed confirmation, done); the access token; `/system` redirecting |
 | `cards.cjs` | the cards mock driven through `window.__marginMock` as the Practice page drives it: decks with their parents, every card type, a prompt with no answer in it, a derived rating then a changed one, a self-rated card revealed then rated, a wrong calculation Missed whatever the tap and a new version after it, an unreadable answer refused, rewards and statistics, a fill-in making one card per blank |
+| `chat.cjs` | chats and notes in the Reader: the imported chat's and the note's highlights, a selection asked about in a new chat (the passage with its formulas as TeX, the chapter shared first, the reply streaming, the title), Stop keeping what arrived, a message edited into one that draws a visualisation (sandboxed, played with, opened larger), Regenerate, Rename, a highlight reopening the imported chat and continuing it, Add to the current chat, the list and a throwaway chat deleted when left, a note from a selection and from its highlight, the notes panel (reading order, unplaced apart, edit, the export), Ask about this figure once it is shown; in Practice, a problem's chat before and after answering (the chip, what is sent, a hint then the working) and a card's chat with and without its question |
 | `offline.cjs` | keep Practice's questions for offline (cards and concept problems, answers sealed), Remove, the same control once on Today; one answered online and then skipped offline; offline, Practice and Today offer what is kept; every card type (an unreadable calculation refused, a short answer rated by the learner), numeric, choice, written answers scored by the learner and a `place` question, with a reload in the middle; the events in IndexedDB; back online, the sync by itself on leaving, the report, counts up by exactly the answers; the same events sent again: nothing doubles |
 
 What the tests fake, because a headless browser cannot do the real thing: the push subscription
