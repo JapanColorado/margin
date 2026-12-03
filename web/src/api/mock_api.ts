@@ -3,9 +3,9 @@
 // Reader from mock_reader.ts; unseen tests and the experiment from mock_stage4.ts; the offline
 // batch and its sync from mock_offline.ts; the starter textbooks and the first-run guide from
 // mock_starters.ts; the memory model's parameters from mock_memory.ts; cards, decks, rewards and card
-// statistics from mock_cards.ts; the Questions page's additions (select-all, error reports, undoing a
-// rewrite) from mock_questions.ts, drafts by Claude from mock_drafts.ts, and Anki migrations from
-// mock_anki.ts.
+// statistics from mock_cards.ts; chats, the Reader's highlights and notes from mock_chat.ts; the
+// Questions page's additions (select-all, error reports, undoing a rewrite) from mock_questions.ts,
+// drafts by Claude from mock_drafts.ts, and Anki migrations from mock_anki.ts.
 import { SignedOutError } from "./auth";
 import { Api, ApiError } from "./types";
 import { mockCore } from "./mock";
@@ -17,11 +17,12 @@ import { mockStarters } from "./mock_starters";
 import { mockMemory } from "./mock_memory";
 import { mockReader } from "./mock_reader";
 import { mockCards } from "./mock_cards";
+import { mockChat } from "./mock_chat";
 import { mockQuestions } from "./mock_questions";
 import { mockDrafts } from "./mock_drafts";
 import { mockAnki } from "./mock_anki";
 
-const online = { ...mockCore, ...mockLearn, ...mockConfig, ...mockStage3, ...mockStage4, ...mockStarters, ...mockMemory, ...mockReader, ...mockCards, ...mockQuestions, ...mockDrafts, ...mockAnki, ...withPracticeBookkeeping(mockCore) };
+const online = { ...mockCore, ...mockLearn, ...mockConfig, ...mockStage3, ...mockStage4, ...mockStarters, ...mockMemory, ...mockReader, ...mockCards, ...mockChat, ...mockQuestions, ...mockDrafts, ...mockAnki, ...withPracticeBookkeeping(mockCore) };
 const assembled: Api = { ...online, ...mockOffline(online as unknown as Api) };
 
 // The fixtures signal an error by throwing on the spot. The HTTP client never does that: it

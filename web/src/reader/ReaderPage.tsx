@@ -6,6 +6,7 @@ import { ErrorNote, Spinner } from "../components/controls";
 import { ScreenIntro } from "../components/help";
 import { useAsync } from "../lib/hooks";
 import { api, type ReaderUnit } from "../api";
+import { ReaderTools } from "../chat/ReaderTools";
 import { UnitView } from "./UnitView";
 
 export function ReaderPage() {
@@ -32,6 +33,7 @@ function ReaderUnitScreen({ unitId }: { unitId: number }) {
         <Link to="/">Library</Link> / <Link to={`/chapters/${unit.chapter_id}/read`}>{unit.chapter_title}</Link>
       </div>
       <ReaderIntro />
+      <ReaderTools unit={unit} />
       <UnitView
         unit={unit}
         onUnit={setUnit}

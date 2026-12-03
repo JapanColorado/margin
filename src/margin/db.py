@@ -35,6 +35,11 @@ class DB:
         ("diagnostic_runs", "chapter_ids", "TEXT"),  # JSON: a top-up's chapters; NULL = the whole book
         ("nodes", "misconception", "TEXT"),  # JSON {why_md, value, item_id}: the concept's tempting wrong answer
         ("attempts", "client_id", "TEXT"),  # an answer given offline: the id the device gave it (api/offline.py)
+        # Live chats (chat.py)
+        ("chats", "session_id", "TEXT"),  # the chat's own Claude Code session: follow-ups resume it
+        ("messages", "session_id", "TEXT"),  # a reply: the session it is in
+        ("messages", "session_uuid", "TEXT"),  # a reply: its last transcript entry (regenerate / edit fork there)
+        ("messages", "context", "TEXT"),  # a user message: JSON, what went with it beside its text (chat.py)
     ]
 
     def _migrate(self, con: sqlite3.Connection) -> None:
