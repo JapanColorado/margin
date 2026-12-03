@@ -9,18 +9,18 @@ from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from crucible import experiment as ex
-from crucible import util
-from crucible.ingest.structure import add_book
-from crucible.pipeline.build import run_job
-from crucible.util import jdump, now_iso
+from margin import experiment as ex
+from margin import util
+from margin.ingest.structure import add_book
+from margin.pipeline.build import run_job
+from margin.util import jdump, now_iso
 
 
 @pytest.fixture
 def app(env, pdf_path):
     _s, db, script = env
     book_id, _ = add_book(pdf_path)
-    from crucible.api.app import create_app
+    from margin.api.app import create_app
 
     with TestClient(create_app()) as client:
         yield client, db, book_id, script
@@ -50,7 +50,7 @@ async def test_register_freezes_then_randomises_and_builds_three_delays(app):
     reg = client.post(f"/api/experiments/{e['id']}/register").json()
     assert reg["status"] == "registered" and reg["prereg_sha"] == util.sha(edited["prereg_md"]) and reg["seed"] and reg["registered_at"]
     conds = sorted(u["condition"] for u in reg["units"])
-    assert conds == ["baseline", "crucible"], "one unit of the pair to each arm"
+    assert conds == ["baseline", "margin"], "one unit of the pair to each arm"
     assert client.put(f"/api/experiments/{e['id']}", json={"prereg_md": "changed my mind"}).status_code == 409
     assert client.delete(f"/api/experiments/{e['id']}").status_code == 409
     assert client.post(f"/api/experiments/{e['id']}/register").status_code == 409
@@ -78,7 +78,7 @@ def test_assignment_depends_on_the_frozen_text(env, pdf_path):
     seen = set()
     for text in ("one", "two", "three", "four", "five", "six", "seven", "eight"):
         db.update("experiments", eid, status="draft", prereg_md=text)
-        seen.add(tuple(ex.register(db, eid)["crucible"]))
+        seen.add(tuple(ex.register(db, eid)["margin"]))
     assert len(seen) == 2, "a different text gives a different draw: the text cannot be tuned to an assignment already seen"
 
 
@@ -90,11 +90,11 @@ def test_report_pairs_efficiencies_and_reads_the_kill_rule(env, pdf_path):
     eid = ex.create(db, book_id, "Full", [chapters[0:2], chapters[2:4], chapters[4:6]])
     ex.register(db, eid)
     item_ids = jdump(list(range(1, 9)))
-    #                 (crucible hours, score@28), (baseline hours, score@28)
+    #                 (margin hours, score@28), (baseline hours, score@28)
     plan = [((1.0, 0.8), (2.0, 0.8)), ((1.5, 0.9), (3.0, 0.6)), ((2.0, 0.5), (2.0, 0.75))]
     for (pair, (cru, base)) in zip((1, 2, 3), plan):
         for u in db.all("SELECT * FROM experiment_units WHERE experiment_id = ? AND pair_no = ?", [eid, pair]):
-            hours, score = cru if u["condition"] == "crucible" else base
+            hours, score = cru if u["condition"] == "margin" else base
             db.update("chapters", u["chapter_id"], study_seconds=hours * 3600, stage0_status="ready", condition=u["condition"], study_completed_at=now_iso())
             for d in (1, 7, 28):
                 db.insert("sealed_tests", kind="chapter", book_id=book_id, chapter_id=u["chapter_id"], label=f"+{d}d", delay_days=d, item_ids=item_ids,
@@ -111,7 +111,7 @@ def test_report_pairs_efficiencies_and_reads_the_kill_rule(env, pdf_path):
         v = ex.view(db, db.one("SELECT * FROM experiments WHERE id = ?", [eid]))
         assert v["summary"]["kill_rule"]["status"] == "met" and v["summary"]["kill_rule"]["weeks_elapsed"] >= 9
         # A form with too few verified items is excluded, and said to be.
-        unit = db.one("SELECT chapter_id FROM experiment_units WHERE experiment_id = ? AND pair_no = 3 AND condition = 'crucible'", [eid])["chapter_id"]
+        unit = db.one("SELECT chapter_id FROM experiment_units WHERE experiment_id = ? AND pair_no = 3 AND condition = 'margin'", [eid])["chapter_id"]
         db.run("UPDATE sealed_tests SET item_ids = '[1, 2, 3]' WHERE chapter_id = ? AND delay_days = 28", [unit])
         v = ex.view(db, db.one("SELECT * FROM experiments WHERE id = ?", [eid]))
         assert v["summary"]["by_delay"]["28"]["n_pairs"] == 2 and len(v["summary"]["excluded"]) == 1 and "only 3 verified" in v["summary"]["excluded"][0]

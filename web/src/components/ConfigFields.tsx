@@ -1,6 +1,6 @@
 // A card of configuration values (config.toml) on a Settings tab: each value with its plain
 // name, what it does, and a way back to the built-in default. A value set by an environment
-// variable where Crucible was started wins over the file; it is shown, but cannot be changed here.
+// variable where Margin was started wins over the file; it is shown, but cannot be changed here.
 import { ReactNode, useState } from "react";
 import { api, ConfigField, ConfigValue, ConfigView } from "../api";
 import { errText } from "../lib/format";
@@ -152,7 +152,7 @@ export function ConfigCard({
               {s.hint && <div className="field-hint">{s.hint}</div>}
               {f.locked ? (
                 <div className="field-hint config-locked" data-testid="config-locked">
-                  Set by <span className="mono">{f.locked}</span> where Crucible was started, which wins over the configuration file. Unset it there to change this here.
+                  Set by <span className="mono">{f.locked}</span> where Margin was started, which wins over the configuration file. Unset it there to change this here.
                 </div>
               ) : (
                 !atDefault && (

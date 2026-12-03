@@ -1,0 +1,356 @@
+"""Command line: add books, run builds in the foreground, serve the web UI.
+
+    margin doctor                      check the installation and auth mode
+    margin add book.pdf                register a PDF or EPUB and list its chapters
+    margin books                       list books and chapters
+    margin build chapter 1 6           prepare chapter 6 of book 1: its reading, simulations, practice, sealed test
+    margin build chapter 1 7 --baseline   sealed test only (the textbook-only arm)
+    margin build graph 1               Stage 1: knowledge graph for the whole book
+    margin build diagnostic 1          Stage 1: placement items for every node
+    margin prepare 1                   write the material the next sessions need
+    margin today 1                     what is due and what comes next
+    margin fit                         fit the memory model to your reviews (--reset: back to the defaults)
+    margin resume 3                    continue a paused / failed job
+    margin usage                       model usage by role
+    margin starter list                openly licensed textbooks whose builds ship with the repository
+    margin starter import <slug>       put one in the library (fetches the book's file from its publisher)
+    margin serve                       web UI + API on http://127.0.0.1:8000
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from pathlib import Path
+
+import typer
+
+app = typer.Typer(add_completion=False, no_args_is_help=True, help="Margin: turn a textbook into verified practice.")
+build_app = typer.Typer(no_args_is_help=True, help="Run a build in the foreground.")
+app.add_typer(build_app, name="build")
+starter_app = typer.Typer(no_args_is_help=True, help="Starter textbooks: openly licensed books whose builds ship with the repository.")
+app.add_typer(starter_app, name="starter")
+
+
+def _setup() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s", datefmt="%H:%M:%S")
+
+
+def _chapter_id(db, book_id: int, ref: str) -> int:
+    """`ref` is a printed chapter number, or `#<position>` (1-based) for unnumbered chapters."""
+    if ref.startswith("#"):
+        row = db.one("SELECT id FROM chapters WHERE book_id = ? AND ord = ?", [book_id, int(ref[1:]) - 1])
+    else:
+        row = db.one("SELECT id FROM chapters WHERE book_id = ? AND number = ?", [book_id, int(ref)])
+    if row is None:
+        raise typer.BadParameter(f"book {book_id} has no chapter {ref}; see `margin books`")
+    return row["id"]
+
+
+def _run_job(job_id: int) -> None:
+    from .db import get_db
+    from .jobs import JobRunner
+
+    db = get_db()
+
+    async def go() -> str:
+        runner = JobRunner(db)
+        task = asyncio.create_task(runner.run_to_completion(job_id))
+        shown = 0
+        while not task.done():
+            await asyncio.sleep(2)
+            row = db.one("SELECT log, stage, done, total FROM jobs WHERE id = ?", [job_id])
+            lines = (row["log"] or "").splitlines()
+            # The stored log is a rolling tail; print whatever is new.
+            for ln in lines[min(shown, len(lines)) :]:
+                typer.echo(ln)
+            shown = len(lines)
+        return await task
+
+    status = asyncio.run(go())
+    row = db.one("SELECT * FROM jobs WHERE id = ?", [job_id])
+    cost = db.val("SELECT COALESCE(SUM(cost_usd), 0) FROM llm_calls WHERE job_id = ?", [job_id], 0.0)
+    typer.echo(f"job {job_id}: {status} (list-price-equivalent cost ${cost:.2f})")
+    if row["error"]:
+        typer.echo(row["error"])
+    if status != "done":
+        raise typer.Exit(1)
+
+
+@app.command()
+def doctor() -> None:
+    """Check the installation: auth mode, sandbox, Node, the Claude CLI."""
+    from .api.system import health_checks
+    from .config import get_settings
+
+    s = get_settings()
+    typer.echo(f"data directory: {s.home}")
+    typer.echo(f"auth mode:      {s.auth_mode}  (change it on the Settings page, in {s.config_path}, or with MARGIN_AUTH_MODE)")
+    bad = 0
+    for c in health_checks():
+        typer.echo(f"[{'ok' if c['ok'] else '!!'}] {c['name']}: {c['detail']}")
+        bad += 0 if c["ok"] else 1
+    if bad:
+        raise typer.Exit(1)
+
+
+@app.command()
+def add(
+    path: Path,
+    detect: bool = typer.Option(False, "--detect", help="Ignore the PDF's bookmarks and have a model find the chapters (use when the listed chapters look wrong)."),
+) -> None:
+    """Register a PDF or EPUB and list its chapters."""
+    _setup()
+    from .db import get_db
+    from .ingest.structure import add_book
+    from .jobs import create_job
+
+    db = get_db()
+    book_id, needs_structure = add_book(path)
+    if detect and not needs_structure:
+        if db.val("SELECT COUNT(*) FROM chunks WHERE book_id = ?", [book_id], 0):
+            typer.echo("This book has already been processed; its chapters can no longer be re-detected.")
+            raise typer.Exit(1)
+        needs_structure = True
+    for note in db.kv_get(f"book_notes:{book_id}", []):
+        typer.echo(f"note: {note}")
+    if needs_structure:
+        typer.echo("Asking a model to locate the chapters ...")
+        _run_job(create_job(db, "structure", book_id))
+    _print_book(db, book_id)
+
+
+def _print_book(db, book_id: int) -> None:
+    b = db.one("SELECT * FROM books WHERE id = ?", [book_id])
+    typer.echo(f"book {b['id']}: {b['title']}" + (f" by {b['author']}" if b["author"] else "") + f" ({b['format']}, {b['n_pages']} pages)")
+    for c in db.all("SELECT * FROM chapters WHERE book_id = ? ORDER BY ord", [book_id]):
+        ref = str(c["number"]) if c["number"] is not None else f"#{c['ord'] + 1}"
+        n = db.val("SELECT COUNT(*) FROM nodes WHERE chapter_id = ? AND status = 'active'", [c["id"]], 0)
+        flags = []
+        if c["stage0_status"] != "none":
+            flags.append(f"stage0={c['stage0_status']}" + (f"/{c['condition']}" if c["condition"] else ""))
+        if n:
+            flags.append(f"{n} concepts")
+        typer.echo(f"  {ref:>4}  p.{c['page_start']}-{c['page_end']:<4} {c['title']}" + (f"   [{', '.join(flags)}]" if flags else ""))
+
+
+@app.command()
+def books() -> None:
+    """List books and their chapters."""
+    from .db import get_db
+
+    db = get_db()
+    rows = db.all("SELECT id FROM books ORDER BY id")
+    if not rows:
+        typer.echo("No books yet. Add one with `margin add path/to/book.pdf`, or import a starter: `margin starter list`.")
+    for r in rows:
+        _print_book(db, r["id"])
+
+
+@build_app.command("chapter")
+def build_chapter(
+    book_id: int,
+    chapters: list[str] = typer.Argument(..., help="Chapter numbers, or #N for the Nth entry of an unnumbered chapter."),
+    baseline: bool = typer.Option(False, help="Build only the sealed test: the textbook-only arm of the self-experiment."),
+) -> None:
+    """Prepare chapters: concepts, the reading laid out with its questions, a simulation and
+    practice problems per concept, and a sealed test. Safe to run again on a prepared chapter:
+    it then only adds what is missing (for instance the reading layout)."""
+    _setup()
+    from .db import get_db
+    from .jobs import create_job
+
+    db = get_db()
+    ids = [_chapter_id(db, book_id, c) for c in chapters]
+    _run_job(create_job(db, "chapter", book_id, chapter_ids=ids, baseline=baseline))
+
+
+@build_app.command("graph")
+def build_graph(book_id: int, chapters: list[str] = typer.Argument(None, help="Limit to these chapters (default: the whole book).")) -> None:
+    """Stage 1: knowledge components and the prerequisite graph."""
+    _setup()
+    from .db import get_db
+    from .jobs import create_job
+
+    db = get_db()
+    ids = [_chapter_id(db, book_id, c) for c in chapters or []]
+    _run_job(create_job(db, "graph", book_id, chapter_ids=ids))
+
+
+@build_app.command("diagnostic")
+def build_diagnostic(book_id: int) -> None:
+    """Stage 1: placement items (and sealed check items) for every node of the graph."""
+    _setup()
+    from .db import get_db
+    from .jobs import create_job
+
+    _run_job(create_job(get_db(), "diagnostic_bank", book_id))
+
+
+@starter_app.command("list")
+def starter_list() -> None:
+    """The starter textbooks, their licences, and what is already built for each."""
+    from . import starter
+
+    rows = starter.list_starters()
+    if not rows:
+        typer.echo(f"No starters found in {starter.starters_dir()}.")
+    for r in rows:
+        b = r["built"]
+        ready = ", ".join(str(c["number"]) if c["number"] is not None else c["title"] for c in b["ready_chapters"]) or "none"
+        where = f"book {r['book_id']}" + (" (file missing)" if r["file_missing"] else "") if r["book_id"] else "not imported"
+        typer.echo(f"{r['slug']:<10} {r['title']} by {r['author']}  [{where}]")
+        typer.echo(f"{'':<10} {r['subject']}; {r['license']['name']}; {r['n_pages']} pages, {r['download_mb']:.0f} MB to fetch")
+        typer.echo(f"{'':<10} built: {b['n_chapters_mapped']} chapter(s) mapped, {b['n_concepts']} concepts, {b['n_items']} verified items; ready to study: chapter(s) {ready}")
+
+
+@starter_app.command("import")
+def starter_import(
+    slugs: list[str] = typer.Argument(None, help="Starters to import (see `margin starter list`)."),
+    all_: bool = typer.Option(False, "--all", help="Import every starter."),
+    no_download: bool = typer.Option(False, "--no-download", help="Import what was built without fetching the book's file."),
+) -> None:
+    """Put starter textbooks in the library. Nothing is sent to a model."""
+    from . import starter
+    from .db import get_db
+
+    db = get_db()
+    wanted = [e["slug"] for e in starter.load_catalog()] if all_ else list(slugs or [])
+    if not wanted:
+        raise typer.BadParameter("name a starter, or pass --all; see `margin starter list`")
+    for slug in wanted:
+        try:
+            out = starter.import_starter(slug, db, download=not no_download)
+        except starter.StarterError as e:
+            typer.echo(str(e))
+            raise typer.Exit(1) from None
+        typer.echo(("imported" if out["created"] else "already in the library") + f": {slug} (file {out['file']})")
+        if out["note"]:
+            typer.echo(f"note: {out['note']}")
+        _print_book(db, out["book_id"])
+
+
+@starter_app.command("export")
+def starter_export(book_id: int, slug: str) -> None:
+    """For maintainers: write a built book into starters/ as a bundle, and update the
+    catalogue's measured fields. Learner history and personalised material are left out."""
+    from . import starter
+
+    try:
+        entry = starter.write_starter(book_id, slug)
+    except starter.StarterError as e:
+        typer.echo(str(e))
+        raise typer.Exit(1) from None
+    b = entry["built"]
+    size = (starter.starters_dir() / entry["bundle"]).stat().st_size
+    typer.echo(f"wrote {starter.starters_dir() / entry['bundle']} ({size / 1e6:.2f} MB): {b['n_chapters_mapped']} chapter(s) mapped, {b['n_concepts']} concepts, {b['n_items']} items")
+    missing = [k for k in ("subject", "blurb", "attribution") if not entry.get(k)] + ([] if entry["license"].get("name") else ["license"]) + ([] if entry["source"].get("url") else ["source.url"])
+    if missing:
+        typer.echo(f"fill in by hand in catalog.json: {', '.join(missing)}")
+
+
+@app.command()
+def prepare(book_id: int) -> None:
+    """Write the material the next sessions need (the next chapter's reading laid out with its
+    questions, simulations and practice, fresh review problems, apprentice episodes, missions).
+    Ignores the daily budget for background preparation."""
+    _setup()
+    from .db import get_db
+    from .jobs import create_job
+
+    _run_job(create_job(get_db(), "prepare", book_id, force=True))
+
+
+@app.command()
+def today(book_id: int) -> None:
+    """What is due and what comes next for a book."""
+    from .db import get_db
+    from .learner import plan as plan_mod
+    from .learner import scheduler
+
+    db = get_db()
+    g = scheduler.load_graph(db, book_id)
+    cands = scheduler.candidates(db, book_id, g=g)
+    f = plan_mod.forecast(db, book_id)
+    typer.echo(f"learned {f['n_learned']} of {f['n_path']} on the path, {f['n_mastered']} mastered; forecast: {f['date'] or 'done'} ({f['sessions_left']} session(s) left)")
+    from .learner import reading
+    from .learner import model as lm
+
+    learn = [c.node_id for c in cands if c.kind == "learn" and c.ready]
+    for u in reading.next_units(db, g, lm.states_for_book(db, book_id), learn, path=plan_mod.path_set(db, book_id, g)):
+        typer.echo(f"  read   {u['title'][:60]:<60} about {u['est_minutes']:.0f} min" + ("" if u["status"] == "ready" else "  [plain text: `margin prepare` writes its questions]"))
+    for c in cands[:12]:
+        flag = "" if c.ready else "  [needs material: run `margin prepare`]"
+        recall = f" recall {c.recall:.0%}" if c.recall is not None else ""
+        typer.echo(f"  {c.kind:<6} {g.nodes[c.node_id]['name'][:60]:<60} {c.reason}{recall}{flag}")
+
+
+@app.command()
+def fit(
+    reset: bool = typer.Option(False, "--reset", help="Go back to py-fsrs's default parameters."),
+    status: bool = typer.Option(False, "--status", help="Only show which parameters are in use and how much history there is."),
+) -> None:
+    """Fit the memory model (FSRS) to your own reviews, then replay your history through it."""
+    from .db import get_db
+    from .learner import fit as fit_mod
+
+    db = get_db()
+    st = fit_mod.status(db)
+    where = f"fitted {(st['fitted_at'] or '')[:10]} to {st['fitted_reviews']} reviews" if st["fitted"] else "default parameters"
+    typer.echo(f"memory model: {where}; {st['reviews']} reviews to learn from now (a fit needs {st['min_reviews']})")
+    if status:
+        return
+    try:
+        if reset:
+            out = fit_mod.reset(db)
+            typer.echo(f"back to the default parameters; replayed {out['replayed']} concept(s)")
+        else:
+            if st["reviews"] >= st["min_reviews"]:
+                typer.echo("fitting (this can take a few minutes)...")
+            out = fit_mod.fit(db)
+            typer.echo(f"fitted to {out['fitted_reviews']} reviews across {out['nodes']} concept(s); replayed {out['replayed']} concept(s)")
+    except fit_mod.FitError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from e
+
+
+@app.command()
+def resume(job_id: int) -> None:
+    """Continue a paused, failed or cancelled job. Finished work is kept."""
+    _setup()
+    _run_job(job_id)
+
+
+@app.command()
+def usage() -> None:
+    """Model usage so far (cost is the list-price equivalent, whatever the auth mode)."""
+    from .db import get_db
+
+    db = get_db()
+    rows = db.all(
+        """SELECT role, model, COUNT(*) n, SUM(cost_usd) cost, SUM(input_tokens + cache_read_tokens + cache_write_tokens) inp,
+                  SUM(output_tokens) out FROM llm_calls GROUP BY role, model ORDER BY cost DESC"""
+    )
+    total = 0.0
+    for r in rows:
+        total += r["cost"] or 0
+        typer.echo(f"{r['role']:<13} {r['model']:<20} {r['n']:>5} calls  ${r['cost']:>8.2f}  in {r['inp']:>10,}  out {r['out']:>9,}")
+    typer.echo(f"total ${total:.2f}")
+
+
+@app.command()
+def serve(host: str = "127.0.0.1", port: int = 8000, reload: bool = False) -> None:
+    """Run the API and the web UI."""
+    import uvicorn
+
+    _setup()
+    from . import access
+    from .config import get_settings
+
+    if host not in ("127.0.0.1", "localhost", "::1") and not get_settings().server_token and not access.configured():
+        typer.echo(
+            "warning: serving beyond this machine without an access token. Anyone who can reach this port can read your books and "
+            "spend your Claude usage. Set [server] token in config.toml (or MARGIN_TOKEN), put it behind Cloudflare Access (MARGIN_ACCESS_TEAM / _AUD), "
+            "or keep the default host and use `tailscale serve`."
+        )
+    uvicorn.run("margin.api.app:app", host=host, port=port, reload=reload, log_level="info")

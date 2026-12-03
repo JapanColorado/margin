@@ -21,7 +21,7 @@ const idb = (page, store) =>
   page.evaluate(
     (name) =>
       new Promise((resolve, reject) => {
-        const req = indexedDB.open("crucible-offline");
+        const req = indexedDB.open("margin-offline");
         req.onerror = () => reject(req.error);
         req.onsuccess = () => {
           const all = req.result.transaction(name).objectStore(name).getAll();
@@ -291,7 +291,7 @@ const idb = (page, store) =>
     await page.evaluate(
       (record) =>
         new Promise((resolve, reject) => {
-          const req = indexedDB.open("crucible-offline");
+          const req = indexedDB.open("margin-offline");
           req.onsuccess = () => {
             const tx = req.result.transaction("sessions", "readwrite");
             tx.objectStore("sessions").put(record);

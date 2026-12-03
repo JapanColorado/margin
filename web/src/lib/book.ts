@@ -1,5 +1,5 @@
 // The book the learner last worked in: the bare /today and /progress routes go there.
-const KEY = "crucible.lastBook";
+const KEY = "margin.lastBook";
 
 export function rememberBook(bookId: number): void {
   try {

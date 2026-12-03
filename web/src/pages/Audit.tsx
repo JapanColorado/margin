@@ -52,7 +52,7 @@ export function AuditPage() {
     >
       <ScreenIntro id="audit" title="Checking the questions themselves" help="question_check">
         <p>
-          This is an optional maintenance tool. You solve a random sample of Crucible's practice questions by hand and say whether its stored answer is right. It
+          This is an optional maintenance tool. You solve a random sample of Margin's practice questions by hand and say whether its stored answer is right. It
           measures how often the material itself is wrong; the aim is fewer than 2 in 100.
         </p>
         <p>

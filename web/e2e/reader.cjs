@@ -26,7 +26,7 @@ const { open } = require("./lib.cjs");
     // Every block before the read block is marked done through the mock; the page resumes at the first one not done.
     const found = await page.evaluate(async () => {
       const id = Number(location.pathname.split("/").pop());
-      const api = window.__crucibleMock;
+      const api = window.__marginMock;
       const s = await api.dailySession(id);
       await api.dailyForecast(id, { score: 0.6 });
       const at = s.blocks.findIndex((b) => b.type === "read");

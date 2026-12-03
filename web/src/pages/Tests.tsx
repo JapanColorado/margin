@@ -33,7 +33,7 @@ export function testName(t: Pick<SealedTestSummary, "label" | "kind">): string {
 }
 
 /** The experiment's two conditions, in plain words. */
-const CONDITION_NAME: Record<string, string> = { crucible: "studied with Crucible", baseline: "read from the textbook only" };
+const CONDITION_NAME: Record<string, string> = { margin: "studied with Margin", baseline: "read from the textbook only" };
 
 export function TestsPage() {
   const tests = useAsync(() => api.sealedTests(), []);
@@ -141,7 +141,7 @@ export function TestsPage() {
           </div>
           {sorted.some((t) => t.condition) && (
             <p className="muted small">
-              A chapter in the <Term k="experiment" /> is either studied with Crucible or read from the textbook only, and its unseen tests compare the two.
+              A chapter in the <Term k="experiment" /> is either studied with Margin or read from the textbook only, and its unseen tests compare the two.
             </p>
           )}
         </div>

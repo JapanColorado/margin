@@ -1,7 +1,7 @@
 // A tiny promise wrapper over IndexedDB: just what the offline sessions need, no dependency.
 // One database, two stores, both keyed by a property of the record.
 
-const NAME = "crucible-offline";
+const NAME = "margin-offline";
 const VERSION = 1;
 export type StoreName = "bundles" | "sessions";
 const KEYS: Record<StoreName, string> = { bundles: "book_id", sessions: "id" };

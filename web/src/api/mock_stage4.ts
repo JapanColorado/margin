@@ -244,15 +244,15 @@ function gradingStats(): GradingStats {
 export const MOCK_TOKEN = "let-me-in";
 try {
   const q = new URLSearchParams(location.search).get("mocktoken");
-  if (q === "1") localStorage.setItem("crucible.mock.token", "1");
-  if (q === "0") localStorage.removeItem("crucible.mock.token");
+  if (q === "1") localStorage.setItem("margin.mock.token", "1");
+  if (q === "0") localStorage.removeItem("margin.mock.token");
 } catch {
   /* no storage: no token mode */
 }
-export const tokenRequired = () => flag("crucible.mock.token") === "1";
+export const tokenRequired = () => flag("margin.mock.token") === "1";
 export const tokenHeld = () => {
   try {
-    return sessionStorage.getItem("crucible.mock.authed") === "1";
+    return sessionStorage.getItem("margin.mock.authed") === "1";
   } catch {
     return false;
   }
@@ -298,11 +298,11 @@ Book: *${book?.title ?? ""}*. Written before any unit is assigned or studied. On
 registered, this text is frozen; its hash and time are recorded.
 
 ## Question
-Does studying with Crucible give more verified learning per hour than studying the textbook
+Does studying with Margin give more verified learning per hour than studying the textbook
 on my own?
 
 ## Hypothesis
-Efficiency with Crucible is at least ${KILL_THRESHOLD}x the baseline on sealed tests taken ${PRIMARY} days
+Efficiency with Margin is at least ${KILL_THRESHOLD}x the baseline on sealed tests taken ${PRIMARY} days
 after study.
 
 ## Units and pairing
@@ -311,11 +311,11 @@ ${pairs.length * 2} chapter-sized units in ${pairs.length} pairs, matched by me 
 ${lines}
 
 ## Assignment
-Within each pair, one unit is assigned to Crucible and the other to the baseline by the
+Within each pair, one unit is assigned to Margin and the other to the baseline by the
 app's random number generator, at registration, after this text is frozen. The seed is recorded.
 
 ## Procedure
-- **Crucible units**: studied in the app (daily sessions, reviews, everything it offers).
+- **Margin units**: studied in the app (daily sessions, reviews, everything it offers).
 - **Baseline units**: read the chapter, do end-of-chapter problems, self-test however I normally
   would. No AI. Time is logged with the app's timer.
 - Each unit is studied until I feel ready, then marked complete.
@@ -323,7 +323,7 @@ app's random number generator, at registration, after this text is frozen. The s
 
 ## Outcomes
 - **Primary**: verified-learning efficiency = sealed score at +${PRIMARY} days / study hours.
-  Speed-up = efficiency(Crucible) / efficiency(baseline) within a pair.
+  Speed-up = efficiency(Margin) / efficiency(baseline) within a pair.
 - Secondary: the same at +1 and +7 days.
 
 ## Decision rule
@@ -394,7 +394,7 @@ function experimentView(e: MockExperiment): Experiment {
     }
   });
   const ratio = (p: number, d: number): number | null => {
-    const a = eff.get(`${p}:crucible`)?.[d];
+    const a = eff.get(`${p}:margin`)?.[d];
     const b = eff.get(`${p}:baseline`)?.[d];
     return a !== undefined && b !== undefined && a > 0 && b > 0 ? a / b : null;
   };
@@ -468,21 +468,21 @@ async function sha256(text: string): Promise<string> {
   }
 }
 
-// `localStorage["crucible.mock.experiment"] = "partial" | "complete"` starts book 1 with an
+// `localStorage["margin.mock.experiment"] = "partial" | "complete"` starts book 1 with an
 // experiment that was registered weeks ago, so the report's later states can be looked at:
 //   partial   one pair has every test, one pair is half-way, one has not been started
 //   complete  every test taken, nine weeks in: the kill rule is read
 (function seedExperiment() {
-  const mode = flag("crucible.mock.experiment");
+  const mode = flag("margin.mock.experiment");
   if (mode !== "partial" && mode !== "complete") return;
   const complete = mode === "complete";
   const weeks = complete ? 9.3 : 5.2;
   const e: MockExperiment = {
     id: newId(),
     book_id: 1,
-    name: "Crucible against the textbook",
+    name: "Margin against the textbook",
     status: complete ? "finished" : "registered",
-    prereg_md: prereg(1, "Crucible against the textbook", [
+    prereg_md: prereg(1, "Margin against the textbook", [
       [8, 9],
       [10, 11],
       [3, 12],
@@ -496,11 +496,11 @@ async function sha256(text: string): Promise<string> {
       [3, 12],
     ],
     condition: new Map<number, Condition>([
-      [8, "crucible"],
+      [8, "margin"],
       [9, "baseline"],
       [10, "baseline"],
-      [11, "crucible"],
-      [3, "crucible"],
+      [11, "margin"],
+      [3, "margin"],
       [12, "baseline"],
     ]),
   };
@@ -527,7 +527,7 @@ async function sha256(text: string): Promise<string> {
     const ch = chapters[id - 1];
     const condition = e.condition.get(id) as Condition;
     ch.condition = condition;
-    ch.stage0 = { status: "ready", n_concepts: condition === "crucible" ? 4 : 0, n_items: condition === "crucible" ? 30 : 18, n_rejected: 0 };
+    ch.stage0 = { status: "ready", n_concepts: condition === "margin" ? 4 : 0, n_items: condition === "margin" ? 30 : 18, n_rejected: 0 };
     ch.study = { total_seconds: seconds, completed_at: doneDays === null ? null : iso(-doneDays * DAY), running_since: null };
     // In the finished fixture one sealed form came out short, to show an exclusion.
     const short = complete && id === 12;
@@ -628,7 +628,7 @@ export const mockStage4 = {
   auth: (token) => {
     if (tokenRequired() && token !== MOCK_TOKEN) fail(401, "That is not the access token.");
     try {
-      sessionStorage.setItem("crucible.mock.authed", "1");
+      sessionStorage.setItem("margin.mock.authed", "1");
     } catch {
       /* ignore */
     }
@@ -677,7 +677,7 @@ export const mockStage4 = {
     for (const pair of e.pairs) {
       const first = rnd() < 0.5;
       pair.forEach((chapterId, i) => {
-        const condition: Condition = (i === 0) === first ? "crucible" : "baseline";
+        const condition: Condition = (i === 0) === first ? "margin" : "baseline";
         e.condition.set(chapterId, condition);
         const { bookId, chapter } = findChapter(chapterId);
         chapter.stage0 = { ...chapter.stage0, status: "building" };
@@ -686,7 +686,7 @@ export const mockStage4 = {
           chapterIds: [chapterId],
           onDone: () => {
             chapter.condition = condition;
-            chapter.stage0 = { status: "ready", n_concepts: condition === "crucible" ? 4 : 0, n_items: condition === "crucible" ? 30 : 18, n_rejected: 0 };
+            chapter.stage0 = { status: "ready", n_concepts: condition === "margin" ? 4 : 0, n_items: condition === "margin" ? 30 : 18, n_rejected: 0 };
             sealUnit(chapterId, condition);
           },
         });

@@ -7,10 +7,10 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fsrs import Card, Rating, Scheduler, State
 
-from crucible import util
-from crucible.learner import director, plan, scheduler
-from crucible.learner import model as lm
-from crucible.util import jdump, now_iso
+from margin import util
+from margin.learner import director, plan, scheduler
+from margin.learner import model as lm
+from margin.util import jdump, now_iso
 
 T0 = datetime(2026, 3, 2, 9, 0, tzinfo=timezone.utc)
 
@@ -252,7 +252,7 @@ def test_borderline_nodes_get_a_prove_it_instead_of_a_lesson(book):
 def test_a_concept_the_quiz_placed_just_below_known_gets_the_two_question_check(book):
     """Placed from 0.80 to 0.90 by the placement quiz alone: not learned yet (dependents stay
     shut), a prove-it pair instead of being skipped; the same p from study counts as learned."""
-    from crucible.diagnostic.model import CLEARED
+    from margin.diagnostic.model import CLEARED
 
     d, bid, n = book["db"], book["book_id"], book["nodes"]
     assert lm.PLACED_LEARNED == CLEARED
@@ -398,7 +398,7 @@ def test_clock_shift_moves_now():
 
 
 def test_merging_nodes_carries_the_learner_history_across(book):
-    from crucible.pipeline import graphops
+    from margin.pipeline import graphops
 
     d, n = book["db"], book["nodes"]
     study(book, "a", day(0))
@@ -436,7 +436,7 @@ def test_fitted_parameters_drive_every_memory_computation(book):
 
 
 def test_the_fit_learns_from_exactly_the_reviews_that_move_memory(book):
-    from crucible.learner import fit as fit_mod
+    from margin.learner import fit as fit_mod
 
     d, n = book["db"], book["nodes"]
     lm.apply_diagnostic(d, book["book_id"], {n["d"]: 0.97}, when=day(0))  # cleared: provisional memory
@@ -465,7 +465,7 @@ def test_the_fit_learns_from_exactly_the_reviews_that_move_memory(book):
 
 
 def test_a_fit_needs_enough_history_then_replays_it_and_a_reset_undoes_it(book, monkeypatch):
-    from crucible.learner import fit as fit_mod
+    from margin.learner import fit as fit_mod
 
     d, a = book["db"], book["nodes"]["a"]
     study(book, "a", day(0))
@@ -508,7 +508,7 @@ def test_a_fit_needs_enough_history_then_replays_it_and_a_reset_undoes_it(book, 
 
 
 def test_an_unusable_fit_is_refused_and_the_parameters_kept(book, monkeypatch):
-    from crucible.learner import fit as fit_mod
+    from margin.learner import fit as fit_mod
 
     d = book["db"]
     study(book, "a", day(0))
@@ -524,7 +524,7 @@ def test_a_real_fit_on_a_small_history(env):
     pytest.importorskip("torch")
     import random
 
-    from crucible.learner import fit as fit_mod
+    from margin.learner import fit as fit_mod
 
     _s, d, _script = env
     bid = d.insert("books", title="T", format="pdf", source_path="/x", sha256="x", n_pages=1, created_at=now_iso())
@@ -607,7 +607,7 @@ def test_a_marked_concept_stays_out_of_reviews_until_its_lesson(book):
 def test_mark_unknown_over_http_drops_the_concept_from_todays_session(book):
     from fastapi.testclient import TestClient
 
-    from crucible.api.app import create_app
+    from margin.api.app import create_app
 
     d, bid, n = book["db"], book["book_id"], book["nodes"]
     lm.apply_diagnostic(d, bid, {n["a"]: 0.95, n["b"]: 0.95}, when=util.now() - timedelta(days=40))
@@ -642,7 +642,7 @@ def test_a_mark_can_be_taken_back_until_the_lesson(book):
     the answers given before and after all count again. Once taught, there is nothing to undo."""
     from fastapi.testclient import TestClient
 
-    from crucible.api.app import create_app
+    from margin.api.app import create_app
 
     d, bid, n = book["db"], book["book_id"], book["nodes"]
     lm.apply_diagnostic(d, bid, {n["a"]: 0.95, n["b"]: 0.95}, when=util.now() - timedelta(days=40))

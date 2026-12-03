@@ -8,10 +8,10 @@ import json
 
 import pytest
 
-from crucible.grading import graph_correct, graph_n_options
-from crucible.pipeline import figure as figures
-from crucible.pipeline import verify
-from crucible.util import jload
+from margin.grading import graph_correct, graph_n_options
+from margin.pipeline import figure as figures
+from margin.pipeline import verify
+from margin.util import jload
 
 # Demand P = 100 - 2Q, supply P = 10 + 3Q, a tax of 15 on sellers: 18 at 64 before, 15 at 70 after.
 MARKET = """
@@ -194,7 +194,7 @@ class _FakeLLM:
 
 
 async def _add(db, node, role: str, p: dict, sealed: int = 0) -> int:
-    from crucible.pipeline.build import _insert_item, _problem_payload
+    from margin.pipeline.build import _insert_item, _problem_payload
 
     rep, facts = await verify.verify_local(p)
     assert rep.ok, rep.failures()
@@ -248,7 +248,7 @@ async def test_graph_items_through_the_api(graph_book):
     assert [q["id"] for q in far["graph"]["figure_after"]["points"]] == ["E0", "E1"]
 
     # Offline: the key travels only inside the sealed part; the answer replays through the same grader.
-    from crucible.api import stage4
+    from margin.api import stage4
 
     row = db.one("SELECT * FROM items WHERE id = ?", [shift])
     sealed = stage4._item_answer(db, row)
@@ -270,8 +270,8 @@ async def test_graph_items_through_the_api(graph_book):
     assert audit["graph_key"]["correct"] == {"marks": ["E1"]} and audit["figure"]["points"]
 
     # The placement quiz reads a graph item as a choice among its marks, and a blank as wrong.
-    from crucible.api.common import grade_lenient
-    from crucible.diagnostic import service
+    from margin.api.common import grade_lenient
+    from margin.diagnostic import service
 
     assert service._kind_opts(db.one("SELECT * FROM items WHERE id = ?", [held])) == ("choice", 3)
     row = db.one("SELECT * FROM items WHERE id = ?", [held])
@@ -279,7 +279,7 @@ async def test_graph_items_through_the_api(graph_book):
 
 
 def stage_audit(db, item_id: int) -> dict:
-    from crucible.api.tests import _audit_item
+    from margin.api.tests import _audit_item
 
     return _audit_item(db, db.one("SELECT * FROM items WHERE id = ?", [item_id]))
 
@@ -297,7 +297,7 @@ def test_describing_a_figure_reads_like_the_picture():
 
 
 async def test_a_concept_build_checks_its_graph_variants(env):
-    from crucible.pipeline.build import Builder, JobCtx
+    from margin.pipeline.build import Builder, JobCtx
 
     from .conftest import PREDICTION
 

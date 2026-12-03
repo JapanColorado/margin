@@ -381,11 +381,11 @@ const ROLE_DEFAULTS: [string, string, string][] = [
   ["adjudicator", "claude-fable-5-2", "high"],
 ];
 const config: ConfigView = {
-  path: "~/.local/share/crucible/config.toml",
+  path: "~/.local/share/margin/config.toml",
   fields: {
     "auth.mode": f("subscription", "enum", null, null, ["subscription", "api_key"]),
     "limits.max_job_usd": f(40, "float", 0.5, 1000),
-    "limits.concurrency": { ...f(3, "int", 1, 8), value: 4, locked: "CRUCIBLE_CONCURRENCY" }, // one value set by the environment, to show the lock
+    "limits.concurrency": { ...f(3, "int", 1, 8), value: 4, locked: "MARGIN_CONCURRENCY" }, // one value set by the environment, to show the lock
     "limits.transcribe": f("auto", "enum", null, null, ["auto", "all", "none"]),
     "prepare.auto": f(true, "bool"),
     "prepare.max_usd_per_day": f(3, "float", 0, 100),
@@ -450,7 +450,7 @@ export const mockConfig: Pick<Api, "config" | "saveConfig"> = {
         continue;
       }
       const fd = next.fields[key] ?? fail(422, `${key} cannot be changed from the Settings page`);
-      if (fd.locked) fail(422, `${key} is set by the environment variable ${fd.locked}, which wins over config.toml. Unset it where Crucible is started to change it here.`);
+      if (fd.locked) fail(422, `${key} is set by the environment variable ${fd.locked}, which wins over config.toml. Unset it where Margin is started to change it here.`);
       fd.value = raw === null ? fd.default : checkValue(key, raw);
     }
     const role = (n: string) => next.roles.find((r) => r.role === n)?.model;
@@ -458,10 +458,10 @@ export const mockConfig: Pick<Api, "config" | "saveConfig"> = {
     if (body.api_key !== undefined) {
       const k = body.api_key.trim();
       if (k && (k.length < 20 || /\s/.test(k))) fail(422, "That does not look like an API key.");
-      if (!k && next.fields["auth.mode"].value === "api_key") fail(422, "There is no API key: paste one first, or set ANTHROPIC_API_KEY where Crucible is started.");
+      if (!k && next.fields["auth.mode"].value === "api_key") fail(422, "There is no API key: paste one first, or set ANTHROPIC_API_KEY where Margin is started.");
       storedKey = k || null;
     }
-    if (next.fields["auth.mode"].value === "api_key" && !storedKey) fail(422, "There is no API key: paste one first, or set ANTHROPIC_API_KEY where Crucible is started.");
+    if (next.fields["auth.mode"].value === "api_key" && !storedKey) fail(422, "There is no API key: paste one first, or set ANTHROPIC_API_KEY where Margin is started.");
     next.api_key = storedKey ? { source: "stored", hint: `…${storedKey.slice(-4)}` } : { source: null, hint: null };
     Object.assign(config, next);
     // The learner settings read three of these.

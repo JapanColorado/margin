@@ -6,7 +6,7 @@ import path from "node:path";
 const here = path.dirname(fileURLToPath(import.meta.url));
 // The simulation core lives in the Python package so the Node verifier and the browser
 // run byte-identical code. It is imported as raw text (see src/sim/sandbox.ts).
-const simCore = path.resolve(here, "../src/crucible/sandbox/sim_core.js");
+const simCore = path.resolve(here, "../src/margin/sandbox/sim_core.js");
 
 export default defineConfig({
   plugins: [react()],

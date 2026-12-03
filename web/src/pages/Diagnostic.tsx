@@ -239,7 +239,7 @@ export function DiagnosticPage() {
           {excluded.length === 0 && (
             <div className="card">
               <h2>{prior && prior.status === "finished" && sameScope(prior.chapter_ids, scope) ? "Take the placement quiz again" : "Start the placement quiz"}</h2>
-              <p className="muted">Answer without notes or tools. “I don't know” tells Crucible more than a guess.</p>
+              <p className="muted">Answer without notes or tools. “I don't know” tells Margin more than a guess.</p>
               <label className="field" style={{ maxWidth: 260 }}>
                 <span>How long, at most</span>
                 <select className="input" value={budget} onChange={(e) => setBudget(Number(e.target.value))}>
@@ -404,7 +404,7 @@ function Runner({ initial, onFinished }: { initial: DiagnosticProgress; onFinish
         <Stat label={`of ${fmtClock(progress.time_budget_seconds)}`} value={fmtClock(elapsed)} sub={overBudget ? "time is up: finish when ready" : undefined} />
         <div className="stat" style={{ gridColumn: "span 2" }}>
           <div className="stat-label" style={{ marginBottom: 8 }}>
-            What Crucible thinks you know so far
+            What Margin thinks you know so far
           </div>
           <StateSummary progress={progress} />
         </div>

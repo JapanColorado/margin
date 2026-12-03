@@ -100,7 +100,7 @@ export function App() {
       <header className="topbar">
         <Link to="/" className="brand">
           <span className="brand-mark" aria-hidden="true" />
-          <span className="brand-name">Crucible</span>
+          <span className="brand-name">Margin</span>
         </Link>
         <nav className="nav" aria-label="Main">
           <Link to="/today" className={lit(TODAY)}>

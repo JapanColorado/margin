@@ -175,11 +175,11 @@ export function Hint({ k, text, label }: { k?: TermKey; text?: ReactNode; label?
 
 // ---------- first visit to a screen ----------
 
-const INTRO_KEY = "crucible.intro.";
+const INTRO_KEY = "margin.intro.";
 // Under the same prefix, so that resetIntros() clears it with the rest.
 const ALL_KEY = INTRO_KEY + "*all";
 // Tells every introduction on the page to close when one of them dismisses them all.
-const ALL_EVENT = "crucible:intros-dismissed";
+const ALL_EVENT = "margin:intros-dismissed";
 
 function introSeen(id: string): boolean {
   try {
@@ -237,9 +237,9 @@ export function ScreenIntro({ id, title, children, help }: { id: string; title: 
           Got it
         </button>
         <Link className="btn btn-ghost btn-small" to={help ? `/help#${help}` : "/help"}>
-          How Crucible works
+          How Margin works
         </Link>
-        <button type="button" className="btn btn-ghost btn-small" onClick={dismissAll} title="Hide the introduction on every screen. How Crucible works can show them again." data-testid="dismiss-all-intros">
+        <button type="button" className="btn btn-ghost btn-small" onClick={dismissAll} title="Hide the introduction on every screen. How Margin works can show them again." data-testid="dismiss-all-intros">
           Dismiss all hints
         </button>
       </div>

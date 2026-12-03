@@ -10,15 +10,15 @@ import stat
 import pytest
 from fastapi.testclient import TestClient
 
-from crucible import config as cfg
-from crucible import llm as llm_mod
-from crucible.api.app import create_app
+from margin import config as cfg
+from margin import llm as llm_mod
+from margin.api.app import create_app
 
 
 @pytest.fixture
 def client(env, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    for var in ("CRUCIBLE_TOKEN", "CRUCIBLE_MAX_JOB_USD", "CRUCIBLE_CONCURRENCY", "CRUCIBLE_PREPARE_AUTO", "CRUCIBLE_MODEL_SOLVER"):
+    for var in ("MARGIN_TOKEN", "MARGIN_MAX_JOB_USD", "MARGIN_CONCURRENCY", "MARGIN_PREPARE_AUTO", "MARGIN_MODEL_SOLVER"):
         monkeypatch.delenv(var, raising=False)
     cfg._ENV_KEY.clear()
     with TestClient(create_app()) as c:
@@ -46,7 +46,7 @@ def test_edit_keeps_comments_and_takes_effect(client, env):
     assert r.status_code == 200, r.text
     text = s.config_path.read_text()
     assert "max_job_usd = 55.0       # stop a job once its list-price-equivalent cost passes this" in text
-    assert "# Crucible configuration." in text and '# smith = "claude-opus-5-5"' in text, "comments are kept"
+    assert "# Margin configuration." in text and '# smith = "claude-opus-5-5"' in text, "comments are kept"
     now = cfg.get_settings()
     assert now.max_job_usd == 55.0 and now.target_retention == 0.85 and now.calibration_levels == [0.5, 0.75, 0.9] and now.models["grader"] == "claude-sonnet-5-5"
     assert client.get("/api/settings").json()["target_retention"] == 0.85, "the learner settings see the change at once"
@@ -79,12 +79,12 @@ def test_bad_values_are_refused_and_nothing_is_written(client, env, values):
 
 
 def test_environment_variables_lock_their_fields(client, monkeypatch):
-    monkeypatch.setenv("CRUCIBLE_MAX_JOB_USD", "12")
+    monkeypatch.setenv("MARGIN_MAX_JOB_USD", "12")
     cfg.reset_settings_cache()
     v = client.get("/api/config").json()
-    assert v["fields"]["limits.max_job_usd"] == {**v["fields"]["limits.max_job_usd"], "value": 12.0, "locked": "CRUCIBLE_MAX_JOB_USD"}
+    assert v["fields"]["limits.max_job_usd"] == {**v["fields"]["limits.max_job_usd"], "value": 12.0, "locked": "MARGIN_MAX_JOB_USD"}
     r = client.put("/api/config", json={"values": {"limits.max_job_usd": 30}})
-    assert r.status_code == 422 and "CRUCIBLE_MAX_JOB_USD" in r.json()["detail"]
+    assert r.status_code == 422 and "MARGIN_MAX_JOB_USD" in r.json()["detail"]
 
 
 def test_api_mode_needs_a_key_and_a_pasted_key_is_private(client, env):
@@ -133,7 +133,7 @@ def test_switching_reconfigures_the_live_client(env, monkeypatch):
 def test_access_token_set_from_the_page_keeps_this_browser_in(client):
     r = client.put("/api/config", json={"values": {"server.token": "s3cret-token"}})
     assert r.status_code == 200 and r.json()["token"]["set"] is True
-    assert client.cookies.get("crucible_token") == "s3cret-token" or any(c.value == "s3cret-token" for c in client.cookies.jar)
+    assert client.cookies.get("margin_token") == "s3cret-token" or any(c.value == "s3cret-token" for c in client.cookies.jar)
     assert client.get("/api/config").status_code == 200, "the cookie it was given lets it in"
     client.cookies.clear()
     assert client.get("/api/config").status_code == 401

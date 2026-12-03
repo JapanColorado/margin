@@ -10,10 +10,10 @@ from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from crucible import util
-from crucible.learner import director, scheduler
-from crucible.learner import model as lm
-from crucible.util import jdump, jload, now_iso
+from margin import util
+from margin.learner import director, scheduler
+from margin.learner import model as lm
+from margin.util import jdump, jload, now_iso
 
 NUM = {"answer": {"kind": "number"}}
 MATERIAL = ("items", "nodes", "edges", "node_citations", "chunks", "pages", "chapters", "reader_units", "reader_stops", "reader_anchors", "sealed_tests", "plans", "capstones", "missions", "apprentice_episodes", "ab_assignments", "experiments", "experiment_units")
@@ -110,7 +110,7 @@ def make_progress(b) -> TestClient:
     """Progress on both chapters: a placement quiz, head starts, a finished daily session that
     spans the chapters, answers outside a session, reading with stops, unseen tests (one taken),
     a session in progress, a capstone submission, A/B exposures."""
-    from crucible.api.app import create_app
+    from margin.api.app import create_app
 
     d, bid, n, it = b["db"], b["book_id"], b["nodes"], b["items"]
     ch1, ch2 = b["chapters"]
@@ -297,7 +297,7 @@ def test_resetting_the_whole_book(book):
 
 
 def test_head_starts_go_for_the_reset_chapter_only(book):
-    from crucible.api.app import create_app
+    from margin.api.app import create_app
 
     d, bid, n = book["db"], book["book_id"], book["nodes"]
     ch1 = book["chapters"][0]
@@ -311,7 +311,7 @@ def test_head_starts_go_for_the_reset_chapter_only(book):
 
 
 def test_unknown_books_and_chapters_are_refused(book):
-    from crucible.api.app import create_app
+    from margin.api.app import create_app
 
     d, bid = book["db"], book["book_id"]
     other = d.insert("books", title="U", format="pdf", source_path="/y", sha256="y", n_pages=1, created_at=now_iso())
@@ -328,8 +328,8 @@ def test_unknown_books_and_chapters_are_refused(book):
 async def test_a_real_session_then_a_whole_book_reset(graph_book):
     """The fixture book through the API: a placement quiz, a daily session that reads and
     practises, the pre-sleep five; then a dry run, a reset, and the book starts over."""
-    from crucible.jobs import create_job
-    from crucible.pipeline.build import run_job
+    from margin.jobs import create_job
+    from margin.pipeline.build import run_job
     from tests.test_stage2 import answer_item, answer_reader, do_concept
 
     client, db, book_id, _ch1, _ch2, _script = graph_book

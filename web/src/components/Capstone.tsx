@@ -140,7 +140,7 @@ function useDraft(key: string, initial: string): [string, (v: string) => void, (
 
 function SimCapstone({ capstone: c, onSubmitted }: { capstone: Capstone; onSubmitted: () => void }) {
   const starter = c.starter_js ?? "function model(params) {\n  return 0;\n}";
-  const [code, setCode, reset] = useDraft(`crucible.capstone.${c.id}.js`, starter);
+  const [code, setCode, reset] = useDraft(`margin.capstone.${c.id}.js`, starter);
   const [result, setResult] = useState<Extract<CapstoneResult, { kind: "sim" }> | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -295,7 +295,7 @@ function SimCapstone({ capstone: c, onSubmitted }: { capstone: Capstone; onSubmi
 // ---------- memo / derivation: a text to write ----------
 
 function WrittenCapstone({ capstone: c, bookId, onSubmitted }: { capstone: Capstone; bookId: number | null; onSubmitted: () => void }) {
-  const [text, setText] = useDraft(`crucible.capstone.${c.id}.text`, "");
+  const [text, setText] = useDraft(`margin.capstone.${c.id}.text`, "");
   const [result, setResult] = useState<Extract<CapstoneResult, { kind: "memo" | "derivation" }> | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

@@ -58,7 +58,7 @@ const { open } = require("./lib.cjs");
     // Every block before the practice is marked done through the mock; the page resumes at the first one not done.
     await page.evaluate(async () => {
       const id = Number(location.pathname.split("/").pop());
-      const api = window.__crucibleMock;
+      const api = window.__marginMock;
       const s = await api.dailySession(id);
       await api.dailyForecast(id, { score: 0.6 });
       const at = s.blocks.findIndex((b) => b.type === "practice");
@@ -223,7 +223,7 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector(".test-item");
     check("test: five questions, the last on a figure", (await count(".test-item")) === 5 && (await count(".test-item [data-figure-mode='regions']")) === 1);
     await page.evaluate(() => {
-      const api = window.__crucibleMock;
+      const api = window.__marginMock;
       const submit = api.submitTest;
       api.submitTest = (id, body) => {
         window.__submitted = body;
@@ -249,7 +249,7 @@ const { open } = require("./lib.cjs");
     await page.goto(BASE + "/books/1/diagnostic");
     await clickText("Begin");
     await page.evaluate(() => {
-      const api = window.__crucibleMock;
+      const api = window.__marginMock;
       const answer = api.diagnosticAnswer;
       window.__diag = [];
       api.diagnosticAnswer = (id, body) => {

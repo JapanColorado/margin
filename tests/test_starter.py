@@ -10,18 +10,18 @@ import pymupdf
 import pytest
 from fastapi.testclient import TestClient
 
-from crucible import config as config_mod
-from crucible import db as db_mod
-from crucible import starter
-from crucible.ingest.structure import add_book
-from crucible.jobs import create_job
-from crucible.pipeline.build import run_job
-from crucible.util import jload, now_iso
+from margin import config as config_mod
+from margin import db as db_mod
+from margin import starter
+from margin.ingest.structure import add_book
+from margin.jobs import create_job
+from margin.pipeline.build import run_job
+from margin.util import jload, now_iso
 
 
 def fresh_home(tmp_path, monkeypatch, name: str):
     """Another empty library, as on another machine. The scripted model stays in place."""
-    monkeypatch.setenv("CRUCIBLE_HOME", str(tmp_path / name))
+    monkeypatch.setenv("MARGIN_HOME", str(tmp_path / name))
     config_mod.reset_settings_cache()
     db_mod.set_db(None)
     return config_mod.get_settings(), db_mod.get_db()
@@ -59,7 +59,7 @@ async def exported(env, pdf_path, tmp_path, monkeypatch):
     db.insert("plans", book_id=book_id, created_at=now_iso(), updated_at=now_iso())
 
     directory = tmp_path / "starters"
-    monkeypatch.setenv("CRUCIBLE_STARTERS", str(directory))
+    monkeypatch.setenv("MARGIN_STARTERS", str(directory))
     entry = starter.write_starter(book_id, "tiny", db)
     set_source(directory, "tiny", Path(db.one("SELECT source_path FROM books WHERE id = ?", [book_id])["source_path"]).as_uri())
     assert entry["built"]["n_chapters_mapped"] == 2 and entry["built"]["has_diagnostic"]
@@ -98,7 +98,7 @@ def test_bundle_holds_content_and_nothing_about_a_learner(exported):
 
 
 def test_import_into_another_library(exported, tmp_path, monkeypatch, epub_path):
-    from crucible.api.app import create_app
+    from margin.api.app import create_app
 
     directory, bundle, _, src_db, src_book = exported
     want = counts(src_db, src_book)
@@ -154,7 +154,7 @@ def test_import_into_another_library(exported, tmp_path, monkeypatch, epub_path)
 
 
 def test_import_when_the_file_cannot_be_fetched_or_was_reissued(exported, tmp_path, monkeypatch):
-    from crucible.api.app import create_app
+    from margin.api.app import create_app
 
     directory, bundle, _, src_db, src_book = exported
     original = Path(src_db.one("SELECT source_path FROM books WHERE id = ?", [src_book])["source_path"])
@@ -194,9 +194,9 @@ def test_import_when_the_file_cannot_be_fetched_or_was_reissued(exported, tmp_pa
 
 
 def test_setup_guide_state(env, pdf_path, tmp_path, monkeypatch):
-    from crucible.api.app import create_app
+    from margin.api.app import create_app
 
-    monkeypatch.setenv("CRUCIBLE_STARTERS", str(tmp_path / "none"))
+    monkeypatch.setenv("MARGIN_STARTERS", str(tmp_path / "none"))
     with TestClient(create_app()) as client:
         assert client.get("/api/starters").json() == []
         o = client.get("/api/onboarding").json()
@@ -225,7 +225,7 @@ def test_setup_guide_state(env, pdf_path, tmp_path, monkeypatch):
 def test_shipped_starters_are_complete(env, monkeypatch):
     """The catalogue in the repository: every starter has its bundle, a licence, a credit line
     and a download address, and the bundle is the book the catalogue says it is."""
-    monkeypatch.delenv("CRUCIBLE_STARTERS", raising=False)
+    monkeypatch.delenv("MARGIN_STARTERS", raising=False)
     _, db, _ = env
     raw = json.loads((starter.starters_dir() / "catalog.json").read_text())["starters"]
     entries = starter.load_catalog()

@@ -1,4 +1,4 @@
-# Crucible web UI
+# Margin web UI
 
 React + Vite + TypeScript single-page app for Stages 0 to 4, installable as a phone app (a
 PWA) that can run the next sessions without a connection. It talks to the Python server
@@ -10,9 +10,9 @@ type for type.
 ```bash
 npm install
 
-npm run dev        # http://localhost:5173, proxies /api to http://127.0.0.1:8000 (crucible serve)
+npm run dev        # http://localhost:5173, proxies /api to http://127.0.0.1:8000 (margin serve)
 npm run dev:mock   # same UI on in-memory fixtures; no backend needed
-npm run build      # typecheck + production build into dist/ (served by `crucible serve`)
+npm run build      # typecheck + production build into dist/ (served by `margin serve`)
 npm run e2e        # mock build + browser smoke tests of every screen (Playwright is a dev dependency; once: `npx playwright install chromium`)
 npm run e2e -- session   # only the scripts whose name contains "session"
 E2E_PORT=4199 npm run e2e   # serve the mock build on another port (default 4173)
@@ -45,7 +45,7 @@ bundled, so the UI works offline.
 | Route | Screen |
 |---|---|
 | `/` | Library: upload; the chapter list leaves out covers, contents and indexes, and shows appendices on request; each book card has a progress trail (added, mapped, first chapter ready, placement quiz (optional), studying), exactly one primary next step, a button under the Map and Progress links (Map its concepts, Prepare chapter N, Take the placement quiz with Skip, or Study today; a running build's job card takes its place until a chapter is ready), top-up offers for chapters prepared after the quiz, the chapter table, links to the map and Progress, and Manage this book (map again, placement questions for the rest, retake, delete). Starter textbooks open in a dialog from a Choose starter button beside Choose file (the main button while the library is empty), listing those not imported yet. A first visit is sent to `/welcome` (see below) |
-| `/welcome` | The setup guide: Setup (what Crucible is, the health checks, with the fix for a missing Claude sign-in or Node) → Book (a starter, an upload, or a book already in the library) → You (interests, projects, background; optional) → Plan (minutes, days, goal: the chapters that are ready by default; the forecast once saved) → Start (summary, Open Today, the diagnostic and the map). The server remembers the step and the book; "Skip setup" and finishing end it |
+| `/welcome` | The setup guide: Setup (what Margin is, the health checks, with the fix for a missing Claude sign-in or Node) → Book (a starter, an upload, or a book already in the library) → You (interests, projects, background; optional) → Plan (minutes, days, goal: the chapters that are ready by default; the forecast once saved) → Start (summary, Open Today, the diagnostic and the map). The server remembers the step and the book; "Skip setup" and finishing end it |
 | `/today`, `/progress`, `/map` | Redirect to the last-used book (kept in `localStorage`), or the only book; otherwise a short list to pick from |
 | `/books/:id/today` | Today: what is due / learnable / learned / mastered, the plan's forecast, start or continue the daily session (the card reads top to bottom: its title with the session's length, "What to read next" offering two or three sections of the book, each named by its chapter, its title, the concept it introduces when the title does not already say it, and its reading time; "In this session", the outline of the one chosen, each part with its colour and icon from the session strip; then Start session, for the plan's minutes a day, and Light session, the ten-minute one), under a rule, six tiles each pressed as a whole (quick questions, bedtime five, unseen tests, offline sessions in a dialog, Prepare now (counting what is still needed, the questions for the next sections of the book among it: `stock.read_needed`), and the way to the Tests page for a cumulative exam), then the plan beside the week's reviews; the "have to be prepared first" card takes the session's place when nothing can start, and the offline card appears on the page itself only when a session waits to be synced or is in progress. Without a connection: what is stored on the device, and "Start the offline session" |
 | `/books/:id/offline` | A session run from the offline bundle: the same page and blocks as `/sessions/:dailyId`, talking to `offline/api.ts` |
@@ -89,7 +89,7 @@ The interface explains itself in four ways, all in `components/help.tsx`:
   its meaning (the same text as its entry on `/help`). `<Hint />` is a small "?" for one-off notes.
   Native `title=` is not used for explanations: it does nothing on a phone.
 - `<ScreenIntro id=… />` is a card at the top of a screen on the first visit (remembered per
-  device in `localStorage`, `crucible.intro.<id>`); once dismissed it is gone, and
+  device in `localStorage`, `margin.intro.<id>`); once dismissed it is gone, and
   `/help` can bring them all back.
 - `<MoreDetails>` is a fold, and is used sparingly: only for something long and rarely needed
   (a book's management actions, a frozen pre-registration text, the map's correction form).
@@ -177,7 +177,7 @@ wrote is shown as reading; the model only labels blocks and places questions bet
 - The reading stops at the first question not yet dealt with: nothing after it is rendered. A
   question card is dealt with once answered; the faded problems once no step is `ask` (or "Skip
   these problems"); the simulation once a prediction was made (or "Skip the simulation"). Skips
-  are remembered on the device (`crucible.reader.<unitId>.passed`).
+  are remembered on the device (`margin.reader.<unitId>.passed`).
 - The book's text is set as a page (a book face, about 68 characters a line) on the paper
   background; every question is a card of its own with a named tag, so what is the author's and
   what is the app's is never in doubt: "Check yourself" (a question on what was just read),
@@ -245,7 +245,7 @@ app page ──postMessage──▶ <iframe sandbox="allow-scripts" srcdoc> ─�
   credentialed access to `/api`.
 - Inside it, a Web Worker built from `sim_core.js` + `runner_src.js` runs the trials, so a slow
   or runaway simulation cannot freeze the UI. Cancelling a run destroys the iframe.
-- `sim_core.js` is imported as raw text from `../src/crucible/sandbox/sim_core.js` — the very file
+- `sim_core.js` is imported as raw text from `../src/margin/sandbox/sim_core.js` — the very file
   the Node verifier runs before an item ships — so the browser and the verifier cannot drift.
 - If a browser refuses a Worker inside the sandboxed frame, the runner falls back to time-sliced
   execution in the frame itself (same code, same messages).
@@ -404,7 +404,7 @@ State lives in memory and is lost on a full page load, so follow links rather th
 - Capstones: chapter 1 has a model to write (the starter fails four of its five checks),
   chapter 6 has none until "Write the capstone" has run (then a memo whose examiner is
   unreachable the first time, 503), chapter 7 a derivation with an earlier attempt.
-- The experiment: book 1 has none. `localStorage["crucible.mock.experiment"] = "partial"` or
+- The experiment: book 1 has none. `localStorage["margin.mock.experiment"] = "partial"` or
   `"complete"` (then reload) starts it with one registered weeks ago, to see the later states.
 - `?mocktoken=1` makes the mock demand an access token (`let-me-in`) like a server with
   `server.token` set; `?mocktoken=0` switches that off again.
@@ -439,7 +439,7 @@ State lives in memory and is lost on a full page load, so follow links rather th
 - Profile import: any `.zip` gives the same redacted preview. It contains a name ("Priya") that
   no rule catches; add it under "Names to strip", upload again, and it is replaced. A second
   uncued name ("Tomasz") is only in the full text, not in the sample.
-- `window.__crucibleMock` is the mock API itself, for the smoke tests (fast-forwarding a
+- `window.__marginMock` is the mock API itself, for the smoke tests (fast-forwarding a
   session, seeing what a screen sent).
 
 ## Smoke tests
@@ -509,7 +509,7 @@ redirected answer as the shell.
 `node scripts/make-icons.cjs` (Playwright rasterising an SVG of the top bar's mark); the PNGs
 are committed, so run it only when the mark or the colours change.
 
-`public/sw.js` is plain JavaScript with no build step. `crucible serve` serves the files of
+`public/sw.js` is plain JavaScript with no build step. `margin serve` serves the files of
 `dist/` at the site root, so `/sw.js` and `/manifest.webmanifest` work as they are, and the
 worker's scope is the whole app. It is registered by production builds only (not by
 `vite dev`; in the mock build only with `?sw=1`). What it does:
@@ -542,7 +542,7 @@ browser vendor's push service.
 ### Offline sessions
 
 On Today, "Make the next two sessions available offline" stores `api.offlineBundle(bookId, 2)`
-in IndexedDB (`crucible-offline`, stores `bundles` and `sessions`). Without a connection
+in IndexedDB (`margin-offline`, stores `bundles` and `sessions`). Without a connection
 (`navigator.onLine` false, or a request that got no answer at all), Today shows what is stored
 and "Start the offline session".
 

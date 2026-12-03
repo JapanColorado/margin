@@ -21,5 +21,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Crucible"
+rootProject.name = "Margin"
 include(":app")

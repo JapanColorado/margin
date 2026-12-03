@@ -8,16 +8,16 @@
     <meta name="theme-color" content="#14110e" media="(prefers-color-scheme: dark)" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-title" content="Crucible" />
+    <meta name="apple-mobile-web-app-title" content="Margin" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <!-- With credentials: behind Cloudflare Access a manifest fetched without the login cookie gets the login page instead. -->
     <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
-    <title>Crucible</title>
+    <title>Margin</title>
     <script>
       // The light/dark choice made in the app (src/lib/theme.ts), applied before the first paint.
       try {
-        var t = localStorage.getItem("crucible-theme");
+        var t = localStorage.getItem("margin-theme");
         if (t === "light" || t === "dark") {
           document.documentElement.dataset.theme = t;
           var bg = t === "dark" ? "#14110e" : "#f4f3ee";

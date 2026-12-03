@@ -4,7 +4,7 @@ export type Confidence = 1 | 2 | 3;
 export type Verdict = "hit" | "near" | "miss";
 export type JobStatus = "queued" | "running" | "paused" | "done" | "error" | "cancelled";
 export type BuildStatus = "none" | "building" | "ready" | "error";
-export type Condition = "crucible" | "baseline";
+export type Condition = "margin" | "baseline";
 export type EdgeType = "prerequisite" | "part_of" | "contrasts_with" | "confused_with";
 export type NodeKind = "concept" | "procedure" | "representation" | "condition";
 export type MasteryState = "unknown" | "cleared" | "borderline" | "not_mastered";
@@ -519,7 +519,7 @@ export interface ExperimentUnit {
 export interface ExperimentReport {
   units: ExperimentUnit[];
   summary: {
-    crucible_efficiency: number | null;
+    margin_efficiency: number | null;
     baseline_efficiency: number | null;
     speedup: number | null;
     note: string;
@@ -922,7 +922,7 @@ export type ConfigValue = number | string | boolean | number[];
 export interface ConfigField {
   value: ConfigValue; // what is in effect
   default: ConfigValue; // the built-in default (a line removed from config.toml falls back to it)
-  locked: string | null; // the CRUCIBLE_* environment variable overriding it, if one is set
+  locked: string | null; // the MARGIN_* environment variable overriding it, if one is set
   kind: "int" | "float" | "bool" | "enum" | "floats" | "ints";
   min: number | null;
   max: number | null;

@@ -7,15 +7,15 @@ import random
 import numpy as np
 import pytest
 
-from crucible.diagnostic.model import SLIP, Candidate, DiagnosticModel, likelihoods, state_of
-from crucible.grading import is_correct, prediction_verdict
-from crucible.ingest.chunk import chunk_chapter
-from crucible.ingest.pdf import TocEntry, chapters_from_toc, is_front_or_back_matter
-from crucible.pipeline import graphops, verify
-from crucible.pipeline import prompts
-from crucible.sandbox.jsrunner import run_sim
-from crucible.sandbox.pyrunner import run_exact
-from crucible.util import NumberParseError, parse_number, quote_in_text, wilson
+from margin.diagnostic.model import SLIP, Candidate, DiagnosticModel, likelihoods, state_of
+from margin.grading import is_correct, prediction_verdict
+from margin.ingest.chunk import chunk_chapter
+from margin.ingest.pdf import TocEntry, chapters_from_toc, is_front_or_back_matter
+from margin.pipeline import graphops, verify
+from margin.pipeline import prompts
+from margin.sandbox.jsrunner import run_sim
+from margin.sandbox.pyrunner import run_exact
+from margin.util import NumberParseError, parse_number, quote_in_text, wilson
 
 # ---------------------------------------------------------------- numbers and grading
 
@@ -87,7 +87,7 @@ def test_item_view_says_what_the_calculator_may_do():
     """The author's `calculator` field reaches the page; material without one allows the full calculator."""
     import json
 
-    from crucible.api.common import item_view
+    from margin.api.common import item_view
 
     def view(payload):
         row = {"id": 1, "node_id": 2, "role": "sealed_test", "kind": "numeric", "payload": json.dumps({"title": "T", "setup_md": "", "question_md": "Q", "answer": {"kind": "number"}, **payload})}
@@ -338,7 +338,7 @@ def test_diagnostic_clears_only_what_is_known():
 
 
 def test_double_escaped_text_is_repaired_and_healthy_text_is_left_alone():
-    from crucible.util import fix_strings, fix_text, looks_double_escaped, markdown_problem
+    from margin.util import fix_strings, fix_text, looks_double_escaped, markdown_problem
 
     broken = "Settled near $1/11$.\\n\\nPairs: $(6,1),\\\\dots,(6,6)$ and\\n$$\\\\Pr(A \\\\mid B) = \\\\frac{1}{11} \\\\neq \\\\frac16$$\\nThe rule."
     assert looks_double_escaped(broken) and markdown_problem(broken)
@@ -409,7 +409,7 @@ function model(p) {
 
 
 async def test_verifier_accepts_a_deterministic_model_and_checks_it_along_the_sweep():
-    from crucible.sandbox.jsrunner import sim_kind
+    from margin.sandbox.jsrunner import sim_kind
 
     assert sim_kind(BISECTION) == "model" and sim_kind("function trial(p, rng) { return 1; }") == "trial" and sim_kind(None) == "trial"
     rep, facts = await verify.verify_numeric_local(_market(BISECTION), need_sim=True)
@@ -446,7 +446,7 @@ async def test_verifier_rejects_a_model_that_disagrees_or_cannot_be_swept():
 
 
 def test_api_reports_simulation_kind_from_the_code():
-    from crucible.api.common import sim_meta
+    from margin.api.common import sim_meta
 
     model_item = _market(BISECTION)
     assert sim_meta(model_item) == {"kind": "model", "estimand": "mean", "outcome": "deterministic", "sweep_param": "b"}
@@ -476,7 +476,7 @@ def test_dangling_bookmarks_of_cut_chapters_are_ignored():
 def test_magnified_and_clipped_pdf_is_restored(tmp_path):
     import pymupdf
 
-    from crucible.ingest import pdf_repair
+    from margin.ingest import pdf_repair
 
     def make(path, clipped):
         doc = pymupdf.open()
@@ -518,7 +518,7 @@ def test_magnified_and_clipped_pdf_is_restored(tmp_path):
 
 def test_system_prompt_goes_to_the_model_as_a_file(env):
     """A long chapter does not fit in a command-line argument, so the system prompt is a file."""
-    from crucible.llm import AgentSDKLLM
+    from margin.llm import AgentSDKLLM
 
     s, d, _ = env
     llm = AgentSDKLLM(s, d)

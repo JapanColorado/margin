@@ -87,7 +87,7 @@ const fakeSpeech = () => {
     await page.waitForSelector('[data-testid="forecast-block"]');
     const oral = await page.evaluate(async () => {
       const id = Number(location.pathname.split("/").pop());
-      const api = window.__crucibleMock;
+      const api = window.__marginMock;
       const s = await api.dailySession(id);
       await api.dailyForecast(id, { score: 0.6 });
       const at = s.blocks.findIndex((b) => b.type === "oral");

@@ -24,7 +24,7 @@ export const GLOSSARY = {
   map: {
     name: "concept map",
     group: "Material",
-    short: "The book's concepts and how they depend on each other. Crucible uses it to decide what you are ready to learn next.",
+    short: "The book's concepts and how they depend on each other. Margin uses it to decide what you are ready to learn next.",
     more: "A link from A to B means A has to be understood before B. The map is drawn by a model from the book, so it can be wrong in places: you can correct any concept or link.",
   },
   prerequisite: {
@@ -53,7 +53,7 @@ export const GLOSSARY = {
   status: {
     name: "status",
     group: "Your knowledge",
-    short: "What Crucible currently believes about you and a concept: known, shaky, not known yet, or not seen yet. It changes with every answer you give.",
+    short: "What Margin currently believes about you and a concept: known, shaky, not known yet, or not seen yet. It changes with every answer you give.",
   },
   known: {
     name: "known",
@@ -73,7 +73,7 @@ export const GLOSSARY = {
   not_seen: {
     name: "not seen yet",
     group: "Your knowledge",
-    short: "You have not answered anything about this concept, so Crucible has no opinion on it.",
+    short: "You have not answered anything about this concept, so Margin has no opinion on it.",
   },
   learned: {
     name: "learned",
@@ -83,7 +83,7 @@ export const GLOSSARY = {
   mastered: {
     name: "mastered",
     group: "Your knowledge",
-    short: "You have got it right on at least two different days and Crucible is 95% sure you have it. Mastered concepts are reviewed less and less often.",
+    short: "You have got it right on at least two different days and Margin is 95% sure you have it. Mastered concepts are reviewed less and less often.",
   },
   recall: {
     name: "recall chance",
@@ -132,7 +132,7 @@ export const GLOSSARY = {
     name: "read the book",
     group: "A session",
     short: "New material is the next section of your book, in the author's own words. Questions sit between the paragraphs, and the text goes on once you answer.",
-    more: "Crucible writes none of the text. It folds away passages the section can do without, asks a question on what you have just read, asks for a guess just before the book gives a result, and sets problems in the steps of the book's worked examples, with less done for you each time.",
+    more: "Margin writes none of the text. It folds away passages the section can do without, asks a question on what you have just read, asks for a guess just before the book gives a result, and sets problems in the steps of the book's worked examples, with less done for you each time.",
   },
   predict: {
     name: "predict first",
@@ -199,7 +199,7 @@ export const GLOSSARY = {
   plan: {
     name: "plan",
     group: "Between sessions",
-    short: "Your goal (the whole book or some chapters), minutes a day and days a week. Crucible uses it to estimate when you will finish.",
+    short: "Your goal (the whole book or some chapters), minutes a day and days a week. Margin uses it to estimate when you will finish.",
   },
   placement: {
     name: "placement quiz",
@@ -227,7 +227,7 @@ export const GLOSSARY = {
   question_check: {
     name: "question check",
     group: "Measuring",
-    short: "You solve a random sample of questions by hand and say whether Crucible's answer is right. It measures how often the material itself is wrong.",
+    short: "You solve a random sample of questions by hand and say whether Margin's answer is right. It measures how often the material itself is wrong.",
   },
   link_check: {
     name: "link check",
@@ -237,12 +237,12 @@ export const GLOSSARY = {
   experiment: {
     name: "experiment",
     group: "Measuring",
-    short: "A test of whether Crucible beats plain reading for you: matched chapters, one studied each way, compared with unseen tests later.",
+    short: "A test of whether Margin beats plain reading for you: matched chapters, one studied each way, compared with unseen tests later.",
   },
   textbook_only: {
     name: "textbook only",
     group: "Measuring",
-    short: "A chapter set aside for the experiment. You study it from the book alone, timing yourself, and Crucible prepares only its unseen tests.",
+    short: "A chapter set aside for the experiment. You study it from the book alone, timing yourself, and Margin prepares only its unseen tests.",
   },
   ab: {
     name: "spot-the-mistake trial",
@@ -257,12 +257,12 @@ export const GLOSSARY = {
   arm: {
     name: "arm",
     group: "Measuring",
-    short: "In the experiment each chapter is studied one of two ways: with Crucible, or read from the textbook only. The way a chapter is studied is its arm.",
+    short: "In the experiment each chapter is studied one of two ways: with Margin, or read from the textbook only. The way a chapter is studied is its arm.",
   },
   pair: {
     name: "pair",
     group: "Measuring",
-    short: "Two chapters you judge about equally hard and long. Chance decides which is studied with Crucible and which from the textbook only, so the two can be compared fairly.",
+    short: "Two chapters you judge about equally hard and long. Chance decides which is studied with Margin and which from the textbook only, so the two can be compared fairly.",
   },
   prereg: {
     name: "pre-registration",
@@ -272,13 +272,13 @@ export const GLOSSARY = {
   speedup: {
     name: "speed-up",
     group: "Measuring",
-    short: "Unseen-test score per hour of study with Crucible, divided by the same for the textbook-only chapter of the pair. Above 1× means Crucible taught more per hour.",
+    short: "Unseen-test score per hour of study with Margin, divided by the same for the textbook-only chapter of the pair. Above 1× means Margin taught more per hour.",
     more: "Pairs are combined by their geometric mean, and the 95% interval comes from resampling the pairs.",
   },
   kill_rule: {
     name: "decision rule",
     group: "Measuring",
-    short: "Fixed when you register: if the speed-up is below a set level after a set number of weeks, the experiment says to cut Crucible back to the parts that helped. Also called the kill rule.",
+    short: "Fixed when you register: if the speed-up is below a set level after a set number of weeks, the experiment says to cut Margin back to the parts that helped. Also called the kill rule.",
   },
   exclusion: {
     name: "exclusion",
@@ -290,17 +290,17 @@ export const GLOSSARY = {
   job: {
     name: "background job",
     group: "Behind the scenes",
-    short: "Work Crucible does on its own, such as reading a book or writing questions. It can take minutes, and it picks up where it left off if interrupted.",
+    short: "Work Margin does on its own, such as reading a book or writing questions. It can take minutes, and it picks up where it left off if interrupted.",
   },
   profile: {
     name: "profile",
     group: "Behind the scenes",
-    short: "Your interests and background. Crucible uses them to choose examples you will care about. Everything here is optional.",
+    short: "Your interests and background. Margin uses them to choose examples you will care about. Everything here is optional.",
   },
   usage: {
     name: "usage",
     group: "Behind the scenes",
-    short: "How much model time Crucible has used. Writing and checking material is the expensive part; a study session costs very little.",
+    short: "How much model time Margin has used. Writing and checking material is the expensive part; a study session costs very little.",
   },
 } satisfies Record<string, GlossaryEntry>;
 

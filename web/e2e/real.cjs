@@ -1,4 +1,4 @@
-// Smoke test against a REAL running server (`crucible serve`) with at least one built chapter.
+// Smoke test against a REAL running server (`margin serve`) with at least one built chapter.
 //   BASE=http://127.0.0.1:8000 CHAPTER=<chapter id> [NODE=<node id>] OUT=<dir> node e2e/real.cjs
 // Reads one section of the chapter in the Reader (every question answered with "I have no idea",
 // faded problems and simulations skipped, or the first simulation run), practises one concept,

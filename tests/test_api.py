@@ -7,10 +7,10 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from crucible.ingest.structure import add_book
-from crucible.jobs import create_job
-from crucible.pipeline.build import run_job
-from crucible.util import iso_in
+from margin.ingest.structure import add_book
+from margin.jobs import create_job
+from margin.pipeline.build import run_job
+from margin.util import iso_in
 
 
 @pytest.fixture
@@ -24,7 +24,7 @@ async def built(env, pdf_path):
     await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch1], baseline=True))
     await run_job(create_job(db, "graph", book_id, chapter_ids=[]))
     await run_job(create_job(db, "diagnostic_bank", book_id))
-    from crucible.api.app import create_app
+    from margin.api.app import create_app
 
     with TestClient(create_app()) as client:
         yield client, db, book_id, ch1, ch2
@@ -158,7 +158,7 @@ def test_sealed_items_never_leak_and_tests_grade_leniently(built):
     db.run("UPDATE chapters SET study_seconds = 1800 WHERE id = ?", [ch2])
     rep = client.get("/api/experiments").json()
     units = {u["chapter_id"]: u for u in rep["units"]}
-    assert units[ch2]["condition"] == "crucible" and units[ch2]["efficiency"] == pytest.approx(body["score"] / 0.5, rel=1e-3)
+    assert units[ch2]["condition"] == "margin" and units[ch2]["efficiency"] == pytest.approx(body["score"] / 0.5, rel=1e-3)
     assert units[ch1]["efficiency"] == 0 and rep["summary"]["speedup"] is None and "pilot" not in rep["summary"]["note"]
 
 
@@ -214,7 +214,7 @@ def test_graph_editing_keeps_the_graph_acyclic_and_logs_edits(built):
     assert client.delete(f"/api/nodes/{nodes[0]['id']}").json() == {"ok": True}
     g2 = client.get(f"/api/books/{book_id}/graph").json()
     assert g2["stats"]["n_nodes"] == 4
-    from crucible.pipeline import graphops
+    from margin.pipeline import graphops
 
     assert graphops.find_cycle(graphops.prerequisite_pairs(db, book_id)) is None
     actions = [r["action"] for r in db.all("SELECT action FROM graph_edits ORDER BY id")]
@@ -258,7 +258,7 @@ def test_adaptive_diagnostic_run(built):
     assert all((n["p_mastery"] is not None) == (n["chapter_id"] == ch2) for n in nodes) and any(n["state"] == "cleared" for n in nodes)
     # What will not be taught: the concepts placed as known. Those placed just below get a
     # two-question check first (test_learner.py), so they are not counted.
-    from crucible.learner import model as lm
+    from margin.learner import model as lm
 
     placed = [n["p_mastery"] for n in nodes if n["p_mastery"] is not None]
     assert fin["progress"]["n_not_taught"] == sum(1 for p in placed if p >= lm.PLACED_LEARNED) == fin["progress"]["counts"]["cleared"]
@@ -266,7 +266,7 @@ def test_adaptive_diagnostic_run(built):
         check = next(t for t in client.get("/api/sealed-tests").json() if t["id"] == fin["check_test_id"])
         assert check["kind"] == "diagnostic_check" and check["status"] == "available"
     # A run survives a server restart: the model is rebuilt from the stored answers.
-    from crucible.diagnostic import service
+    from margin.diagnostic import service
 
     service._models.clear()
     assert client.get(f"/api/books/{book_id}/diagnostic/latest").json()["status"] == "finished"
@@ -274,7 +274,7 @@ def test_adaptive_diagnostic_run(built):
 
 def test_upload_delete_and_job_endpoints(env, pdf_path, epub_path):
     _, db, _ = env
-    from crucible.api.app import create_app
+    from margin.api.app import create_app
 
     with TestClient(create_app()) as client:
         up = client.post("/api/books", files={"file": ("tiny.epub", epub_path.read_bytes(), "application/epub+zip")}).json()
@@ -299,10 +299,10 @@ def test_upload_delete_and_job_endpoints(env, pdf_path, epub_path):
 def test_memory_model_fit_and_reset(env, monkeypatch):
     from datetime import datetime, timedelta, timezone
 
-    from crucible.api.app import create_app
-    from crucible.learner import fit as fit_mod
-    from crucible.learner import model as lm
-    from crucible.util import now_iso
+    from margin.api.app import create_app
+    from margin.learner import fit as fit_mod
+    from margin.learner import model as lm
+    from margin.util import now_iso
 
     _, db, _ = env
     bid = db.insert("books", title="T", format="pdf", source_path="/x", sha256="x", n_pages=1, created_at=now_iso())
@@ -367,7 +367,7 @@ async def test_a_chapter_prepared_after_the_quiz_gets_a_top_up(env, pdf_path):
     ch1 = db.val("SELECT id FROM chapters WHERE book_id = ? AND number = 1", [book_id])
     ch2 = db.val("SELECT id FROM chapters WHERE book_id = ? AND number = 2", [book_id])
     await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch1], baseline=False))
-    from crucible.api.app import create_app
+    from margin.api.app import create_app
 
     with TestClient(create_app()) as client:
         book = client.get(f"/api/books/{book_id}").json()
@@ -428,7 +428,7 @@ async def test_a_queued_chapter_says_so_and_is_not_queued_twice(env, pdf_path):
     ch1 = db.val("SELECT id FROM chapters WHERE book_id = ? AND number = 1", [book_id])
     job = create_job(db, "chapter", book_id, chapter_ids=[ch1], baseline=False)
     db.update("jobs", job, status="paused")  # waiting (a usage limit, say): not started again here
-    from crucible.api.app import create_app
+    from margin.api.app import create_app
 
     with TestClient(create_app()) as client:
         book = client.get(f"/api/books/{book_id}").json()

@@ -2,7 +2,7 @@
 // protocol, the pair builder, a refused unit), the draft (edit text with preview, edit pairs),
 // registration behind its confirmation, the registered report while the units build and before
 // any test is taken, and the two later states the mock can start in:
-//   localStorage["crucible.mock.experiment"] = "partial" | "complete"
+//   localStorage["margin.mock.experiment"] = "partial" | "complete"
 // Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see
 // lib.cjs) or any browser console error.
 //
@@ -42,7 +42,7 @@ const { open } = require("./lib.cjs");
 
   await step("a unit that is no longer untouched is refused (422)", async () => {
     // Someone starts building chapter 8 after this page was loaded.
-    await page.evaluate(() => window.__crucibleMock.build(1, { kind: "chapter", chapter_ids: [8] }));
+    await page.evaluate(() => window.__marginMock.build(1, { kind: "chapter", chapter_ids: [8] }));
     await page.click('[data-testid="experiment-create"]');
     await page.waitForSelector('[data-testid="experiment-error"]');
     check("the server's reason is shown", /"Bayes' Theorem" has already been built or studied; an experimental unit must be untouched/.test(await text('[data-testid="experiment-error"]')), await text('[data-testid="experiment-error"]'));
@@ -105,7 +105,7 @@ const { open } = require("./lib.cjs");
     check("a build job per unit", (await count('[data-testid="experiment-builds"] .job')) === 4);
     units = await page.evaluate(() => Array.from(document.querySelectorAll("[data-unit]")).map((u) => ({ id: u.getAttribute("data-unit"), condition: u.getAttribute("data-condition"), pair: u.closest("[data-pair]").getAttribute("data-pair") })));
     const perPair = (p) => units.filter((u) => u.pair === p).map((u) => u.condition).sort().join("+");
-    check("each pair has one Crucible and one baseline unit", units.length === 4 && perPair("1") === "baseline+crucible" && perPair("2") === "baseline+crucible", JSON.stringify(units));
+    check("each pair has one Margin and one baseline unit", units.length === 4 && perPair("1") === "baseline+margin" && perPair("2") === "baseline+margin", JSON.stringify(units));
     check("kill rule: waiting, with the rule itself stated", (await page.getAttribute('[data-testid="kill-rule"]', "data-kill")) === "pending" && /No pair has both \+28-day tests yet/.test(await text('[data-testid="kill-rule"]')) && /at least 1\.3×, read 8 weeks after registration/.test(await text('[data-testid="kill-rule"]')));
     const by = await text('[data-testid="by-delay"]');
     check("summary by delay: empty, and says why", (by.match(/no pair has both tests yet/g) || []).length === 3 && /\+28 days · primary/.test(by), by);
@@ -134,7 +134,7 @@ const { open } = require("./lib.cjs");
 
   // ---------------------------------------------------------------- later states
   const fixture = async (mode) => {
-    await page.evaluate((m) => localStorage.setItem("crucible.mock.experiment", m), mode);
+    await page.evaluate((m) => localStorage.setItem("margin.mock.experiment", m), mode);
     await page.goto(BASE + "/books/1/experiment");
     await page.waitForSelector('[data-testid="experiment-registered"]');
   };
@@ -168,7 +168,7 @@ const { open } = require("./lib.cjs");
     check("the excluded pair has no +7d speed-up", /\+7d–/.test((await text('[data-pair="3"] [data-testid="pair-speedups"]')).replace(/\s/g, "")));
     check("no unit asks for anything more", (await count(".unit-next")) === 0 && (await count('.test-chip[data-test-status="taken"]')) === 18);
     await shot("experiment-8-complete");
-    await page.evaluate(() => localStorage.removeItem("crucible.mock.experiment"));
+    await page.evaluate(() => localStorage.removeItem("margin.mock.experiment"));
   });
 
   await step("a book with nothing built: plenty of units", async () => {

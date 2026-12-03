@@ -30,7 +30,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     const offline = typeof navigator !== "undefined" && navigator.onLine === false;
     if (!offline && (await accessLoginExpired())) throw new SignedOutError();
     // Status 0 is "no answer at all": the server is down, or this device is offline.
-    throw new ApiError(0, offline ? "This device is offline." : "Cannot reach the Crucible server.");
+    throw new ApiError(0, offline ? "This device is offline." : "Cannot reach the Margin server.");
   }
   if (!res.ok) {
     // Access itself refusing (not the server, whose every refusal is JSON).

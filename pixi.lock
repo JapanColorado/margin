@@ -2678,7 +2678,7 @@ packages:
   size: 4153
   timestamp: 1795897772685
 - pypi: ./
-  name: crucible
+  name: margin
   requires_dist:
   - beautifulsoup4>=4.15.0
   - claude-agent-sdk>=0.2.187

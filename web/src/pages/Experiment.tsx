@@ -9,13 +9,13 @@ import { useAsync } from "../lib/hooks";
 import "../styles/experiment.css";
 
 /** The plain name of an arm (the API's condition). */
-export const ARM_NAME = { crucible: "with Crucible", baseline: "textbook only" } as const;
+export const ARM_NAME = { margin: "with Margin", baseline: "textbook only" } as const;
 
 export function ExperimentIntro({ id }: { id: string }) {
   return (
     <ScreenIntro id={id} title="An optional experiment" help="experiment">
       <p>
-        The experiment tests, on you, whether studying with Crucible teaches more per hour than reading the textbook alone: matched chapters are studied one each way and compared with <Term k="unseen_test">unseen tests</Term>.
+        The experiment tests, on you, whether studying with Margin teaches more per hour than reading the textbook alone: matched chapters are studied one each way and compared with <Term k="unseen_test">unseen tests</Term>.
       </p>
       <p>It is optional: everyday study works the same without it.</p>
       <p>It costs the study time for every chapter in it (the textbook-only ones with a timer running) and three short tests per chapter, 1, 7 and 28 days after you finish it.</p>
@@ -29,7 +29,7 @@ export function ExperimentPage() {
   if (rep.loading && !rep.data) return <Spinner />;
   if (rep.error || !rep.data) return <ErrorNote error={rep.error} onRetry={rep.reload} />;
   const { units, summary } = rep.data;
-  const order = (u: ExperimentUnit) => (u.condition === "crucible" ? 0 : 1);
+  const order = (u: ExperimentUnit) => (u.condition === "margin" ? 0 : 1);
   const sorted = [...units].sort((a, b) => order(a) - order(b) || a.title.localeCompare(b.title));
 
   return (
@@ -63,12 +63,12 @@ export function ExperimentPage() {
           value={summary.speedup === null ? "–" : `${fmtNum(summary.speedup, 3)}×`}
           sub={
             <>
-              score per hour with Crucible ÷ textbook only
+              score per hour with Margin ÷ textbook only
               <Hint k="speedup" />
             </>
           }
         />
-        <Stat label="with Crucible: score per study hour" value={fmtNum(summary.crucible_efficiency, 3)} />
+        <Stat label="with Margin: score per study hour" value={fmtNum(summary.margin_efficiency, 3)} />
         <Stat label="textbook only: score per study hour" value={fmtNum(summary.baseline_efficiency, 3)} />
       </div>
       {summary.note && (
@@ -79,7 +79,7 @@ export function ExperimentPage() {
 
       {sorted.length === 0 ? (
         <div className="empty">
-          No chapters in the pilot yet. From the <Link to="/">library</Link>, prepare one chapter to study with Crucible and mark a comparable one to read from the textbook only.
+          No chapters in the pilot yet. From the <Link to="/">library</Link>, prepare one chapter to study with Margin and mark a comparable one to read from the textbook only.
         </div>
       ) : (
         <div className="card">
@@ -107,7 +107,7 @@ export function ExperimentPage() {
                       <div className="muted small">{u.book_title}</div>
                     </td>
                     <td data-label="Studied">
-                      <Badge tone={u.condition === "crucible" ? "accent" : "neutral"}>{ARM_NAME[u.condition] ?? u.condition}</Badge>
+                      <Badge tone={u.condition === "margin" ? "accent" : "neutral"}>{ARM_NAME[u.condition] ?? u.condition}</Badge>
                     </td>
                     <td className="num" data-label="Study time">
                       {u.study_seconds > 0 ? fmtDuration(u.study_seconds) : "–"}
@@ -139,7 +139,7 @@ export function ExperimentPage() {
           </div>
 
           <p className="muted small" data-testid="pilot-numbers">
-            Score per hour = latest unseen-test score (0 to 1) ÷ hours of study. Study time for chapters studied with Crucible is active session time; for textbook-only chapters it is the timer you ran.
+            Score per hour = latest unseen-test score (0 to 1) ÷ hours of study. Study time for chapters studied with Margin is active session time; for textbook-only chapters it is the timer you ran.
           </p>
         </div>
       )}

@@ -2,7 +2,7 @@
 //
 // The guide is finished by default, so no screen is sent to /welcome and every older smoke
 // test sees the library it always has. `?mockwelcome=new` (kept in localStorage as
-// crucible.mock.welcome) starts like a first visit: an empty library and a guide never run.
+// margin.mock.welcome) starts like a first visit: an empty library and a guide never run.
 // `?mockwelcome=started` keeps the library and leaves the guide half done, at the "book" step.
 // `?mockwelcome=0` goes back to the default. In "new" mode the health checks also say that
 // Claude is not signed in, to show what the guide says about it.
@@ -15,7 +15,7 @@ import { Api, Book, ChapterSummary, GraphEdge, GraphNode, Onboarding, Starter, S
 import { DAY, books, delay, fail, graphs, iso, jobs } from "./mock";
 import { prepared } from "./mock_learn";
 
-const FLAG = "crucible.mock.welcome";
+const FLAG = "margin.mock.welcome";
 let mode: string | null = null;
 try {
   const q = new URLSearchParams(location.search).get("mockwelcome");
@@ -118,7 +118,7 @@ function buildBook(s: MockStarter): Book {
       title,
       page_start: 1 + i * per,
       page_end: (i + 1) * per,
-      condition: ready ? "crucible" : null,
+      condition: ready ? "margin" : null,
       stage0: ready ? { status: "ready", n_concepts: perChapter, n_items: Math.round(s.built.n_items / Math.max(1, readyNumbers.size)), n_rejected: 0 } : { status: "none", n_concepts: 0, n_items: 0, n_rejected: 0 },
       graph: isMapped ? { status: "ready", n_nodes: perChapter } : { status: "none", n_nodes: 0 },
       study: { total_seconds: 0, completed_at: null, running_since: null },
@@ -187,7 +187,7 @@ export const mockStarters = {
             ok: false,
             version: "0.1.0-mock",
             auth_mode: "subscription" as const,
-            data_dir: "~/.local/share/crucible",
+            data_dir: "~/.local/share/margin",
             checks: [
               { name: "Claude Agent SDK", ok: false, detail: "not signed in: `claude` has no login on this machine" },
               { name: "auth", ok: true, detail: "subscription mode: uses the plan you are signed in to with `claude`" },

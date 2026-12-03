@@ -59,21 +59,21 @@ export function LibraryPage() {
       <div className="page-head">
         <div>
           <h1>Library</h1>
-          <p className="muted">Add a textbook, and Crucible turns it into daily study sessions.</p>
+          <p className="muted">Add a textbook, and Margin turns it into daily study sessions.</p>
         </div>
       </div>
       <ScreenIntro id="library" title="Your textbooks" help="prepared">
         <p>
-          Crucible reads each book here and draws a <Term k="map" /> of its <Term k="concept">concepts</Term>. A chapter has to be <Term k="prepared" /> (its questions
+          Margin reads each book here and draws a <Term k="map" /> of its <Term k="concept">concepts</Term>. A chapter has to be <Term k="prepared" /> (its questions
           written and <Term k="checked" />) before you can study it. You start that yourself, a chapter at a time; it uses model time and runs in the background.
         </p>
-        <p>Each book shows its next step. After a daily session, Crucible also writes material for the next few concepts by itself, within a daily budget.</p>
+        <p>Each book shows its next step. After a daily session, Margin also writes material for the next few concepts by itself, within a daily budget.</p>
       </ScreenIntro>
 
       <BookUpload
         onUploaded={refresh}
         primary={!empty}
-        hint={shelf.length > 0 ? "Drop a PDF or EPUB here; it is kept on your Crucible server. Or pick a free starter textbook, which comes with its concept map, practice problems and unseen tests." : undefined}
+        hint={shelf.length > 0 ? "Drop a PDF or EPUB here; it is kept on your Margin server. Or pick a free starter textbook, which comes with its concept map, practice problems and unseen tests." : undefined}
         extra={
           shelf.length > 0 ? (
             <button className={empty ? "btn btn-primary" : "btn"} onClick={() => setChoosing(true)} data-testid="choose-starter">
@@ -241,7 +241,7 @@ function BookCard({ book, jobs, onChanged }: { book: Book; jobs: Job[]; onChange
           ? "Its concepts are being mapped."
           : book.graph.status === "error"
             ? "Mapping its concepts failed. You can try again."
-            : "Not mapped yet: Crucible has to read it and map its concepts first.";
+            : "Not mapped yet: Margin has to read it and map its concepts first.";
 
   const costly = "It uses model time and runs in the background, so you can leave it running.";
   const nextButton =
@@ -270,7 +270,7 @@ function BookCard({ book, jobs, onChanged }: { book: Book; jobs: Job[]; onChange
   const nextNote = (
     <div className="book-next-note" data-testid="book-next-note">
       {next.kind === "map" ? (
-        <p className="muted small">Next: Crucible reads the whole book and maps its concepts and how they build on each other. {costly}</p>
+        <p className="muted small">Next: Margin reads the whole book and maps its concepts and how they build on each other. {costly}</p>
       ) : next.kind === "prepare" ? (
         <p className="muted small">
           Next: preparing {chapterName(next.chapter)} writes and checks its questions, with its placement questions. {costly}
@@ -539,7 +539,7 @@ function ChapterDetails({ chapters, busy, onBaseline }: { chapters: ChapterSumma
                     {ready ? s.n_rejected : "–"}
                   </td>
                   <td data-label="Studied as" className={c.condition ? "" : "stack-hide"}>
-                    {c.condition === "baseline" ? "from the textbook only" : c.condition === "crucible" ? "with Crucible" : <span className="muted">–</span>}
+                    {c.condition === "baseline" ? "from the textbook only" : c.condition === "margin" ? "with Margin" : <span className="muted">–</span>}
                   </td>
                   <td data-label="Placement quiz" className={c.matter ? "stack-hide" : ""} data-testid="chapter-placement">
                     {c.matter ? <span className="muted">–</span> : placementWords(c)}

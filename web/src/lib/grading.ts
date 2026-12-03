@@ -1,10 +1,10 @@
 // The server's rules for reading and grading a typed number, ported so that an offline session
 // can grade from its bundle (and so the in-memory mock grades the way the server does).
 //
-//   parseNumber      crucible/util.py  parse_number
-//   isCorrect        crucible/grading.py  is_correct
+//   parseNumber      margin/util.py  parse_number
+//   isCorrect        margin/grading.py  is_correct
 //   predictionVerdict  the rule stated in docs/api.md under "Offline grading rules"
-//   graphCorrect     crucible/grading.py  graph_correct (docs/api.md, "Figures and graph questions")
+//   graphCorrect     margin/grading.py  graph_correct (docs/api.md, "Figures and graph questions")
 //
 // Online, the page never grades: these run only against a decoded offline bundle, after the
 // attempt has been committed.

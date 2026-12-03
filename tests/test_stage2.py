@@ -8,11 +8,11 @@ from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from crucible import util
-from crucible.ingest.structure import add_book
-from crucible.jobs import create_job
-from crucible.learner import model as lm
-from crucible.pipeline.build import Builder, JobCtx, run_job
+from margin import util
+from margin.ingest.structure import add_book
+from margin.jobs import create_job
+from margin.learner import model as lm
+from margin.pipeline.build import Builder, JobCtx, run_job
 from tests.conftest import RECALL
 
 
@@ -26,7 +26,7 @@ def do_concept(client, sid: int, node_id: int, text: str = "1/6") -> dict:
 
 def answer_reader(client, sid: int, view: dict, db) -> dict:
     """Answer a question of the Reader correctly."""
-    from crucible.api.common import option_order
+    from margin.api.common import option_order
 
     row = db.one("SELECT * FROM items WHERE id = ?", [view["item_id"]])
     body = {"session_id": sid, "confidence": 2, "latency_ms": 20000}
@@ -45,7 +45,7 @@ def answer_item(client, sid: int | None, it: dict, db, right: bool = True, conte
         body["text"] = str(exact if right else (exact + 0.3 if exact < 0.6 else exact - 0.3))
     elif view["kind"] == "choice":
         row = db.one("SELECT * FROM items WHERE id = ?", [it["item_id"]])
-        from crucible.api.common import option_order
+        from margin.api.common import option_order
 
         order = option_order(row["id"], len(view["options_md"]))
         correct_display = order.index(row["correct_index"])
@@ -200,7 +200,7 @@ async def test_free_text_answers_are_graded_and_can_be_overruled(graph_book):
     assert db.val("SELECT correct FROM attempts WHERE id = ?", [wrong["attempt_id"]]) == 1
 
     # When the grader is unreachable the answer is kept, ungraded, and the learner grades it.
-    from crucible import llm as llm_mod
+    from margin import llm as llm_mod
 
     def down(role, *a):
         raise llm_mod.LLMError("offline")

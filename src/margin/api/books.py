@@ -1,0 +1,242 @@
+"""Books, builds, jobs, source pages."""
+
+from __future__ import annotations
+
+import os
+import tempfile
+from pathlib import Path
+
+from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFile
+from pydantic import BaseModel
+
+from ..ingest import pdf as pdf_mod
+from ..ingest.structure import BookError, add_book
+from ..jobs import create_job, job_view
+from .common import book_view, chapter_summary, db, need
+from .system import health_checks, usage_report
+
+router = APIRouter(prefix="/api")
+
+
+def runner(request: Request):
+    """The job runner. Handlers that start or cancel jobs are `async def` on purpose: jobs are
+    asyncio tasks, so they must be created on the event loop, not in a worker thread."""
+    return request.app.state.runner
+
+
+@router.get("/health")
+def health() -> dict:
+    from .. import __version__
+    from ..config import get_settings
+
+    s = get_settings()
+    checks = health_checks()
+    return {"ok": all(c["ok"] for c in checks), "version": __version__, "auth_mode": s.auth_mode, "data_dir": str(s.home), "checks": checks}
+
+
+@router.get("/usage")
+def usage() -> dict:
+    return usage_report()
+
+
+@router.get("/books")
+def list_books() -> list[dict]:
+    d = db()
+    return [book_view(d, b) for b in d.all("SELECT * FROM books ORDER BY id")]
+
+
+@router.post("/books")
+async def upload_book(request: Request, file: UploadFile = File(...)) -> dict:
+    d = db()
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in (".pdf", ".epub"):
+        raise HTTPException(400, "Upload a PDF or an EPUB.")
+    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+        while chunk := await file.read(1 << 20):
+            tmp.write(chunk)
+        tmp_path = tmp.name
+    try:
+        book_id, needs_structure = add_book(tmp_path)
+    except BookError as e:
+        raise HTTPException(400, str(e)) from None
+    except Exception as e:  # a corrupt or encrypted file
+        raise HTTPException(400, f"Could not read that file: {e}") from None
+    finally:
+        os.unlink(tmp_path)
+    # Uploaded files arrive under a temporary name; prefer the real one for the title.
+    b = d.one("SELECT * FROM books WHERE id = ?", [book_id])
+    if b["title"].startswith("tmp") and file.filename:
+        d.update("books", book_id, title=Path(file.filename).stem.replace("_", " "))
+    job_id = None
+    if needs_structure:
+        job_id = create_job(d, "structure", book_id)
+        runner(request).start(job_id)
+    return {"book": book_view(d, d.one("SELECT * FROM books WHERE id = ?", [book_id])), "job_id": job_id}
+
+
+@router.get("/books/{book_id}")
+def get_book(book_id: int) -> dict:
+    d = db()
+    return book_view(d, need(d.one("SELECT * FROM books WHERE id = ?", [book_id]), "book"))
+
+
+@router.delete("/books/{book_id}")
+async def delete_book(book_id: int, request: Request) -> dict:
+    d = db()
+    b = need(d.one("SELECT * FROM books WHERE id = ?", [book_id]), "book")
+    for j in d.all("SELECT id FROM jobs WHERE book_id = ? AND status IN ('queued', 'running', 'paused')", [book_id]):
+        runner(request).cancel(j["id"])
+    d.run("DELETE FROM books WHERE id = ?", [book_id])
+    d.run("DELETE FROM jobs WHERE book_id = ?", [book_id])
+    d.run("DELETE FROM kv WHERE key = ?", [f"reconciled:{book_id}"])
+    for r in d.all("SELECT key, value FROM kv WHERE key LIKE 'starter:%'"):
+        if r["value"] == str(book_id):
+            d.run("DELETE FROM kv WHERE key = ?", [r["key"]])
+    try:
+        os.unlink(b["source_path"])
+    except OSError:
+        pass
+    return {"ok": True}
+
+
+class ResetBody(BaseModel):
+    chapter_ids: list[int] | None = None  # None: the whole book
+    dry_run: bool = False
+
+
+@router.post("/books/{book_id}/reset")
+def reset_book(book_id: int, body: ResetBody | None = None) -> dict:
+    """Forget the learner's progress on the book, or on the chapters given: mastery and memory,
+    answers, sessions, reading position, placement and unseen-test results, head starts. The
+    material, the concept map and the plan are kept. `dry_run` counts without changing anything."""
+    from ..learner.reset import ResetError, reset_progress
+
+    body = body or ResetBody()
+    try:
+        return reset_progress(db(), book_id, body.chapter_ids, body.dry_run)
+    except ResetError as e:
+        raise HTTPException(e.status, str(e)) from None
+
+
+class BuildBody(BaseModel):
+    kind: str
+    chapter_ids: list[int] | None = None
+    baseline: bool = False
+
+
+@router.post("/books/{book_id}/build")
+async def build(book_id: int, body: BuildBody, request: Request) -> dict:
+    d = db()
+    need(d.one("SELECT id FROM books WHERE id = ?", [book_id]), "book")
+    if body.kind not in ("chapter", "graph", "diagnostic_bank"):
+        raise HTTPException(400, "kind must be chapter, graph or diagnostic_bank")
+    ids = body.chapter_ids or []
+    for cid in ids:
+        if d.val("SELECT book_id FROM chapters WHERE id = ?", [cid]) != book_id:
+            raise HTTPException(400, f"chapter {cid} is not in this book")
+    if body.kind == "chapter":
+        if not ids:
+            raise HTTPException(400, "chapter_ids is required for a chapter build")
+        # A chapter already waiting or being prepared is not queued a second time.
+        from ..diagnostic.scope import active_chapter_jobs
+
+        active = active_chapter_jobs(d, book_id)
+        in_job = {c: jid for jid, chs, _b in active for c in chs}
+        fresh = [c for c in dict.fromkeys(ids) if c not in in_job]
+        if not fresh:
+            job_id = in_job[ids[0]]
+            r = runner(request)
+            if d.val("SELECT status FROM jobs WHERE id = ?", [job_id]) == "queued" and not r.is_tracked(job_id):
+                r.start(job_id)  # left queued by a process that is gone
+            return {"job_id": job_id}
+        job_id = create_job(d, "chapter", book_id, chapter_ids=fresh, baseline=body.baseline)
+    elif body.kind == "graph":
+        job_id = create_job(d, "graph", book_id, chapter_ids=ids)
+    else:
+        from ..diagnostic.scope import eligible_chapter_ids
+
+        eligible = eligible_chapter_ids(d, book_id)
+        marks = ",".join("?" for _ in eligible) or "NULL"
+        if d.val(f"SELECT COUNT(*) FROM nodes WHERE status = 'active' AND chapter_id IN ({marks})", eligible, 0) == 0:
+            if d.val("SELECT COUNT(*) FROM nodes WHERE book_id = ? AND status = 'active'", [book_id], 0):
+                raise HTTPException(409, "Every chapter with concepts is part of your experiment or studied from the textbook only, so none of them gets placement questions.")
+            raise HTTPException(409, "This book has no concepts to write placement questions for yet. Map its concepts or prepare a chapter first.")
+        job_id = create_job(d, "diagnostic_bank", book_id)
+    runner(request).start(job_id)
+    return {"job_id": job_id}
+
+
+class ChapterPatch(BaseModel):
+    title: str | None = None
+    page_start: int | None = None
+    page_end: int | None = None
+    number: int | None = None
+
+
+@router.patch("/chapters/{chapter_id}")
+def patch_chapter(chapter_id: int, body: ChapterPatch) -> dict:
+    d = db()
+    c = need(d.one("SELECT * FROM chapters WHERE id = ?", [chapter_id]), "chapter")
+    cols = {k: v for k, v in body.model_dump().items() if v is not None}
+    if "page_start" in cols or "page_end" in cols:
+        n_pages = d.val("SELECT n_pages FROM books WHERE id = ?", [c["book_id"]])
+        ps, pe = cols.get("page_start", c["page_start"]), cols.get("page_end", c["page_end"])
+        if not 1 <= ps <= pe <= n_pages:
+            raise HTTPException(400, f"pages must satisfy 1 <= start <= end <= {n_pages}")
+        if d.val("SELECT COUNT(*) FROM chunks WHERE chapter_id = ?", [chapter_id], 0):
+            raise HTTPException(409, "This chapter has already been processed; its page range can no longer change.")
+    d.update("chapters", chapter_id, **cols)
+    return chapter_summary(d, d.one("SELECT * FROM chapters WHERE id = ?", [chapter_id]))
+
+
+@router.get("/jobs")
+def list_jobs() -> list[dict]:
+    d = db()
+    return [job_view(d, r) for r in d.all("SELECT * FROM jobs ORDER BY id DESC LIMIT 100")]
+
+
+@router.get("/jobs/{job_id}")
+def get_job(job_id: int) -> dict:
+    d = db()
+    return job_view(d, need(d.one("SELECT * FROM jobs WHERE id = ?", [job_id]), "job"))
+
+
+@router.post("/jobs/{job_id}/cancel")
+async def cancel_job(job_id: int, request: Request) -> dict:
+    d = db()
+    need(d.one("SELECT id FROM jobs WHERE id = ?", [job_id]), "job")
+    runner(request).cancel(job_id)
+    return job_view(d, d.one("SELECT * FROM jobs WHERE id = ?", [job_id]))
+
+
+@router.post("/jobs/{job_id}/resume")
+async def resume_job(job_id: int, request: Request) -> dict:
+    d = db()
+    j = need(d.one("SELECT * FROM jobs WHERE id = ?", [job_id]), "job")
+    r = runner(request)
+    if j["status"] in ("paused", "error", "cancelled") or (j["status"] == "queued" and not r.is_tracked(job_id)):
+        r.start(job_id)
+    return job_view(d, d.one("SELECT * FROM jobs WHERE id = ?", [job_id]))
+
+
+@router.get("/books/{book_id}/pages/{page_no}/image")
+def page_image(book_id: int, page_no: int) -> Response:
+    d = db()
+    b = need(d.one("SELECT * FROM books WHERE id = ?", [book_id]), "book")
+    if b["format"] != "pdf":
+        raise HTTPException(404, "page images exist only for PDFs")
+    if not Path(b["source_path"]).exists():
+        raise HTTPException(404, "this book's file is not in the library (re-import the starter, or `margin add` the file)")
+    try:
+        png = pdf_mod.render_page_png(b["source_path"], page_no)
+    except IndexError:
+        raise HTTPException(404, "no such page") from None
+    return Response(png, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
+
+
+@router.get("/chunks/{chunk_id}")
+def get_chunk(chunk_id: int) -> dict:
+    d = db()
+    c = need(d.one("SELECT c.*, b.format FROM chunks c JOIN books b ON b.id = c.book_id WHERE c.id = ?", [chunk_id]), "chunk")
+    epub = c["format"] == "epub"
+    return {"id": c["id"], "text_md": c["text"], "page_start": None if epub else c["page_start"], "page_end": None if epub else c["page_end"], "section": c["section"]}

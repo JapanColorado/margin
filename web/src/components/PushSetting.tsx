@@ -16,9 +16,9 @@ import { serviceWorkerWanted } from "../pwa/register";
 
 /** Why push cannot work in this browser as it is now; null when it can. */
 function unavailable(): string | null {
-  if (!window.isSecureContext) return "Notifications need a secure connection. Open Crucible over HTTPS (or on localhost) on this device.";
+  if (!window.isSecureContext) return "Notifications need a secure connection. Open Margin over HTTPS (or on localhost) on this device.";
   if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
-    return "This browser cannot receive notifications from a website. On an iPhone or iPad, add Crucible to the Home Screen first: notifications work only from the installed app there.";
+    return "This browser cannot receive notifications from a website. On an iPhone or iPad, add Margin to the Home Screen first: notifications work only from the installed app there.";
   }
   if (!serviceWorkerWanted()) return "Notifications are delivered to the app's service worker, which only the normal build starts (not the development server, and not this preview).";
   return null;
@@ -64,9 +64,9 @@ function AppNotifications() {
         {state === null
           ? "…"
           : on
-            ? "On. The Crucible app notifies this phone at the quick-question times and half an hour before bedtime."
+            ? "On. The Margin app notifies this phone at the quick-question times and half an hour before bedtime."
             : state.enabled
-              ? "Switched on in the app, but Android does not allow Crucible to show notifications. Allow them in the app's settings."
+              ? "Switched on in the app, but Android does not allow Margin to show notifications. Allow them in the app's settings."
               : "Off. Switch them on in the app's settings."}
       </div>
       <div className="push-row">

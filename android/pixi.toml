@@ -1,6 +1,6 @@
 [workspace]
-name = "crucible-android"
-description = "Crucible for Android: a WebView shell around the Crucible server's web UI, with notifications, speech input and book sharing"
+name = "margin-android"
+description = "Margin for Android: a WebView shell around the Margin server's web UI, with notifications, speech input and book sharing"
 channels = ["conda-forge"]
 platforms = ["linux-64"]
 
@@ -17,10 +17,10 @@ build = { cmd = "./gradlew assembleRelease", description = "Assemble the release
 build-debug = { cmd = "./gradlew assembleDebug", description = "Assemble the debug APK" }
 install = { cmd = "./gradlew installRelease", description = "Build and install the release APK on the connected adb device" }
 install-debug = { cmd = "./gradlew installDebug", description = "Build and install the debug APK (.debug appId)" }
-run = { cmd = "adb shell am start -n dev.russell.crucible/.MainActivity", depends-on = ["install"], description = "Install the release APK and launch it" }
-run-debug = { cmd = "adb shell am start -n dev.russell.crucible.debug/dev.russell.crucible.MainActivity", depends-on = ["install-debug"], description = "Install the debug APK and launch it" }
+run = { cmd = "adb shell am start -n dev.russell.margin/.MainActivity", depends-on = ["install"], description = "Install the release APK and launch it" }
+run-debug = { cmd = "adb shell am start -n dev.russell.margin.debug/dev.russell.margin.MainActivity", depends-on = ["install-debug"], description = "Install the debug APK and launch it" }
 test = { cmd = "./gradlew testDebugUnitTest", description = "JVM unit tests (wording, origins, slots)" }
 lint = { cmd = "./gradlew lintDebug", description = "Android lint" }
 check = { cmd = "./gradlew lintDebug testDebugUnitTest --continue", description = "Everything CI checks before a release (lint + unit tests)" }
 clean = { cmd = "./gradlew clean", description = "Delete build outputs" }
-logs = { cmd = "adb logcat --pid=$(adb shell pidof -s dev.russell.crucible.debug || adb shell pidof -s dev.russell.crucible)", description = "Logcat for the running app (debug build first)" }
+logs = { cmd = "adb logcat --pid=$(adb shell pidof -s dev.russell.margin.debug || adb shell pidof -s dev.russell.margin)", description = "Logcat for the running app (debug build first)" }

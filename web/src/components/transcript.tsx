@@ -130,7 +130,7 @@ const SPEECH_ERRORS: Record<string, string> = {
 
 /** The same, inside the Android app, where the phone rather than a browser does the listening. */
 const APP_SPEECH_ERRORS: Record<string, string> = {
-  "not-allowed": "Crucible is not allowed to use the microphone. Allow it in the phone's settings for the Crucible app to speak your answer, or type it below.",
+  "not-allowed": "Margin is not allowed to use the microphone. Allow it in the phone's settings for the Margin app to speak your answer, or type it below.",
   "service-not-allowed": "This phone has no speech recognition service. Type your answer below.",
   "audio-capture": "The microphone could not be used. Type your answer below.",
   network: "The phone could not reach its speech service. Type your answer below.",
@@ -275,8 +275,8 @@ function SpeechInput({ value, onChange, disabled, seconds, placeholder, onSubmit
             </button>
             <p className="muted small speech-privacy" data-testid="speech-privacy">
               {inApp()
-                ? "The phone's speech service turns the speech into text, and may send the audio to its provider to do that. Crucible receives only the text."
-                : "Your browser turns the speech into text, and to do that it sends the audio to its own speech service. Crucible receives only the text."}
+                ? "The phone's speech service turns the speech into text, and may send the audio to its provider to do that. Margin receives only the text."
+                : "Your browser turns the speech into text, and to do that it sends the audio to its own speech service. Margin receives only the text."}
             </p>
           </div>
         )

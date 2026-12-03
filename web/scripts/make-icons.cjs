@@ -1,4 +1,4 @@
-// Draws the app icons: the crucible mark of the top bar, light on the accent colour.
+// Draws the app icons: the margin mark of the top bar, light on the accent colour.
 //
 //   node scripts/make-icons.cjs        (from web/; needs Playwright with a Chromium it can launch,
 //                                       the same as the e2e scripts; it is not a dependency)

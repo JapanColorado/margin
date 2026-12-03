@@ -1,5 +1,5 @@
-# Crucible on the VPS (https://crucible.rdwhite.fyi), run by compose.yml. One image, two containers: the server,
-# and the sandbox service that checks model-written code with no network (src/crucible/sandbox/remote.py).
+# Margin on the VPS (https://margin.rdwhite.fyi), run by compose.yml. One image, two containers: the server,
+# and the sandbox service that checks model-written code with no network (src/margin/sandbox/remote.py).
 #
 # Build stage: pixi resolves the locked environment (Python, Node and every library), the web UI is built, and
 # Claude Code (which the Agent SDK runs for each model call; conda-forge's SDK does not bundle it) is installed.
@@ -10,10 +10,10 @@ ARG CLAUDE_CODE_VERSION=2.1.334
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 
-# The environment, from the lock alone (cached until pixi.lock changes). Crucible itself is installed editable,
+# The environment, from the lock alone (cached until pixi.lock changes). Margin itself is installed editable,
 # pointing at /app/src, so a stand-in package is enough here; the real code is copied in below.
 COPY pixi.toml pixi.lock pyproject.toml ./
-RUN mkdir -p src/crucible && echo '__version__ = "0"' > src/crucible/__init__.py \
+RUN mkdir -p src/margin && echo '__version__ = "0"' > src/margin/__init__.py \
     && pixi install --locked && rm -rf /root/.cache/rattler src
 
 RUN curl -fsSL https://claude.ai/install.sh | bash -s "$CLAUDE_CODE_VERSION" \
@@ -27,7 +27,7 @@ COPY web/package.json web/package-lock.json web/
 RUN cd web && npm ci --no-audit --no-fund
 COPY web web
 # Shared with the Python verifier (see vite.config.ts).
-COPY src/crucible/sandbox/sim_core.js src/crucible/sandbox/sim_core.js
+COPY src/margin/sandbox/sim_core.js src/margin/sandbox/sim_core.js
 RUN cd web && npx vite build
 
 FROM debian:bookworm-slim
@@ -48,10 +48,10 @@ RUN mkdir -p /run/sandbox && chown 1000:1000 /run/sandbox
 ENV PATH=/app/.pixi/envs/default/bin:$PATH \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    CRUCIBLE_HOME=/app/data \
-    CRUCIBLE_WEB_DIST=/app/web/dist \
+    MARGIN_HOME=/app/data \
+    MARGIN_WEB_DIST=/app/web/dist \
     DISABLE_AUTOUPDATER=1
 USER 1000:1000
 EXPOSE 8000
 # One process: jobs and the push loop live in the server (docs/design.md, Operations).
-CMD ["crucible", "serve", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["margin", "serve", "--host", "0.0.0.0", "--port", "8000"]

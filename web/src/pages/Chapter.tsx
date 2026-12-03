@@ -120,7 +120,7 @@ export function ChapterPage() {
               </div>
               <div className="block" data-testid="experiment-options">
                 <p className="muted small" style={{ marginTop: 0 }}>
-                  For the <Term k="experiment" />, you can study this chapter from the book alone instead. Crucible then prepares only its unseen tests, and you time your own reading.
+                  For the <Term k="experiment" />, you can study this chapter from the book alone instead. Margin then prepares only its unseen tests, and you time your own reading.
                 </p>
                 <button className="btn" disabled={busy} onClick={() => run(() => api.build(c.book_id, { kind: "chapter", chapter_ids: [c.id], baseline: true }))}>
                   Prepare as textbook only
@@ -259,7 +259,7 @@ function ChapterNumbers({ chapter: c }: { chapter: ChapterDetail }) {
             <dt>
               <Term k="experiment">Experiment</Term>
             </dt>
-            <dd>{c.condition === "baseline" ? "read from the textbook only" : "studied with Crucible"}</dd>
+            <dd>{c.condition === "baseline" ? "read from the textbook only" : "studied with Margin"}</dd>
           </>
         )}
       </dl>
@@ -274,7 +274,7 @@ function CompletePanel({ chapter: c, busy, run }: { chapter: ChapterDetail; busy
       <h3>Finished studying this chapter?</h3>
       <p className="muted">
         Mark it complete when you feel ready to be tested. That stops the chapter’s study clock, and its <Term k="unseen_test">unseen tests</Term> open after a delay.
-        <Hint text="Use the same rule for every chapter, whether you study it with Crucible or from the textbook, so the experiment compares like with like." label="Why it matters for the experiment" />
+        <Hint text="Use the same rule for every chapter, whether you study it with Margin or from the textbook, so the experiment compares like with like." label="Why it matters for the experiment" />
       </p>
       <button className="btn" disabled={busy} onClick={() => run(() => api.studyComplete(c.id))}>
         Mark study complete
@@ -294,7 +294,7 @@ function BaselinePanel({ chapter: c, busy, run }: { chapter: ChapterDetail; busy
         <h2>Study this chapter from the textbook</h2>
         <p className="muted">
           This chapter is <Term k="textbook_only" /> in your <Term k="experiment" />. Study it the way you normally would (read it, work the end-of-chapter problems, test yourself)
-          without Crucible or any AI. Run the timer while you study, so its time can be compared with chapters studied in Crucible.
+          without Margin or any AI. Run the timer while you study, so its time can be compared with chapters studied in Margin.
         </p>
         <div className="row row-between" style={{ marginTop: 12 }}>
           <div>

@@ -35,7 +35,7 @@ export interface UnitViewProps {
 // ---------- which questions are dealt with ----------
 
 /** Local to this device: problems and simulations the learner chose to pass over. */
-const PASSED_KEY = (unitId: number) => `crucible.reader.${unitId}.passed`;
+const PASSED_KEY = (unitId: number) => `margin.reader.${unitId}.passed`;
 
 function readPassed(unitId: number): Set<string> {
   try {
@@ -301,7 +301,7 @@ const STOP_NAME: Record<ReaderStop["kind"], string> = {
 };
 
 const STOP_WHY: Record<ReaderStop["kind"], string> = {
-  recall: "A question from Crucible, not the book, on what you have just read. Looking back at the text is fine.",
+  recall: "A question from Margin, not the book, on what you have just read. Looking back at the text is fine.",
   predict: "The book is about to give this result. Say what you expect first: the passage that gives it is held back until you answer, and a guess is fine.",
   ladder: "Problems built like the book's example. Each one leaves more of the working to you; the steps not asked for are worked for you.",
   try: "A simulation of the idea you have just read about: predict the result, then run it.",

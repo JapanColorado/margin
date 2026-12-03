@@ -1,4 +1,4 @@
-// In-memory stand-in for the Crucible server (VITE_MOCK=1). It implements the same Api
+// In-memory stand-in for the Margin server (VITE_MOCK=1). It implements the same Api
 // interface as the HTTP client and enforces the same rules (no answer before an attempt,
 // sealed items never show solutions) so every screen can be exercised without a backend.
 //
@@ -658,16 +658,16 @@ function mkChapter(id: number, number: number, title: string, start: number): Ch
 }
 
 export const chapters: ChapterSummary[] = chapterTitles.map((t, i) => mkChapter(i + 1, i + 1, t, 9 + i * 10));
-chapters[0].condition = "crucible";
+chapters[0].condition = "margin";
 chapters[0].stage0 = { status: "ready", n_concepts: 3, n_items: 12, n_rejected: 1 };
 chapters[0].study = { total_seconds: 1260, completed_at: null, running_since: null };
 chapters[1].condition = "baseline";
 chapters[1].stage0 = { status: "ready", n_concepts: 0, n_items: 6, n_rejected: 0 };
 chapters[1].study = { total_seconds: 3120, completed_at: iso(-6 * DAY), running_since: null };
 chapters[3].stage0 = { status: "error", n_concepts: 0, n_items: 0, n_rejected: 0 };
-// Two more chapters built for Crucible study: the capstone fixtures of mock_stage4.ts live on them.
+// Two more chapters built for Margin study: the capstone fixtures of mock_stage4.ts live on them.
 for (const i of [5, 6]) {
-  chapters[i].condition = "crucible";
+  chapters[i].condition = "margin";
   chapters[i].stage0 = { status: "ready", n_concepts: 4, n_items: 14, n_rejected: 0 };
 }
 
@@ -712,7 +712,7 @@ const concepts: Record<number, ConceptSummary[]> = {
 };
 
 export const sealedTests: (SealedTestSummary & { items: number[]; delay_days?: number })[] = [
-  { id: 1, kind: "chapter", book_id: 1, book_title: "Odds & Ends", chapter_id: 1, chapter_title: chapterTitles[0], condition: "crucible", label: "+7d", n_items: 5, available_at: null, status: "locked", score: null, n_correct: null, taken_at: null, items: [2001, 2002, 2003, 2004, 2005] },
+  { id: 1, kind: "chapter", book_id: 1, book_title: "Odds & Ends", chapter_id: 1, chapter_title: chapterTitles[0], condition: "margin", label: "+7d", n_items: 5, available_at: null, status: "locked", score: null, n_correct: null, taken_at: null, items: [2001, 2002, 2003, 2004, 2005] },
   { id: 2, kind: "chapter", book_id: 1, book_title: "Odds & Ends", chapter_id: 2, chapter_title: chapterTitles[1], condition: "baseline", label: "+7d", n_items: 2, available_at: iso(DAY), status: "locked", score: null, n_correct: null, taken_at: null, items: [2101, 2102] },
 ];
 
@@ -873,7 +873,7 @@ function syncBookCounts() {
 }
 syncBookCounts();
 
-// ---------- learner model (a crude stand-in for crucible/learner/model.py) ----------
+// ---------- learner model (a crude stand-in for margin/learner/model.py) ----------
 //
 // Mastery is a two-state Bayesian update; memory is "recall = 0.9 ^ (elapsed / stability)",
 // with stability growing on a success and collapsing on a lapse. Enough for the screens to
@@ -1505,7 +1505,7 @@ export const mockCore = {
       ok: false,
       version: "0.1.0-mock",
       auth_mode: "subscription" as const,
-      data_dir: "~/.local/share/crucible",
+      data_dir: "~/.local/share/margin",
       checks: [
         { name: "claude login", ok: true, detail: "signed in with a Claude plan; no ANTHROPIC_API_KEY in the environment" },
         { name: "node", ok: true, detail: "v22.3.0 — used to verify simulations headlessly" },
@@ -1638,7 +1638,7 @@ export const mockCore = {
       },
       onDone: () => {
         for (const c of chs) {
-          c.condition = body.baseline ? "baseline" : "crucible";
+          c.condition = body.baseline ? "baseline" : "margin";
           c.stage0 = { status: "ready", n_concepts: body.baseline ? 0 : 3, n_items: body.baseline ? 6 : 12, n_rejected: 0 };
           addConcepts(bookId, c, 3);
           // Placement questions come with the chapter: never for textbook only or an experiment's unit.
@@ -1886,7 +1886,7 @@ export const mockCore = {
         chapter_id: c.id,
         title: c.title,
         book_title: "Odds & Ends",
-        condition: c.condition as "crucible" | "baseline",
+        condition: c.condition as "margin" | "baseline",
         study_seconds: c.study.total_seconds,
         n_concepts: nConcepts,
         minutes_per_concept: nConcepts ? c.study.total_seconds / 60 / nConcepts : null,
@@ -1899,7 +1899,7 @@ export const mockCore = {
     const rep: ExperimentReport = {
       units,
       summary: {
-        crucible_efficiency: a,
+        margin_efficiency: a,
         baseline_efficiency: b,
         speedup: a !== null && b !== null && b > 0 ? a / b : null,
         note: a !== null && b !== null ? "One chapter per arm: this is a single comparison, not an estimate. Add matched pairs before reading anything into the ratio." : "Waiting for a sealed test in both arms before a speed-up can be computed.",

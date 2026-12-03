@@ -1,4 +1,4 @@
-// Settings, the System tab (/settings/system): the health checks, where Crucible keeps its data
+// Settings, the System tab (/settings/system): the health checks, where Margin keeps its data
 // and configuration, the access token, and the background jobs.
 import { useState } from "react";
 import { api, ConfigView } from "../api";
@@ -24,7 +24,7 @@ export function SettingsSystemPage() {
   return (
     <SettingsPage>
       <ScreenIntro id="settings-system" title="The system">
-        <p>Whether everything Crucible needs is in place, where it keeps its data, who may use it, and the work it is doing in the background.</p>
+        <p>Whether everything Margin needs is in place, where it keeps its data, who may use it, and the work it is doing in the background.</p>
       </ScreenIntro>
       <HealthProblems />
 
@@ -101,7 +101,7 @@ function TokenCard({ config, onSaved }: { config: ConfigView; onSaved: (c: Confi
     try {
       onSaved(await api.saveConfig({ values: { "server.token": token } }));
       setTyped("");
-      setNote(token ? "Saved. This browser keeps working; every other browser and the phone app will ask for the new token once." : "The token is removed: anyone who can reach this address can use Crucible.");
+      setNote(token ? "Saved. This browser keeps working; every other browser and the phone app will ask for the new token once." : "The token is removed: anyone who can reach this address can use Margin.");
     } catch (e) {
       setError(errText(e));
     } finally {
@@ -113,16 +113,16 @@ function TokenCard({ config, onSaved }: { config: ConfigView; onSaved: (c: Confi
       <div className="card-head">
         <h2>
           Access token
-          <Hint text="A password for this Crucible server. With one set, a browser has to enter it once before it can use Crucible. Set one before serving Crucible beyond your own machine, for example over Tailscale." />
+          <Hint text="A password for this Margin server. With one set, a browser has to enter it once before it can use Margin. Set one before serving Margin beyond your own machine, for example over Tailscale." />
         </h2>
         <Badge tone={t.set ? "ok" : "warn"}>{t.set ? "set" : "not set"}</Badge>
       </div>
       <p className="muted small" data-testid="auth-state">
-        {t.set ? "Required. This browser holds it." : "Not set: anyone who can reach this address can use Crucible. That is fine on your own machine; set one before exposing it beyond."}
+        {t.set ? "Required. This browser holds it." : "Not set: anyone who can reach this address can use Margin. That is fine on your own machine; set one before exposing it beyond."}
       </p>
       {t.locked ? (
         <div className="field-hint config-locked" data-testid="config-locked">
-          Set by <span className="mono">{t.locked}</span> where Crucible was started, which wins over the configuration file. Change it there.
+          Set by <span className="mono">{t.locked}</span> where Margin was started, which wins over the configuration file. Change it there.
         </div>
       ) : (
         <div className="row api-key-row">

@@ -1,6 +1,6 @@
 # Starter textbooks
 
-Openly licensed textbooks with part of their Crucible build, so that a new library has
+Openly licensed textbooks with part of their Margin build, so that a new library has
 something to study before any model call is made.
 
 | Slug | Book | Licence of the book and of its bundle |
@@ -12,7 +12,7 @@ something to study before any model call is made.
 | `physics1` | *University Physics Volume 1*, William Moebs, Samuel J. Ling, Jeff Sanny. OpenStax, 2016. <https://openstax.org/details/books/university-physics-volume-1> | CC BY-NC-SA 4.0 |
 
 What is built for each (chapters mapped, concepts, chapters ready to study) is in
-`catalog.json` under `built`, and printed by `crucible starter list`.
+`catalog.json` under `built`, and printed by `margin starter list`.
 
 ## What is in this directory
 
@@ -26,9 +26,9 @@ What is built for each (chapters mapped, concepts, chapters ready to study) is i
   the reading layout: the questions asked inside the reading are written on the importing
   machine by its first prepare run.
 
-The books' own files are not here. `crucible starter import` fetches each from its publisher.
+The books' own files are not here. `margin starter import` fetches each from its publisher.
 
-A bundle holds nothing about a learner. `crucible starter export` leaves out attempts, mastery,
+A bundle holds nothing about a learner. `margin starter export` leaves out attempts, mastery,
 study time, plans, the profile, and transfer missions (which are written from one person's
 interests). Chapters that were built as the textbook-only arm of an experiment are exported as
 not built.
@@ -55,24 +55,24 @@ also allows commercial use. The file's name carries the date of the version, so 
 stops working when the author publishes a new one: the bundle still imports, without page
 images, until the starter is rebuilt from the new file.
 
-Model-written material is checked by Crucible's verifier, not by the books' authors. Errors in
-it are Crucible's.
+Model-written material is checked by Margin's verifier, not by the books' authors. Errors in
+it are Margin's.
 
 ## Adding or refreshing a starter
 
 1. Build the book in a library of its own, so that nothing of your study history is near it:
    ```bash
-   export CRUCIBLE_HOME=~/.local/share/crucible-starter-builds/<slug>
-   pixi run crucible add book.pdf
-   pixi run crucible build graph 1 1 2 3      # the chapters to map
-   pixi run crucible build chapter 1 1        # the chapters to make ready for study
+   export MARGIN_HOME=~/.local/share/margin-starter-builds/<slug>
+   pixi run margin add book.pdf
+   pixi run margin build graph 1 1 2 3      # the chapters to map
+   pixi run margin build chapter 1 1        # the chapters to make ready for study
    ```
-2. `pixi run crucible starter export 1 <slug>` writes `<slug>.json.gz` and the measured fields of
+2. `pixi run margin starter export 1 <slug>` writes `<slug>.json.gz` and the measured fields of
    the catalogue entry (checksum, size, pages, `built`).
 3. Fill in the rest of the entry by hand: `subject`, `blurb`, `license`, `attribution`,
    `homepage`, `source.url`. Check the licence in the book's own file, not from memory, and
    make sure it allows adaptations.
-4. Try it: `CRUCIBLE_HOME=$(mktemp -d) pixi run crucible starter import <slug>`.
+4. Try it: `MARGIN_HOME=$(mktemp -d) pixi run margin starter import <slug>`.
 
 A starter can be extended the same way: import it into a build library, build more, export
 again under the same slug.

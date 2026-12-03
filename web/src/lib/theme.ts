@@ -6,8 +6,8 @@
 
 export type Theme = "system" | "light" | "dark";
 
-const KEY = "crucible-theme";
-const EVENT = "crucible-theme";
+const KEY = "margin-theme";
+const EVENT = "margin-theme";
 const BG = { light: "#f4f3ee", dark: "#14110e" }; // --bg in styles.css
 
 export function getTheme(): Theme {

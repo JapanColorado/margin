@@ -1,5 +1,5 @@
 /*
- * Crucible's service worker. Plain JavaScript, served as it is from the site root (no build
+ * Margin's service worker. Plain JavaScript, served as it is from the site root (no build
  * step), so that /sw.js controls the whole app.
  *
  * What it does:
@@ -22,7 +22,7 @@
  * Bump VERSION to drop every cached file on the next activation.
  */
 const VERSION = "v6";
-const CACHE = "crucible-" + VERSION;
+const CACHE = "margin-" + VERSION;
 const SHELL = "/index.html";
 
 const isAsset = (path) => path.startsWith("/assets/") || path.startsWith("/icons/") || path === "/manifest.webmanifest";
@@ -41,7 +41,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
       for (const key of await caches.keys()) {
-        if (key.startsWith("crucible-") && key !== CACHE) await caches.delete(key);
+        if (key.startsWith("margin-") && key !== CACHE) await caches.delete(key);
       }
       await self.clients.claim();
     })(),
@@ -110,7 +110,7 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) return; // the server's answers are never cached
-  if (url.pathname.startsWith("/cdn-cgi/")) return; // Cloudflare's (the Access login), not Crucible's
+  if (url.pathname.startsWith("/cdn-cgi/")) return; // Cloudflare's (the Access login), not Margin's
   if (req.mode === "navigate") {
     event.respondWith(navigation(req));
     return;
@@ -130,7 +130,7 @@ async function navigation(req) {
   } catch (e) {
     const cached = await caches.match(SHELL, { ignoreVary: true });
     if (cached) return cached;
-    return new Response("Crucible cannot be reached, and it has not been opened on this device while online yet.", { status: 503, headers: { "content-type": "text/plain; charset=utf-8" } });
+    return new Response("Margin cannot be reached, and it has not been opened on this device while online yet.", { status: 503, headers: { "content-type": "text/plain; charset=utf-8" } });
   }
 }
 
@@ -153,12 +153,12 @@ function wording(ping) {
   const n = Number(ping.n) || 0;
   const book = Number(ping.book_id) || 0;
   if (ping.kind === "micro") {
-    return { body: n === 1 ? "1 quick question is due" : n > 1 ? n + " quick questions are due" : "Quick questions are due", url: book ? "/books/" + book + "/micro" : "/today", tag: "crucible-micro" };
+    return { body: n === 1 ? "1 quick question is due" : n > 1 ? n + " quick questions are due" : "Quick questions are due", url: book ? "/books/" + book + "/micro" : "/today", tag: "margin-micro" };
   }
   if (ping.kind === "presleep") {
-    return { body: n > 0 && n !== 5 ? "Tonight's " + n + " are ready" : "Tonight's five are ready", url: book ? "/books/" + book + "/presleep" : "/today", tag: "crucible-presleep" };
+    return { body: n > 0 && n !== 5 ? "Tonight's " + n + " are ready" : "Tonight's five are ready", url: book ? "/books/" + book + "/presleep" : "/today", tag: "margin-presleep" };
   }
-  return { body: "Test notification", url: "/today", tag: "crucible-test" };
+  return { body: "Test notification", url: "/today", tag: "margin-test" };
 }
 
 self.addEventListener("push", (event) => {
@@ -169,7 +169,7 @@ self.addEventListener("push", (event) => {
     ping = {};
   }
   const w = wording(ping || {});
-  event.waitUntil(self.registration.showNotification("Crucible", { body: w.body, tag: w.tag, icon: "/icons/icon-192.png", badge: "/icons/badge-96.png", data: { url: w.url } }));
+  event.waitUntil(self.registration.showNotification("Margin", { body: w.body, tag: w.tag, icon: "/icons/icon-192.png", badge: "/icons/badge-96.png", data: { url: w.url } }));
 });
 
 self.addEventListener("notificationclick", (event) => {

@@ -10,11 +10,11 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from crucible import push, util
-from crucible.jobs import create_job
-from crucible.learner import model as lm
-from crucible.pipeline.build import run_job
-from crucible.util import now_iso
+from margin import push, util
+from margin.jobs import create_job
+from margin.learner import model as lm
+from margin.pipeline.build import run_job
+from margin.util import now_iso
 from tests.conftest import RECALL
 
 
@@ -51,7 +51,7 @@ async def test_capstones_sim_and_memo(graph_book, env):
     # A starter that already solves the task leaves nothing to do: rejected.
     orig = script.__call__
     script.capstone_kind = "sim"
-    from crucible import llm as llm_mod
+    from margin import llm as llm_mod
 
     def lazy(role, system, prompt, schema, docs):
         out = orig(role, system, prompt, schema, docs)
@@ -112,7 +112,7 @@ async def test_push_pings_are_content_free_and_fire_once(graph_book, monkeypatch
     for it in db.all("SELECT * FROM items WHERE node_id = ? AND role = 'variant' LIMIT 2", [node]):
         lm.record(db, node, source="practice", correct=True, item=it)
     db.run("UPDATE nodes SET studied_at = ? WHERE id = ?", [now_iso(), node])
-    from crucible.pipeline.build import Builder, JobCtx
+    from margin.pipeline.build import Builder, JobCtx
 
     await Builder(JobCtx(db, None)).build_review_stock(db.val("SELECT chapter_id FROM nodes WHERE id = ?", [node]), [node])
     assert client.get(f"/api/books/{book_id}/micro").json()["items"]
@@ -155,7 +155,7 @@ def test_next_push_slot():
 def test_access_token_guards_the_api(env, monkeypatch):
     s = env[0]
     s.server_token = "s3cret-token"
-    from crucible.api.app import create_app
+    from margin.api.app import create_app
 
     with TestClient(create_app()) as client:
         assert client.get("/api/books").status_code == 401
@@ -164,7 +164,7 @@ def test_access_token_guards_the_api(env, monkeypatch):
         assert client.get("/api/books", headers={"Authorization": "Bearer s3cret-token"}).status_code == 200
         assert client.post("/api/auth", json={"token": "nope"}).status_code == 401
         ok = client.post("/api/auth", json={"token": "s3cret-token"})
-        assert ok.json() == {"ok": True, "required": True} and "crucible_token" in ok.headers["set-cookie"] and "HttpOnly" in ok.headers["set-cookie"]
+        assert ok.json() == {"ok": True, "required": True} and "margin_token" in ok.headers["set-cookie"] and "HttpOnly" in ok.headers["set-cookie"]
         assert client.get("/api/books").status_code == 200, "the cookie now carries the token"
     s.server_token = ""
     with TestClient(create_app()) as client:

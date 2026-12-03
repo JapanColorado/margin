@@ -2,7 +2,7 @@
 // each: how much have I learned, what am I about to forget, do I know what I know. The statistics
 // behind every answer (intervals, Brier score, the memory model's own track record, week by week)
 // are shown with it; nothing is folded. A second tab goes further into self-judgement; a third reports
-// both experiments: Crucible against the textbook, and spot the mistake against explaining it
+// both experiments: Margin against the textbook, and spot the mistake against explaining it
 // yourself.
 import { ReactNode, useEffect } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
@@ -603,7 +603,7 @@ function BiasBar({ value }: { value: number | null }) {
 
 // ================================================================ the experiments
 
-/** Both experiments Crucible can run on you: against the textbook, and between two follow-ups. */
+/** Both experiments Margin can run on you: against the textbook, and between two follow-ups. */
 function ExperimentsTab({ bookId }: { bookId: number }) {
   return (
     <div data-testid="experiments-tab">
@@ -621,9 +621,9 @@ function TextbookExperiment({ bookId }: { bookId: number }) {
   const taken = tests.filter((t) => t.status === "taken").length;
   return (
     <div className="card" data-testid="textbook-experiment" data-status={e?.status ?? "none"}>
-      <h2>Does Crucible beat the textbook for you?</h2>
+      <h2>Does Margin beat the textbook for you?</h2>
       <p>
-        Matched chapters are studied one each way, <Term k="pair">in pairs</Term>: one with Crucible, one from the textbook and its own questions alone. They are compared on <Term k="unseen_test">unseen tests</Term> 1, 7 and 28 days later.
+        Matched chapters are studied one each way, <Term k="pair">in pairs</Term>: one with Margin, one from the textbook and its own questions alone. They are compared on <Term k="unseen_test">unseen tests</Term> 1, 7 and 28 days later.
         It is optional, and costs the study time for every chapter in it.
       </p>
       {exp.loading && exp.data === undefined ? (
@@ -742,7 +742,7 @@ function AbView({ r }: { r: AbReport }) {
           Does <Term k="spot_mistake" /> help you?
         </h2>
         <p>
-          Crucible is testing this on you. After you read a new concept in the book it gets one of two follow-ups, chosen at random: spotting the mistakes in a worked solution, or explaining the idea in your own words for about the same time. Later, the two
+          Margin is testing this on you. After you read a new concept in the book it gets one of two follow-ups, chosen at random: spotting the mistakes in a worked solution, or explaining the idea in your own words for about the same time. Later, the two
           groups are compared on <Term k="unseen_test">unseen questions</Term> set in new situations, which you never practise on.
         </p>
         {!any ? (

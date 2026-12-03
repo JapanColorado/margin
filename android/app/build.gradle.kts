@@ -13,11 +13,11 @@ val gitCommitCount: Int = runCatching {
 }.getOrDefault(1)
 
 android {
-    namespace = "dev.russell.crucible"
+    namespace = "dev.russell.margin"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "dev.russell.crucible"
+        applicationId = "dev.russell.margin"
         minSdk = 26
         targetSdk = 35
         // Every push to main that changes the app publishes a release (../.github/workflows/android.yml),
@@ -53,7 +53,7 @@ android {
         release {
             // The one server a release talks to: the VPS, behind Cloudflare Access (signed in by an
             // emailed code, in the WebView). Setup asks for nothing but notifications.
-            buildConfigField("String", "SERVER", "\"https://crucible.rdwhite.fyi\"")
+            buildConfigField("String", "SERVER", "\"https://margin.rdwhite.fyi\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

@@ -4,14 +4,21 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Crucible is a single-user learning tool: it compiles a textbook (PDF/EPUB) into verified practice
+Margin is a single-user learning tool: it compiles a textbook (PDF/EPUB) into verified practice
 material and schedules daily study sessions. A Python backend (FastAPI + SQLite + the Claude Agent
-SDK) lives in `src/crucible/`; a React + Vite + TypeScript PWA lives in `web/`.
+SDK) lives in `src/margin/`; a React + Vite + TypeScript PWA lives in `web/`.
+
+Margin was called Crucible until December 2026, and is being merged with Study Reader
+(`~/Projects/study-reader`, a desktop reader with per-passage Claude chats and Anki-style cards).
+`docs/margin-plan.md` is the plan: what is kept, what is removed, and the phases. Work that
+contradicts it (new session blocks, features it removes) needs the owner's say first.
 
 Read these before non-trivial work:
 
+- `docs/margin-plan.md`: the merge plan and its decisions.
+
 - `docs/api.md`: the HTTP contract between server and UI. `web/src/api/types.ts` mirrors it type
-  for type. A change to an endpoint touches all of: the route in `src/crucible/api/`, `docs/api.md`,
+  for type. A change to an endpoint touches all of: the route in `src/margin/api/`, `docs/api.md`,
   `types.ts`, `web/src/api/client.ts`, and the in-memory mock (`web/src/api/mock*.ts`).
 - `docs/design.md`: the evidence, the design as built (section 2), the reference for running and
   configuring it (section 3), and the status: what was verified, what was not, known weaknesses,
@@ -22,20 +29,20 @@ Read these before non-trivial work:
 ## Commands
 
 This repository uses **pixi** (`pixi.toml`, `pixi.lock`): Python 3.13, Node and the libraries come from
-conda-forge; `fsrs`, `pywebpush`, `pymupdf` and crucible itself (editable) from PyPI. `pyproject.toml`
+conda-forge; `fsrs`, `pywebpush`, `pymupdf` and margin itself (editable) from PyPI. `pyproject.toml`
 holds only package metadata and pytest/ruff settings. `web/` uses **npm**, run with the environment's Node
 (through the pixi tasks below, or after `pixi shell`), which the Python verifier also needs to run
 simulations. Add a dependency with `pixi add <pkg>` (or `pixi add --pypi <pkg>` when it is not on
 conda-forge) and keep the list in `pyproject.toml` in step. `pymupdf` must stay PyPI-only: listing
-it as a conda dependency as well installs both builds over each other. `torch` (only for `crucible
+it as a conda dependency as well installs both builds over each other. `torch` (only for `margin
 fit`, fsrs's optimiser) comes from PyPI's CPU-only index (`index = ".../whl/cpu"` in `pixi.toml`);
 in `pyproject.toml` it is the optional extra `fit`, and the code imports it lazily.
 
 ```bash
 pixi install                               # Python, Node and all dependencies (pixi.toml, pixi.lock)
-pixi run web-install && pixi run web-build # npm install; typecheck (tsc --noEmit) + build into web/dist, served by `crucible serve`
-pixi run crucible doctor                   # auth mode, Node, sandbox, push, token
-pixi run crucible serve                    # http://127.0.0.1:8000 (--reload available)
+pixi run web-install && pixi run web-build # npm install; typecheck (tsc --noEmit) + build into web/dist, served by `margin serve`
+pixi run margin doctor                   # auth mode, Node, sandbox, push, token
+pixi run margin serve                    # http://127.0.0.1:8000 (--reload available)
 ```
 
 Tests:
@@ -55,7 +62,7 @@ so async tests need no decorator.
 UI development:
 
 ```bash
-pixi run web-dev    # :5173, proxies /api to a running `crucible serve` on :8000
+pixi run web-dev    # :5173, proxies /api to a running `margin serve` on :8000
 pixi run web-mock   # same UI on in-memory fixtures, no backend
 ```
 
@@ -97,8 +104,8 @@ scheduler, plan, Director composing daily sessions) → `api/` (FastAPI routers)
   as teaching text. A session's `read` block replaced the old `concept` block; simulations are
   offered after the passage that introduces their concept.
 - **`sandbox/`** runs model-written code: Python via `py_child.py`, JS via `node_runner.js`, both
-  launched by `launch.py` (bubblewrap when available, plus resource limits; `CRUCIBLE_NO_BWRAP`
-  disables bwrap). In Docker, where bwrap cannot run, `CRUCIBLE_SANDBOX_SOCKET` hands every child to
+  launched by `launch.py` (bubblewrap when available, plus resource limits; `MARGIN_NO_BWRAP`
+  disables bwrap). In Docker, where bwrap cannot run, `MARGIN_SANDBOX_SOCKET` hands every child to
   the sandbox service (`sandbox/remote.py`), a second container with no network and no data; an
   unreachable service raises `SandboxUnavailable`, never a `SandboxError` (which would reject the item). **`sandbox/sim_core.js` is shared with the browser**: `web/` imports that very
   file as raw text so the verifier and the UI cannot drift. Changes to it affect both sides.
@@ -109,17 +116,17 @@ scheduler, plan, Director composing daily sessions) → `api/` (FastAPI routers)
   job tasks and threads. Schema is `schema.sql` (`CREATE TABLE IF NOT EXISTS`); a column added to
   an existing table must also be listed in `DB._ADDED_COLUMNS`, since databases are migrated in
   place and never rewritten.
-- **`config.py`**: defaults ← `$CRUCIBLE_HOME/config.toml` ← `CRUCIBLE_*` environment variables.
+- **`config.py`**: defaults ← `$MARGIN_HOME/config.toml` ← `MARGIN_*` environment variables.
   The Settings page edits config.toml in place through `write_config` (tomlkit keeps comments;
   editable keys and their bounds are `FIELDS`), then `llm.reload_settings()` applies it live; a
   new editable value needs a `Field` there and a `FieldSpec` on a Settings tab.
-  All data (books, database, generated material) lives in `~/.local/share/crucible/`
-  (`CRUCIBLE_HOME` overrides), never in the repository.
+  All data (books, database, generated material) lives in `~/.local/share/margin/`
+  (`MARGIN_HOME` overrides), never in the repository.
 - **`api/app.py`** serves `/api/*` plus the built UI from `web/dist` (SPA fallback). With
   `server.token` set, every `/api/*` call except `/api/auth` requires it. Behind Cloudflare Access
-  (`CRUCIBLE_ACCESS_TEAM` / `_AUD`, environment only), `access.py` checks Access's signed token on
+  (`MARGIN_ACCESS_TEAM` / `_AUD`, environment only), `access.py` checks Access's signed token on
   every request first, the page included.
-- **Hosting**: the VPS at `crucible.rdwhite.fyi` runs `Dockerfile` + `compose.yml` (server and
+- **Hosting**: the VPS at `margin.rdwhite.fyi` runs `Dockerfile` + `compose.yml` (server and
   sandbox containers), deployed by `git push server main`; secrets in the server's `.env`
   (`.env.example`). This repository sits in `~/Projects/rdwhite.fyi`, whose `../CLAUDE.md` (the
   umbrella notes) loads with this file; design.md 3.5 has the rest.
@@ -147,7 +154,7 @@ These are rules of the product, enforced in the API and asserted in tests. Do no
 - `Scripted`, a stand-in model installed with `llm.set_llm(FakeLLM(script))`; it dispatches on
   `role` and on marker strings in the prompt, so changing prompt wording in `pipeline/prompts.py`
   can break its matching. `script.calls` records `(role, task)` for assertions;
-- the `env` fixture (isolated `CRUCIBLE_HOME`, fresh DB via `db.set_db`), and `graph_book`
+- the `env` fixture (isolated `MARGIN_HOME`, fresh DB via `db.set_db`), and `graph_book`
   (a mapped book with Stage 0 material and a `TestClient`);
 - `util.shift_clock(delta)` moves `util.now()`; spacing, memory and sealed-test delays all read
   that clock, so use `util.now()` / `now_iso()` in new code, never `datetime.now()` directly.

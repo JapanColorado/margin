@@ -10,9 +10,9 @@ from pathlib import Path
 import pymupdf
 import pytest
 
-from crucible import config as config_mod
-from crucible import db as db_mod
-from crucible import llm as llm_mod
+from margin import config as config_mod
+from margin import db as db_mod
+from margin import llm as llm_mod
 
 # ---------------------------------------------------------------------- the book
 
@@ -477,10 +477,10 @@ class Scripted:
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    """An isolated Crucible home with a scripted model. Yields (settings, db, script)."""
+    """An isolated Margin home with a scripted model. Yields (settings, db, script)."""
     home = tmp_path / "home"
-    monkeypatch.setenv("CRUCIBLE_HOME", str(home))
-    monkeypatch.delenv("CRUCIBLE_AUTH_MODE", raising=False)
+    monkeypatch.setenv("MARGIN_HOME", str(home))
+    monkeypatch.delenv("MARGIN_AUTH_MODE", raising=False)
     config_mod.reset_settings_cache()
     s = config_mod.get_settings()
     s.transcribe = "none"
@@ -511,10 +511,10 @@ async def graph_book(env, pdf_path):
     (client, db, book_id, chapter 1 id, chapter 2 id, script)."""
     from fastapi.testclient import TestClient
 
-    from crucible import util
-    from crucible.ingest.structure import add_book
-    from crucible.jobs import create_job
-    from crucible.pipeline.build import run_job
+    from margin import util
+    from margin.ingest.structure import add_book
+    from margin.jobs import create_job
+    from margin.pipeline.build import run_job
 
     s, db, script = env
     s.prepare_auto = False
@@ -523,7 +523,7 @@ async def graph_book(env, pdf_path):
     ch2 = db.one("SELECT id FROM chapters WHERE book_id = ? AND number = 2", [book_id])["id"]
     await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch2], baseline=False))
     await run_job(create_job(db, "graph", book_id, chapter_ids=[]))
-    from crucible.api.app import create_app
+    from margin.api.app import create_app
 
     with TestClient(create_app()) as client:
         yield client, db, book_id, ch1, ch2, script

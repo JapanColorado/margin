@@ -1,4 +1,4 @@
-// Settings, the Claude tab (/settings/claude): whether Crucible draws on your Claude plan or on
+// Settings, the Claude tab (/settings/claude): whether Margin draws on your Claude plan or on
 // an API key (one switch), what it may spend and how it prepares in the background, which model
 // does which job, and what has been used so far. Every change is written to config.toml and
 // applies at once, without a restart.
@@ -38,8 +38,8 @@ export function SettingsClaudePage() {
   return (
     <SettingsPage>
       <ScreenIntro id="settings-claude" title="Claude and spending">
-        <p>Crucible uses Claude to prepare material and to mark some answers. Choose whether that draws on your Claude plan or on an API key, what it may spend, and which model does which job.</p>
-        <p>Changes are saved to the configuration file on the machine Crucible runs on and apply at once.</p>
+        <p>Margin uses Claude to prepare material and to mark some answers. Choose whether that draws on your Claude plan or on an API key, what it may spend, and which model does which job.</p>
+        <p>Changes are saved to the configuration file on the machine Margin runs on and apply at once.</p>
       </ScreenIntro>
       <ConfigGate state={config}>
         {(c) => (
@@ -107,7 +107,7 @@ function AccessCard({ config, onSaved }: { config: ConfigView; onSaved: (c: Conf
   return (
     <div className="card" data-testid="claude-access" data-mode={mode.value}>
       <div className="card-head">
-        <h2>How Crucible uses Claude</h2>
+        <h2>How Margin uses Claude</h2>
       </div>
       <div className="access-switch" role="group" aria-label="Claude access">
         <span className={api_ ? "muted" : "access-on"}>Claude plan</span>
@@ -128,12 +128,12 @@ function AccessCard({ config, onSaved }: { config: ConfigView; onSaved: (c: Conf
       <p className="muted small" data-testid="auth-explain">
         {api_
           ? "Every model call is billed per token to the Console account the key belongs to."
-          : "Model calls draw on the Claude plan you are signed in to with claude on the machine Crucible runs on, within its usage limits. An ANTHROPIC_API_KEY in that machine's environment is ignored, so nothing is billed to it."}{" "}
+          : "Model calls draw on the Claude plan you are signed in to with claude on the machine Margin runs on, within its usage limits. An ANTHROPIC_API_KEY in that machine's environment is ignored, so nothing is billed to it."}{" "}
         Calls from now on use the new setting, including those of a job already running.
       </p>
       {mode.locked && (
         <div className="field-hint config-locked" data-testid="config-locked">
-          Set by <span className="mono">{mode.locked}</span> where Crucible was started, which wins over the configuration file. Unset it there to switch here.
+          Set by <span className="mono">{mode.locked}</span> where Margin was started, which wins over the configuration file. Unset it there to switch here.
         </div>
       )}
 
@@ -142,14 +142,14 @@ function AccessCard({ config, onSaved }: { config: ConfigView; onSaved: (c: Conf
         <div className="muted small" data-testid="api-key-state">
           {key.source === "env" ? (
             <>
-              From <span className="mono">ANTHROPIC_API_KEY</span> where Crucible was started, ending <span className="mono">{key.hint}</span>. It is used whenever the switch is on API key.
+              From <span className="mono">ANTHROPIC_API_KEY</span> where Margin was started, ending <span className="mono">{key.hint}</span>. It is used whenever the switch is on API key.
             </>
           ) : key.source === "stored" ? (
             <>
               Saved on the server, ending <span className="mono">{key.hint}</span>. Only its last four characters are ever shown.
             </>
           ) : (
-            "None yet. Paste one to be able to switch. It is saved on the machine Crucible runs on, readable by that user only, and never shown again."
+            "None yet. Paste one to be able to switch. It is saved on the machine Margin runs on, readable by that user only, and never shown again."
           )}
         </div>
         {key.source !== "env" && (
@@ -291,7 +291,7 @@ function ModelsCard({ config, onSaved }: { config: ConfigView; onSaved: (c: Conf
               </div>
               {(r.model_locked || r.effort_locked) && (
                 <div className="field-hint config-locked">
-                  Set by <span className="mono">{[r.model_locked, r.effort_locked].filter(Boolean).join(" and ")}</span> where Crucible was started.
+                  Set by <span className="mono">{[r.model_locked, r.effort_locked].filter(Boolean).join(" and ")}</span> where Margin was started.
                 </div>
               )}
             </li>

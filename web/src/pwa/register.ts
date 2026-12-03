@@ -2,16 +2,16 @@
 //
 // Only a production build registers it: under `vite dev` a worker caching the shell would
 // fight hot reloading. The mock build does not register it either, unless the smoke tests ask
-// (`?sw=1`, remembered in localStorage as crucible.sw). Where it is not wanted, a worker left
+// (`?sw=1`, remembered in localStorage as margin.sw). Where it is not wanted, a worker left
 // over from another build on the same origin is removed.
 import { MOCK } from "../api";
 
 const flag = (): boolean => {
   try {
     const q = new URLSearchParams(location.search).get("sw");
-    if (q === "1") localStorage.setItem("crucible.sw", "1");
-    if (q === "0") localStorage.removeItem("crucible.sw");
-    return localStorage.getItem("crucible.sw") === "1";
+    if (q === "1") localStorage.setItem("margin.sw", "1");
+    if (q === "0") localStorage.removeItem("margin.sw");
+    return localStorage.getItem("margin.sw") === "1";
   } catch {
     return false;
   }

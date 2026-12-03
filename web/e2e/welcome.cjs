@@ -19,7 +19,7 @@ const { open } = require("./lib.cjs");
   const path = () => new URL(page.url()).pathname;
   const at = (key) => page.waitForSelector(`.welcome[data-step="${key}"]`);
   const nav = (label) => page.locator(".welcome-nav button", { hasText: label });
-  const guide = () => page.evaluate(() => window.__crucibleMock.onboarding());
+  const guide = () => page.evaluate(() => window.__marginMock.onboarding());
   const focused = () => page.evaluate(() => document.activeElement?.tagName ?? "");
   const card = (slug) => `[data-starter="${slug}"]`;
   const PROB = "grinstead-snell-probability";

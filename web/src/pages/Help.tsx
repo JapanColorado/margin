@@ -1,4 +1,4 @@
-// How Crucible works: the whole loop on one page, then every term the interface uses.
+// How Margin works: the whole loop on one page, then every term the interface uses.
 // The term popovers and first-visit cards link here (/help#<term key>).
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
@@ -9,12 +9,12 @@ import "../styles/help.css";
 const STEPS: { title: string; text: string; where?: { to: string; label: string } }[] = [
   {
     title: "Add a textbook",
-    text: "Upload a PDF or EPUB, or pick a starter book (those come ready). For your own book, press Map its concepts: Crucible reads it and lists its concepts, the individual ideas and methods, chapter by chapter, and which ones depend on which.",
+    text: "Upload a PDF or EPUB, or pick a starter book (those come ready). For your own book, press Map its concepts: Margin reads it and lists its concepts, the individual ideas and methods, chapter by chapter, and which ones depend on which.",
     where: { to: "/", label: "Library" },
   },
   {
     title: "Prepare a chapter",
-    text: "Press Prepare on a chapter. Crucible writes the questions set between its paragraphs, its practice questions, small interactive simulations and placement questions. Every question is solved three independent ways before you see it, and thrown away unless all three agree. It takes a few minutes per chapter, uses model time and runs in the background. After each session, Crucible also writes material for the next few concepts by itself, within a daily budget.",
+    text: "Press Prepare on a chapter. Margin writes the questions set between its paragraphs, its practice questions, small interactive simulations and placement questions. Every question is solved three independent ways before you see it, and thrown away unless all three agree. It takes a few minutes per chapter, uses model time and runs in the background. After each session, Margin also writes material for the next few concepts by itself, within a daily budget.",
     where: { to: "/", label: "Library" },
   },
   {
@@ -29,7 +29,7 @@ const STEPS: { title: string; text: string; where?: { to: string; label: string 
   },
   {
     title: "Reviews come back just before you forget",
-    text: "Crucible estimates, for every concept, the chance you could still answer a question on it. When that chance drops, the concept is due and returns in your next session as a fresh question. Each successful review pushes the next one further away.",
+    text: "Margin estimates, for every concept, the chance you could still answer a question on it. When that chance drops, the concept is due and returns in your next session as a fresh question. Each successful review pushes the next one further away.",
     where: { to: "/progress", label: "Progress" },
   },
   {
@@ -68,8 +68,8 @@ export function HelpPage() {
     <div className="page-narrow help-page" style={{ margin: "0 auto" }}>
       <div className="page-head">
         <div>
-          <h1>How Crucible works</h1>
-          <p className="muted">Crucible turns a textbook into daily study sessions, and keeps track of what you know so that you do not have to.</p>
+          <h1>How Margin works</h1>
+          <p className="muted">Margin turns a textbook into daily study sessions, and keeps track of what you know so that you do not have to.</p>
         </div>
       </div>
 
@@ -99,7 +99,7 @@ export function HelpPage() {
         </div>
         <div>
           <dt>Space it out</dt>
-          <dd>A review does the most good just before you would forget. Crucible times each one for you, so a few minutes a day is enough to keep a whole book.</dd>
+          <dd>A review does the most good just before you would forget. Margin times each one for you, so a few minutes a day is enough to keep a whole book.</dd>
         </div>
       </dl>
 
@@ -133,7 +133,7 @@ export function HelpPage() {
       </p>
 
       <h2>Every term, in plain words</h2>
-      <p className="muted">Words with a dotted underline anywhere in Crucible can be hovered over or tapped for the same explanations.</p>
+      <p className="muted">Words with a dotted underline anywhere in Margin can be hovered over or tapped for the same explanations.</p>
       {GLOSSARY_GROUPS.map((group) => (
         <section key={group}>
           <h3 style={{ marginTop: 22 }}>{group}</h3>

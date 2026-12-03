@@ -10,13 +10,13 @@ from pathlib import Path
 
 import pytest
 
-from crucible import profile
-from crucible.jobs import create_job
-from crucible.learner import director, scheduler
-from crucible.learner import model as lm
-from crucible.pipeline.build import Builder, JobCtx, run_job
-from crucible.redact import redact
-from crucible.util import now_iso
+from margin import profile
+from margin.jobs import create_job
+from margin.learner import director, scheduler
+from margin.learner import model as lm
+from margin.pipeline.build import Builder, JobCtx, run_job
+from margin.redact import redact
+from margin.util import now_iso
 
 
 async def make_episode(db, s, node_id: int, clean: bool) -> int:
@@ -29,7 +29,7 @@ async def make_episode(db, s, node_id: int, clean: bool) -> int:
 
 
 def session(client, ch2: int) -> int:
-    from crucible.db import get_db
+    from margin.db import get_db
 
     d = get_db()
     return d.insert("sessions", kind="daily", book_id=d.val("SELECT book_id FROM chapters WHERE id = ?", [ch2]), started_at="2026-01-01T00:00:00+00:00")
@@ -101,7 +101,7 @@ async def test_a_rejected_episode_never_reaches_the_learner(graph_book, env, mon
             out = {**out, "claimed_py": "from fractions import Fraction\ndef claimed(params):\n    return Fraction(1, 4)\n"}
         return out
 
-    from crucible import llm as llm_mod
+    from margin import llm as llm_mod
 
     llm_mod.set_llm(llm_mod.FakeLLM(lying))
     s.apprentice_clean_share = 0.0
@@ -120,7 +120,7 @@ async def test_transfer_mission_pair(graph_book, env):
     b = Builder(JobCtx(db, None))
     _c, _b, system, chunk_text = b.chapter_context(ch2)
     assert await b.build_mission(node, system, chunk_text)
-    task = next(p for r, p in __import__("crucible.llm", fromlist=["get_llm"]).get_llm().calls if "Write one transfer mission" in p)
+    task = next(p for r, p in __import__("margin.llm", fromlist=["get_llm"]).get_llm().calls if "Write one transfer mission" in p)
     assert "Android development" in task and "project: a habit tracker app" in task, "missions are written from the learner's interests"
     m = db.one("SELECT * FROM missions ORDER BY id DESC LIMIT 1")
     assert m["status"] == "verified" and m["pair_type"] == "same_surface"
@@ -284,7 +284,7 @@ async def test_memory_import_is_redacted_reviewed_then_only_the_ticked_files_are
     assert v["stats"]["selected_files"] == 4 and v["stats"]["chars_selected"] == sum(f["chars"] for f in v["files"] if f["selected"])
 
     await run_job(create_job(db, "profile", 0, import_id=imp["id"]))
-    sent = [p for r, p in __import__("crucible.llm", fromlist=["get_llm"]).get_llm().calls if r == "profiler"]
+    sent = [p for r, p in __import__("margin.llm", fromlist=["get_llm"]).get_llm().calls if r == "profiler"]
     profiled = [p for p in sent if "## Notes" in p]
     assert profiled and all(x not in p for p in sent for x in ("Jordan", "example.org", "sk-live", "SECRET-HEALTH-NOTE", "SECRET-PERSON-NOTE", "sourdough"))
     assert "### topics/probability.md — Self-study of probability\n- Learned" in profiled[0], "each file goes as its path, description and body"

@@ -1,35 +1,35 @@
-# Crucible on the VPS, reached only through the Cloudflare Tunnel (see ../server/README.md):
+# Margin on the VPS, reached only through the Cloudflare Tunnel (see ../server/README.md):
 #
 #   docker network create edge        # once; shared with the cloudflared container
 #   docker compose up -d --build      # the deploy hook runs this on every push to main
 #
-# Nothing is published on the host: cloudflared, on the same `edge` network, forwards https://crucible.rdwhite.fyi
-# to http://crucible-web:8000, behind a Cloudflare Access login that the server checks too (src/crucible/access.py).
-# Run this from the checkout, next to .env (CLAUDE_CODE_OAUTH_TOKEN, CRUCIBLE_ACCESS_*; see .env.example) and data/
-# (the Crucible home: database, books, config.toml), which stay on the host.
+# Nothing is published on the host: cloudflared, on the same `edge` network, forwards https://margin.rdwhite.fyi
+# to http://margin-web:8000, behind a Cloudflare Access login that the server checks too (src/margin/access.py).
+# Run this from the checkout, next to .env (CLAUDE_CODE_OAUTH_TOKEN, MARGIN_ACCESS_*; see .env.example) and data/
+# (the Margin home: database, books, config.toml), which stay on the host.
 #
 # Two containers from one image. `web` is the server. `sandbox` runs the model-written code the Verifier checks:
 # bubblewrap cannot isolate it inside Docker here, so it runs in a container with no network, none of the data and
-# none of the secrets, and the two share only a socket (src/crucible/sandbox/remote.py).
+# none of the secrets, and the two share only a socket (src/margin/sandbox/remote.py).
 services:
   web:
     build: .
-    image: crucible
-    container_name: crucible-web
+    image: margin
+    container_name: margin-web
     restart: unless-stopped
     init: true  # reaps the Claude Code processes the Agent SDK starts, and stops promptly on SIGTERM
     # Your user on the host, so the files in data/ keep their owner.
-    user: "${CRUCIBLE_UID:-1000}:${CRUCIBLE_GID:-1000}"
+    user: "${MARGIN_UID:-1000}:${MARGIN_GID:-1000}"
     env_file: .env
     environment:
-      CRUCIBLE_HOME: /app/data
+      MARGIN_HOME: /app/data
       HOME: /app/data/home  # Claude Code's own small config (~/.claude.json); it keeps no transcripts (llm.py)
       TMPDIR: /app/data/tmp  # uploads are spooled here, not in memory
-      CRUCIBLE_SANDBOX_SOCKET: /run/sandbox/sandbox.sock
+      MARGIN_SANDBOX_SOCKET: /run/sandbox/sandbox.sock
       # One model call at a time: each starts a Claude Code process of 200-400 MB, and the VPS is small.
       # Set here, so the Settings page shows it locked.
-      CRUCIBLE_CONCURRENCY: "1"
-      CRUCIBLE_PUSH_CONTACT: https://crucible.rdwhite.fyi
+      MARGIN_CONCURRENCY: "1"
+      MARGIN_PUSH_CONTACT: https://margin.rdwhite.fyi
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
     volumes:
       - ./data:/app/data
@@ -43,13 +43,13 @@ services:
     depends_on: [sandbox]
 
   sandbox:
-    image: crucible
+    image: margin
     pull_policy: never  # the image `web` builds
-    container_name: crucible-sandbox
+    container_name: margin-sandbox
     restart: unless-stopped
     init: true
-    user: "${CRUCIBLE_UID:-1000}:${CRUCIBLE_GID:-1000}"
-    command: ["python", "-m", "crucible.sandbox.remote", "/run/sandbox/sandbox.sock"]
+    user: "${MARGIN_UID:-1000}:${MARGIN_GID:-1000}"
+    command: ["python", "-m", "margin.sandbox.remote", "/run/sandbox/sandbox.sock"]
     network_mode: none  # no network at all: nothing it runs can send anything anywhere
     volumes:
       - sandbox:/run/sandbox  # the socket, and nothing else of the host

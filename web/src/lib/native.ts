@@ -1,5 +1,5 @@
 // The Android app (`android/` in this repository) shows this UI in a WebView and gives the page
-// `window.CrucibleNative`, a message channel to the app (WebViewCompat.addWebMessageListener).
+// `window.MarginNative`, a message channel to the app (WebViewCompat.addWebMessageListener).
 // The app adds it only on its configured server's origin and answers only the top frame, so the
 // sandboxed simulation frames never see it. In a browser it is absent and nothing here does
 // anything: every caller keeps its browser behaviour.
@@ -21,7 +21,7 @@ interface NativePort {
   addEventListener(type: "message", listener: (e: { data: unknown }) => void): void;
 }
 
-const port = (): NativePort | null => (window as unknown as { CrucibleNative?: NativePort }).CrucibleNative ?? null;
+const port = (): NativePort | null => (window as unknown as { MarginNative?: NativePort }).MarginNative ?? null;
 
 /** Running inside the Android app. */
 export const inApp = (): boolean => port() !== null;

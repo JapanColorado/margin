@@ -1,5 +1,5 @@
 [project]
-name = "crucible"
+name = "margin"
 version = "0.1.0"
 description = "A personal learning tool that turns a textbook into verified practice, built on the Claude Agent SDK."
 requires-python = ">=3.13"
@@ -25,18 +25,18 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Fitting the memory model (`crucible fit`): fsrs's optimiser. pixi.toml installs the CPU-only torch.
+# Fitting the memory model (`margin fit`): fsrs's optimiser. pixi.toml installs the CPU-only torch.
 fit = ["pandas>=2.2", "torch>=2.6", "tqdm>=4.66"]
 
 [project.scripts]
-crucible = "crucible:main"
+margin = "margin:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/crucible"]
+packages = ["src/margin"]
 
 # The environment (Python, Node, these dependencies, the test tools) is managed by pixi: see pixi.toml.
 

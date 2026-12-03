@@ -1,10 +1,10 @@
 [workspace]
-name = "crucible"
+name = "margin"
 channels = ["conda-forge"]
 platforms = ["linux-64"]
 
 # Libraries come from conda-forge where they exist there. fsrs and pywebpush (not on conda-forge),
-# pymupdf (see below) and crucible itself (editable) come from PyPI; pyproject.toml stays the package's own metadata.
+# pymupdf (see below) and margin itself (editable) come from PyPI; pyproject.toml stays the package's own metadata.
 [dependencies]
 python = "3.13.*"
 nodejs = ">=20"            # builds the UI, and runs the simulations the Verifier checks
@@ -24,7 +24,7 @@ cryptography = ">=44"        # RS256 for that check
 typer = ">=0.29.2"
 uvicorn-standard = ">=0.54.0"
 hatchling = "*"            # build backend for the editable install below
-# fitting the memory model (`crucible fit`): fsrs's optimiser needs these and torch (below)
+# fitting the memory model (`margin fit`): fsrs's optimiser needs these and torch (below)
 pandas = ">=2.2"
 tqdm = ">=4.66"
 # tests
@@ -36,13 +36,13 @@ pytest-asyncio = ">=1.5.0"
 fsrs = ">=6.3.3"
 pymupdf = ">=2.1"           # PyPI only: with the conda build listed too, both get installed over each other
 pywebpush = ">=2.5.0"
-# fsrs's optimiser (`crucible fit`); the CPU-only build keeps the download small
+# fsrs's optimiser (`margin fit`); the CPU-only build keeps the download small
 torch = { version = ">=2.6", index = "https://download.pytorch.org/whl/cpu" }
-crucible = { path = ".", editable = true }
+margin = { path = ".", editable = true }
 
 [tasks]
-doctor = "crucible doctor"
-serve = "crucible serve"
+doctor = "margin doctor"
+serve = "margin serve"
 test = "pytest"
 test-fast = "pytest tests/test_learner.py"
 web-install = { cmd = "npm install", cwd = "web" }

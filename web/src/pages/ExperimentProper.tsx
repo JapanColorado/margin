@@ -96,10 +96,10 @@ function Protocol() {
         <b>Write down what you expect.</b> A <Term k="prereg" /> says in advance what is measured and how the result will be read. A draft is written for you to edit.
       </li>
       <li>
-        <b>Register.</b> The text is frozen. Only then is one chapter of each pair assigned by chance to Crucible and the other to the textbook alone (its <Term k="arm" />), so the assignment cannot be chosen.
+        <b>Register.</b> The text is frozen. Only then is one chapter of each pair assigned by chance to Margin and the other to the textbook alone (its <Term k="arm" />), so the assignment cannot be chosen.
       </li>
       <li>
-        <b>Study as assigned.</b> Crucible chapters through the daily sessions; textbook-only chapters from the book, with the timer on the chapter page running. Mark each complete when you feel ready.
+        <b>Study as assigned.</b> Margin chapters through the daily sessions; textbook-only chapters from the book, with the timer on the chapter page running. Mark each complete when you feel ready.
       </li>
       <li>
         <b>
@@ -108,7 +108,7 @@ function Protocol() {
         1, 7 and 28 days after each chapter is complete. They were written before you studied and are marked by code.
       </li>
       <li>
-        <b>Read the result.</b> Unseen-test score per study hour, Crucible against textbook only within each pair, combined over the pairs: the <Term k="speedup" />. The 28-day figure is the one that counts.
+        <b>Read the result.</b> Unseen-test score per study hour, Margin against textbook only within each pair, combined over the pairs: the <Term k="speedup" />. The 28-day figure is the one that counts.
       </li>
     </ol>
   );
@@ -159,7 +159,7 @@ const complete = (pairs: Pair[]): pairs is [number, number][] => pairs.length > 
 function NoExperiment({ book, onCreated }: { book: Book; onCreated: (e: Experiment) => void }) {
   const free = book.chapters.filter(untouched);
   const [pairs, setPairs] = useState<Pair[]>([[null, null]]);
-  const [name, setName] = useState("Crucible against the textbook");
+  const [name, setName] = useState("Margin against the textbook");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -198,7 +198,7 @@ function NoExperiment({ book, onCreated }: { book: Book; onCreated: (e: Experime
             </label>
             <div className="block-label">Pairs of untouched chapters</div>
             <p className="muted small" style={{ marginTop: 0 }}>
-              {plural(free.length, "chapter")} of this book {free.length === 1 ? "has" : "have"} not been prepared or studied. Pair the ones you want to compare by difficulty and length; chance decides at registration which of a pair goes to Crucible.
+              {plural(free.length, "chapter")} of this book {free.length === 1 ? "has" : "have"} not been prepared or studied. Pair the ones you want to compare by difficulty and length; chance decides at registration which of a pair goes to Margin.
             </p>
             <PairBuilder chapters={free} pairs={pairs} onChange={setPairs} disabled={busy} />
             {error && (
@@ -395,7 +395,7 @@ function Draft({ book, exp, onChanged, onDeleted, onRegistered }: { book: Book; 
                 <b>The text is frozen</b> exactly as it stands now. Its hash and the time are recorded with it.
               </li>
               <li>
-                <b>Then each pair is randomised:</b> one chapter goes to Crucible, the other to the textbook only. You do not choose and cannot redo it.
+                <b>Then each pair is randomised:</b> one chapter goes to Margin, the other to the textbook only. You do not choose and cannot redo it.
               </li>
               <li>
                 <b>Then every chapter is prepared</b>, each with unseen tests for 1, 7 and 28 days after study. This uses model calls (your Claude access) for all {plural(exp.units.length, "chapter")} and takes a while.
@@ -501,7 +501,7 @@ function Registered({ exp, jobIds, onReload }: { exp: Experiment; jobIds: number
       {mine.length > 0 && (
         <div className="card" data-testid="experiment-builds">
           <h2>Preparing the chapters</h2>
-          <p className="muted small">Each chapter gets its unseen tests now, before any of it is studied. Chapters studied with Crucible also get their study material.</p>
+          <p className="muted small">Each chapter gets its unseen tests now, before any of it is studied. Chapters studied with Margin also get their study material.</p>
           {mine.map((j) => (
             <JobCard key={j.id} job={j} onChanged={jobs.reload} />
           ))}
@@ -532,7 +532,7 @@ function Registered({ exp, jobIds, onReload }: { exp: Experiment; jobIds: number
         })}
       </div>
       <p className="muted small">
-        Above 1× favours Crucible. The +{exp.primary_delay}-day figure is the one the decision rule reads. Speed-up = unseen-test score per study hour with Crucible, divided by the same for the textbook-only chapter of the pair. Pairs are combined by their
+        Above 1× favours Margin. The +{exp.primary_delay}-day figure is the one the decision rule reads. Speed-up = unseen-test score per study hour with Margin, divided by the same for the textbook-only chapter of the pair. Pairs are combined by their
         geometric mean; the 95% interval comes from resampling the pairs (a bootstrap).
       </p>
 
@@ -613,7 +613,7 @@ function UnitRow({ unit: u }: { unit: ExperimentUnitView }) {
         <Link className="unit-title" to={`/chapters/${u.chapter_id}`}>
           {unitTitle(u)}
         </Link>
-        {u.condition ? <Badge tone={u.condition === "crucible" ? "accent" : "neutral"}>{ARM_NAME[u.condition]}</Badge> : <span className="muted small">not assigned</span>}
+        {u.condition ? <Badge tone={u.condition === "margin" ? "accent" : "neutral"}>{ARM_NAME[u.condition]}</Badge> : <span className="muted small">not assigned</span>}
         {u.stage0_status !== "ready" && <BuildBadge status={u.stage0_status} />}
       </div>
       <div className="unit-facts muted small">

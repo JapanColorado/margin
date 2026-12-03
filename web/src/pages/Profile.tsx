@@ -23,9 +23,9 @@ export function ProfilePage() {
     <SettingsPage className="profile">
       <ScreenIntro id="profile" title="Your profile">
         <p>
-          Crucible uses what you say about yourself to choose examples from your own world, for instance in <Term k="apply" /> exercises, and as a weak first guess at what you already know.
+          Margin uses what you say about yourself to choose examples from your own world, for instance in <Term k="apply" /> exercises, and as a weak first guess at what you already know.
         </p>
-        <p>Everything here is optional. An import of Claude's memory is redacted by your Crucible server, and you read every file and choose which to send before anything is sent to Claude.</p>
+        <p>Everything here is optional. An import of Claude's memory is redacted by your Margin server, and you read every file and choose which to send before anything is sent to Claude.</p>
       </ScreenIntro>
       {profile.loading && !p ? (
         <Spinner />
@@ -181,7 +181,7 @@ function ImportCard({ profile, onChanged }: { profile: Profile; onChanged: () =>
             <Hint text={MEMORY_HINT} label="What is Claude's memory?" /> (a <span className="mono">.zip</span> of short notes), or a single <span className="mono">.md</span> / <span className="mono">.txt</span> file of your own notes.
           </p>
           <p className="muted small">
-            Every file is read and redacted by your Crucible server
+            Every file is read and redacted by your Margin server
             <Hint text={REDACTION_HINT} label="What does redacted mean?" />. You then see each one in full and tick the ones to send. Nothing is sent to Claude until you press Send in step 3.
           </p>
           <div className="actions">{filePicker}</div>
@@ -511,7 +511,7 @@ function ClaimsCard({ profile, onChanged }: { profile: Profile; onChanged: (p: P
   };
   return (
     <div className="card" data-testid="claims-card">
-      <h2>What Crucible concluded about you</h2>
+      <h2>What Margin concluded about you</h2>
       <p className="muted small">Each rests on the quote under it. Delete any that is wrong or that you would rather not have used; a head start that rested on it goes too.</p>
       {error && <div className="field-error">{error}</div>}
       {profile.claims.length === 0 ? (
@@ -554,7 +554,7 @@ function PriorsCard({ profile }: { profile: Profile }) {
     <div className="card" data-testid="priors-card">
       <h2>Head starts on the concept map</h2>
       <p className="muted small">
-        Where something above matches a <Term k="concept" /> in one of your books, Crucible starts from a guess that you already know it, capped at 60%
+        Where something above matches a <Term k="concept" /> in one of your books, Margin starts from a guess that you already know it, capped at 60%
         <Hint text="Notes about you are weak evidence, so a head start is never more than a 60% guess. Your first real answer on the concept outweighs it." label="Why capped at 60%?" />.
       </p>
       {profile.priors.length === 0 ? (

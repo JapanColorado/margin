@@ -5,10 +5,10 @@ from __future__ import annotations
 
 import pytest
 
-from crucible import llm as llm_mod
-from crucible.pipeline import verify
-from crucible.sandbox.jsrunner import run_scene, sim_kind
-from crucible.sandbox.pyrunner import run_exact
+from margin import llm as llm_mod
+from margin.pipeline import verify
+from margin.sandbox.jsrunner import run_scene, sim_kind
+from margin.sandbox.pyrunner import run_exact
 
 # ---------------------------------------------------------------- an economics scene: a per-unit tax
 

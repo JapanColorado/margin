@@ -67,7 +67,7 @@ function ReaderUnitScreen({ unitId }: { unitId: number }) {
 export function ReaderIntro() {
   return (
     <ScreenIntro id="reader" title="Reading the book">
-      <p>This is your book's own text, one section at a time. Crucible writes none of it. What it adds are the cards between the paragraphs: a question on what you have just read, a guess before the book gives a result, problems worked in the book's own steps.</p>
+      <p>This is your book's own text, one section at a time. Margin writes none of it. What it adds are the cards between the paragraphs: a question on what you have just read, a guess before the book gives a result, problems worked in the book's own steps.</p>
       <p>The text pauses at each card until you answer, and "I have no idea" always counts as an answer. Passages the section can do without are folded away; open them if you like.</p>
     </ScreenIntro>
   );

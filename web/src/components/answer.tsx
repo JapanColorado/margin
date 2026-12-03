@@ -50,7 +50,7 @@ export function LearnerNote({ delta, name, anonymous }: { delta: LearnerDelta | 
         text={
           <>
             <MasteryBar now={delta.p_mastery} before={delta.p_before} />
-            How sure Crucible is that you know this concept: mastery {fmtPct(delta.p_before)} → {fmtPct(delta.p_mastery)}
+            How sure Margin is that you know this concept: mastery {fmtPct(delta.p_before)} → {fmtPct(delta.p_mastery)}
             {moved === 0 ? " (no change)" : ""}.
           </>
         }
@@ -89,7 +89,7 @@ function LearnerStateNote({ state }: { state: LearnerView }) {
         text={
           <>
             <MasteryBar now={state.p_mastery} />
-            How sure Crucible is that you know this concept: mastery {fmtPct(state.p_mastery)}
+            How sure Margin is that you know this concept: mastery {fmtPct(state.p_mastery)}
             {state.recall !== null ? `. Recall chance now ${fmtPct(state.recall)}` : ""}.
           </>
         }

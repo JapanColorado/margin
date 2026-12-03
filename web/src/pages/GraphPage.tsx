@@ -764,7 +764,7 @@ function NodePanel({
   );
 }
 
-/** What Crucible holds about you and one concept. */
+/** What Margin holds about you and one concept. */
 function LearnerPanel({ learner: l }: { learner: LearnerView | null }) {
   return (
     <div data-testid="learner-panel">
@@ -772,7 +772,7 @@ function LearnerPanel({ learner: l }: { learner: LearnerView | null }) {
         <p className="muted small">Nothing yet: you have not answered anything that touches this concept.</p>
       ) : (
         <dl className="kv learner-kv">
-          <dt>How sure Crucible is that you have it</dt>
+          <dt>How sure Margin is that you have it</dt>
           <dd>
             {fmtPct(l.p_mastery)} {l.mastered ? <Badge tone="ok">mastered</Badge> : l.learned ? <Badge tone="info">learned</Badge> : <Badge>not yet learned</Badge>}
             {l.learned && !l.mastered && <div className="muted small">{l.spaced_ok ? "Right on two different days already; this has to reach 95%." : "Mastered needs 95% and right answers on two different days."}</div>}

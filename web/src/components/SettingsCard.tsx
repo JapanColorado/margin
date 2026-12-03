@@ -143,7 +143,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
             }}
           />
           <div className="field-hint">
-            Decides when your day starts and ends. A name such as <span className="mono">Europe/Berlin</span>; empty means the zone of the machine Crucible runs on.
+            Decides when your day starts and ends. A name such as <span className="mono">Europe/Berlin</span>; empty means the zone of the machine Margin runs on.
           </div>
           {zone && zone !== timezone && (
             <button

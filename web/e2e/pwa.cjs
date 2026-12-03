@@ -64,7 +64,7 @@ const fakePush = () => {
       return { ok: r.ok, json: await r.json() };
     });
     const mf = m.json;
-    check("manifest: name, standalone, starts at /today", m.ok && mf.name === "Crucible" && mf.short_name === "Crucible" && mf.display === "standalone" && mf.start_url === "/today" && mf.scope === "/", JSON.stringify({ name: mf.name, display: mf.display, start: mf.start_url }));
+    check("manifest: name, standalone, starts at /today", m.ok && mf.name === "Margin" && mf.short_name === "Margin" && mf.display === "standalone" && mf.start_url === "/today" && mf.scope === "/", JSON.stringify({ name: mf.name, display: mf.display, start: mf.start_url }));
     if (SCHEME === "light") check("manifest colours are the app's light background", mf.theme_color === head.bg && mf.background_color === head.bg, `${mf.theme_color} vs ${head.bg}`);
     const purposes = mf.icons.map((i) => `${i.sizes}/${i.purpose}`).join(" ");
     check("manifest lists 192, 512 and a maskable icon", /192x192\/any/.test(purposes) && /512x512\/any/.test(purposes) && /512x512\/maskable/.test(purposes), purposes);
@@ -97,7 +97,7 @@ const fakePush = () => {
       return { scope: reg.scope, script: reg.active && reg.active.scriptURL, state: reg.active && reg.active.state, names, paths: (await cache.keys()).map((r) => new URL(r.url).pathname), controlled: !!navigator.serviceWorker.controller };
     });
     check("registered at the root scope, active", sw.scope === BASE + "/" && sw.script === BASE + "/sw.js" && sw.state === "activated", JSON.stringify({ scope: sw.scope, script: sw.script, state: sw.state }));
-    check("one versioned cache", sw.names.length === 1 && /^crucible-v\d+$/.test(sw.names[0]), sw.names.join());
+    check("one versioned cache", sw.names.length === 1 && /^margin-v\d+$/.test(sw.names[0]), sw.names.join());
     const has = (re) => sw.paths.some((p) => re.test(p));
     check(
       "the shell, the entry files, the lazy chunks, the fonts, the manifest and an icon are cached",
@@ -121,7 +121,7 @@ const fakePush = () => {
     await page.reload();
     await page.waitForSelector(".topbar .brand");
     check("the browser really is offline", (await page.evaluate(() => navigator.onLine)) === false);
-    check("the shell renders from the cache", (await text(".brand-name")) === "Crucible" && (await count(".nav a")) === 5 && (await page.evaluate(() => !!navigator.serviceWorker.controller)));
+    check("the shell renders from the cache", (await text(".brand-name")) === "Margin" && (await count(".nav a")) === 5 && (await page.evaluate(() => !!navigator.serviceWorker.controller)));
     await page.waitForFunction(() => (document.querySelector("main")?.textContent || "").trim().length > 20);
     check("the page says something, it is not blank", /offline/i.test(await text("main")), (await text("main")).slice(0, 120));
     await shot("pwa-1-offline");
@@ -197,14 +197,14 @@ const fakePush = () => {
     await page.waitForSelector('[data-testid="push-setting"][data-push="on"]');
     const calls = await page.evaluate(() => window.__push.subscribes);
     check("subscribed with userVisibleOnly and the server's key as bytes (an uncompressed P-256 point)", calls.length === 1 && calls[0].userVisibleOnly === true && calls[0].keyBytes === 65 && calls[0].firstByte === 4, JSON.stringify(calls));
-    check("the server has the device, and pings are switched on", /1 device subscribed/.test(await text('[data-testid="push-devices"]')) && (await page.evaluate(async () => (await window.__crucibleMock.settings()).push)) === true);
+    check("the server has the device, and pings are switched on", /1 device subscribed/.test(await text('[data-testid="push-devices"]')) && (await page.evaluate(async () => (await window.__marginMock.settings()).push)) === true);
     await page.click('[data-testid="push-test"]');
     await page.waitForSelector('[data-testid="push-note"]');
     check("test notification: says how many devices it went to", /Sent to 1 of 1 device/.test(await text('[data-testid="push-note"]')), await text('[data-testid="push-note"]'));
     await shot("pwa-3-push-on");
     await page.click('[data-testid="push-toggle"]');
     await page.waitForSelector('[data-testid="push-setting"][data-push="off"]');
-    check("switched off: unsubscribed here and on the server, pings off", (await page.evaluate(() => window.__push.unsubscribes)) === 1 && /No device is subscribed/.test(await text('[data-testid="push-devices"]')) && (await page.evaluate(async () => (await window.__crucibleMock.settings()).push)) === false);
+    check("switched off: unsubscribed here and on the server, pings off", (await page.evaluate(() => window.__push.unsubscribes)) === 1 && /No device is subscribed/.test(await text('[data-testid="push-devices"]')) && (await page.evaluate(async () => (await window.__marginMock.settings()).push)) === false);
   });
 
   // The worker's push handler, driven through the DevTools protocol (no push service involved).
@@ -227,9 +227,9 @@ const fakePush = () => {
     await deliver({ kind: "test", n: 0, book_id: null });
     const list = await shown();
     const by = (tag) => list.find((n) => n.tag === tag) || {};
-    check("micro ping: a count and where a click goes, nothing else", by("crucible-micro").body === "3 quick questions are due" && by("crucible-micro").url === "/books/1/micro", JSON.stringify(list));
-    check("pre-sleep ping", by("crucible-presleep").body === "Tonight's five are ready" && by("crucible-presleep").url === "/books/1/presleep");
-    check("test ping", by("crucible-test").body === "Test notification" && by("crucible-test").url === "/today" && list.every((n) => n.title === "Crucible"));
+    check("micro ping: a count and where a click goes, nothing else", by("margin-micro").body === "3 quick questions are due" && by("margin-micro").url === "/books/1/micro", JSON.stringify(list));
+    check("pre-sleep ping", by("margin-presleep").body === "Tonight's five are ready" && by("margin-presleep").url === "/books/1/presleep");
+    check("test ping", by("margin-test").body === "Test notification" && by("margin-test").url === "/today" && list.every((n) => n.title === "Margin"));
     await page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).forEach((n) => n.close()));
     await cdp.detach();
   });

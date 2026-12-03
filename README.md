@@ -1,6 +1,6 @@
-# Crucible
+# Margin
 
-**Read a textbook actively, then practise it on verified problems.** Crucible reads a PDF or
+**Read a textbook actively, then practise it on verified problems.** Margin reads a PDF or
 EPUB and gives you the book's own text a section at a time, with questions, predictions and
 faded worked problems between its paragraphs. Around that it builds simulations, a flawed
 fellow student you have to argue with, and disguised real-world situations in which you must
@@ -27,7 +27,7 @@ It runs on your own machine, for one learner, on your own Claude plan or API key
 - **A review is a new problem.** Spaced repetition here means a fresh verified problem on the
   same concept each time, not a card you have memorised.
 - **It measures itself.** Unseen tests are never trained on, and a built-in, pre-registered
-  experiment compares chapters studied with Crucible against chapters studied from the book alone.
+  experiment compares chapters studied with Margin against chapters studied from the book alone.
 - **No streaks, points or guilt.** A missed day moves its reviews to the next session.
 
 The choices follow the learning-science evidence (retrieval, spacing, attempting before
@@ -43,7 +43,7 @@ unproven until measured: [`docs/design.md`](docs/design.md) gives the reasoning.
   <img src="docs/img/predict-then-run.png" alt="A simulation after a prediction: a tax diagram with the predicted price of 52 against the true value of 48" width="46%">
 </p>
 
-1. **Add a book.** Crucible splits it into chapters and draws a concept map: about 15 concepts
+1. **Add a book.** Margin splits it into chapters and draws a concept map: about 15 concepts
    a chapter, with what each one needs first. You can correct the map.
 2. **Prepare a chapter.** The chapter is laid out for reading, and a model writes the
    questions asked along the way, a scenario with a simulation, and practice problems for each
@@ -69,11 +69,11 @@ with Claude Code (`claude`, then `/login`), or an API key. `bubblewrap` is recom
 isolates the model-written code the Verifier runs.
 
 ```bash
-git clone https://github.com/JapanColorado/crucible.git && cd crucible
+git clone https://github.com/JapanColorado/margin.git && cd margin
 pixi install                                  # Python 3.13, Node and every dependency
 pixi run web-install && pixi run web-build    # build the UI
-pixi run crucible doctor                      # checks Claude access, Node and the sandbox
-pixi run crucible serve                       # http://127.0.0.1:8000
+pixi run margin doctor                      # checks Claude access, Node and the sandbox
+pixi run margin serve                       # http://127.0.0.1:8000
 ```
 
 Open http://127.0.0.1:8000. The setup guide runs the same checks, then offers a starter
@@ -91,7 +91,7 @@ and resume at usage limits, and daily and per-job caps are configurable.
 ## On your phone
 
 The UI is an installable web app with offline sessions. It runs on a small server at
-`crucible.rdwhite.fyi`, behind a Cloudflare Access login (a Docker image, `Dockerfile` and
+`margin.rdwhite.fyi`, behind a Cloudflare Access login (a Docker image, `Dockerfile` and
 `compose.yml`); it can also be served to your own devices over Tailscale with an access token.
 [`android/`](android) holds a small Android app around the same UI that adds native
 notifications, speech input for spoken answers, and sharing a book from another app. Setup is in
@@ -125,7 +125,7 @@ The full list of what was checked, what was not, and known weaknesses is in
 ## Development
 
 ```
-src/crucible/   Python backend: ingest → pipeline (authoring + the Verifier) → learner → api
+src/margin/   Python backend: ingest → pipeline (authoring + the Verifier) → learner → api
 web/            React + Vite + TypeScript UI
 android/        Kotlin shell around the web UI
 starters/       bundled builds of openly licensed textbooks
@@ -139,5 +139,5 @@ pixi run e2e                            # browser smoke tests against in-memory 
 pixi run web-mock                       # the UI on fixtures, no backend
 ```
 
-Your books, database and generated material live in `~/.local/share/crucible/`, never in the
+Your books, database and generated material live in `~/.local/share/margin/`, never in the
 repository.

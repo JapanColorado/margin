@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from crucible.sandbox import launch, pyrunner, remote
+from margin.sandbox import launch, pyrunner, remote
 
 
 @pytest.fixture

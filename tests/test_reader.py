@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from crucible.learner import director
-from crucible.pipeline import reader
-from crucible.util import jload
+from margin.learner import director
+from margin.pipeline import reader
+from margin.util import jload
 
 
 def test_blocks_leave_out_the_exercises_and_units_split_long_sections():
@@ -81,8 +81,8 @@ async def test_chapter_build_lays_out_the_reading(graph_book):
     n_nodes = db.val("SELECT COUNT(*) FROM nodes WHERE chapter_id = ? AND status = 'active'", [ch2])
     assert db.val("SELECT COUNT(*) FROM reader_anchors a JOIN reader_units u ON u.id = a.unit_id WHERE u.chapter_id = ?", [ch2]) == n_nodes
     # Building again changes nothing and asks the model nothing.
-    from crucible.jobs import create_job
-    from crucible.pipeline.build import Builder, JobCtx
+    from margin.jobs import create_job
+    from margin.pipeline.build import Builder, JobCtx
 
     n_calls = len(script.calls)
     await reader.build_reader(Builder(JobCtx(db, create_job(db, "prepare", u["book_id"]))), ch2)
@@ -199,10 +199,10 @@ def test_a_figure_shown_as_a_picture_drops_its_description(tmp_path):
 async def test_the_control_arm_explains_what_was_read(graph_book, env):
     """The in-app A/B's control is built on the reading: a prompt per concept, written ahead of
     time like an apprentice episode, with no prediction needed and no model answer shown."""
-    from crucible.jobs import create_job
-    from crucible.learner import scheduler, stock
-    from crucible.pipeline.build import run_job
-    from crucible.util import now_iso
+    from margin.jobs import create_job
+    from margin.learner import scheduler, stock
+    from margin.pipeline.build import run_job
+    from margin.util import now_iso
 
     client, db, book_id, _ch1, _ch2, script = graph_book
     await run_job(create_job(db, "prepare", book_id, force=True))

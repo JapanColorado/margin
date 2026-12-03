@@ -1,4 +1,4 @@
-# Crucible HTTP API
+# Margin HTTP API
 
 Base path `/api`. JSON in, JSON out. Errors are `{"detail": "<message>"}` with a 4xx/5xx status.
 Ids are integers. Timestamps are ISO-8601 UTC strings. `*_md` fields are Markdown with LaTeX
@@ -18,7 +18,7 @@ type Confidence = 1 | 2 | 3;                 // low / medium / high — a single
 type Verdict = "hit" | "near" | "miss";
 type JobStatus = "queued" | "running" | "paused" | "done" | "error" | "cancelled";
 type BuildStatus = "none" | "building" | "ready" | "error";
-type Condition = "crucible" | "baseline";    // how a chapter is studied in the self-experiment
+type Condition = "margin" | "baseline";    // how a chapter is studied in the self-experiment
 type EdgeType = "prerequisite" | "part_of" | "contrasts_with" | "confused_with";
 type NodeKind = "concept" | "procedure" | "representation" | "condition";
 type MasteryState = "unknown" | "cleared" | "borderline" | "not_mastered";
@@ -115,7 +115,7 @@ The fit learns from exactly the events that move the memory model (`learner.mode
 graded answers from practice, review, recall, presleep, micro, mission and oral on surfaces not
 seen before, each node being one card. Sealed tests, implicit credit to prerequisites and
 predictions are left out, as are nodes whose memory began with the diagnostic clearing them.
-`crucible fit` (`--reset`, `--status`) does the same from the command line.
+`margin fit` (`--reset`, `--status`) does the same from the command line.
 
 ### Configuration (config.toml, from the Settings page)
 
@@ -128,7 +128,7 @@ predictions are left out, as are nodes whose memory began with the diagnostic cl
 interface ConfigField {
   value: number | string | boolean | number[];  // in effect (file, or environment)
   default: number | string | boolean | number[]; // built-in; a line removed from config.toml falls back to it
-  locked: string | null;    // the CRUCIBLE_* variable overriding it (it wins over the file), else null
+  locked: string | null;    // the MARGIN_* variable overriding it (it wins over the file), else null
   kind: "int" | "float" | "bool" | "enum" | "floats" | "ints";
   min: number | null; max: number | null; choices: string[] | null;
 }
@@ -144,7 +144,7 @@ interface ConfigView {
 }
 interface ConfigBody {
   values?: Record<string, number | string | boolean | number[] | null>; // null removes the line (default again)
-  api_key?: string;                              // a key to save (mode 0600, $CRUCIBLE_HOME/api_key); "" forgets it
+  api_key?: string;                              // a key to save (mode 0600, $MARGIN_HOME/api_key); "" forgets it
 }
 ```
 
@@ -451,7 +451,7 @@ interface ExperimentUnit {
 }
 interface ExperimentReport {
   units: ExperimentUnit[];
-  summary: { crucible_efficiency: number | null; baseline_efficiency: number | null; speedup: number | null; note: string };
+  summary: { margin_efficiency: number | null; baseline_efficiency: number | null; speedup: number | null; note: string };
 }
 ```
 
@@ -1281,6 +1281,6 @@ interface ExperimentUnitView {
 | POST | `/api/experiments/{id}/register` | | `Experiment` with `job_ids` — freezes the text (hash + time), THEN randomises each pair, then builds every unit with sealed forms at +1, +7 and +28 days |
 | GET | `/api/experiments/{id}` | | `Experiment` |
 
-Crucible units are then studied through Today / daily sessions (the scheduler never touches
+Margin units are then studied through Today / daily sessions (the scheduler never touches
 `baseline` chapters); baseline units through the chapter page's timer. Each is marked complete
 on its chapter page, which starts the clock on its three sealed tests.

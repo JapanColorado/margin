@@ -46,10 +46,10 @@ require("fs").mkdirSync(OUT, { recursive: true });
     await page.waitForSelector("text=Added “My Economics Text”");
   });
 
-  await step("chapter (crucible)", async () => {
+  await step("chapter (margin)", async () => {
     await page.goto(BASE + "/chapters/1");
     await page.waitForSelector(".concepts");
-    await shot("chapter-crucible");
+    await shot("chapter-margin");
   });
 
   await step("chapter (baseline timer)", async () => {
@@ -264,7 +264,7 @@ require("fs").mkdirSync(OUT, { recursive: true });
     await p.goto(BASE + "/settings");
     await p.waitForSelector('[data-testid="settings-card"]');
     if ((await p.locator('[data-testid="screen-intro"]').count()) !== 0) throw new Error("an unvisited screen still introduced itself");
-    // How Crucible works brings them all back.
+    // How Margin works brings them all back.
     await p.goto(BASE + "/help");
     await p.click("text=Show the introductions again");
     await p.goto(BASE + "/settings");

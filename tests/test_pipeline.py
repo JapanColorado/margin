@@ -7,13 +7,13 @@ import re
 
 import pymupdf
 
-from crucible.ingest import epub as epub_mod
-from crucible.ingest import pdf as pdf_mod
-from crucible.ingest.structure import add_book
-from crucible.jobs import JobRunner, create_job
-from crucible.llm import BudgetExceeded, RateLimited
-from crucible.pipeline import graphops
-from crucible.pipeline.build import Builder, JobCtx, run_job
+from margin.ingest import epub as epub_mod
+from margin.ingest import pdf as pdf_mod
+from margin.ingest.structure import add_book
+from margin.jobs import JobRunner, create_job
+from margin.llm import BudgetExceeded, RateLimited
+from margin.pipeline import graphops
+from margin.pipeline.build import Builder, JobCtx, run_job
 
 from .conftest import make_pdf
 
@@ -120,7 +120,7 @@ def test_local_cleanup_drops_headers_and_footers_that_change(tmp_path):
     found by counting over the book: it is found by its place on the page."""
     import pymupdf
 
-    from crucible.ingest import transcribe as tr
+    from margin.ingest import transcribe as tr
 
     WORDS = ["Scarcity", "Budgets", "Tradeoffs", "Margins", "Sunk costs", "Frontiers", "Efficiency", "Growth", "Advantage", "Critics", "Models", "Values"]
     doc = pymupdf.open()
@@ -164,7 +164,7 @@ async def test_chapter_build_verifies_repairs_and_seals(env, pdf_path):
     await run_job(job)
 
     ch = db.one("SELECT * FROM chapters WHERE id = ?", [ch["id"]])
-    assert ch["stage0_status"] == "ready" and ch["condition"] == "crucible"
+    assert ch["stage0_status"] == "ready" and ch["condition"] == "margin"
 
     # Text was cleaned locally (transcribe = none): running head and page number are gone.
     text = "\n".join(r["text"] for r in db.all("SELECT text FROM chunks WHERE chapter_id = ? ORDER BY ord", [ch["id"]]))
@@ -261,14 +261,14 @@ async def test_experiment_chapters_never_get_placement_questions(env, pdf_path):
     a chapter build or from the quiz's own job, and are never in a placement quiz."""
     from fastapi.testclient import TestClient
 
-    from crucible import experiment as ex
-    from crucible.api.app import create_app
+    from margin import experiment as ex
+    from margin.api.app import create_app
 
     _, db, script = env
     book_id, _ = add_book(pdf_path)
     ch1, ch2 = (db.val("SELECT id FROM chapters WHERE book_id = ? AND number = ?", [book_id, k]) for k in (1, 2))
     ex.create(db, book_id, "Pilot", [[ch1, ch2]])  # a draft is enough
-    # Built for study (as registration builds the Crucible arm): study material, no placement items.
+    # Built for study (as registration builds the Margin arm): study material, no placement items.
     await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch1], baseline=False))
     assert db.one("SELECT stage0_status FROM chapters WHERE id = ?", [ch1])["stage0_status"] == "ready"
     assert ("smith", "concept") in script.calls and ("smith", "diagnostic") not in script.calls
@@ -374,7 +374,7 @@ async def test_job_runner_pauses_on_rate_limit_and_budget(env, pdf_path, monkeyp
     async def limited(job_id, db_=None):
         raise RateLimited("usage limit", None)
 
-    monkeypatch.setattr("crucible.pipeline.build.run_job", limited)
+    monkeypatch.setattr("margin.pipeline.build.run_job", limited)
     await runner._run(job, auto_resume=False)
     row = db.one("SELECT * FROM jobs WHERE id = ?", [job])
     assert row["status"] == "paused" and row["resume_at"] and "Usage limit" in row["error"]
@@ -382,7 +382,7 @@ async def test_job_runner_pauses_on_rate_limit_and_budget(env, pdf_path, monkeyp
     async def broke(job_id, db_=None):
         raise BudgetExceeded("over budget")
 
-    monkeypatch.setattr("crucible.pipeline.build.run_job", broke)
+    monkeypatch.setattr("margin.pipeline.build.run_job", broke)
     await runner._run(job, auto_resume=False)
     row = db.one("SELECT * FROM jobs WHERE id = ?", [job])
     assert row["status"] == "paused" and "over budget" in row["error"]
@@ -390,6 +390,6 @@ async def test_job_runner_pauses_on_rate_limit_and_budget(env, pdf_path, monkeyp
     async def crash(job_id, db_=None):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr("crucible.pipeline.build.run_job", crash)
+    monkeypatch.setattr("margin.pipeline.build.run_job", crash)
     await runner._run(job, auto_resume=False)
     assert db.one("SELECT status FROM jobs WHERE id = ?", [job])["status"] == "error"

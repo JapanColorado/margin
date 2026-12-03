@@ -17,7 +17,7 @@ import "../styles/today.css";
 import "../styles/welcome.css";
 
 const STEPS: { key: OnboardingStep; label: string; title: string }[] = [
-  { key: "setup", label: "Setup", title: "Welcome to Crucible" },
+  { key: "setup", label: "Setup", title: "Welcome to Margin" },
   { key: "book", label: "Book", title: "Choose a book" },
   { key: "you", label: "You", title: "About you" },
   { key: "plan", label: "Plan", title: "Plan your time" },
@@ -183,14 +183,14 @@ function Guide({ initial }: { initial: Onboarding }) {
 function fixFor(c: HealthCheck, h: Health): { stops: string; fix: string } | null {
   if (c.ok) return null;
   const name = c.name.toLowerCase();
-  const claude = "Needed before Crucible can write or grade anything.";
-  if (name === "auth" && h.auth_mode === "api_key") return { stops: claude, fix: "Crucible is set to use an API key, and ANTHROPIC_API_KEY is not set. Set it in the environment that runs `crucible serve`, then restart the server." };
+  const claude = "Needed before Margin can write or grade anything.";
+  if (name === "auth" && h.auth_mode === "api_key") return { stops: claude, fix: "Margin is set to use an API key, and ANTHROPIC_API_KEY is not set. Set it in the environment that runs `margin serve`, then restart the server." };
   if (name.includes("claude") || name === "auth")
-    return { stops: claude, fix: "Crucible reaches Claude through Claude Code. To sign in, run `claude` in a terminal on this machine, type `/login` and sign in with your Claude account, then reload this page." };
+    return { stops: claude, fix: "Margin reaches Claude through Claude Code. To sign in, run `claude` in a terminal on this machine, type `/login` and sign in with your Claude account, then reload this page." };
   if (name === "node")
     return {
-      stops: "Needed before Crucible can write new simulations.",
-      fix: "Install Node 20 or newer (from nodejs.org or your package manager) where `crucible serve` can find it, then restart the server. Without it, no simulation Crucible writes can be checked, so none of them reaches you.",
+      stops: "Needed before Margin can write new simulations.",
+      fix: "Install Node 20 or newer (from nodejs.org or your package manager) where `margin serve` can find it, then restart the server. Without it, no simulation Margin writes can be checked, so none of them reaches you.",
     };
   return null;
 }
@@ -215,7 +215,7 @@ function SetupStep() {
   return (
     <>
       <section className="card welcome-how" aria-labelledby="welcome-how" data-testid="welcome-how">
-        <h2 id="welcome-how">How Crucible works</h2>
+        <h2 id="welcome-how">How Margin works</h2>
         <ul className="welcome-how-list">
           <li>
             It reads your book and draws a <Term k="map" /> of its <Term k="concept">concepts</Term>.
@@ -274,7 +274,7 @@ function SetupStep() {
         )}
       </div>
       <p>
-        A starter textbook can be studied right away: its concept map, simulations, practice problems and unseen tests are already written and checked. The questions inside the reading are written on your machine as each chapter comes up, before you reach it. Anything new that Crucible writes, for a book you add or for more of a starter, uses {plan}.
+        A starter textbook can be studied right away: its concept map, simulations, practice problems and unseen tests are already written and checked. The questions inside the reading are written on your machine as each chapter comes up, before you reach it. Anything new that Margin writes, for a book you add or for more of a starter, uses {plan}.
       </p>
       <p className="muted small">You can carry on whatever the checks say, and come back to them in Settings.</p>
     </>
@@ -321,7 +321,7 @@ function BookStep({ books, chosen, onChoose }: { books: Book[] | null; chosen: B
 
       <section className="section" aria-labelledby="welcome-own">
         <h2 id="welcome-own">Or upload your own</h2>
-        <p className="muted small">A PDF or EPUB of your own. Crucible then maps its concepts and prepares its chapters, which uses your Claude plan and takes a while.</p>
+        <p className="muted small">A PDF or EPUB of your own. Margin then maps its concepts and prepares its chapters, which uses your Claude plan and takes a while.</p>
         <BookUpload title="Add a textbook" primary={false} onUploaded={(b) => onChoose(b.id, b)} />
         {own.length > 0 && (
           <div className="welcome-own" role="radiogroup" aria-label="Books already in your library">
@@ -479,7 +479,7 @@ function StartStep({ book, aboutSaved, plan, busy, onFinish }: { book: Book; abo
         </div>
       )}
       <p className="muted small">
-        Crucible can also be installed on your phone as an app: see “On your phone” in the README, and <Link to="/settings">Settings</Link> for notifications on that device.
+        Margin can also be installed on your phone as an app: see “On your phone” in the README, and <Link to="/settings">Settings</Link> for notifications on that device.
       </p>
     </>
   );

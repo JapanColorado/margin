@@ -23,7 +23,7 @@ import "../styles/session.css";
  * `endDaily.active_seconds` should cover all of it.
  */
 function useSessionClock(dailyId: number) {
-  const key = `crucible.session.${dailyId}.active`;
+  const key = `margin.session.${dailyId}.active`;
   const { read: readVisit } = useActiveTimer();
   const base = useRef<number | null>(null);
   if (base.current === null) {
@@ -384,7 +384,7 @@ function CloseBlock({ session, unfinished, readSeconds, onBack, onEnded }: { ses
         <button className="btn btn-primary btn-large" disabled={busy} onClick={() => void end()}>
           End session
         </button>
-        <span className="muted small">{offline ? "The session is kept on this device until you sync." : "An honest answer helps: it is one of the things Crucible measures."}</span>
+        <span className="muted small">{offline ? "The session is kept on this device until you sync." : "An honest answer helps: it is one of the things Margin measures."}</span>
       </div>
     </div>
   );

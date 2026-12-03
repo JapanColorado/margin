@@ -1,5 +1,5 @@
 // Settings, the Books tab (/settings/books): start a book, or some of its chapters, over. A reset
-// forgets what Crucible knows about you there (answers, memory, sessions, reading, placement,
+// forgets what Margin knows about you there (answers, memory, sessions, reading, placement,
 // unseen-test results, head starts) and keeps every prepared question, reading and the concept
 // map. It is previewed first (a dry run counts what would go) and confirmed by typing a word.
 import { useEffect, useState } from "react";
@@ -47,7 +47,7 @@ export function SettingsBooksPage() {
   return (
     <SettingsPage>
       <ScreenIntro id="settings-books" title="Your books">
-        <p>Start a book over, or just some of its chapters: Crucible forgets your answers and what it concluded from them there, and keeps all the prepared material.</p>
+        <p>Start a book over, or just some of its chapters: Margin forgets your answers and what it concluded from them there, and keeps all the prepared material.</p>
         <p>To add or remove a book, go to the <Link to="/">Library</Link>.</p>
       </ScreenIntro>
       {books.loading && !books.data ? (
