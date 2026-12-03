@@ -1,5 +1,5 @@
-// Settings, the General tab (/settings): what a learner changes first (theme, quick-question
-// times, bedtime, notifications, time zone) and the setup guide. A failing health check is shown
+// Settings, the General tab (/settings): what a learner changes first (theme, interests,
+// notifications, the daily reminder, time zone) and the setup guide. A failing health check is shown
 // at the top in plain words, with its fix; the checks themselves are on the System tab.
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -71,7 +71,7 @@ export function SettingsGeneralPage() {
     <SettingsPage>
       <ScreenIntro id="settings" title="Your settings">
         <p>
-          Here: the theme, your <Term k="interests" /> (where missions are set), whether this device gets a notification, and your time zone.
+          Here: the theme, your <Term k="interests" /> (where missions are set), whether this device gets notifications, a daily reminder to practise, and your time zone.
         </p>
         <p>The other tabs hold how Margin uses Claude and what it may spend, how studying works, resetting a book, and the system itself.</p>
       </ScreenIntro>
