@@ -1168,6 +1168,8 @@ interface CardRow {                            // as the browser lists it
   varied: boolean;                             // a verified new version is waiting
   varies: boolean | null;
   created_at: string; updated_at: string; source_ref: string | null;     // source_ref: what an importer made it from
+  reported: boolean;                           // an open error report (Questions below); found with is:reported
+  last_review: string | null;                  // when it was last practised (the Last attempt column)
 }
 interface CardReview {
   id: number; rating: CardRating; confidence: Confidence | null; verdict: CardVerdict | null;
@@ -1177,6 +1179,8 @@ interface CardDetail extends CardRow {         // the editor
   fields: CardFields; data: Record<string, unknown>;      // data: what practice shows of the card as written
   variant: Record<string, unknown> | null;     // the new version practice will show
   siblings: number[]; media: string[]; reviews: CardReview[];
+  reports: CardReport[];                       // open error reports, oldest first (Questions below)
+  rewritten_at: string | null;                 // when Improve with Claude last rewrote it (undo-rewrite puts it back)
 }
 
 interface CardPrompt {                         // what practice shows before an attempt
@@ -1235,8 +1239,11 @@ interface CardPatch {                          // type, fields, tags, varies: th
   deck_id?: number; deck?: string; suspended?: boolean; flag?: number;
   book_id?: number | null; node_id?: number | null; page?: number | null;
 }
-type CardBulkAction = "suspend" | "unsuspend" | "flag" | "move" | "delete" | "forget" | "add_tags" | "remove_tags";
-interface CardBulkBody { ids: number[]; action: CardBulkAction; flag?: number; deck_id?: number; deck?: string; tags?: string[] }
+type CardBulkAction = "suspend" | "unsuspend" | "flag" | "move" | "delete" | "forget" | "set_due" | "add_tags" | "remove_tags";
+interface CardBulkBody {
+  ids: number[]; action: CardBulkAction; flag?: number; deck_id?: number; deck?: string; tags?: string[];
+  days_from?: number; days_to?: number;        // set_due: due in days_from days (0 today), or spread at random over days_from..days_to
+}
 
 interface CardStats {                          // Study Reader's statistics
   today: { reviews: number; minutes: number; missed: number; passed: number; new: number; pass_rate: number | null };
@@ -1292,14 +1299,15 @@ interface Rewards {
 | GET | `/api/decks` | – | `CardDeck[]` (parents before children) |
 | POST | `/api/decks` | `{ name }` | `CardDeck` (made with its parents; an existing name returns that deck) |
 | PATCH | `/api/decks/{id}` | `{ name }` | `CardDeck`: renamed or moved (`A::B`) with its subdecks; onto an existing name it merges into that deck; 422 into itself |
-| DELETE | `/api/decks/{id}` | – | `{ deleted_cards }`: the deck, its subdecks and all their cards |
-| GET | `/api/cards` | query `q` (Anki search: `deck:` `tag:` `type:` `book:` `node:` `flag:` `is:new\|learn\|learned\|due\|suspended` `qid:` `gid:` `added:` `edited:` `rated:` `introduced:` `prop:ivl\|due\|reps\|lapses\|s\|d\|r` `re:`, `-`, `OR`, parentheses), `sort` (question, deck, type, due, interval, stability, difficulty, retrievability, reps, lapses, added, modified, reviewed, tags, book), `desc`, `offset`, `limit` (100, at most 1000), `CardScope` | `CardListPage`; 422 for a search that doesn't read |
+| DELETE | `/api/decks/{id}` | – | `{ deleted_cards: 0 }`: the deck and its subdecks, only when none of them holds a card; 409 otherwise (move or delete the cards first) |
+| GET | `/api/cards` | query `q` (Anki search: `deck:` `tag:` `type:` `book:` `node:` `flag:` `is:new\|learn\|learned\|due\|suspended\|reported` `qid:` `gid:` `added:` `edited:` `rated:` `introduced:` `prop:ivl\|due\|reps\|lapses\|s\|d\|r` `re:`, `-`, `OR`, parentheses), `sort` (question, deck, type, due, interval, stability, difficulty, retrievability, reps, lapses, added, modified, reviewed, tags, book), `desc`, `offset`, `limit` (100, at most 1000), `CardScope` | `CardListPage`; 422 for a search that doesn't read |
 | GET | `/api/cards/tags` | – | `string[]` |
 | POST | `/api/cards` | `CardIn` | `{ group_id, cards: CardRow[] }` (one per blank or side); 422 for fields that make no card |
 | GET | `/api/cards/{id}` | – | `CardDetail` |
 | PATCH | `/api/cards/{id}` | `CardPatch` | `CardDetail`. An edit never deletes a reviewed card; a never-reviewed card whose blank or side the edit removes goes (409 if it was this one). A changed card loses its waiting new version |
 | DELETE | `/api/cards/{id}` | – | `{ deleted: 1 }` (its reviews go too) |
-| POST | `/api/cards/bulk` | `CardBulkBody` | `{ changed }` |
+| GET | `/api/cards/ids` | `q`, `sort`, `desc`, `CardScope` as for `/api/cards` | `{ ids: number[] }`: every card the search finds, in order (the browser's "select all" across pages) |
+| POST | `/api/cards/bulk` | `CardBulkBody` | `{ changed }`. `forget` makes cards new again and `set_due` moves a learned card's due day (new cards stay new, and are not counted); both keep the reviews and are logged in `card_reschedules`, so replaying a card (`rebuild_card`, a corrected rating) keeps them; 422 for `set_due` without days or with `days_to` < `days_from` |
 | GET | `/api/cards/scopes` | – | `CardScopes`: what a session can cover |
 | GET | `/api/cards/practice/next` | `CardScope`, `skip` (cards not to show again yet unless nothing else is left: the one just answered), `exclude` (never: skipped this session) | `CardNext` |
 | POST | `/api/cards/{id}/answer` | `CardAnswerBody` | `CardAnswerResult`; 409 for a self-rated card, or if `version` is neither the card nor its waiting version; 422 for an answer that can't be graded (nothing recorded) or no tap |
@@ -1326,3 +1334,170 @@ attempts in a row without a two-minute pause, up to ×2). A streak freeze is ear
 days (at most 2 held) and spent on a missed day. Reviews imported from another app count for the
 streak and calendar but earn no XP; `rewards.set_baseline` adds another app's XP, days,
 freezes and achievements.
+
+## Questions: error reports, Make a deck and Improve with Claude
+
+The Questions page (`/questions`) is the card browser: `GET /api/cards` (search, sort, a page),
+`GET /api/cards/ids` (select all), `POST /api/cards/bulk`, the decks and the editor above. What it
+adds is here.
+
+**Report error.** Practice's Report error on a card records a report and suspends the card (if it
+was not suspended already), so a wrong card stops coming up; `is:reported` finds the cards with
+open reports. Marking it fixed closes its reports and unsuspends it if a report suspended it.
+
+**Make a deck / Improve with Claude** (`cards/maker.py`, role `maker`). A request makes a **draft**,
+written by a job of kind `cards_draft` (book 0: card jobs run one at a time); the page polls the
+draft. A new deck draws on a description, pasted material, or a book's chapter or section (a Reader
+unit: its own text, and the cards are linked to the book, its page and the section's tag).
+Improving takes up to 400 existing cards and proposes for each: keep it, rewrite it (often as
+another type), split it, or remove it from the draft. Every calculation and multiple-choice card
+Claude proposes is run through the Verifier as practice problems are (exact code, the stated
+answer, the blind solver); one that fails is kept in the draft **flagged** and unticked, with its
+checks. Nothing reaches the learner's cards until the draft is saved: saving adds the ticked new
+cards to the draft's deck and applies the ticked rewrites, which keep the card's id, deck,
+schedule and reviews (`card_rewrites` keeps what it was, for `undo-rewrite`). A follow-up ("drop
+#4", "make #2 harder") is a new job on the draft as it stands, touching only what it names.
+
+```ts
+type CardReportReason = "wrong_answer" | "unclear" | "typo" | "other";
+interface CardReport { id: number; reason: CardReportReason; note: string; suspended: boolean; created_at: string }   // suspended: the report took the card out of practice
+
+type DraftStatus = "pending" | "ready" | "error";             // pending: a job is writing it (or a follow-up)
+type DraftItemStatus = "pending" | "proposed" | "kept" | "error";   // kept: no change to a card being improved
+interface VerifierCheck { name: string; ok: boolean; detail: string }
+interface DraftCard {                          // one card an item proposes (a split proposes several)
+  type: CardType; fields: CardFields; tags: string[];
+  cards: Record<string, unknown>[];            // what practice will show of each card it makes, as written
+  check: { ok: boolean; checks: VerifierCheck[] } | null;   // the Verifier's verdict; null when not checked
+  verified: boolean;                           // its type is checked (calculation, choice)
+}
+interface DraftItem {
+  id: number; number: number;                  // number: #n, as Claude and follow-ups refer to it
+  card_id: number | null;                      // the card it rewrites; null: a new card
+  status: DraftItemStatus; reason: string;     // reason: Claude's note, or what went wrong
+  checked: boolean;                            // saved with the draft
+  edited: boolean;                             // the learner's own version (saved as written)
+  flagged: boolean;                            // the Verifier failed a part
+  parts: DraftCard[];
+  now: { type: CardType; fields: CardFields; tags: string[]; card: Record<string, unknown>; deck: string } | null;   // a rewrite: the card as it is
+}
+interface DraftCounts { pending: number; proposed: number; kept: number; error: number; removed: number;
+                        ticked: number; rewrites: number; new_cards: number; flagged: number }
+interface DeckDraft {
+  id: number; mode: "new" | "improve"; title: string;
+  deck: string;                                // where new cards go
+  status: DraftStatus; note: string; error: string;          // note: what Claude said
+  request: { description: string | null; source_title: string | null; instructions: string | null; count: number | null; parent: string | null };
+  asks: { feedback: string; done: boolean; error: string | null }[];
+  can_retry: boolean; counts: DraftCounts; job: Job | null;
+  created_at: string; updated_at: string;
+  items?: DraftItem[];                         // not in the list
+}
+interface DraftIn {
+  mode: "new" | "improve";
+  description?: string; material?: string;     // new
+  chapter_id?: number | null; unit_id?: number | null;      // new: a chapter, or one of its sections
+  parent?: string;                             // new: the deck to put it under
+  card_ids?: number[]; instructions?: string;  // improve
+}
+interface DraftCardIn { type: CardType; fields: CardFields; tags: string[] }
+interface DraftSourceBook { id: number; title: string; chapters: { id: number; number: number | null; title: string; sections: { id: number; title: string }[] }[] }
+interface DraftSaved { added: number; rewritten: number; deck_id: number | null; deck: string | null; card_ids: number[] }
+```
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| POST | `/api/cards/{id}/report` | `{ reason: CardReportReason, note? }` | `CardDetail` (suspended, with its report) |
+| POST | `/api/cards/{id}/report/resolve` | – | `CardDetail`: reports closed, unsuspended if a report suspended it |
+| POST | `/api/cards/{id}/undo-rewrite` | – | `CardDetail` as it was before its last rewrite (cards a split added go, unless practised); 409 if it has none |
+| GET | `/api/deck-drafts` | – | `DeckDraft[]` without items, newest first: drafts not yet saved or discarded |
+| GET | `/api/deck-drafts/sources` | – | `DraftSourceBook[]`: what a new deck can be made from |
+| POST | `/api/deck-drafts` | `DraftIn` | `DeckDraft` (pending, with its job); 422 with nothing to go on, material over 300k characters, no cards or over 400 |
+| GET | `/api/deck-drafts/{id}` | – | `DeckDraft` (a draft whose job stopped shows as `error`) |
+| PATCH | `/api/deck-drafts/{id}` | `{ deck?, checked? }` | `DeckDraft`: its deck renamed, or every proposed item ticked or unticked; 422 while pending |
+| PATCH | `/api/deck-drafts/{id}/items/{item_id}` | `{ checked?, parts?: DraftCardIn[], drop? }` | `DeckDraft`: ticked; the learner's own version (1 to 4 cards; ticked, marked `edited`); or dropped (a new card leaves the draft, a rewrite becomes `kept`); 422 while pending |
+| POST | `/api/deck-drafts/{id}/ask` | `{ feedback }` | `DeckDraft` (pending again); 422 while pending |
+| POST | `/api/deck-drafts/{id}/retry` | – | `DeckDraft` (pending): the request again if it failed, else only the batches that failed; 422 when nothing failed |
+| POST | `/api/deck-drafts/{id}/save` | – | `DraftSaved` (`card_ids`: the new and the rewritten cards); the draft is gone |
+| DELETE | `/api/deck-drafts/{id}` | – | `{ deleted: true }` (its job is cancelled; no card changes) |
+
+## Questions: migrating from Anki
+
+A collection (`collection.anki2` from an Anki profile folder), a collection package (`.colpkg`,
+File > Export > Anki Collection Package) or a deck package (`.apkg`) is uploaded **in pieces**:
+Cloudflare refuses a request body over 100 MB, so the page announces the file, sends it
+`chunk_bytes` (16 MiB) at a time at its offset, then asks the server to read it. A piece can be
+sent again (an offset at or below `received` truncates there), and an interrupted upload resumes
+from `received`; a gap is refused (409). Files up to 4 GiB are taken, when the server has twice the
+file's size free on disk. The server reads the file once (`finish`): a package's collection
+(zstd-compressed in packages since Anki 2.1.50, or the legacy schema-11 layout) is extracted
+beside it, and the summary lists the normal decks (filtered decks' cards count in their home deck)
+with how many of each deck's cards are here already. `start` brings the picked decks over (each
+deck's own cards, not its subdecks') in a job of kind `cards_import`; the page follows the import
+through `GET /api/anki/imports/{id}` and its `job`. When it is done the files are deleted and only
+the report is kept. Uploads not imported within a day are deleted.
+
+The page (`questions/AnkiImport.tsx`) finds an interrupted upload by its file name, size and
+status `uploading` in the list, and sends from its `received`; a piece that fails with anything
+but 404, 413 or 422 is tried again (up to 4 times), reading `received` first. Its link to the
+imported cards searches `"deck:<parent>"`, or the outermost decks picked joined by `OR`.
+
+Everything is keyed by Anki's ids (`source_ref` `anki:note:<id>`, `anki:card:<id>`,
+`anki:revlog:<id>`), so importing the same file again, or a newer export with more decks, adds
+only what is not here (counted `already`). Cards that came from Anki through Study Reader's import
+(same creation moment and text) are left as they are (`from_study_reader`). Note types map as
+Study Reader maps them: cloze types to `fill_in`, image occlusion to `image_labels`, Front/Back with
+two templates to `both_ways`, Front/Back to `self_check`, anything else to a self-check from its
+fields (first field front, the rest back: `fallback_types`). Field HTML becomes Markdown; images a
+note shows are copied to the media store and referred to by `/api/media/<name>`. With `history`,
+Anki's reviews become card reviews (source `import`) and its Forget / Set due date entries
+reschedulings, and each card's schedule is replayed from them; a learned card that Anki has due
+on another day than the replay gives keeps Anki's date (one rescheduling logged at the import:
+`kept_anki_due`), and a card Anki holds learned without any review log keeps Anki's schedule
+(`schedule_only`). Without `history` every card comes in new. `fsrs` also takes the FSRS
+parameters and desired retention of the preset most of the imported cards used (schema 18 only).
+
+```ts
+type AnkiImportStatus = "uploading" | "ready" | "importing" | "done" | "error";
+interface AnkiDeckSummary {
+  id: number; name: string;                    // name: "A::B"
+  cards: number; suspended: number;            // the deck's own cards (filtered decks' cards in their home deck)
+  already: number;                             // of those, already here (imported before, or through Study Reader)
+  note_types: string[];
+}
+interface AnkiSummary {
+  format: "collection" | "colpkg" | "apkg"; schema: 11 | 18;
+  notes: number; cards: number; reviews: number;
+  media: number;                               // files in the package (a bare collection has none)
+  fsrs: boolean;                               // FSRS was on in Anki
+  decks: AnkiDeckSummary[];
+}
+interface AnkiImportOptions { decks: number[]; history: boolean; fsrs: boolean; parent: string }
+interface AnkiReport {
+  notes: number; cards: number; reviews: number; decks: number;           // brought over (decks: made here)
+  media_copied: number; media_present: number;
+  missing_media: string[]; missing_media_count: number;                   // at most 50 names
+  fallback_types: Record<string, number>;      // note type -> notes read as first field front, the rest back
+  already: number; from_study_reader: number;  // cards left as they were
+  kept_anki_due: number; schedule_only: number;
+  skipped: number; errors: string[]; error_count: number;                 // at most 50 messages
+  sounds: number;                              // [sound:...] references, left as text
+  parameters: number[] | null; retention: number | null;                  // Anki's FSRS settings, if taken
+  hints: string[];                             // e.g. a bare collection holds no images
+}
+interface AnkiImport {
+  id: number; filename: string; size: number; received: number; status: AnkiImportStatus;
+  summary: AnkiSummary | null; options: AnkiImportOptions | null; report: AnkiReport | null;
+  error: string | null; job: Job | null; created_at: string; updated_at: string;
+}
+```
+
+| Method | Path | Body / query | Returns |
+| --- | --- | --- | --- |
+| GET | `/api/anki/imports` | | `AnkiImport[]` (the latest 20, newest first) |
+| POST | `/api/anki/imports` | `{filename, size}` | `AnkiImport & {chunk_bytes, max_bytes}`; 422 not an Anki file name or empty, 413 over `max_bytes`, 507 not enough disk |
+| PUT | `/api/anki/imports/{id}/chunk?offset=N` | the piece, as the raw body (`application/octet-stream`) | `{received}`; 409 a gap or the upload is complete, 413 a piece over `chunk_bytes` or past the file's size |
+| POST | `/api/anki/imports/{id}/finish` | | `AnkiImport` (status `ready`, with `summary`); 409 not all there; 422 not an Anki file (status `error`) |
+| POST | `/api/anki/imports/{id}/start` | `{decks: number[], history?: true, fsrs?: false, parent?: ""}` | `AnkiImport` (status `importing`, with `job`); 422 no deck picked, 409 not ready |
+| GET | `/api/anki/imports/{id}` | | `AnkiImport` (an import whose job stopped shows as `error`) |
+| DELETE | `/api/anki/imports/{id}` | | `{deleted: true}` (its cards stay); 409 while importing |
