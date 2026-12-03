@@ -221,3 +221,15 @@ def test_scopes_cover_decks_books_tags_concepts_and_cards(env):
     assert ids_in(store.Scope(tags=["Zorblatt::Ch1"])) == ids and ids_in(store.Scope(tags=["Zorblatt::Ch"])) == []
     assert ids_in(store.Scope(cards=[ids[0]], decks=[top])) == sorted([ids[0], loose["id"]])  # several at once: their union
     assert ids_in(store.EVERYTHING) == sorted([*ids, loose["id"]])
+
+
+def test_calculation_cards_read_answers_with_the_calculators_language():
+    """A calculation card's answer is read by the one answer grammar (margin.calc through
+    util.parse_number): expressions count by their value, the forms that do the work are refused."""
+    data = {"type": "calculation", "answer": "sqrt(2)/2"}
+    for text in ("0.7071", "sqrt(2)/2", "1/sqrt(2)", "2^(-1/2)", "70.71%"):
+        assert grading.grade_local(data, {"text": text}) == "correct", text
+    assert grading.grade_local(data, {"text": "0.7"}) == "incorrect"
+    for text in ("abc", "diff(x^2, x)", "solve(x^2 = 2, x)"):
+        with pytest.raises(grading.AnswerError):
+            grading.grade_local(data, {"text": text})

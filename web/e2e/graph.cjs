@@ -8,7 +8,7 @@
 // or any browser console error.
 //
 //   VIEW=phone|desktop  SCHEME=light|dark
-const { open } = require("./lib.cjs");
+const { open, fillAnswer, answerOf } = require("./lib.cjs");
 
 // Every answer the page sends is kept in window.__answers: the mock API is wrapped as it is
 // installed (it is assigned to window.__marginMock once loaded).
@@ -205,7 +205,7 @@ const TAP = () => {
     check("the figure is under the setup, drawn only", (await count('.item-prompt [data-figure-mode="static"]')) === 1 && (await count('.item-prompt [data-testid="figure-chips"]')) === 0);
     check("no values stated: no table, no numbers beside the drawing", (await count('.item-prompt [data-testid="figure"] table')) === 0 && !/\d/.test((await text('.item-prompt [data-testid="figure"]')).replace(/\(units\)|\(dollars\)/g, "")), await text('.item-prompt [data-testid="figure"]'));
     await shot("graph-9-numeric-figure");
-    await page.fill(".input-answer", "375");
+    await fillAnswer(page, ".input-answer", "375");
     const result = await commit();
     check("numeric with a figure: graded as any number", /Correct/.test(result) && /exact 375/.test(result), result);
     await next();
@@ -259,7 +259,7 @@ const TAP = () => {
       const id = await page.getAttribute("[data-diagnostic-item]", "data-diagnostic-item");
       if (id === "3007") break;
       if (await page.locator(".choice").count()) await page.click(".choice >> nth=1");
-      else await page.fill(".input-answer", "16/52");
+      else await fillAnswer(page, ".input-answer", "16/52");
       await page.locator(".conf-btn").nth(2).click();
       await clickText("Submit");
       await page.waitForFunction((prev) => !document.querySelector(`[data-diagnostic-item='${prev}']`), id);

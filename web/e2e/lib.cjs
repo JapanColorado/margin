@@ -123,4 +123,44 @@ async function open(opts = {}) {
   return { page, ctx, browser, BASE, VIEW, SCHEME, check, text, count, shot, step, finish, errors, fails };
 }
 
-module.exports = { open };
+// The numeric answer box is a MathLive field (calc/AnswerField.tsx), not an <input>: set what it
+// holds as typing would (plain answers such as 0.25, 1/4 or 25% read the same as LaTeX), with the
+// focus left in it as typing leaves it (so Enter checks the answer), and read it back. On a phone
+// MathLive's keyboard comes up with the focus; it is put away again, as if its return key had been
+// used, so that it does not cover what the script taps next. `target` is a selector (its first
+// match) or a locator.
+async function fillAnswer(page, target, text) {
+  const field = typeof target === "string" ? page.locator(target).first() : target;
+  await field.evaluate(async (el, t) => {
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    el.value = t;
+    el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    if (el.disabled) return;
+    // MathLive takes the focus 60 ms after focus(), a popover that has just closed may hand it back
+    // to its button, and on a touch screen MathLive brings its keyboard up 300 ms after any focus
+    // change. Settle by the clock (frames are slow on a busy machine): the field holds the focus
+    // with the keyboard down for longer than MathLive's timers run, re-focusing it and putting
+    // the keyboard away whenever either changes.
+    const kb = window.mathVirtualKeyboard;
+    const quiet = window.matchMedia("(pointer: coarse)").matches ? 500 : 100;
+    const start = performance.now();
+    let since = start;
+    while (performance.now() - since < quiet && performance.now() - start < 8000) {
+      if (document.activeElement !== el) {
+        el.focus();
+        since = performance.now();
+      } else if (kb && kb.visible) {
+        kb.hide();
+        since = performance.now();
+      }
+      await frame();
+    }
+  }, text);
+}
+
+async function answerOf(page, target) {
+  const field = typeof target === "string" ? page.locator(target).first() : target;
+  return field.evaluate((el) => el.value);
+}
+
+module.exports = { open, fillAnswer, answerOf };

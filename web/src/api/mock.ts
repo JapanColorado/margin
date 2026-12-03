@@ -256,7 +256,7 @@ graphItem(5607, 49, "variant", "Demand is $P = 100 - 2Q$ and supply is $P = 10 +
 // sealed + diagnostic items (never shown with solutions)
 const sealedItem = (id: number, nodeId: number | null, role: ItemView["role"], setup: string, question: string, exact: number, prob = true, calculator?: ItemView["calculator"]): void =>
   addItem({
-    view: { item_id: id, node_id: nodeId, role, kind: "numeric", title: null, setup_md: setup, question_md: question, answer: { kind: prob ? "probability" : "number", unit: null, hint: null }, options_md: null, calculator },
+    view: { item_id: id, node_id: nodeId, role, kind: "numeric", title: null, setup_md: setup, question_md: question, answer: { kind: prob ? "probability" : "number", unit: null, hint: null }, options_md: null, calculator, book_id: 1 },
     exact: () => exact,
     solution_md: "",
     citations: [],

@@ -57,6 +57,8 @@ export interface ItemView {
    * integrals and equation solving. Missing (older bundles, fixtures) means "full".
    */
   calculator?: CalculatorLevel;
+  /** The item's book: the calculator keeps one history per book. Missing (older bundles, fixtures) means the shared history. */
+  book_id?: number | null;
   /**
    * The item's concept was placed by the placement quiz and never taught, so the learner may say
    * the quiz was wrong (Api.markUnknown). Set by the item and Practice endpoints; absent in

@@ -5,7 +5,7 @@
 // failed check, a layout problem (see lib.cjs) or any browser console error.
 //
 //   VIEW=phone|desktop  SCHEME=light|dark
-const { open } = require("./lib.cjs");
+const { open, fillAnswer } = require("./lib.cjs");
 
 (async () => {
   const t = await open();
@@ -49,14 +49,14 @@ const { open } = require("./lib.cjs");
     await page.keyboard.press("Escape");
     check("practice: concept not named before the answer", !/Multiplication rule/.test(await text("main")));
     check("confidence taps say what they stand for", /Unsure\s*~40%/.test(await text(".confidence")) && /Certain\s*~95%/.test(await text(".confidence")), await text(".confidence"));
-    await page.fill(".input-answer", "abc");
+    await fillAnswer(page, ".input-answer", "abc");
     await page.keyboard.press("Enter");
     check("practice: nudged for a confidence", (await count('.field-hint:has-text("Press 1, 2 or 3")')) === 1);
     await page.keyboard.press("2");
     await page.keyboard.press("Enter");
     await page.waitForSelector(".field-error");
     check("practice: unreadable answer shown inline (422)", /Could not read/.test(await text(".field-error")), await text(".field-error"));
-    await page.fill(".input-answer", "0.16");
+    await fillAnswer(page, ".input-answer", "0.16");
     await page.keyboard.press("Enter");
     await page.waitForSelector('[data-testid="answer-result"]');
     check("practice: graded correct", /Correct/.test(await text('[data-testid="answer-result"]')));
@@ -125,7 +125,7 @@ const { open } = require("./lib.cjs");
     await page.locator(`${q("recall")} .conf-btn`).nth(1).click();
     await page.locator(`${q("recall")} button:has-text("Check")`).click();
     await page.waitForSelector(`${q("recall")} [data-testid="reader-result"]`);
-    await page.fill(`${q("predict")} .input-answer`, "1/3");
+    await fillAnswer(page, `${q("predict")} .input-answer`, "1/3");
     await page.locator(`${q("predict")} .conf-btn`).nth(1).click();
     await page.locator(`${q("predict")} button:has-text("Check")`).click();
     await page.waitForSelector(".reader-block.is-answer");
@@ -146,7 +146,7 @@ const { open } = require("./lib.cjs");
     check("practice: reason is new", (await text('[data-testid="reason-tag"]')) === "new");
     check("practice: a concept just read is named up front", /Conditional probability/.test(await text(".item-head")), await text(".item-head"));
     await shot("practice-06-new");
-    await page.fill(".input-answer", "1/3");
+    await fillAnswer(page, ".input-answer", "1/3");
     await page.keyboard.press("Enter");
     await page.keyboard.press("2");
     await page.keyboard.press("Enter");
@@ -154,7 +154,7 @@ const { open } = require("./lib.cjs");
     check("practice: right", /Correct/.test(await text('[data-testid="answer-result"]')));
     await page.keyboard.press("Enter"); // the focused "next" button
     await waitItem(5102);
-    await page.fill(".input-answer", "27%");
+    await fillAnswer(page, ".input-answer", "27%");
     await confidence(1);
     await clickText("Check");
     await page.waitForSelector('[data-testid="answer-result"]');
@@ -255,7 +255,7 @@ const { open } = require("./lib.cjs");
     check("mission: pair type withheld", (await count('[data-testid="pair-type"]')) === 0);
     check("mission: last tool is None of these", (await text(".choice >> nth=3")).endsWith("None of these"));
     await page.locator('.choice:has-text("Multiply")').click();
-    await page.fill(".input-answer", "0.06");
+    await fillAnswer(page, ".input-answer", "0.06");
     await confidence(2);
     await shot("practice-11-mission");
     await clickText("Commit");
@@ -264,7 +264,7 @@ const { open } = require("./lib.cjs");
     await clickText("Next situation");
     await page.waitForSelector('[data-testid="mission-case"][data-case="2"]');
     await page.locator('.choice:has-text("Multiply")').click();
-    await page.fill(".input-answer", "0.5");
+    await fillAnswer(page, ".input-answer", "0.5");
     await confidence(3);
     await clickText("Commit");
     await page.waitForSelector('[data-testid="mission-result"]');

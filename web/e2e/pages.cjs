@@ -1,6 +1,7 @@
 // Smoke test of every non-study route against the MOCK build (see run.cjs). Exits non-zero on
 // any failed step or browser console error.
 const { chromium } = require("playwright");
+const { fillAnswer } = require("./lib.cjs");
 const path = require("path");
 const BASE = process.env.BASE || "http://127.0.0.1:4173";
 const OUT = path.join(__dirname, "shots");
@@ -72,9 +73,9 @@ require("fs").mkdirSync(OUT, { recursive: true });
     await page.click("text=Start early anyway");
     await page.waitForSelector(".test-item");
     const inputs = page.locator(".test-item .input-answer");
-    await inputs.nth(0).fill("15/36");
+    await fillAnswer(page, inputs.nth(0), "15/36");
     await page.locator(".test-item").nth(0).locator(".conf-btn").nth(2).click();
-    await inputs.nth(1).fill("0.6");
+    await fillAnswer(page, inputs.nth(1), "0.6");
     await page.locator(".test-item").nth(1).locator(".conf-btn").nth(0).click();
     await shot("test-take");
     await page.click("text=Submit test");
@@ -204,7 +205,7 @@ require("fs").mkdirSync(OUT, { recursive: true });
         await page.keyboard.press("2");
         await page.keyboard.press("Enter");
       } else {
-        await page.fill(".input-answer", i === 0 ? "16/52" : "2");
+        await fillAnswer(page, ".input-answer", i === 0 ? "16/52" : "2");
         await page.keyboard.press("Enter");
         await page.keyboard.press("3");
         await page.keyboard.press("Enter");

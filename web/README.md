@@ -32,7 +32,7 @@ bundled, so the UI works offline.
 | `src/session/` | What is opened from a concept: `Apprentice.tsx` (the Flawed Apprentice exchange), `Mission.tsx` (a transfer mission), `common.tsx` (their shared pieces); `pages/ConceptActivity.tsx` opens them |
 | `src/offline/` | Offline practice: `idb.ts` (a promise wrapper over IndexedDB), `store.ts` (what the device keeps), `api.ts` (an `Api` built from the batch, with local grading and the answer log), `OfflinePanel.tsx` (Today's offline dialog: download, stored, start, sync) |
 | `src/pwa/` | `register.ts` (registers `public/sw.js`, production builds only) |
-| `src/lib/` | `grading.ts` (the server's number parser and grading rules, `graphMarked` / `graphCorrect` for graph answers, for offline grading), `settings.ts` (settings fetched once and shared), `online.ts`, `mode.ts` (is this offline practice), `book.ts` (the last-used book), `glossary.ts`, `unknown.ts` (the last concept marked as not known), `native.ts` (the Android app's bridge), `theme.ts`, `format.ts`, `hooks.ts` |
+| `src/lib/` | `grading.ts` (the server's number parser, on the calculator's engine, and grading rules, `graphMarked` / `graphCorrect` for graph answers, for offline grading), `settings.ts` (settings fetched once and shared), `online.ts`, `mode.ts` (is this offline practice), `book.ts` (the last-used book), `glossary.ts`, `unknown.ts` (the last concept marked as not known), `native.ts` (the Android app's bridge), `theme.ts`, `format.ts`, `hooks.ts` |
 | `src/pages/` | One file per route |
 | `src/styles.css`, `src/styles/` | The base stylesheet, and one file per group of screens (`learn.css` shared idioms, `session.css` (Practice, the apprentice and missions), `today.css` (Today's doors and the plan editor), `reader.css`, `progress.css`, `experiment.css`, `offline.css`, `calculator.css`, `settings.css`, `library.css`, `help.css`, `welcome.css` (the setup guide and the starter shelf)), each imported by the pages that use it |
 | `public/` | Served as it is from the site root: `manifest.webmanifest`, `sw.js` (the service worker, plain JS), `icons/` |
@@ -214,33 +214,59 @@ wrote is shown as reading; the model only labels blocks and places questions bet
 Arithmetic, routine algebra and routine calculus are rarely what an item tests, so every item
 that allows it has a **Calculator** button under its question (`ItemPrompt`; missions place
 their own). `ItemView.calculator` says what is allowed: `full`, `arithmetic` (no derivatives,
-integrals or equation solving, for an item that tests one of those) or `none` (no button).
-Sealed tests follow the same field.
+integrals, sums, products or equation solving, for an item that tests one of those) or `none`
+(no button). Sealed tests follow the same field. The calculator is Study Reader's, ported: its
+engine, its panel (`calculator.html`) and its MathLive typing.
 
-- `calc/store.ts` knows where the calculator is offered ("sites": item prompts on screen) and
-  which numeric answer boxes exist. It is small and imported by the pages; the panel and
-  mathjs (`calc/Panel.tsx`, `calc/engine.ts`) are a lazy chunk loaded on first use, which the
+- `calc/store.ts` knows where the calculator is offered ("sites": item prompts on screen, each
+  with its level and book) and which numeric answer boxes exist. It is small and imported by the
+  pages; the panel, the engine and MathLive are lazy chunks loaded on first use, which the
   service worker caches like any other, so the calculator works in an offline session once it
   has been opened online.
-- `calc/engine.ts` (its header is the design) reads a line with mathjs's parser but evaluates
-  only a fixed list of nodes and functions. Lines: `12 * 3.2 / 7`, `v = 3.2`, `12v / ans`,
-  `f(x) = x^3 + 2x`, `f(2)`, `f'(2)`, `f''(x)` (a formula while `x` has no value),
-  `diff(expr, x[, n])`, `integral(expr, x, a, b)` (limits may be `inf`), `sum` / `prod(expr, n,
-  a, b)`, `solve(x^2 = 2, x)` with an optional guess or range. `log` is base 10 and `ln`
-  natural, as in `lib/grading.ts`; RAD/DEG switches the angle unit. Values are shown to 12
-  figures, with a small-denominator fraction beside them when one equals the value.
+- `calc/engine.ts` is `src/margin/calc/engine.py` line for line: Python's expression grammar
+  (`parse.ts`) evaluated over a fixed list of nodes and functions, with Python's numbers
+  (`num.ts`: whole numbers and decimals stay exact as BigInt fractions, floats behave as
+  CPython's). Lines: `x = 2.5`, `ans`, `f(x) = x^3 + 2x` (or `g(x, y) = …`), `f(2)`, `f'(2)`,
+  `f''(x)` (a formula while `x` has no value), `diff`, `integral` (adaptive Gauss–Kronrod,
+  `analysis.ts`; limits may be infinite), `sum`, `prod`, `solve(x^2 = 2, x)` with a guess or two
+  limits. `symbolic.ts` differentiates exactly in place of SymPy (the written form may differ
+  from the Python side's, the value may not). `latex.ts` turns MathLive's LaTeX into a line
+  (implicit products, `\frac`, `\int_a^b … dx`, `\sum`, `\frac{d}{dx}`, `∂`, thousands separators,
+  currency) and a line into LaTeX. `tests/test_calc_parity.py` holds it to the Python engine on
+  the fixtures in `tests/calc_cases.json`.
+- `calc/Panel.tsx` is the panel, after Study Reader's: a history of rows (the line as typed, its
+  result typeset with KaTeX, thousands separators as Desmos shows them, a switch between decimal
+  and fraction, a definition's derivative and a plot of the function and its derivative: drag to
+  pan, Ctrl+scroll or pinch to zoom, double-click to reset), the MathLive input (`calc/MathField.tsx`,
+  `calc/mathlive.ts`: `/` stacks a fraction, `^` a power, `sqrt`, `ddx`, `partial`, `int`,
+  `sum`, `prod`, `'` for a prime, → steps out) with the result shown while typing, ↑ / ↓ for
+  earlier lines, Enter to work it out, Escape to clear and then close. A click on a row puts its
+  result in the input (a solution's chip, that solution); a double-click edits the line; a
+  right-click (a long press) opens its menu: copy, edit, delete. RAD/DEG switches the angle
+  unit and is remembered.
+- The history is the book's (`calc/history.ts`, in localStorage, by `ItemView.book_id`; items
+  without one share a history): reopening the book's items brings back its rows, its variables,
+  functions and `ans` (numbers by their stored values, definitions read again).
 - `calc/givens.ts` offers the formulas of the question that can be taken over as they stand
-  (`$k = 4.5$`, `$f(x) = 3x^2 - 2x$`), read from the TeX that KaTeX keeps in its annotation.
-  Anything it cannot read exactly is not offered. Each such formula also gets a small button
-  beside it in the item's text (`components/CalcImport.tsx`, drawn by `Markdown` inside a
-  `CalculatorSiteContext`): one click opens the calculator with it defined. The button loads
-  `givens.ts` (and so mathjs) only when a formula with an equals sign is shown in an item that
-  allows the calculator.
+  (`$k = 4.5\,\text{N/m}$`, `$f(x) = 3x^2 - 2x$`), read from the TeX that KaTeX keeps in its
+  annotation, with Study Reader's two shapes, and only when a fresh calculator reads them and
+  nothing in them is unknown. Each gets a small button beside it in the item's text
+  (`components/CalcImport.tsx`, drawn by `Markdown` inside a `CalculatorSiteContext`): one click
+  opens the calculator with it defined, keeping what was being typed. The button loads
+  `givens.ts` (and so the engine) only when a formula with an equals sign is shown in an item
+  that allows the calculator.
 - "Put … in the answer box" writes the last value into the answer box of the item the panel
   was opened from, through that box's own `onChange`; it never submits.
-- The panel is a sheet across the bottom on a phone (lifted above the on-screen keyboard with
-  `visualViewport`) and sits beside the page on a wide screen. Keystrokes in it do not reach
-  the page's shortcuts. History, variables and functions last for the visit, not longer.
+- The panel is a sheet across the bottom on a phone (lifted above the phone's keyboard with
+  `visualViewport`, and above MathLive's with its `geometrychange` event) and sits beside the
+  page on a wide screen. Keystrokes in it do not reach the page's shortcuts.
+
+The numeric answer box (`AnswerInput` in `components/controls.tsx`) is a MathLive field too
+(`calc/AnswerField.tsx`, a lazy chunk; a plain text box stands in while it loads, or if it
+cannot be loaded): typed like the calculator, with MathLive's keyboard on a touch screen, where
+it does not take focus by itself. What it holds is converted to the plain expression the server
+reads (`latex.ts::latexToExpr`) before it reaches the page's state, so answers are sent as text.
+In the e2e scripts, `lib.cjs`'s `fillAnswer` / `answerOf` set and read it.
 
 ## Figures and graph questions
 
@@ -364,7 +390,7 @@ console error fails a script. Screenshots go to `e2e/shots/`, named after the vi
 | `experiment.cjs` | create (and a refused unit) → edit text and pairs → register behind the confirmation → the report while building, empty, partial and complete |
 | `pwa.cjs` | manifest and icons; the service worker registering and caching; starting offline; the token prompt; the signed-out notice; the push toggle, a test ping, and the worker's notifications |
 | `welcome.cjs` | the setup guide on a first visit (a deep link left alone, the checks with the sign-in fix, importing a starter, interests saved, a plan for the ready chapters, the summary, Today's two doors); the Library's starter dialog with a failed download and its retry; resuming, Back and focus, "Skip setup"; an empty library's shelf; "Run the setup guide again" |
-| `calculator.cjs` | the calculator opened from a sealed test: the level each item allows (arithmetic only refuses derivatives and solving; the full one differentiates, solves, integrates), the question's givens as chips and as one-click buttons beside the formulas, degrees, a result put into the item's own answer box, the sheet on a phone, and the answer box reading `comb(6, 2)/6^2` |
+| `calculator.cjs` | the calculator opened from a sealed test: typing in its MathLive field, the level each item allows (arithmetic only refuses derivatives, sums and solving; the full one differentiates, solves, integrates and sums), the decimal / fraction switch and thousands separators, a function's derivative and plot, a solution clicked into the input, degrees, ↑ for earlier lines, a row's menu, the history kept for the book, the question's formulas as one-click buttons, a result put into the item's own answer box, the sheet on a phone above MathLive's keyboard, and the answer box (a MathLive field) reading expressions typed and pasted |
 | `placement.cjs` | a book from upload to study: the progress trail and the one primary step at each stage, the job card naming the chapter and its stage, the placement quiz (Resume and "Discard and start again" for a run in progress, the summary's copy, Back), a chapter queued behind another job and not queued twice, the top-up offer on the card and the chapter page, the top-up quiz scoped to that chapter |
 | `settings.cjs` | every Settings tab at one width; the plan / API switch refused without a key, a key pasted (only its end shown) and forgotten; a spending value saved and back to its default; a value locked by an environment variable; the models card's solver guard; the Studying tab's percentages refused out of order, then saved; a chapter reset (counted, typed confirmation, done); the access token; `/system` redirecting |
 | `cards.cjs` | the cards mock driven through `window.__marginMock` as the Practice page will drive it (no screen yet): decks with their parents, every card type, a prompt with no answer in it, a derived rating then a changed one, a self-rated card revealed then rated, a wrong calculation Missed whatever the tap and a new version after it, an unreadable answer refused, rewards and statistics, a fill-in making one card per blank |

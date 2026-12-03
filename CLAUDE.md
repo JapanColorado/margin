@@ -188,17 +188,30 @@ These are rules of the product, enforced in the API and asserted in tests. Do no
 Every screen calls the single `api` object in `web/src/api/index.ts`, which forwards to the HTTP
 client, the in-memory mock (`VITE_MOCK=1`), or offline practice's stand-in
 (`offline/api.ts`, built from a stored practice batch and installed with `setApiOverride`).
-Offline practice reuses the same Practice view as online; `lib/grading.ts` is a port of the server's number parser and
-grading rules and must be kept in step with `util.parse_number` / `api/common.py::grade`
-(`tests/test_units.py` runs both parsers over the same answers).
+Offline practice reuses the same Practice view as online.
 
-The calculator (`web/src/calc/`, opened from `ItemPrompt`) runs entirely in the page, on mathjs,
-in a lazily loaded chunk, and never sees an answer. What it may do on an item is the item's
-`calculator` field (`none` / `arithmetic` / `full`), written by the author model with each
-problem (`PROBLEM_FIELDS`) and read by `api/common.py::calculator_level`; items without the
-field, sealed ones included, allow the full calculator. It reads `log` as base 10, `ln` as
-natural and angles in radians unless switched, exactly as the answer parser does: keep the two
-in step.
+**One answer grammar, two engines.** A typed numeric answer is read with the calculator's own
+language: `util.parse_number` / `api/common.py::grade` on the server call `margin.calc`
+(`src/margin/calc/`, Study Reader's engine without its Qt panel; SymPy for exact derivatives), and
+`lib/grading.ts` in the page calls the TypeScript port in `web/src/calc/` (`engine.ts`, with
+`num.ts` for Python's numbers, `parse.ts` for Python's expression grammar, `symbolic.ts` for
+derivatives without SymPy, `latex.ts`, `analysis.ts`). The two must give the same values, the same
+exactness and the same messages: `scripts/calc_fixtures.py` writes `tests/calc_cases.json` from the
+Python engine, and `tests/test_calc_parity.py` runs the TypeScript side on it with node (it imports
+the `.ts` files directly, so they use `.ts` import paths and erasable syntax only: no enums or
+parameter properties). After a change to either engine, regenerate the fixtures
+(`pixi run python scripts/calc_fixtures.py`) and run that test. A derivative's written form may
+differ from SymPy's; its value may not.
+
+The calculator (`web/src/calc/Panel.tsx`, after Study Reader's `calculator.html`; opened from
+`ItemPrompt`) runs entirely in the page, in a lazily loaded chunk, and never sees an answer. Its
+input and the numeric answer box (`calc/AnswerField.tsx`) are MathLive fields (`calc/mathlive.ts`,
+bundled; MathLive's keyboard on touch screens); the answer box sends the plain expression its
+LaTeX converts to. Its history is kept per book in localStorage (`calc/history.ts`, by
+`ItemView.book_id`). What it may do on an item is the item's `calculator` field (`none` /
+`arithmetic` / `full`), written by the author model with each problem (`PROBLEM_FIELDS`) and read
+by `api/common.py::calculator_level`; "arithmetic" leaves out derivatives, integrals, sums,
+products and solve; items without the field, sealed ones included, allow the full calculator.
 
 The e2e scripts run against the mock build, so new screens and endpoints need mock support to be
 covered. They also enforce layout and copy rules at every screenshot: nothing wider than the

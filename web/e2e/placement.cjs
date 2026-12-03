@@ -9,7 +9,7 @@
 //   VIEW=phone|desktop  SCHEME=light|dark
 //
 // The mock is in memory: a full page load starts it afresh, so the walk follows links.
-const { open } = require("./lib.cjs");
+const { open, fillAnswer, answerOf } = require("./lib.cjs");
 
 (async () => {
   const t = await open();
@@ -43,7 +43,7 @@ const { open } = require("./lib.cjs");
         await page.keyboard.press("3");
         await page.keyboard.press("Enter");
       } else {
-        await page.fill(".input-answer", i === 0 ? "16/52" : "2");
+        await fillAnswer(page, ".input-answer", i === 0 ? "16/52" : "2");
         await page.keyboard.press("Enter");
         await page.keyboard.press("3");
         await page.keyboard.press("Enter");

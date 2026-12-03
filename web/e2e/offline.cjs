@@ -12,7 +12,7 @@
 // lib.cjs) or any browser console error.
 //
 //   VIEW=phone|desktop  SCHEME=light|dark
-const { open } = require("./lib.cjs");
+const { open, fillAnswer } = require("./lib.cjs");
 
 // Read a store of the app's IndexedDB database from the page.
 const idb = (page, store) =>
@@ -39,7 +39,7 @@ const idb = (page, store) =>
   const book1 = 'section[data-book-id="1"]';
   const numeric = async (id, answer) => {
     await waitItem(id);
-    await page.fill(".input-answer", answer);
+    await fillAnswer(page, ".input-answer", answer);
     await confidence(2);
     await clickText("Check");
     await page.waitForSelector('[data-testid="answer-result"]');
@@ -102,7 +102,7 @@ const idb = (page, store) =>
     check("the same Practice page", (await count('[data-testid="practice-counts"]')) === 1 && (await text('[data-testid="reason-tag"]')) === "due");
     check("confidence taps still say what they stand for (from the batch)", /Unsure\s*~40%/.test(await text(".confidence")), await text(".confidence"));
     check("nothing that needs the server: no report button", (await count('.item-answer button:has-text("Report")')) === 0);
-    await page.fill(".input-answer", "abc");
+    await fillAnswer(page, ".input-answer", "abc");
     await confidence(2);
     await clickText("Check");
     await page.waitForSelector(".field-error");

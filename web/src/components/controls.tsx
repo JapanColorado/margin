@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useRef, useState } from "react";
+import { Component, lazy, ReactNode, Suspense, useEffect, useRef, useState } from "react";
 import { api, AnswerSpec, Citation, Confidence, ItemView, MarkUnknownResult } from "../api";
 import { errText } from "../lib/format";
 import { useKey } from "../lib/hooks";
@@ -208,6 +208,20 @@ export function PercentInput({
 
 // ---------- numeric answer entry ----------
 
+// The answer box is a math field (calc/AnswerField.tsx, with MathLive): a plain text box stands in
+// while that chunk loads, and for good if it cannot be loaded (offline before it was ever fetched).
+const AnswerField = lazy(() => import("../calc/AnswerField"));
+
+class FallbackOnError extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
+
 export function AnswerInput({
   spec,
   value,
@@ -227,35 +241,40 @@ export function AnswerInput({
   autoFocus?: boolean;
   placeholder?: string;
 }) {
-  const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (autoFocus) ref.current?.focus();
-  }, [autoFocus]);
+  const ref = useRef<HTMLDivElement>(null);
   useCalculatorAnswer(ref, onChange, disabled);
   const site = useAnswerSite(ref); // the calculator's button sits beside the box it fills
   const isProb = spec?.kind === "probability";
+  const hint = placeholder ?? (isProb ? "e.g. 0.25, 1/4 or 25%" : "your answer");
+  const plain = (
+    <input
+      type="text"
+      inputMode="text"
+      autoComplete="off"
+      spellCheck={false}
+      className={`input input-answer-plain${error ? " is-bad" : ""}`}
+      value={value}
+      disabled={disabled}
+      placeholder={hint}
+      onChange={(e) => onChange(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && onEnter) {
+          e.preventDefault();
+          onEnter();
+        }
+      }}
+      aria-label="Your answer"
+      aria-invalid={!!error}
+    />
+  );
   return (
     <div className="answer-input">
-      <div className="answer-row">
-        <input
-          ref={ref}
-          type="text"
-          inputMode="text"
-          autoComplete="off"
-          spellCheck={false}
-          className={`input input-answer${error ? " is-bad" : ""}`}
-          value={value}
-          disabled={disabled}
-          placeholder={placeholder ?? (isProb ? "e.g. 0.25, 1/4 or 25%" : "your answer")}
-          onChange={(e) => onChange(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && onEnter) {
-              e.preventDefault();
-              onEnter();
-            }
-          }}
-          aria-invalid={!!error}
-        />
+      <div className="answer-row" ref={ref}>
+        <FallbackOnError fallback={plain}>
+          <Suspense fallback={plain}>
+            <AnswerField value={value} onChange={onChange} onEnter={onEnter} disabled={disabled} invalid={!!error} placeholder={hint} autoFocus={autoFocus} />
+          </Suspense>
+        </FallbackOnError>
         {spec?.unit && <span className="answer-unit">{spec.unit}</span>}
         {site && <CalculatorButton site={{ current: site }} />}
       </div>
@@ -325,13 +344,13 @@ export function ItemPrompt({
   showTitle = true,
   calculator = true,
 }: {
-  item: Pick<ItemView, "title" | "setup_md" | "question_md"> & Partial<Pick<ItemView, "calculator" | "kind" | "figure">>;
+  item: Pick<ItemView, "title" | "setup_md" | "question_md"> & Partial<Pick<ItemView, "calculator" | "kind" | "figure" | "book_id">>;
   showTitle?: boolean;
   calculator?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const level = calculator ? (item.calculator ?? "full") : "none";
-  useCalculatorSite(ref, level, `${item.setup_md}\n${item.question_md}`);
+  useCalculatorSite(ref, level, `${item.setup_md}\n${item.question_md}`, item.book_id ?? null);
   const beside = useButtonBesideAnswer(ref);
   return (
     <div className="item-prompt" ref={ref} data-calculator={level}>

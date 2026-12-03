@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-import ast
 import hashlib
 import json
 import math
-import operator
 import re
 import unicodedata
 from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
-from fractions import Fraction
 from typing import Any
 
 
@@ -107,88 +104,51 @@ def quote_in_text(quote: str, text: str, threshold: float = 0.85) -> bool:
 
 # ---------------------------------------------------------------- number parsing
 
-_BIN = {
-    ast.Add: operator.add,
-    ast.Sub: operator.sub,
-    ast.Mult: operator.mul,
-    ast.Div: operator.truediv,
-    ast.Pow: operator.pow,
-}
+# Answers are read with the calculator's language (margin.calc, from Study Reader), the one expression
+# language in Margin: exact fractions, `^` and `**`, the calculator's functions and constants, angles in
+# radians, `log` base 10 and `ln` natural. On top of it, as before: a trailing % is a percentage, currency
+# signs and thousands separators are dropped. `web/src/lib/grading.ts` (parseNumber) does the same with
+# the calculator's port (web/src/calc/), and tests/calc_cases.json holds the two to the same answers.
 
-
-# The functions and constants an answer may use. `web/src/lib/grading.ts` (parseNumber) has the
-# same list and the same rules: angles in radians, `log` base 10 and `ln` natural, as on a
-# calculator's keys and as the in-app calculator reads them.
-_FUNCTIONS = {
-    "sqrt": math.sqrt, "exp": math.exp, "ln": math.log, "log": math.log10, "log10": math.log10, "log2": math.log2,
-    "sin": math.sin, "cos": math.cos, "tan": math.tan, "asin": math.asin, "acos": math.acos, "atan": math.atan,
-    "abs": abs,
-}  # fmt: skip
-_COUNTING = {"factorial": (1, math.factorial), "comb": (2, math.comb), "perm": (2, math.perm)}
-_CONSTANTS = {"pi": math.pi, "e": math.e}
+MAX_ANSWER_CHARS = 200
+# A comma inside these is between arguments, not a thousands separator.
+_SEVERAL_ARGUMENTS = re.compile(r"\b(?:comb|perm|gcd|lcm|hypot|min|max|atan2)\s*\(")
+_THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?![0-9A-Za-z_]))")
+_UNREADABLE = ("Couldn't read that expression", "Nothing to calculate")
 
 
 class NumberParseError(ValueError):
     pass
 
 
-def _ev(node: ast.AST) -> Fraction | float:
-    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
-        return Fraction(str(node.value)) if isinstance(node.value, int) else Fraction(repr(node.value))
-    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
-        v = _ev(node.operand)
-        return -v if isinstance(node.op, ast.USub) else v
-    if isinstance(node, ast.BinOp) and type(node.op) in _BIN:
-        a, b = _ev(node.left), _ev(node.right)
-        if isinstance(node.op, ast.Pow):
-            if abs(float(b)) > 200 or abs(float(a)) > 1e6:
-                raise NumberParseError("exponent too large")
-            if isinstance(b, Fraction) and b.denominator == 1 and isinstance(a, Fraction):
-                return a ** int(b)
-            return float(a) ** float(b)
-        if isinstance(node.op, ast.Div) and b == 0:
-            raise NumberParseError("division by zero")
-        return _BIN[type(node.op)](a, b)
-    if isinstance(node, ast.Name) and node.id in _CONSTANTS:
-        return _CONSTANTS[node.id]
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.keywords:
-        name, args = node.func.id, [_ev(a) for a in node.args]
-        if name in _FUNCTIONS and len(args) == 1:
-            try:
-                return _FUNCTIONS[name](float(args[0]))
-            except (ValueError, OverflowError):
-                raise NumberParseError(f"{name}({float(args[0]):g}) is not a real number") from None
-        if name in _COUNTING and len(args) == _COUNTING[name][0]:
-            if any(a != int(a) or not 0 <= a <= 170 for a in args):
-                raise NumberParseError(f"{name} needs whole numbers from 0 to 170")
-            return Fraction(_COUNTING[name][1](*(int(a) for a in args)))
-    raise NumberParseError("unsupported expression")
-
-
 def parse_number(text: str) -> float:
     """Parse what a learner types as a numeric answer: 0.3, .3, 3/10, 30%, 1 - (5/6)^4,
-    $1,250, 2*sqrt(3), exp(-0.5), ln(2), comb(5, 2)/2^5, pi/4. Raises NumberParseError with a
+    $1,250, 2*sqrt(3), exp(-0.5), ln(2), comb(5, 2)/2^5, pi/4, 2.5e-3. Raises NumberParseError with a
     readable message otherwise."""
+    from .calc.engine import CalcError, UnknownName, answer_value
+
     s = (text or "").strip()
     if not s:
         raise NumberParseError("Enter a number, e.g. 0.3, 3/10 or 30%.")
-    s = s.replace("−", "-").replace("–", "-").replace("×", "*").replace("÷", "/").replace("^", "**")
-    s = s.replace("$", "").replace("£", "").replace("€", "")
-    if "comb" not in s and "perm" not in s:  # there a comma separates arguments
-        s = re.sub(r"(?<=\d),(?=\d{3}\b)", "", s)  # thousands separators
+    s = s.replace("−", "-").replace("–", "-").replace("×", "*").replace("÷", "/")
+    s = re.sub(r"[$£€¥]", "", s)
+    if not _SEVERAL_ARGUMENTS.search(s):
+        s = _THOUSANDS.sub("", s)
     percent = s.endswith("%")
     if percent:
         s = s[:-1].strip()
-    if len(s) > 80:
+    if len(s) > MAX_ANSWER_CHARS:
         raise NumberParseError("That answer is too long to be a number.")
     try:
-        tree = ast.parse(s, mode="eval")
-        v = _ev(tree.body)
-    except NumberParseError:
-        raise
-    except Exception:
-        raise NumberParseError(f"Could not read {text.strip()!r} as a number. Try 0.3, 3/10 or 30%.") from None
-    out = float(v)
+        value = answer_value(s)
+    except CalcError as e:
+        if isinstance(e, UnknownName) or str(e) in _UNREADABLE:
+            raise NumberParseError(f"Could not read “{text.strip()}” as a number. Try 0.3, 3/10 or 30%.") from None
+        raise NumberParseError(str(e)) from None
+    try:
+        out = float(value)
+    except OverflowError:
+        raise NumberParseError("Result is too large") from None
     if percent:
         out /= 100.0
     if not math.isfinite(out):

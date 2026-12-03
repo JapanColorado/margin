@@ -1,5 +1,5 @@
 // The calculator's button (beside every item that allows one) and its host (once, in the app
-// shell). The panel and mathjs load on first use.
+// shell). The panel, its engine and MathLive load on first use.
 import { lazy, Suspense, type RefObject } from "react";
 import { closeCalculator, openCalculator, useCalculatorState } from "../calc/store";
 
