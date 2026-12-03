@@ -31,6 +31,7 @@ DEFAULT_MODELS = {
     "examiner": "claude-sonnet-5-5",  # arguments put to the apprentice
     "apprentice": "claude-sonnet-5-5",  # the Flawed Apprentice's in-character replies
     "varier": "claude-sonnet-5-5",  # a card's new version after an attempt (cards/variants.py), checked by the solver
+    "maker": "claude-sonnet-5-5",  # Make a deck / Improve with Claude: drafts of cards (cards/maker.py), calculation and choice cards checked by the solver
 }
 
 DEFAULT_EFFORT = {
@@ -43,6 +44,7 @@ DEFAULT_EFFORT = {
     "examiner": "medium",
     "apprentice": "low",
     "varier": "medium",
+    "maker": "medium",
 }
 
 DEFAULT_CONFIG_TOML = """\

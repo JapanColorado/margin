@@ -3,6 +3,7 @@ fly) and a scripted stand-in for the model, so the whole pipeline runs offline."
 
 from __future__ import annotations
 
+import json
 import re
 import zipfile
 from pathlib import Path
@@ -229,8 +230,79 @@ CARD_SOLUTIONS = {
     "soaked twice for 5 minutes": "def solve():\n    return 10\n",  # forgets the drying
     "How many legs?": 0,
     "Which colour": 2,
+    "Where must a zorblatt never be stored": 0,  # a choice card the maker splits off (tests/test_cards_maker.py)
 }
 SOLUTIONS.update(CARD_SOLUTIONS)
+
+
+# ---- Make a deck / Improve with Claude (tests/test_cards_maker.py): the scripted `maker` ------
+def _card(type_, **fields) -> dict:
+    """A card as the maker writes it (cards/maker.py CARD_FORMAT), every field present."""
+    out = {k: None for k in ("question", "text", "answer", "choices", "explanation", "unit", "tolerance", "rubric", "varies", "exact_py")}
+    return {**out, "type": type_, "tags": fields.pop("tags", ["zorblatts"]), **fields}
+
+
+RINSE = _card("calculation", question="A zorblatt is rinsed for 6 seconds a leg and has three legs. What is its rinse time?", answer="18", unit="s",
+              explanation="Three legs at 6 seconds.", varies=True, exact_py="def exact(params):\n    return 3 * 6\n")  # fmt: skip
+NEW_DECK = [  # (reason, card): a new deck on zorblatt care
+    ("", _card("self_check", question="What is a zorblatt rinsed in?", answer="Cold tea.", explanation="Page 2.")),
+    ("", RINSE),  # verified
+    ("", _card("calculation", question="A zorblatt is soaked twice for 5 minutes and dried for 2. How long does it take?", answer="12", unit="min",
+               explanation="Two soaks and a drying.", varies=False, exact_py="def exact(params):\n    return 2 * 5 + 2\n")),  # the solver disagrees
+    ("", _card("choice", question="Which colour are zorblatts?", choices=["Green", "Blue", "Red"], answer=1, explanation="They are blue.")),  # the solver picks Red
+    ("", _card("fill_in", text="A zorblatt has {{c1::seven}} legs and {{c2::two}} tails.", explanation="")),
+    ("", _card("calculation", question="How many legs do two zorblatts have?", answer="14", explanation="Seven each.", varies=False)),  # no exact code
+    ("", {"type": "essay", "question": "Write about zorblatts.", "tags": []}),  # not a type: an error
+]
+
+
+def make_like_a_model(prompt: str) -> dict:
+    """The scripted maker: a fixed deck for a new request, fixed decisions on the test cards
+    (tests/cards_util.py) when improving, and a few follow-ups it understands."""
+    entry = lambda id_, action, cards=(), reason="": {"id": id_, "action": action, "reason": reason, "cards": list(cards)}
+    if "<learner_feedback>\n" in prompt:
+        feedback = prompt.split("<learner_feedback>\n")[1].split("</learner_feedback>")[0]
+        out = {"deck": None, "note": "Done.", "entries": []}
+        for n in re.findall(r"drop #(\d+)", feedback):
+            out["entries"].append(entry(int(n), "remove"))
+        for n in re.findall(r"#(\d+) as true or false", feedback):
+            out["entries"].append(entry(int(n), "rewrite", [_card("truefalse", question="Zorblatts are blue.", answer=True, explanation="They are.")], "as asked"))
+        for n in re.findall(r"keep #(\d+)", feedback):
+            out["entries"].append(entry(int(n), "keep", reason="as you asked"))
+        if "one on rinsing" in feedback:
+            out["entries"].append(entry(None, "add", [RINSE]))
+        if "rename" in feedback:
+            out["deck"] = "Zorblatt basics"
+        return out
+    if "<cards>\n" in prompt:  # improving the learner's cards
+        cards = json.loads(prompt.split("<cards>\n")[1].split("</cards>")[0])
+        entries = []
+        for c in cards:
+            text = c.get("question") or c.get("text") or ""
+            if "How long is a zorblatt rinsed" in text:
+                entries.append(entry(c["id"], "rewrite", [RINSE], "a number to work out"))
+            elif "Where must a zorblatt never be stored" in text:
+                entries.append(entry(c["id"], "split", [
+                    _card("truefalse", question="A zorblatt may be stored near a window.", answer=False, explanation="Never near a window."),
+                    _card("choice", question="Where must a zorblatt never be stored?", choices=["Near a window", "In a cupboard", "In a drawer"], answer=0, explanation="Page 1."),
+                ], "two questions in one"))  # fmt: skip
+            elif c["type"] == "truefalse":
+                entries.append(entry(c["id"], "rewrite", [_card("self_check", question=text, answer="No.")], "simpler"))  # refused: answered cards stay answered
+            elif c["type"] == "calculation":
+                entries.append(entry(c["id"], "rewrite", [_card("calculation", question="A zorblatt is boiled for 4 minutes a leg and has five legs. What is its boil time?", answer="24",
+                                                                unit="min", explanation="Five legs.", varies=True, exact_py="def exact(params):\n    return 5 * 4\n")], "clearer"))  # fmt: skip
+            elif c["type"] == "short_answer":
+                continue  # left out: an error on that item
+            else:
+                entries.append(entry(c["id"], "keep", reason="already good"))
+        return {"deck": None, "note": "", "entries": entries}
+    request = prompt.split("<request>\n")[1].split("</request>")[0]
+    if "nothing usable" in request:
+        raise llm_mod.LLMError("the scripted maker has nothing to say")
+    entries = [entry(None, "add", [card], reason) for reason, card in NEW_DECK]
+    if "<book_text title=" in prompt:  # from a chapter: the book's words reach the request
+        entries = entries[:2]
+    return {"deck": "Zorblatt care", "note": "I left out storage.", "entries": entries}
 
 
 def vary_like_a_model(prompt: str) -> dict:
@@ -275,6 +347,9 @@ class Scripted:
         if role == "varier":  # cards (tests/test_cards*.py)
             self.calls.append((role, "vary"))
             return vary_like_a_model(prompt)
+        if role == "maker":  # Make a deck / Improve with Claude (tests/test_cards_maker.py)
+            self.calls.append((role, "follow-up" if "<learner_feedback>\n" in prompt else "improve" if "<cards>\n" in prompt else "new"))
+            return make_like_a_model(prompt)
         if role == "transcribe":
             self.calls.append((role, "transcribe"))
             pages = [int(x) for x in re.search(r"in the same order: ([\d, ]+)\.", prompt).group(1).split(",")]
