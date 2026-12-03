@@ -352,8 +352,9 @@ def test_switching_a_book_cancels_its_prepare_job(graph_book):
     client, db, book_id, ch1, ch2, script = graph_book
     job = create_job(db, "prepare", book_id)
     db.run("UPDATE jobs SET status = 'paused' WHERE id = ?", [job])
+    more = create_job(db, "more", book_id, node_ids=[], node_id=None)
     client.put(f"/api/books/{book_id}/mode", json={"mode": "read"})
-    # A paused job has no task: the runner leaves its row alone, but nothing will resume it for a Read-only book.
+    assert db.val("SELECT status FROM jobs WHERE id = ?", [job]) == "cancelled" and db.val("SELECT status FROM jobs WHERE id = ?", [more]) == "cancelled"
     assert ahead.read_only(db, book_id) and not any(ahead.needs(db, book_id)[k] for k in ("units", "pools", "chapter"))
 
 
@@ -451,10 +452,3 @@ def test_migration_keeps_the_rows_and_backfills_modes_once(tmp_path):
     d.update("books", 2, mode="study")
     d2 = DB(path)
     assert d2.val("SELECT mode FROM books WHERE id = 2") == "study" and d2.val("SELECT mode FROM books WHERE id = 3") == "read"
-
-
-async def test_importing_from_study_reader_adds_read_only_books(env, tmp_path):
-    """New books brought over from Study Reader are Read only (imports/study_reader.py)."""
-    from margin.imports import study_reader
-
-    assert "mode=\"read\"" in __import__("inspect").getsource(study_reader).replace("'", '"')

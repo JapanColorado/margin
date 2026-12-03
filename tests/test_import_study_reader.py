@@ -227,6 +227,8 @@ def test_import_brings_everything_and_reconciles(world):
     assert by_id[3]["matched"] == "missing" and "https://example.org/elasticity" in by_id[3]["note"]
     added = by_id[1]["book_id"]
     assert db.one("SELECT title FROM books WHERE id = ?", [added])["title"] == "Chance"
+    # A book brought over is Read only; the one matched to a book already here keeps its mode.
+    assert db.val("SELECT mode FROM books WHERE id = ?", [added]) == "read" and db.val("SELECT mode FROM books WHERE id = ?", [w["margin_book"]]) == "study"
     assert db.val("SELECT COUNT(*) FROM chapters WHERE book_id = ?", [added]) == 2
     assert db.val("SELECT COUNT(*) FROM jobs") == 0 and db.val("SELECT COUNT(*) FROM llm_calls") == 0
     imp = db.one("SELECT * FROM book_imports WHERE source_ref = 'study-reader:book:1'")

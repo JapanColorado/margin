@@ -38,7 +38,8 @@ def test_health_and_library(built):
     # Chapter 1 is textbook only, so it has no placement questions: the bank covers chapter 2's three concepts.
     assert len(books) == 1 and books[0]["graph"]["status"] == "ready" and books[0]["diagnostic_bank"]["n_nodes_covered"] == 3
     by_id = {c["id"]: c for c in books[0]["chapters"]}
-    assert by_id[ch2]["stage0"] == {"status": "ready", "n_concepts": 3, "n_items": 9, "n_rejected": 0}
+    # Nine practice variants, and the one end-of-chapter exercise not held out for the unseen test.
+    assert by_id[ch2]["stage0"] == {"status": "ready", "n_concepts": 3, "n_items": 10, "n_rejected": 0}
     assert by_id[ch1]["condition"] == "baseline"
     assert by_id[ch1]["placement"]["status"] == "excluded" and by_id[ch1]["placement"]["excluded_reason"] == "textbook_only"
     assert by_id[ch2]["placement"] == {"status": "ready", "excluded_reason": None, "n_nodes_covered": 3, "topup": False}
@@ -67,12 +68,14 @@ def test_study_flow_enforces_attempt_before_answer(built):
     def next_for(n):
         return client.get("/api/practice/next", params={"node": n}).json()
 
+    # Its three variants, and any of the book's own exercises turned into practice for it.
+    ex_titles = [json.loads(r["payload"])["title"] for r in db.all("SELECT payload FROM items WHERE node_id = ? AND role = 'variant' AND source = 'textbook_exercise' AND status = 'verified'", [node])]
     nxt = next_for(node)
-    assert nxt["next"]["reason"] == "extra" and nxt["counts"]["extra"] == 3, "not read yet: extra practice, asked for by name"
+    assert nxt["next"]["reason"] == "extra" and nxt["counts"]["extra"] == 3 + len(ex_titles), "not read yet: extra practice, asked for by name"
     view = nxt["next"]["item"]
     assert "solution_md" not in view and "exact" not in json.dumps(view) and view["answer"]["kind"] == "probability"
     titles = []
-    for _ in range(3):
+    for _ in range(3 + len(ex_titles)):
         view = next_for(node)["next"]["item"]
         titles.append(view["title"])
         if view["title"] == "Two Coins":
@@ -82,7 +85,7 @@ def test_study_flow_enforces_attempt_before_answer(built):
         else:
             right = client.post(f"/api/items/{view['item_id']}/answer", json={"text": str(db.val("SELECT exact FROM items WHERE id = ?", [view["item_id"]])), "confidence": 2, "latency_ms": 1}).json()
             assert right["correct"] is True and right["solution_md"]
-    assert sorted(titles) == ["Both Heads", "Even Then High", "Two Coins"], "each problem once (the first concept's third was repaired)"
+    assert sorted(titles) == sorted(["Both Heads", "Even Then High", "Two Coins", *ex_titles]), "each problem once (the first concept's third was repaired)"
     # Asked again, the answer is revealed: the item's own GET never holds it.
     assert "exact" not in client.get(f"/api/items/{view['item_id']}").json()
 

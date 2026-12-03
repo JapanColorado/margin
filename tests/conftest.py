@@ -478,6 +478,11 @@ def env(tmp_path, monkeypatch):
     llm_mod.set_llm(None)
     db_mod.set_db(None)
     config_mod.reset_settings_cache()
+    # The placement quiz caches its model by run id: a run left open here must not be found by
+    # the next test's run of the same id in another database.
+    from margin.diagnostic import service as diag_service
+
+    diag_service._models.clear()
 
 
 @pytest.fixture

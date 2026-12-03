@@ -119,7 +119,7 @@ def test_import_into_another_library(exported, tmp_path, monkeypatch, epub_path)
         # Chapter 1 was textbook only in the source library, so it has no placement questions.
         assert book["graph"]["status"] == "ready" and book["diagnostic_bank"]["n_nodes_covered"] == 3 and book["diagnostic_bank"]["n_nodes_total"] == 6
         by_number = {c["number"]: c for c in book["chapters"]}
-        assert by_number[2]["stage0"]["status"] == "ready" and by_number[2]["stage0"]["n_items"] == 9
+        assert by_number[2]["stage0"]["status"] == "ready" and by_number[2]["stage0"]["n_items"] == 10  # nine variants and one exercise
         assert by_number[1]["stage0"]["status"] == "none" and by_number[1]["condition"] is None
 
         # Nothing of the learner arrived, and nothing points outside the new book.

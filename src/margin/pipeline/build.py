@@ -695,7 +695,7 @@ class Builder:
                 self.db.run("UPDATE chapters SET stage0_status = 'ready' WHERE id = ? AND stage0_status IN ('none', 'error')", [cid])
 
         # 3. Their concepts' practice pools (anchors may have come with step 1).
-        pools = ahead.pools_missing(self.db, [u for u in ahead.targets(self.db, book_id, start).units])
+        pools = ahead.pools_missing(self.db, ahead.targets(self.db, book_id, start).units)
         if pools:
             await self.build_pools(pools, force)
 

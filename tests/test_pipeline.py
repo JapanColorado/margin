@@ -181,7 +181,7 @@ async def test_chapter_build_verifies_repairs_and_seals(env, pdf_path):
     # no simulation and no prediction scenario, and its tempting wrong answer on one of them.
     for n in nodes:
         assert db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'prediction'", [n["id"]]) == 0
-        variants = db.all("SELECT * FROM items WHERE node_id = ? AND role = 'variant' ORDER BY id", [n["id"]])
+        variants = db.all("SELECT * FROM items WHERE node_id = ? AND role = 'variant' AND source != 'textbook_exercise' ORDER BY id", [n["id"]])
         assert len(variants) == 3 and all(v["status"] == "verified" for v in variants)
         for v in variants:
             assert [c["name"] for c in json.loads(v["verification"])["checks"]] == ["exact", "independent_solver"]
@@ -203,6 +203,11 @@ async def test_chapter_build_verifies_repairs_and_seals(env, pdf_path):
     assert {i["source"] for i in sealed} == {"textbook_exercise", "far_transfer"}
     test = db.one("SELECT * FROM sealed_tests WHERE chapter_id = ?", [ch["id"]])
     assert test["label"] == "+7d" and sorted(json.loads(test["item_ids"])) == sorted(i["id"] for i in sealed) and test["available_at"] is None
+    # The exercises not held out became practice in their concepts' pools, never one held out.
+    held = {json.loads(i["payload"]).get("exercise_label") for i in sealed if i["source"] == "textbook_exercise"}
+    practice = db.all("SELECT * FROM items WHERE chapter_id = ? AND role = 'variant' AND source = 'textbook_exercise'", [ch["id"]])
+    labels = {json.loads(i["payload"])["exercise_label"] for i in practice}
+    assert practice and all(i["sealed"] == 0 and i["status"] == "verified" for i in practice) and not labels & held, (labels, held)
 
     # Placement questions come with the chapter: a placement item and its sealed check per concept.
     assert script.calls.count(("smith", "diagnostic")) == 1
