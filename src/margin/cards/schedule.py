@@ -11,7 +11,7 @@ concept model in learner/.
 - A practice day runs from 4 am to 4 am in the learner's time zone (the `timezone` setting, else
   the machine's). Learned cards are due for the whole day they fall on.
 - At most `cards.new_per_day` new cards are introduced a day across all decks, counting only
-  introductions in practice (`card_reviews.source = 'practice'` with `was_new`).
+  introductions in practice (`card_reviews.source` 'practice' or 'offline', with `was_new`).
 - The queue (`next_card`): due learning and learned cards first, most overdue first; then new
   cards, oldest first, while today's allowance lasts; then learning cards due within
   LEARN_AHEAD. `counts` and `next_card` take a store.Scope.
@@ -423,8 +423,9 @@ AHEAD = "suspended = 0 AND stage IN (1, 3) AND due <= ?"
 
 
 def new_introduced_since(db: DB, since: float) -> int:
-    """New cards (never reviewed, or forgotten) introduced in practice since `since`."""
-    return db.val("SELECT COUNT(*) FROM card_reviews WHERE source = 'practice' AND was_new = 1 AND reviewed_at >= ?", [since], 0)
+    """New cards (never reviewed, or forgotten) introduced in practice since `since`, on this
+    server or on a phone without a connection."""
+    return db.val("SELECT COUNT(*) FROM card_reviews WHERE source IN ('practice', 'offline') AND was_new = 1 AND reviewed_at >= ?", [since], 0)
 
 
 def new_left_today(db: DB, now: float | None = None) -> int:

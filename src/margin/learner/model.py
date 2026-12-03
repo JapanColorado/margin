@@ -27,7 +27,7 @@ from __future__ import annotations
 import math
 import time
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from typing import Any
 
@@ -623,9 +623,17 @@ def replay_rating(r) -> int | None:
     return int(Rating.Again) if not ok else (r["rating"] if r["rating"] != int(Rating.Again) else int(Rating.Good))
 
 
-def rebuild_node(db: DB, node_id: int) -> State_:
-    """Recompute a node's state by replaying its event log. Used when a grade is corrected
-    after the fact; it is also the way to apply changed settings to existing history."""
+def _event_time(ts: str) -> datetime:
+    t = parse_iso(ts)
+    return t if t.tzinfo is not None else t.replace(tzinfo=timezone.utc)
+
+
+def rebuild_node(db: DB, node_id: int, refresh: set[int] | frozenset[int] = frozenset()) -> State_:
+    """Recompute a node's state by replaying its event log in time order. Used when a grade is
+    corrected after the fact, and when evidence older than the node's last arrives (an answer given
+    offline and synced late); it is also the way to apply changed settings to existing history.
+    Events in `refresh` (just recorded out of order) also get the state before them written back
+    (p_before, s_before, recall_pred, success_pred, elapsed_days), as if recorded in place."""
     node = db.one("SELECT * FROM nodes WHERE id = ?", [node_id])
     target = get_settings().target_retention
     first = db.one("SELECT p_before FROM learner_events WHERE node_id = ? ORDER BY id LIMIT 1", [node_id])
@@ -633,9 +641,12 @@ def rebuild_node(db: DB, node_id: int) -> State_:
     st = State_(node_id=node_id, book_id=node["book_id"], p=clip(float(start)))
     surface: list[tuple[datetime, int]] = []
     updates: list[tuple] = []
+    befores: list[tuple] = []
     last_source = "study"
-    for r in db.all("SELECT * FROM learner_events WHERE node_id = ? ORDER BY id", [node_id]):
-        when = parse_iso(r["ts"])
+    rows = db.all("SELECT * FROM learner_events WHERE node_id = ? ORDER BY id", [node_id])
+    rows.sort(key=lambda r: (_event_time(r["ts"]), r["id"]))
+    for r in rows:
+        when = _event_time(r["ts"])
         score = r["correct"]
         ok = score is not None and score >= PASS_SCORE
         ev = {
@@ -645,6 +656,11 @@ def rebuild_node(db: DB, node_id: int) -> State_:
         }
         if r["source"] in MEMORY_SOURCES and not ev["repeat"] and r["rating"]:
             ev["rating"] = replay_rating(r)
+        if r["id"] in refresh:
+            recall = st.recall(when)
+            elapsed = (when - st.last_review_at).total_seconds() / 86400 if st.last_review_at else None
+            success = success_probability(st.p, recall, ev["kind"], ev["n_opts"], ev["diff"]) if r["source"] not in ("predict", "implicit") else None
+            befores.append((round(st.p, 5), st.stability, recall, success, elapsed, r["id"]))
         _apply(st, ev, target, lambda item_id, before: any(t <= before and i != item_id for t, i in surface))
         if ok and not ev["repeat"] and r["source"] in SURFACE_SOURCES and r["item_id"] is not None and r["credit"] >= 1:
             surface.append((when, r["item_id"]))
@@ -655,6 +671,7 @@ def rebuild_node(db: DB, node_id: int) -> State_:
         updates.append((round(st.p, 5), st.stability, ev["rating"], r["id"]))
     with db.tx() as con:  # one transaction: replaying every node after a fit writes every event
         con.executemany("UPDATE learner_events SET p_after = ?, s_after = ?, rating = ? WHERE id = ?", updates)
+        con.executemany("UPDATE learner_events SET p_before = ?, s_before = ?, recall_pred = ?, success_pred = ?, elapsed_days = ? WHERE id = ?", befores)
     st.exists = True
     _save(db, st, _now(), last_source)
     return st

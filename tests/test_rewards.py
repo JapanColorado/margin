@@ -144,6 +144,37 @@ def test_a_late_offline_review_counts_when_it_syncs(env):
     assert events[0]["kind"] == "xp" and events[0]["at"] == NOW - 3600 and rewards.status(db, NOW)["today"] == 2
 
 
+def test_late_attempts_have_a_combo_of_their_own_and_give_back_a_freeze(env, monkeypatch):
+    """Attempts synced from a phone, older than the last one counted: they neither break nor
+    stretch the live combo, a day's goal counts once, and a freeze spent on a day they cover comes back."""
+    _, db, _ = env
+    monkeypatch.setattr(rewards, "daily_goal", lambda: 2)
+    ids = cards(db, 8)
+    rewards.load(db, NOW - 2 * DAY)
+    schedule.review(db, ids[0], 3, now=NOW - 2 * DAY)  # practised two days ago, then nothing until today
+    rewards.catch_up(db)
+    schedule.review(db, ids[1], 3, now=NOW)
+    schedule.review(db, ids[2], 3, now=NOW + 30)
+    events = rewards.catch_up(db)
+    assert "freeze_spent" in kinds(events) and kinds(events).count("goal") == 1
+    state = rewards.load(db)
+    assert len(state["frozen"]) == 1 and state["combo"]["n"] == 2
+    freezes = state["freezes"]
+    # Answered on the phone yesterday (one of the frozen days) and earlier today, synced now.
+    yesterday = NOW - DAY
+    schedule.review(db, ids[3], 3, now=yesterday, source="offline")
+    schedule.review(db, ids[4], 3, now=yesterday + 20, source="offline")
+    schedule.review(db, ids[5], 3, now=NOW - 600, source="offline")
+    late = rewards.catch_up(db)
+    assert [e["combo"] for e in late if e["kind"] == "xp"] == [1, 2, 1]
+    assert kinds(late).count("goal") == 1, "yesterday's goal is met; today's was already"
+    state = rewards.load(db)
+    assert state["freezes"] == freezes + 1 and state["frozen"] == [], "yesterday's freeze given back"
+    assert state["combo"]["n"] == 2 and state["combo"]["last"] == NOW + 30, "the live combo goes on"
+    schedule.review(db, ids[6], 3, now=NOW + 60)
+    assert [e["combo"] for e in rewards.catch_up(db) if e["kind"] == "xp"] == [3]
+
+
 def test_state_is_made_from_the_logs(env):
     _, db, _ = env
     (card,) = cards(db)

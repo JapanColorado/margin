@@ -111,12 +111,12 @@ class _Books:
         return self.pools[book_id]
 
 
-def _concepts(db: DB, mix: Mix, when: datetime) -> tuple[list[Waiting], dict, _Books]:
+def _concepts(db: DB, mix: Mix, when: datetime, extra_for_queued: bool = False) -> tuple[list[Waiting], dict, _Books]:
     out: list[Waiting] = []
     counts = {"due": 0, "practice": 0, "prove": 0, "extra": 0, "answered_today": 0}
     books = _Books()
     for scope in mix.concept_scopes(db):
-        slots, c, g, states = queue.slots(db, scope, when)
+        slots, c, g, states = queue.slots(db, scope, when, extra_for_queued)
         books.graphs[scope.book_id], books.states[scope.book_id] = g, states
         for k in counts:
             counts[k] += c[k]
@@ -355,3 +355,76 @@ def scopes(db: DB, when: datetime | None = None) -> dict:
         "new_left_today": left,
         "new_per_day": cs.new_per_day(db),
     }
+
+
+# ---------------------------------------------------------------- the offline batch
+
+# Problems an offline batch carries for one concept in each tier: one review; two on a concept just
+# read (online it is served up to three times a day while it stays shaky); a "prove it" pair.
+BATCH_PER_CONCEPT = {"due": 1, "fresh": 2, "prove": 2}
+BATCH_MIN = 20  # a narrowed scope with less than this waiting is filled up with extra practice
+BATCH_MAX = 300
+
+
+def batch(db: DB, mix: Mix, n: int | None = None, when: datetime | None = None) -> list[dict]:
+    """What an offline batch carries (plan 5.8): the entries Practice would serve in this scope if
+    every answer were right, in its order, no question twice. Items are queue._entry dicts with
+    their `book_id`; cards are {"kind": "card", "reason", "card"} as next_entry gives them. With n
+    None, a day's worth: everything due or new today in both schedulers (each concept with
+    BATCH_PER_CONCEPT problems, the new cards today's allowance leaves, the cards in learning that
+    fall due before the day ends), filled up to BATCH_MIN with extra practice when the scope is
+    narrowed (also on the concepts already in it, as Practice offers once they are answered), at
+    most BATCH_MAX. Several problems on one concept are spread out (each concept's
+    first, then each one's second)."""
+    from ..api.cards import practice_card
+
+    when = when or _now()
+    now = when.timestamp()
+    concept_side, _c, books = _concepts(db, mix, when, extra_for_queued=True)
+    scope = mix.card_scope()
+    cards = [Waiting("due", cs.retrievability(db, r, now) or 0.0, card=r) for r in store.cards(db, cs.DUE, (cs.next_day(now), now), order="due, id", scope=scope)]
+    left = cs.new_left_today(db, now)
+    if left:
+        cards += [Waiting("new", i, card=r) for i, r in enumerate(store.cards(db, cs.NEW, (), order="created_at, id", limit=left, scope=scope))]
+    later = store.cards(db, "suspended = 0 AND stage IN (1, 3) AND due > ? AND due < ?", (now, cs.next_day(now)), order="due, id", scope=scope)
+    cards += [Waiting("ahead", i, card=r) for i, r in enumerate(later)]
+
+    used: set[int] = set()
+    out: list[tuple[str, dict]] = []  # (tier, entry)
+    for tier in TIERS:
+        here = order([w for w in concept_side + cards if w.tier == tier])
+        rounds: list[list[tuple[Waiting, Any, bool]]] = []
+        for w in here:
+            if w.card is not None:
+                rounds.append([(w, w.card, False)])
+                continue
+            per = w.slot.left if tier == "extra" else min(BATCH_PER_CONCEPT.get(tier, 1), w.slot.left)
+            picks = []
+            for _ in range(max(per, 0)):
+                row, repeat = queue._pick(db, w.slot, books.states[w.book_id][w.slot.node_id], when, books.pool(db, w.book_id), used)
+                if row is None:
+                    break
+                used.add(row["id"])
+                picks.append((w, row, repeat))
+            if picks:
+                rounds.append(picks)
+        k = 0
+        while any(k < len(r) for r in rounds):
+            for r in rounds:
+                if k < len(r):
+                    w, row, repeat = r[k]
+                    if w.card is not None:
+                        out.append((tier, {"kind": "card", "reason": tier, "card": practice_card(db, row, now)}))
+                    else:
+                        entry = {**queue._entry(books.graphs[w.book_id], w.slot, row, repeat), "book_id": w.book_id}
+                        entry["item"]["can_mark_unknown"] = False  # marking a concept as not known needs the server
+                        out.append((tier, entry))
+            k += 1
+    if n is None:
+        day = [e for t, e in out if t != "extra"]
+        extra = [e for t, e in out if t == "extra"]
+        chosen = day + extra[: max(BATCH_MIN - len(day), 0)]
+        # Keep Practice's order: the extra problems go where their tier does (before cards in learning).
+        keep = {id(e) for e in chosen}
+        return [e for _t, e in out if id(e) in keep][:BATCH_MAX]
+    return [e for _t, e in out][: max(0, min(n, BATCH_MAX))]

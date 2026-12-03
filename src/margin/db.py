@@ -34,6 +34,7 @@ class DB:
         ("sealed_tests", "experiment_id", "INTEGER"),
         ("diagnostic_runs", "chapter_ids", "TEXT"),  # JSON: a top-up's chapters; NULL = the whole book
         ("nodes", "misconception", "TEXT"),  # JSON {why_md, value, item_id}: the concept's tempting wrong answer
+        ("attempts", "client_id", "TEXT"),  # an answer given offline: the id the device gave it (api/offline.py)
     ]
 
     def _migrate(self, con: sqlite3.Connection) -> None:

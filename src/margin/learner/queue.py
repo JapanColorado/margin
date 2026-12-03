@@ -92,8 +92,10 @@ def _served_today(db: DB, book_id: int, since: datetime) -> tuple[dict[tuple[int
     return out, (rows[-1]["node_id"] if rows else None), len(rows)
 
 
-def slots(db: DB, scope: Scope, when: datetime | None = None) -> tuple[list[Slot], dict, sch.Graph, dict[int, lm.State_]]:
-    """The concepts waiting, in the order they are served, and what the counts are built from."""
+def slots(db: DB, scope: Scope, when: datetime | None = None, extra_for_queued: bool = False) -> tuple[list[Slot], dict, sch.Graph, dict[int, lm.State_]]:
+    """The concepts waiting, in the order they are served, and what the counts are built from.
+    extra_for_queued: a narrowed scope's extra practice also for the concepts waiting in another
+    tier (what Practice offers once they have been answered; the offline batch carries it)."""
     when = when or _now()
     g = sch.load_graph(db, scope.book_id)
     states = lm.states_for_book(db, scope.book_id)
@@ -136,7 +138,7 @@ def slots(db: DB, scope: Scope, when: datetime | None = None) -> tuple[list[Slot
     if scope.narrowed:
         # Extra practice: the rest of the unanswered problems in what was chosen. A whole chapter
         # offers only the concepts already read or known; a concept chosen offers its own.
-        taken = {s.node_id for s in out}
+        taken = set() if extra_for_queued else {s.node_id for s in out}
         pool = sch.unseen_items(db, scope.book_id, ("variant",))
         chosen = scope.nodes
         for nid in g.order:
@@ -202,32 +204,6 @@ def next_entry(db: DB, scope: Scope, when: datetime | None = None) -> dict:
     entry = _entry(g, slot, row, repeat)
     flag_unknown(db, [entry["item"]])
     return {"next": entry, "counts": counts}
-
-
-def batch(db: DB, scope: Scope, n: int = 20, when: datetime | None = None) -> list[dict]:
-    """Up to n questions in the order Practice would serve them if every answer were right, with no
-    question twice: what the offline bundle carries. Confusable concepts sit next to each other
-    within a tier (scheduler.interleave)."""
-    when = when or _now()
-    order, _counts, g, states = slots(db, scope, when)
-    pool = sch.unseen_items(db, scope.book_id, ("variant", "recall"))
-    used: set[int] = set()
-    out: list[dict] = []
-    for context in ("review", "practice", "prove"):
-        tier = [s for s in order if s.context == context]
-        by_node = {s.node_id: s for s in tier}
-        per = {"review": 1, "practice": 2, "prove": 2}[context]
-        seq = sch.interleave(g, [s.node_id for s in tier for _ in range(min(per, s.left))])
-        for nid in seq:
-            if len(out) >= n:
-                return out
-            slot = by_node[nid]
-            row, repeat = _pick(db, slot, states[nid], when, pool, used)
-            if row is None:
-                continue
-            used.add(row["id"])
-            out.append(_entry(g, slot, row, repeat))
-    return out
 
 
 def due_forecast(db: DB, book_id: int, when: datetime | None = None, days: int = 14) -> list[dict]:

@@ -7,7 +7,7 @@ until the learner has committed an attempt on that item.
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
+from datetime import timedelta, timezone
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -107,21 +107,29 @@ def add_study_time(d, node_id: int | None, seconds: float) -> None:
     d.run("UPDATE chapters SET study_seconds = study_seconds + ? WHERE id = (SELECT chapter_id FROM nodes WHERE id = ?)", [secs, node_id])
 
 
+def _at(ts: str):
+    """A stored time, aware (Margin writes UTC)."""
+    t = parse_iso(ts)
+    return t if t.tzinfo is not None else t.replace(tzinfo=timezone.utc)
+
+
 def _source_for(role: str, context: str) -> str:
     if role == "recall":
         return "recall"
     return "review" if context in ("review", "prove") else "practice"
 
 
-async def commit_answer(d, row, body: AnswerBody, *, when=None) -> dict:
+async def commit_answer(d, row, body: AnswerBody, *, when=None, client_id: str | None = None) -> dict:
     """Grade and record one answer to an unsealed item. Shared by the live endpoint and the
-    offline sync, which replays answers given on the phone with their original timestamps."""
+    offline sync, which replays answers given on the phone at their own times (`when`; a surface
+    is a repeat only if it was answered before then) under the device's id for them (`client_id`)."""
     ts = when.isoformat(timespec="seconds") if when else now_iso()
     context = body.context if body.context in CONTEXTS else "practice"
     session_id = body.session_id if body.session_id is not None else ambient_session(d, row["book_id"])
     p = jload(row["payload"], {})
     conf: int | None = body.confidence if body.confidence in (1, 2, 3) else 2
-    repeat = d.val("SELECT COUNT(*) FROM attempts WHERE item_id = ? AND phase = 'answer'", [row["id"]], 0) > 0
+    earlier = [r["ts"] for r in d.all("SELECT ts FROM attempts WHERE item_id = ? AND phase = 'answer'", [row["id"]])]
+    repeat = bool(earlier) if when is None else any(_at(t) < when for t in earlier)
     out: dict = {"citations": node_citations(d, row["node_id"]), "unknown": bool(body.unknown)}
 
     if body.unknown:
@@ -147,7 +155,7 @@ async def commit_answer(d, row, body: AnswerBody, *, when=None) -> dict:
         aid = d.insert(
             "attempts",
             session_id=session_id, item_id=row["id"], phase="answer", response=text, correct=correct, score=score, grade=jdump(graded) if graded else None,
-            confidence=conf, latency_ms=body.latency_ms, context=context, pending=pending, ts=ts,
+            confidence=conf, latency_ms=body.latency_ms, context=context, pending=pending, ts=ts, client_id=client_id,
         )
         out.update(
             {
@@ -172,7 +180,7 @@ async def commit_answer(d, row, body: AnswerBody, *, when=None) -> dict:
             "attempts",
             session_id=session_id, item_id=row["id"], phase="answer", response=jdump(body.graph) if is_graph and not body.unknown else body.text, value=g["value"], choice_index=g["choice_index"],
             exact=row["exact"], correct=int(g["correct"]), confidence=conf, latency_ms=body.latency_ms, context=context,
-            grade=jdump({"unknown": True}) if body.unknown else None, ts=ts,
+            grade=jdump({"unknown": True}) if body.unknown else None, ts=ts, client_id=client_id,
         )
         from .reader import note_for
 

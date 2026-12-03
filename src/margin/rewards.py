@@ -12,6 +12,11 @@ imported from another app (their days still count for the streak and the calenda
 Nothing calls in here when an attempt is recorded. `catch_up` reads the attempts recorded since
 its checkpoint (the last card review and attempt it counted), in time order, and works out what
 each earned, as Study Reader did right after each answer; the API calls it before reporting.
+Attempts synced from a phone that practised without a connection arrive late, with the times they
+were given: they earn what they would have earned then. Those older than the last attempt counted
+make a combo and a sitting of their own (the live ones go on), their days count for the streak and
+the daily goal (each day's goal is met once), and a streak freeze spent on a day they turn out to
+cover is given back.
 What was earned is kept in `reward_events` (the page celebrates the ones it hasn't seen), and the
 running state (XP, freezes, frozen days, goals met, achievements, the combo, the checkpoint) in
 the one row of `rewards_state`. The first time, the state is made from the logs quietly, as
@@ -213,9 +218,11 @@ def _mature(db: DB) -> int:
 
 def _defaults() -> dict:
     return {
-        "xp": 0, "freezes": START_FREEZES, "frozen": [], "freeze_earned": "", "goals": 0, "goal_day": "", "achievements": {},
+        "xp": 0, "freezes": START_FREEZES, "frozen": [], "freeze_earned": "", "goals": 0, "goal_day": "", "goal_days": [], "achievements": {},
         "checkpoint": {"card_review": 0, "attempt": 0}, "combo": {"n": 0, "best": 0, "last": None},
         "sitting": {"n": 0, "xp": 0, "best": 0, "started": None, "last": None}, "baseline": {},
+        # The combo and sitting of attempts counted late (older than the live combo's last).
+        "late": {"combo": {"n": 0, "best": 0, "last": None}, "sitting": {"n": 0, "xp": 0, "best": 0, "started": None, "last": None}},
     }  # fmt: skip
 
 
@@ -326,11 +333,16 @@ def _unlock(state: dict, ctx: dict, now: float) -> list[dict]:
     return events
 
 
+GOAL_DAYS_KEPT = 400  # the days the goal was met, remembered so a day's goal counts once even when its attempts arrive late
+
+
 def _goal_met(state: dict, today: date) -> list[dict]:
-    if state["goal_day"] == today.isoformat():
+    day = today.isoformat()
+    if state["goal_day"] == day or day in state["goal_days"]:
         return []
     state["goals"] += 1
-    state["goal_day"] = today.isoformat()
+    state["goal_day"] = max(state["goal_day"], day)
+    state["goal_days"] = sorted({*state["goal_days"], day})[-GOAL_DAYS_KEPT:]
     return [{"kind": "goal", "goal": daily_goal()}]
 
 
@@ -352,10 +364,10 @@ def _count(db: DB, state: dict, days: dict[date, int], a: dict, tz, mature: int)
         events.append({"kind": "freeze_spent", "day": d.isoformat(), "freezes": state["freezes"]})
 
     combo, sitting = state["combo"], state["sitting"]
-    combo["n"] = combo["n"] + 1 if combo["last"] is not None and at - combo["last"] < COMBO_PAUSE else 1
+    combo["n"] = combo["n"] + 1 if combo["last"] is not None and 0 <= at - combo["last"] < COMBO_PAUSE else 1
     combo["last"] = at
     combo["best"] = max(combo["best"], combo["n"])
-    if sitting["last"] is None or at - sitting["last"] >= SITTING_PAUSE:
+    if sitting["last"] is None or not 0 <= at - sitting["last"] < SITTING_PAUSE:
         sitting.update(n=0, xp=0, best=0, started=at)
     sitting["n"] += 1
     sitting["last"] = at
@@ -377,7 +389,7 @@ def _count(db: DB, state: dict, days: dict[date, int], a: dict, tz, mature: int)
     current = streak(days, _frozen(state), today)
     if current and current % FREEZE_EVERY == 0 and state["freeze_earned"] != today.isoformat() and state["freezes"] < MAX_FREEZES:
         state["freezes"] += 1
-        state["freeze_earned"] = today.isoformat()
+        state["freeze_earned"] = max(state["freeze_earned"], today.isoformat())
         events.append({"kind": "freeze", "freezes": state["freezes"]})
     if days.get(today, 0) >= daily_goal():
         events += _goal_met(state, today)
@@ -413,13 +425,35 @@ def catch_up(db: DB, now: float | None = None) -> list[dict]:
                 del days[d]
         mature = _mature(db)
         first_new = db.val("SELECT COALESCE(MAX(id), 0) FROM reward_events", default=0)
+        # Attempts older than the last one counted (synced late from a phone) run a combo and a
+        # sitting of their own, so the live ones are neither broken nor stretched by them.
+        live_last = state["combo"]["last"]
+        late = state["late"]
+        touched: set[date] = set()
         with db.tx() as con:
             for a in pending:
                 d = card_schedule.day_of(a["at"], tz)
                 days[d] = days.get(d, 0) + 1
+                touched.add(d)
                 if a["earns"]:
-                    _record(con, a["at"], f"{a['table']}:{a['id']}", _count(db, state, days, a, tz, mature))
+                    if live_last is not None and a["at"] < live_last:
+                        live = state["combo"], state["sitting"]
+                        state["combo"], state["sitting"] = late["combo"], late["sitting"]
+                        try:
+                            events = _count(db, state, days, a, tz, mature)
+                        finally:
+                            late["combo"], late["sitting"] = state["combo"], state["sitting"]
+                            state["combo"], state["sitting"] = live
+                        state["combo"]["best"] = max(state["combo"]["best"], late["combo"]["best"])
+                    else:
+                        events = _count(db, state, days, a, tz, mature)
+                    _record(con, a["at"], f"{a['table']}:{a['id']}", events)
                 state["checkpoint"][a["table"]] = max(state["checkpoint"][a["table"]], a["id"])
+            # A freeze spent on a day these attempts cover (practised offline, synced since) is given back.
+            back = [f for f in state["frozen"] if date.fromisoformat(f) in touched]
+            if back:
+                state["frozen"] = [f for f in state["frozen"] if f not in back]
+                state["freezes"] = min(state["freezes"] + len(back), MAX_FREEZES)
             con.execute(
                 "INSERT INTO rewards_state (id, state, updated_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at",
                 (json.dumps(state), clock()),

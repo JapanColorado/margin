@@ -8,7 +8,7 @@ import pytest
 from fsrs import Card, Rating, Scheduler, State
 
 from margin import util
-from margin.learner import plan, queue, scheduler
+from margin.learner import plan, practice, queue, scheduler
 from margin.learner import model as lm
 from margin.util import jdump, now_iso
 
@@ -361,10 +361,10 @@ def test_practice_serves_due_reviews_then_new_concepts_then_prove_pairs(book):
     assert counts == {"due": 2, "practice": 1, "prove": 1, "extra": 0, "answered_today": 0, "last_node_id": None}
 
     # The offline batch: everything in that order, two problems a concept outside reviews, no question twice.
-    batch = queue.batch(d, scope, 10, day(6))
+    batch = practice.batch(d, practice.Mix(books=(bid,)), 10, day(6))
     assert [e["context"] for e in batch] == ["review", "review", "practice", "practice", "prove", "prove"]
     assert len({e["item"]["item_id"] for e in batch}) == 6 and all(e["kind"] == "item" and "exact" not in e["item"] for e in batch)
-    assert [len(queue.batch(d, queue.Scope(bid, chapter_id=book["chapters"][1]), 10, day(6)))] == [2], "a chapter's batch holds only its concepts"
+    assert {e["node_id"] for e in practice.batch(d, practice.Mix(chapters=(book["chapters"][1],)), 10, day(6))} == {n["d"]}, "a chapter's batch holds only its concepts"
 
     # One at a time: each answer moves the queue on.
     first = queue.next_entry(d, scope, day(6))["next"]
@@ -640,7 +640,7 @@ def test_mark_unknown_over_http_takes_the_concept_out_of_practice(book):
     client = TestClient(create_app())
     nxt = client.get("/api/practice/next", params={"book": bid}).json()
     assert nxt["counts"]["due"] == 2 and nxt["next"]["context"] == "review"
-    mine = queue.batch(d, queue.Scope(bid), 5)
+    mine = practice.batch(d, practice.Mix(books=(bid,)), 5)
     a_item = next(e["item"]["item_id"] for e in mine if e["node_id"] == n["a"])
     assert client.get(f"/api/items/{a_item}").json()["can_mark_unknown"] is True
     assert client.get(f"/api/nodes/{n['a']}").json()["can_mark_unknown"] is True
@@ -673,7 +673,7 @@ def test_a_mark_can_be_taken_back_until_the_lesson(book):
     lm.apply_diagnostic(d, bid, {n["a"]: 0.95, n["b"]: 0.95}, when=util.now() - timedelta(days=40))
     before = lm.get_state(d, n["a"])
     client = TestClient(create_app())
-    mine = [e["item"]["item_id"] for e in queue.batch(d, queue.Scope(bid), 5) if e["node_id"] == n["a"]]
+    mine = [e["item"]["item_id"] for e in practice.batch(d, practice.Mix(books=(bid,)), 5) if e["node_id"] == n["a"]]
     assert mine and client.delete(f"/api/concepts/{n['a']}/mark-unknown").status_code == 409, "nothing to take back yet"
     client.post(f"/api/concepts/{n['a']}/mark-unknown")
     assert client.get(f"/api/nodes/{n['a']}").json()["marked_unknown"] is True
@@ -682,7 +682,7 @@ def test_a_mark_can_be_taken_back_until_the_lesson(book):
     after = lm.get_state(d, n["a"])
     assert after.p == pytest.approx(before.p) and after.stability == before.stability and after.due_at == before.due_at and after.placed and after.learned
     assert d.val("SELECT COUNT(*) FROM learner_events WHERE node_id = ? AND source = 'unknown'", [n["a"]]) == 0
-    assert [e["item"]["item_id"] for e in queue.batch(d, queue.Scope(bid), 5) if e["node_id"] == n["a"]] == mine, "back in Practice as before"
+    assert [e["item"]["item_id"] for e in practice.batch(d, practice.Mix(books=(bid,)), 5) if e["node_id"] == n["a"]] == mine, "back in Practice as before"
     detail = client.get(f"/api/nodes/{n['a']}").json()
     assert detail["marked_unknown"] is False and detail["can_mark_unknown"] is True, "it can be marked again"
 
@@ -696,7 +696,7 @@ def test_a_mark_can_be_taken_back_until_the_lesson(book):
     again = lm.get_state(d, n["a"])
     assert again.p == pytest.approx(missed.p, abs=1e-4) and again.stability == pytest.approx(missed.stability) and again.lapses == missed.lapses
     assert out["node"]["learner"]["due_at"] is not None
-    assert mine[0] not in [e["item"]["item_id"] for e in queue.batch(d, queue.Scope(bid), 5)], "a question answered before the mark is not asked again"
+    assert mine[0] not in [e["item"]["item_id"] for e in practice.batch(d, practice.Mix(books=(bid,)), 5)], "a question answered before the mark is not asked again"
 
     # After the lesson the mark is history.
     client.post(f"/api/concepts/{n['a']}/mark-unknown")

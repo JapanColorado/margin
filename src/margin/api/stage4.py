@@ -1,12 +1,10 @@
-"""The grading spot-check record, push notifications, the access token, and offline practice
-for the installed phone app (a batch of Practice's questions, and the sync of the answers)."""
+"""The grading spot-check record, push notifications (the daily reminder) and the access token.
+Offline practice is api/offline.py."""
 
 from __future__ import annotations
 
 import asyncio
-import base64
 import hmac
-import json
 import logging
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -14,9 +12,8 @@ from pydantic import BaseModel
 
 from .. import push
 from ..config import get_settings
-from ..learner import queue
-from ..util import jload, now_iso, parse_iso
-from .common import db, graph_reveal, need, node_citations, option_order
+from ..util import jload
+from .common import db
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("margin.stage4")
@@ -137,107 +134,3 @@ def auth(body: AuthBody, response: Response, request: Request) -> dict:
 @router.get("/auth")
 def auth_state(request: Request) -> dict:
     return {"required": bool(get_settings().server_token), "ok": token_ok(request)}
-
-
-# ================================================================ offline practice: bundle + sync
-
-
-def _seal(obj: dict) -> str:
-    """Answers travel with an offline batch so the phone can grade without the server. They are
-    encoded, not encrypted: this keeps them out of casual sight, nothing more."""
-    return base64.b64encode(json.dumps(obj, ensure_ascii=False).encode()).decode()
-
-
-def _item_answer(d, row) -> dict:
-    p = jload(row["payload"], {})
-    out: dict = {"kind": row["kind"], "solution_md": p.get("solution_md") or p.get("model_answer_md") or "", "citations": node_citations(d, row["node_id"])}
-    if row["kind"] == "numeric":
-        out.update({"exact": row["exact"], "integer": bool((p.get("answer") or {}).get("integer"))})
-        out["mistakes"] = [{"option": None, "value": m["value"], "why_md": m["why_md"]} for m in p.get("mistakes") or [] if m.get("value") is not None]
-    elif row["kind"] == "choice":
-        order = option_order(row["id"], len(p.get("options_md") or []))
-        out["correct_index"] = order.index(row["correct_index"]) if row["correct_index"] in order else None
-        out["mistakes"] = [{"option": order.index(m["option"]), "value": None, "why_md": m["why_md"]} for m in p.get("mistakes") or [] if m.get("option") in order]
-    elif row["kind"] == "graph":
-        out["graph"] = graph_reveal(p)
-    else:
-        out["points"] = p.get("points") or []
-    return out
-
-
-@router.get("/books/{book_id}/offline-bundle")
-def offline_bundle(book_id: int, n: int = 20) -> dict:
-    """A batch of up to `n` questions from Practice's queue for the book (learner/queue.py), in
-    the order Practice would serve them if every answer were right, each with its answer encoded
-    for local grading. Free-text answers are checked by the learner against the model answer and
-    graded properly on sync."""
-    d = db()
-    need(d.one("SELECT id FROM books WHERE id = ?", [book_id]), "book")
-    batch = []
-    for e in queue.batch(d, queue.Scope(book_id), max(1, min(40, n))):
-        row = d.one("SELECT * FROM items WHERE id = ?", [e["item"]["item_id"]])
-        batch.append({**e, "sealed": _seal(_item_answer(d, row))})
-    return {"book_id": book_id, "generated_at": now_iso(), "calibration_levels": get_settings().calibration_levels, "batch": batch}
-
-
-class OfflineAnswer(BaseModel):
-    type: str = "answer"
-    ts: str
-    item_id: int
-    text: str | None = None
-    choice_index: int | None = None
-    graph: dict | None = None
-    confidence: int = 2
-    latency_ms: int = 0
-    context: str | None = None
-    unknown: bool = False  # "I have no idea"
-
-
-class OfflineRun(BaseModel):
-    started_at: str
-    ended_at: str | None = None
-    events: list[OfflineAnswer]
-
-
-class SyncBody(BaseModel):
-    sessions: list[OfflineRun]
-
-
-@router.post("/books/{book_id}/offline-sync")
-async def offline_sync(book_id: int, body: SyncBody) -> dict:
-    """Replay answers given on the phone while it was offline, with their original timestamps,
-    through the same code that handles live answers. Free-text answers get their real grade now.
-    A run already synced (same start time) is skipped."""
-    from . import study
-
-    d = db()
-    need(d.one("SELECT id FROM books WHERE id = ?", [book_id]), "book")
-    results = []
-    for s in body.sessions:
-        if d.one("SELECT 1 FROM sessions WHERE book_id = ? AND kind = 'offline' AND started_at = ?", [book_id, s.started_at]):
-            results.append({"started_at": s.started_at, "duplicate": True, "session_id": None, "events": []})
-            continue
-        try:
-            parse_iso(s.started_at)
-        except ValueError:
-            raise HTTPException(422, f"bad timestamp {s.started_at!r}") from None
-        sid = d.insert("sessions", kind="offline", book_id=book_id, started_at=s.started_at)
-        ev_out = []
-        for ev in s.events:
-            try:
-                if ev.type != "answer":
-                    raise HTTPException(422, "unknown event")
-                when = parse_iso(ev.ts)
-                row = study._item(ev.item_id, study.ANSWERABLE)
-                r = await study.commit_answer(
-                    d, row,
-                    study.AnswerBody(session_id=sid, text=ev.text, choice_index=ev.choice_index, graph=ev.graph, confidence=ev.confidence, latency_ms=ev.latency_ms, context=ev.context, unknown=ev.unknown),
-                    when=when,
-                )
-                res = {"type": ev.type, "item_id": ev.item_id, "ok": True, **{k: r.get(k) for k in ("attempt_id", "correct", "score", "points", "feedback_md", "pending")}}
-            except (HTTPException, ValueError) as e:
-                res = {"type": ev.type, "item_id": ev.item_id, "ok": False, "error": str(getattr(e, "detail", e))}
-            ev_out.append(res)
-        d.update("sessions", sid, ended_at=s.ended_at or (s.events[-1].ts if s.events else s.started_at))
-        results.append({"started_at": s.started_at, "duplicate": False, "session_id": sid, "events": ev_out})
-    return {"sessions": results}

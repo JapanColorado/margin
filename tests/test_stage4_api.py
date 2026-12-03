@@ -1,21 +1,14 @@
-"""Through the API: push pings, the access token, the offline practice batch with its sync, and
-the spot-check record."""
+"""Through the API: push pings (the daily reminder), the access token and the spot-check record.
+Offline practice is tests/test_offline.py."""
 
 from __future__ import annotations
 
 import base64
-import json
 from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 
-from margin import push, util
-from margin.learner import model as lm
-from margin.util import now_iso
-
-
-def unseal(blob: str) -> dict:
-    return json.loads(base64.b64decode(blob))
+from margin import push
 
 
 def test_push_pings_are_content_free_and_fire_once(graph_book, monkeypatch):
@@ -95,45 +88,6 @@ def test_access_token_guards_the_api(env, monkeypatch):
     s.server_token = ""
     with TestClient(create_app()) as client:
         assert client.get("/api/books").status_code == 200 and client.get("/api/auth").json() == {"required": False, "ok": True}
-
-
-def test_offline_practice_batch_and_sync(graph_book):
-    client, db, book_id, ch1, ch2, script = graph_book
-    nodes = [r["id"] for r in db.all("SELECT id FROM nodes WHERE chapter_id = ? AND status = 'active' ORDER BY ord", [ch2])]
-    db.run(f"UPDATE nodes SET studied_at = ? WHERE id IN ({','.join('?' * len(nodes))})", [now_iso(), *nodes])
-    bundle = client.get(f"/api/books/{book_id}/offline-bundle", params={"n": 5}).json()
-    assert bundle["book_id"] == book_id and bundle["calibration_levels"] == [0.4, 0.7, 0.95]
-    batch = bundle["batch"]
-    assert len(batch) == 5 and all(e["kind"] == "item" and e["context"] == "practice" for e in batch)
-    assert len({e["item"]["item_id"] for e in batch}) == 5, "no question twice"
-    assert batch[0]["node_id"] != batch[1]["node_id"], "concepts are interleaved"
-    for e in batch:
-        # The answer travels encoded, never in the question's view.
-        assert "exact" not in json.dumps(e["item"]) and unseal(e["sealed"])["kind"] == "numeric"
-    assert db.val("SELECT COUNT(*) FROM attempts") == 0, "making a batch answers nothing"
-
-    # ---- the batch is answered on the phone, two days ago, and synced now
-    t0 = util.now() - timedelta(days=2)
-    ts = lambda m: (t0 + timedelta(minutes=m)).isoformat(timespec="seconds")  # noqa: E731
-    events = []
-    for k, e in enumerate(batch[:4]):
-        a = unseal(e["sealed"])
-        events.append({"type": "answer", "ts": ts(k + 1), "item_id": e["item"]["item_id"], "text": str(a["exact"]), "confidence": 2, "latency_ms": 30000, "context": "practice"})
-    events.append({"type": "answer", "ts": ts(6), "item_id": batch[4]["item"]["item_id"], "unknown": True, "context": "practice"})
-    events.append({"type": "answer", "ts": ts(7), "item_id": 999999, "text": "1"})
-    body = {"sessions": [{"started_at": ts(0), "ended_at": ts(8), "events": events}]}
-    out = client.post(f"/api/books/{book_id}/offline-sync", json=body).json()["sessions"][0]
-    assert not out["duplicate"] and [e["ok"] for e in out["events"]] == [True] * 5 + [False] and out["events"][-1]["error"] == "item not found"
-    assert [e["correct"] for e in out["events"][:5]] == [True, True, True, True, False]
-    assert [r["ts"] for r in db.all("SELECT ts FROM attempts ORDER BY id")] == [ts(m) for m in (1, 2, 3, 4, 6)], "evidence carries the time it happened"
-    sess = db.one("SELECT * FROM sessions WHERE id = ?", [out["session_id"]])
-    assert sess["kind"] == "offline" and sess["started_at"] == ts(0) and sess["ended_at"] == ts(8)
-    st = lm.get_state(db, batch[0]["node_id"])
-    assert st.last_review_at < util.now() - timedelta(days=1.9)
-    # Sending the same run again changes nothing.
-    again = client.post(f"/api/books/{book_id}/offline-sync", json=body).json()["sessions"][0]
-    assert again["duplicate"] and db.val("SELECT COUNT(*) FROM attempts") == 5
-    assert client.post(f"/api/books/{book_id}/offline-sync", json={"sessions": [{"started_at": "yesterday", "events": []}]}).status_code == 422
 
 
 def test_grading_record(graph_book):

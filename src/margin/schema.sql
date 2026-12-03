@@ -146,7 +146,7 @@ CREATE TABLE IF NOT EXISTS item_reports (
 
 CREATE TABLE IF NOT EXISTS sessions (
   id INTEGER PRIMARY KEY,
-  kind TEXT NOT NULL,                -- ambient (Practice, one per book per day) | offline | sealed_test | diagnostic
+  kind TEXT NOT NULL,                -- ambient (Practice, one per book per day) | offline (answers synced from a phone: one per book per local day, note = that day) | sealed_test | diagnostic
   book_id INTEGER,
   chapter_id INTEGER,
   ref_id INTEGER,                    -- sealed test id / diagnostic run id
@@ -412,12 +412,24 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
 
 CREATE TABLE IF NOT EXISTS push_log (
   id INTEGER PRIMARY KEY,
-  kind TEXT NOT NULL,                -- test (older logs: micro | presleep)
+  kind TEXT NOT NULL,                -- reminder | test (older logs: micro | presleep)
   slot TEXT NOT NULL,                -- e.g. "2026-11-23 10:30": one ping per slot
   n_items INTEGER NOT NULL DEFAULT 0,
   n_sent INTEGER NOT NULL DEFAULT 0,
   ts TEXT NOT NULL,
   UNIQUE (kind, slot)
+);
+
+-- Offline practice (api/offline.py): every event a device synced, by the id the device gave it, with
+-- what the sync answered, so that an event sent again is applied once.
+CREATE TABLE IF NOT EXISTS offline_events (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,                -- item | card | rate | score
+  ts TEXT NOT NULL,                  -- when it happened on the device
+  attempt_id INTEGER,                -- the attempt an answer to a concept problem made
+  review_id INTEGER,                 -- the card review it made or changed
+  result TEXT NOT NULL,              -- JSON: what the sync answered for it
+  synced_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS experiments (
