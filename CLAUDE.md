@@ -112,6 +112,15 @@ scheduler, plan, Director composing daily sessions) → `api/` (FastAPI routers)
 - **`learner/model.py`** folds a replayable event log into per-node state (knowledge-tracing
   mastery, FSRS-6 memory, transfer flags). State must stay reconstructible by replay
   (`rebuild_node`), e.g. after a grade is corrected.
+- **Cards (`cards/`, `rewards.py`, `stats.py`, `api/cards.py`)** are Study Reader's cards, scheduled
+  by their own FSRS beside the concepts (design.md 2.8): `cards/model.py` (the eight types and
+  their siblings), `store.py` (tables, scopes), `schedule.py` (`next_card`, `counts`, `review`,
+  `rerate`, `rebuild_card`, the 4 am day), `grading.py`, `search.py` (Anki syntax), `variants.py`
+  (new versions written by the `varier` role and accepted only by the Verifier, in the
+  background). Card tables keep REAL Unix seconds read from `store.clock()` (which follows
+  `util.now()`); the API shows ISO times. A card's state must stay reconstructible by replay of
+  `card_reviews` (`rebuild_card`). `rewards.py` replays `card_reviews` and `attempts` past a stored
+  checkpoint: nothing else calls into it, so new attempt-recording code needs no hook.
 - **`db.py`**: one short-lived SQLite connection per operation (WAL), safe from the event loop,
   job tasks and threads. Schema is `schema.sql` (`CREATE TABLE IF NOT EXISTS`); a column added to
   an existing table must also be listed in `DB._ADDED_COLUMNS`, since databases are migrated in

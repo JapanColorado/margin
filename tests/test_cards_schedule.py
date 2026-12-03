@@ -179,6 +179,8 @@ def test_parameters_retention_forget_and_due_dates(env):
     reviewed = store.card(db, card_id)
     assert reviewed["stage"] == 2 and reviewed["stability"] and reviewed["last_review"]
     assert store.reviews(db, card_id)[0]["duration"] == 4200 and schedule.retrievability(db, reviewed, reviewed["due"]) > 0.5
+    logs = schedule.review_logs(db)  # what a fit learns from
+    assert [log.rating for log in logs] == [3, 3] and logs[0].review_duration == 4200 and schedule.optimizable_reviews(db) == 1
 
     assert schedule.set_due(db, [card_id], 3, now=NOW) == 1
     assert schedule.day_start(NOW) + 3 * 86400 - 3600 <= store.card(db, card_id)["due"] < schedule.next_day(NOW) + 3 * 86400 + 3600
