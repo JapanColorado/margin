@@ -32,6 +32,7 @@ DEFAULT_MODELS = {
     "apprentice": "claude-sonnet-5-5",  # the Flawed Apprentice's in-character replies
     "profiler": "claude-sonnet-5-5",  # interests and prior knowledge from a (redacted) Claude memory export
     "adjudicator": "claude-fable-5-2",  # author vs independent solver, on scene / quantum items only
+    "varier": "claude-sonnet-5-5",  # a card's new version after an attempt (cards/variants.py), checked by the solver
 }
 
 DEFAULT_EFFORT = {
@@ -45,6 +46,7 @@ DEFAULT_EFFORT = {
     "apprentice": "low",
     "profiler": "low",
     "adjudicator": "high",
+    "varier": "medium",
 }
 
 DEFAULT_CONFIG_TOML = """\
@@ -98,6 +100,15 @@ levels = [0.4, 0.7, 0.95] # the probability each confidence tap stands for (low,
 adjudicate = "rich"      # "rich": a third model adjudicates author-vs-solver disputes on scene and
                          # quantum scenarios; "all": on every item; "off"
 
+[cards]
+new_per_day = 20         # new cards introduced a day, across all decks
+desired_retention = 0.9  # a card comes back when its chance of being recalled falls to this
+variants = true          # after an attempt, a verified new version (new numbers, new choices)
+
+[rewards]
+enabled = true           # XP, streaks, the daily goal and achievements (kept either way; this shows them)
+daily_goal = 20          # attempts a day
+
 [server]
 token = ""               # set this before exposing the server beyond 127.0.0.1 (e.g. over Tailscale)
 
@@ -138,6 +149,12 @@ class Settings:
     calibration_levels: list[float] = field(default_factory=lambda: [0.4, 0.7, 0.95])
     adjudicate: str = "rich"
     server_token: str = ""
+    # Cards (cards/) and rewards (rewards.py)
+    cards_new_per_day: int = 20
+    cards_desired_retention: float = 0.9
+    cards_variants: bool = True
+    rewards_enabled: bool = True
+    rewards_daily_goal: int = 20
 
     @property
     def db_path(self) -> Path:
@@ -202,6 +219,13 @@ def load_settings(home: Path | None = None, raw: dict | None = None) -> Settings
         s.calibration_levels = levels
     s.adjudicate = raw.get("verify", {}).get("adjudicate", s.adjudicate)
     s.server_token = str(raw.get("server", {}).get("token", s.server_token) or "")
+    cd = raw.get("cards", {})
+    s.cards_new_per_day = int(cd.get("new_per_day", s.cards_new_per_day))
+    s.cards_desired_retention = float(cd.get("desired_retention", s.cards_desired_retention))
+    s.cards_variants = bool(cd.get("variants", s.cards_variants))
+    rw = raw.get("rewards", {})
+    s.rewards_enabled = bool(rw.get("enabled", s.rewards_enabled))
+    s.rewards_daily_goal = int(rw.get("daily_goal", s.rewards_daily_goal))
 
     # Environment wins over the file.
     if os.environ.get("MARGIN_TOKEN"):
@@ -227,6 +251,10 @@ def load_settings(home: Path | None = None, raw: dict | None = None) -> Settings
         raise ValueError("review.target_retention must be between 0.7 and 0.97")
     if s.transcribe not in ("auto", "all", "none"):
         raise ValueError(f"limits.transcribe must be auto|all|none, got {s.transcribe!r}")
+    if not 0.7 <= s.cards_desired_retention <= 0.99:
+        raise ValueError("cards.desired_retention must be between 0.7 and 0.99")
+    if s.cards_new_per_day < 0 or s.rewards_daily_goal < 1:
+        raise ValueError("cards.new_per_day must be 0 or more, and rewards.daily_goal 1 or more")
     return s
 
 
@@ -339,6 +367,11 @@ FIELDS: list[Field] = [
     Field("stage0.sealed_fraction", "sealed_fraction", "float", 0, 0.5),
     Field("stage0.sealed_delays_days", "sealed_delays_days", "ints", 1, 90, min_len=1, max_len=4),
     Field("verify.adjudicate", "adjudicate", "enum", choices=("off", "rich", "all")),
+    Field("cards.new_per_day", "cards_new_per_day", "int", 0, 500),
+    Field("cards.desired_retention", "cards_desired_retention", "float", 0.7, 0.99),
+    Field("cards.variants", "cards_variants", "bool"),
+    Field("rewards.enabled", "rewards_enabled", "bool"),
+    Field("rewards.daily_goal", "rewards_daily_goal", "int", 1, 500),
 ]
 FIELD_BY_KEY = {f.key: f for f in FIELDS}
 

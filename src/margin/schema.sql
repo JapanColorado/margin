@@ -567,3 +567,96 @@ CREATE TABLE IF NOT EXISTS reader_anchors (
   after_block INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS reader_anchors_unit ON reader_anchors(unit_id);
+
+-- =====================================================================================
+-- Cards: Study Reader's questions, scheduled by their own FSRS (cards/, docs/design.md 2.8)
+-- =====================================================================================
+-- Times in these tables are Unix seconds (REAL), as Study Reader stored them: the scheduler
+-- compares them on every query, and the importer carries them over unchanged.
+
+CREATE TABLE IF NOT EXISTS decks (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,         -- the full path, levels joined by '::' (as in Anki); parents have rows too
+  created_at REAL NOT NULL
+);
+
+-- The fields and tags shared by one or more cards (a fill-in-the-blank's blanks, a both-ways
+-- self-check's two sides). A card's type is its group's kind (cards/model.py).
+CREATE TABLE IF NOT EXISTS card_groups (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL,                -- cards.model.TYPES
+  fields TEXT NOT NULL,              -- JSON object (cards/model.py)
+  tags TEXT NOT NULL DEFAULT '',     -- ' tag1 tag2 ' (model.join_tags), so a tag is found with LIKE '% tag %'
+  sort_text TEXT NOT NULL DEFAULT '',   -- plain text of the first field
+  search_text TEXT NOT NULL DEFAULT '', -- plain text of every field, for search
+  source_ref TEXT,                   -- what an importer made it from, e.g. 'study-reader:group:12'
+  created_at REAL NOT NULL,
+  updated_at REAL NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS card_groups_source ON card_groups(source_ref) WHERE source_ref IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS cards (
+  id INTEGER PRIMARY KEY,
+  group_id INTEGER NOT NULL REFERENCES card_groups(id) ON DELETE CASCADE,
+  ord INTEGER NOT NULL DEFAULT 0,    -- which of the group's cards (model.card_ords)
+  deck_id INTEGER NOT NULL REFERENCES decks(id),
+  book_id INTEGER REFERENCES books(id) ON DELETE SET NULL,  -- the book it is about, if any
+  node_id INTEGER REFERENCES nodes(id) ON DELETE SET NULL,  -- a concept it is linked to (listed on the map, never scheduled by it)
+  data TEXT NOT NULL,                -- JSON: what practice shows, made from the group (model.card_data)
+  variant TEXT NOT NULL DEFAULT '',  -- JSON: a verified new version for its next showing, {"skip": true}, or ''
+  page INTEGER,                      -- 0-based page of the book it draws on, if known
+  stage INTEGER NOT NULL DEFAULT 0,  -- 0 new | fsrs.State: 1 learning, 2 learned (State.Review), 3 relearning
+  fsrs TEXT NOT NULL DEFAULT '',     -- JSON fsrs.Card ('' while new)
+  due REAL NOT NULL,                 -- next due (new cards: when added)
+  reps INTEGER NOT NULL DEFAULT 0,   -- reviews since it was last new
+  lapses INTEGER NOT NULL DEFAULT 0,
+  suspended INTEGER NOT NULL DEFAULT 0,
+  flag INTEGER NOT NULL DEFAULT 0,   -- 0 none, 1-7 as Anki's flags (red, orange, green, blue, pink, turquoise, purple)
+  stability REAL,                    -- mirrored from the fsrs JSON, for browsing and searching
+  difficulty REAL,
+  last_review REAL,
+  source_ref TEXT,                   -- what an importer made it from, e.g. 'study-reader:question:123'
+  created_at REAL NOT NULL,
+  updated_at REAL NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS cards_source ON cards(source_ref) WHERE source_ref IS NOT NULL;
+CREATE INDEX IF NOT EXISTS cards_due ON cards(book_id, suspended, stage, due);
+CREATE INDEX IF NOT EXISTS cards_deck ON cards(deck_id, suspended, stage, due);
+CREATE INDEX IF NOT EXISTS cards_group ON cards(group_id);
+CREATE INDEX IF NOT EXISTS cards_node ON cards(node_id);
+
+-- Every review of a card, the log its schedule is replayed from (schedule.rebuild_card).
+CREATE TABLE IF NOT EXISTS card_reviews (
+  id INTEGER PRIMARY KEY,
+  card_id INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+  rating INTEGER NOT NULL,           -- 1 missed | 2 shaky | 3 got it | 4 easy (FSRS Again..Easy)
+  confidence INTEGER,                -- the tap before checking: 1 | 2 | 3 (calibration.levels); NULL when self-rated
+  source TEXT NOT NULL,              -- practice | import (another app's history) | offline
+  response TEXT NOT NULL DEFAULT '', -- JSON: what was answered ('' for a self-rated card)
+  verdict TEXT,                      -- correct | partial | incorrect; NULL when self-rated or not graded
+  grade TEXT,                        -- JSON: a short answer's marks from the grader
+  reviewed_at REAL NOT NULL,
+  duration INTEGER NOT NULL DEFAULT 0, -- ms on the card (0 if unknown)
+  was_new INTEGER NOT NULL DEFAULT 0,  -- the card was new (never reviewed, or forgotten) before this review
+  source_ref TEXT                    -- what an importer made it from, e.g. 'study-reader:attempt:456'
+);
+CREATE UNIQUE INDEX IF NOT EXISTS card_reviews_source ON card_reviews(source_ref) WHERE source_ref IS NOT NULL;
+CREATE INDEX IF NOT EXISTS card_reviews_card ON card_reviews(card_id, reviewed_at);
+CREATE INDEX IF NOT EXISTS card_reviews_time ON card_reviews(reviewed_at);
+
+-- Rewards (rewards.py): one row of state (XP, freezes, unlocked achievements, and how far the
+-- attempt logs have been counted), and every reward earned, in order.
+CREATE TABLE IF NOT EXISTS rewards_state (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  state TEXT NOT NULL,               -- JSON (rewards.load)
+  updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS reward_events (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL,                -- xp | level | freeze | freeze_spent | goal | achievement | welcome | combo | baseline
+  at REAL NOT NULL,                  -- when it was earned (the attempt's time)
+  xp INTEGER NOT NULL DEFAULT 0,
+  ref TEXT,                          -- what earned it: 'card_review:12' | 'attempt:34' | 'finished' | 'baseline'
+  payload TEXT NOT NULL DEFAULT '{}' -- JSON: what the page shows
+);
+CREATE INDEX IF NOT EXISTS reward_events_at ON reward_events(at);
