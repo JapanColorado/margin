@@ -69,6 +69,7 @@ bundled, so the UI works offline.
 | `/settings` | Settings → General (the cog in the top bar): theme (Auto / Light / Dark), time zone, interests (read when a mission is written), push notifications for this device, "Run the setup guide again"; a failing health check in plain words. `/system` redirects here |
 | `/settings/claude` | Settings → Claude: the one switch between the Claude plan and an API key (and the key: from the environment, or pasted and saved on the server, shown only by its last four characters), spending and preparing, the model and effort of each role (refusing a solver equal to the author), usage so far |
 | `/settings/studying` | Settings → Studying: reviews and practice (target retention, stock, confidence levels, study time a day for a new plan, the apprentice), the placement quiz, preparing material, the memory model (fit / defaults) |
+| `/settings/practice` | Settings → Practice: cards (new cards a day, desired retention, new versions of cards), rewards (on or off, the daily goal), and the cards' memory model: how many answers it can learn from, **Optimize FSRS parameters** once there are enough, and Back to defaults |
 | `/settings/books` | Settings → Books: reset a book's progress, or chosen chapters' (a dry run counts what would go, then typed confirmation); material is kept |
 | `/settings/system` | Settings → System: health checks, version, data directory, the config file's path, the access token (set, change, remove), background jobs |
 

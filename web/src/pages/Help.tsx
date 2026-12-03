@@ -40,14 +40,18 @@ const STEPS: { title: string; text: string; where?: { to: string; label: string 
 ];
 
 const SCREENS: { to: string; name: string; text: string }[] = [
-  { to: "/today", name: "Today", text: "Continue reading, or start practice. Also the plan's finish date and the reviews coming due this week." },
-  { to: "/", name: "Library", text: "Your books and their chapters. Add a book, prepare a chapter." },
-  { to: "/progress", name: "Progress", text: "How much you have learned, what you are about to forget, and how well you judge your own answers. Unseen tests and the experiments are here too." },
-  { to: "/map", name: "Map", text: "The concept map: every concept in the book, chapter by chapter, and what each one builds on." },
+  { to: "/today", name: "Today", text: "Continue reading, or start practice. What is waiting from your books and your cards, your streak and daily goal, your decks, the coming week and the practice calendar." },
+  { to: "/", name: "Library", text: "Your books and their chapters. Add a book, prepare a chapter; each book's concept map and placement quiz." },
+  { to: "/reader", name: "Reader", text: "The next section of the book you were reading, in the author's own words, with questions between its paragraphs." },
+  { to: "/practice", name: "Practice", text: "One question at a time: concept problems and cards together. Pick decks, books, chapters or sections, or practise everything; a quick session is five questions or five minutes." },
+  { to: "/stats", name: "Stats", text: "How your cards are doing (answers, retention, what comes due), your rewards, and the way to each book's Progress page and the unseen tests." },
+  { to: "/progress", name: "Progress", text: "From Stats or a book: how much you have learned, what you are about to forget, and how well you judge your own answers. Unseen tests and the experiments are here too." },
+  { to: "/map", name: "Map", text: "From a book in the Library: the concept map, every concept in the book, chapter by chapter, and what each one builds on." },
   { to: "/tests", name: "Unseen tests", text: "Tests on questions you have never practised. Taken once, score only." },
   { to: "/settings", name: "Settings", text: "The cog in the top bar: theme, notifications, time zone and your interests (for the missions)." },
   { to: "/settings/claude", name: "Claude", text: "In Settings. Your Claude plan or an API key, what preparing may spend, which model does which job, and usage so far." },
   { to: "/settings/studying", name: "Studying", text: "In Settings. When reviews come, what the confidence taps stand for, the apprentice, the placement quiz, how material is prepared, and the memory model." },
+  { to: "/settings/practice", name: "Practice settings", text: "In Settings. New cards a day, how well you mean to remember cards, new versions of cards, rewards and the daily goal, and fitting the cards' memory model to your answers." },
   { to: "/settings/books", name: "Books", text: "In Settings. Start a book, or some of its chapters, over." },
   { to: "/settings/system", name: "System", text: "In Settings. Health checks, where the data is kept, the access token, and background jobs." },
 ];

@@ -351,7 +351,10 @@ function practiceNext(scope: PracticeScope): PracticeNext {
   const last = lastCard && (!lastItem || lastCard.at >= lastItem.at) ? { card: lastCard.id } : lastItem ? { node: lastItem.node } : null;
   const isLast = (w: Waiting) => (last?.card !== undefined && w.card?.id === last.card) || (last?.node !== undefined && w.item !== undefined && items[w.item.slot.id].view.node_id === last.node);
   let pick = waiting[0];
-  if (pick && isLast(pick) && waiting.length > 1 && (pick.card || waiting[1].tier === pick.tier)) pick = waiting[1];
+  if (pick && isLast(pick)) {
+    const first = pick;
+    pick = waiting.find((w) => !isLast(w) && (first.card !== undefined || w.tier === first.tier)) ?? first;
+  }
   const counts = practiceCounts(scope);
   if (!pick) return { next: null, counts, book_id: oneBook };
   if (pick.card) return { next: { kind: "card", reason: pick.tier as "due" | "new" | "ahead", card: pick.card }, counts, book_id: oneBook };
