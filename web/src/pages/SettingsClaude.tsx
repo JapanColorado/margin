@@ -31,6 +31,7 @@ const ROLES: Record<string, [string, string]> = {
   apprentice: ["The apprentice", "Plays the learner whose mistakes you find."],
   profiler: ["Reading your memory", "Reads a Claude memory import you approved, for your profile."],
   adjudicator: ["Settling disputes", "Decides when the writer and the checker disagree on a simulation question."],
+  varier: ["New versions of cards", "Writes a card's next version after you answer it: new numbers, or new choices. Checking answers checks it."],
 };
 
 export function SettingsClaudePage() {

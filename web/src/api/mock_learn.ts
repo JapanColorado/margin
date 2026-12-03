@@ -378,7 +378,7 @@ const ROLE_DEFAULTS: [string, string, string][] = [
   ["structure", "claude-haiku-5-5", "low"], ["transcribe", "claude-haiku-5-5", "low"], ["cartographer", "claude-sonnet-5-5", "high"],
   ["smith", "claude-sonnet-5-5", "high"], ["solver", "claude-opus-5-5", "medium"], ["grader", "claude-haiku-5-5", "low"],
   ["examiner", "claude-sonnet-5-5", "medium"], ["apprentice", "claude-sonnet-5-5", "low"], ["profiler", "claude-sonnet-5-5", "low"],
-  ["adjudicator", "claude-fable-5-2", "high"],
+  ["adjudicator", "claude-fable-5-2", "high"], ["varier", "claude-sonnet-5-5", "medium"],
 ];
 const config: ConfigView = {
   path: "~/.local/share/margin/config.toml",
@@ -404,6 +404,11 @@ const config: ConfigView = {
     "stage0.sealed_fraction": f(0.25, "float", 0, 0.5),
     "stage0.sealed_delays_days": f([7], "ints", 1, 90),
     "verify.adjudicate": f("rich", "enum", null, null, ["off", "rich", "all"]),
+    "cards.new_per_day": f(20, "int", 0, 500),
+    "cards.desired_retention": f(0.9, "float", 0.7, 0.99),
+    "cards.variants": f(true, "bool"),
+    "rewards.enabled": f(true, "bool"),
+    "rewards.daily_goal": f(20, "int", 1, 500),
   },
   roles: ROLE_DEFAULTS.map(([role, model, effort]) => ({ role, model, effort, default_model: model, default_effort: effort, model_locked: null, effort_locked: null })),
   models: MODELS,
