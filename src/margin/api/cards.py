@@ -34,7 +34,8 @@ router = APIRouter(prefix="/api")
 
 MEDIA_TYPES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif", ".bmp"}
 MAX_MEDIA_BYTES = 20 * 1024 * 1024
-BULK_ACTIONS = ("suspend", "unsuspend", "flag", "move", "delete", "forget", "add_tags", "remove_tags")
+BULK_ACTIONS = ("suspend", "unsuspend", "flag", "move", "delete", "forget", "set_due", "add_tags", "remove_tags")
+MAX_DUE_DAYS = 36500
 
 
 def iso(t: float | None) -> str | None:
@@ -52,12 +53,16 @@ def _deck_names(d) -> dict[int, str]:
     return {r["id"]: r["name"] for r in store.decks(d)}
 
 
-def card_row(d, row, group=None, decks: dict[int, str] | None = None, now: float | None = None) -> dict:
-    """A card as the browser lists it."""
+def card_row(d, row, group=None, decks: dict[int, str] | None = None, now: float | None = None, decay: float | None = None, reported: bool | None = None) -> dict:
+    """A card as the browser lists it. decay (FSRS's, schedule.decay) and reported (an open error
+    report, api/questions.py) are looked up when not given: a page of rows passes them in."""
     now = clock() if now is None else now
     group = group or store.group(d, row["group_id"])
     data = json.loads(row["data"])
     decks = decks if decks is not None else _deck_names(d)
+    decay = schedule.decay(d) if decay is None else decay
+    if reported is None:
+        reported = d.one("SELECT 1 FROM card_reports WHERE card_id = ? AND resolved_at IS NULL", [row["id"]]) is not None
     interval = (row["due"] - row["last_review"]) / 86400 if row["stage"] > 0 and row["last_review"] else None
     return {
         "id": row["id"], "group_id": row["group_id"], "ord": row["ord"], "type": group["kind"],
@@ -66,11 +71,11 @@ def card_row(d, row, group=None, decks: dict[int, str] | None = None, now: float
         "question": group["sort_text"], "answer": model.answer_text(data), "tags": group["tags"].split(),
         "state": ("new", "learning", "learned", "relearning")[row["stage"]], "due": iso(row["due"]) if row["stage"] else None,
         "interval_days": round(interval, 2) if interval is not None else None,
-        "stability": row["stability"], "difficulty": row["difficulty"], "retrievability": schedule.retrievability(d, row, now),
+        "stability": row["stability"], "difficulty": row["difficulty"], "retrievability": schedule.recall(row["stability"], row["last_review"], now, decay),
         "reps": row["reps"], "lapses": row["lapses"], "suspended": bool(row["suspended"]), "flag": row["flag"],
         "varied": variants.is_varied(row), "varies": data.get("varies"),
         "created_at": iso(row["created_at"]), "updated_at": iso(max(row["updated_at"] or 0, group["updated_at"])),
-        "source_ref": row["source_ref"],
+        "source_ref": row["source_ref"], "reported": reported,
     }  # fmt: skip
 
 
@@ -85,8 +90,15 @@ def card_detail(d, row) -> dict:
         siblings=[c["id"] for c in store.group_cards(d, row["group_id"]) if c["id"] != row["id"]],
         media=[model.media_url(n) for n in model.media_files(group["kind"], json.loads(group["fields"]))],
         reviews=[review_row(r) for r in store.reviews(d, row["id"])],
+        reports=[report_row(r) for r in d.all("SELECT * FROM card_reports WHERE card_id = ? AND resolved_at IS NULL ORDER BY id", [row["id"]])],
+        rewritten_at=iso(d.val("SELECT MAX(created_at) FROM card_rewrites WHERE card_id = ?", [row["id"]])),
     )  # fmt: skip
     return out
+
+
+def report_row(r) -> dict:
+    """An open error report on a card ("Report error" in Practice)."""
+    return {"id": r["id"], "reason": r["reason"], "note": r["note"], "suspended": bool(r["suspended"]), "created_at": iso(r["created_at"])}
 
 
 def review_row(r) -> dict:
@@ -398,7 +410,29 @@ def list_cards(
     groups = {g["id"]: g for g in d.all(f"SELECT * FROM card_groups WHERE id IN ({','.join('?' * len(rows))})", [r["group_id"] for r in rows.values()])} if rows else {}
     decks = _deck_names(d)
     now = clock()
-    return {"total": len(ids), "cards": [card_row(d, rows[i], groups[rows[i]["group_id"]], decks, now) for i in page if i in rows]}
+    decay = schedule.decay(d)
+    reported = {r[0] for r in d.all(f"SELECT DISTINCT card_id FROM card_reports WHERE resolved_at IS NULL AND card_id IN ({','.join('?' * len(page))})", page)} if page else set()
+    return {"total": len(ids), "cards": [card_row(d, rows[i], groups[rows[i]["group_id"]], decks, now, decay, i in reported) for i in page if i in rows]}
+
+
+@router.get("/cards/ids")
+def card_ids(
+    q: str = "", sort: str = "added", desc: bool = False,
+    deck: list[int] = Query([]), book: list[int] = Query([]), tag: list[str] = Query([]), node: list[int] = Query([]), card: list[int] = Query([]),
+) -> dict:  # fmt: skip
+    """The ids of every card a search finds, in order: the browser's "select all" across pages."""
+    d = db()
+    if sort not in search.SORTS:
+        raise HTTPException(422, f"sort is one of {', '.join(search.SORTS)}")
+    try:
+        ids = search.card_ids(d, q, sort=sort, descending=desc)
+    except search.SearchError as e:
+        raise HTTPException(422, str(e)) from None
+    scope = scope_of(deck, book, tag, node, card)
+    if not scope.empty():
+        inside = {r["id"] for r in store.cards(d, scope=scope)}
+        ids = [i for i in ids if i in inside]
+    return {"ids": ids}
 
 
 class CardIn(BaseModel):
@@ -526,11 +560,14 @@ class BulkBody(BaseModel):
     deck_id: int | None = None
     deck: str | None = None
     tags: list[str] = []
+    days_from: int | None = None  # set_due: due in this many days (0 today), or spread from here...
+    days_to: int | None = None  # ...to here
 
 
 @router.post("/cards/bulk")
 def bulk_cards(body: BulkBody) -> dict:
-    """One action on many cards (the browser's selection)."""
+    """One action on many cards (the browser's selection). set_due leaves new cards new and says
+    how many it moved; forget and set_due are logged, so a card's replay keeps them."""
     d = db()
     if body.action not in BULK_ACTIONS:
         raise HTTPException(422, f"action is one of {', '.join(BULK_ACTIONS)}")
@@ -548,6 +585,11 @@ def bulk_cards(body: BulkBody) -> dict:
         store.delete_cards(d, ids)
     elif body.action == "forget":
         schedule.forget(d, ids, now)
+    elif body.action == "set_due":
+        lo, hi = body.days_from, body.days_to if body.days_to is not None else body.days_from
+        if lo is None or not 0 <= lo <= hi <= MAX_DUE_DAYS:
+            raise HTTPException(422, "Give a number of days (0 is today), or a range like 3 to 7.")
+        return {"changed": schedule.set_due(d, ids, lo, hi, now)}
     else:
         groups = {r["group_id"] for r in store.cards(d, f"id IN ({','.join('?' * len(ids))})", ids)} if ids else set()
         tags = [t for t in (model.clean_tag(t) for t in body.tags) if t]
@@ -593,10 +635,15 @@ def rename_deck(deck_id: int, body: DeckIn) -> dict:
 
 @router.delete("/decks/{deck_id}")
 def delete_deck(deck_id: int) -> dict:
-    """Delete a deck, the decks under it, and all their cards."""
+    """Delete a deck and the decks under it, when none of them holds a card (cards are moved or
+    deleted first, from the browser, so a deck can't take a history with it by accident)."""
     d = db()
     need(store.deck(d, deck_id), "deck")
-    return {"deleted_cards": store.delete_deck(d, deck_id)}
+    held = store.count_cards(d, scope=Scope(decks=[deck_id]))
+    if held:
+        raise HTTPException(409, f"This deck holds {held} card{'s' if held != 1 else ''}. Move or delete them first.")
+    store.delete_deck(d, deck_id)
+    return {"deleted_cards": 0}
 
 
 # ---------------------------------------------------------------- rewards

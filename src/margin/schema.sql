@@ -587,6 +587,90 @@ CREATE TABLE IF NOT EXISTS reward_events (
 );
 CREATE INDEX IF NOT EXISTS reward_events_at ON reward_events(at);
 
+-- The question browser (Phase 8, api/questions.py): drafts Claude writes, rewrites it made, error
+-- reports, rescheduling by hand, and migrations from Anki. Times are Unix seconds, as above.
+
+-- A draft from Make a deck / Improve with Claude (cards/maker.py): new cards for a deck (mode
+-- 'new') or new versions of the learner's own (mode 'improve'), looked over before anything changes.
+CREATE TABLE IF NOT EXISTS deck_drafts (
+  id INTEGER PRIMARY KEY,
+  mode TEXT NOT NULL,                -- new | improve
+  title TEXT NOT NULL DEFAULT '',    -- what the list of drafts shows
+  request TEXT NOT NULL DEFAULT '{}', -- JSON: what was asked for (maker.start_new / start_improve)
+  deck TEXT NOT NULL DEFAULT '',     -- full name of the deck new cards go into
+  status TEXT NOT NULL DEFAULT 'pending', -- pending (being written) | ready | error
+  note TEXT NOT NULL DEFAULT '',     -- what Claude said to the learner
+  error TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL DEFAULT '{}',  -- JSON {done: [batches answered], failed: {batch: error}, tries: {batch: n}, asks: [follow-ups]}: how far the job got
+  job_id INTEGER,                    -- the job writing it (jobs.kind 'cards_draft')
+  created_at REAL NOT NULL,
+  updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS draft_items (
+  id INTEGER PRIMARY KEY,
+  draft_id INTEGER NOT NULL REFERENCES deck_drafts(id) ON DELETE CASCADE,
+  number INTEGER NOT NULL,           -- shown as #n, and how Claude refers to it; never reused in a draft
+  batch INTEGER NOT NULL DEFAULT 0,  -- the request to Claude it belongs to
+  card_id INTEGER REFERENCES cards(id) ON DELETE CASCADE,  -- the card it rewrites; NULL: a new card
+  status TEXT NOT NULL,              -- pending | proposed | kept (no change) | error | removed (dropped)
+  proposal TEXT NOT NULL DEFAULT '', -- JSON [{kind, fields, tags}]: the card, or a split's parts
+  reason TEXT NOT NULL DEFAULT '',   -- Claude's note on it, or what went wrong
+  checks TEXT NOT NULL DEFAULT '',   -- JSON [{ok, checks: [{name, ok, detail}]} or null] per part: the Verifier on calculation and choice cards
+  checked INTEGER NOT NULL DEFAULT 1, -- kept by the learner (unticked items are not saved)
+  edited INTEGER NOT NULL DEFAULT 0  -- the learner changed the proposal (no longer what was checked)
+);
+CREATE INDEX IF NOT EXISTS draft_items_draft ON draft_items(draft_id, number);
+CREATE INDEX IF NOT EXISTS draft_items_card ON draft_items(card_id);
+
+-- Cards Improve with Claude rewrote: what each was, so the rewrite can be undone.
+CREATE TABLE IF NOT EXISTS card_rewrites (
+  id INTEGER PRIMARY KEY,
+  card_id INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+  original TEXT NOT NULL,            -- JSON {group_id, kind, fields, ord, data, added}: added, the cards a split made
+  created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS card_rewrites_card ON card_rewrites(card_id);
+
+-- "Report error" on a card in Practice, kept until it is marked fixed in Questions.
+CREATE TABLE IF NOT EXISTS card_reports (
+  id INTEGER PRIMARY KEY,
+  card_id INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL,              -- wrong_answer | unclear | typo | other
+  note TEXT NOT NULL DEFAULT '',
+  suspended INTEGER NOT NULL DEFAULT 0, -- the report suspended the card (marking it fixed brings it back)
+  created_at REAL NOT NULL,
+  resolved_at REAL                   -- NULL while open
+);
+CREATE INDEX IF NOT EXISTS card_reports_card ON card_reports(card_id, resolved_at);
+
+-- Rescheduling by hand (Forget, Set due date), logged so that replaying a card's reviews
+-- (schedule.replay, rebuild_card) keeps it.
+CREATE TABLE IF NOT EXISTS card_reschedules (
+  id INTEGER PRIMARY KEY,
+  card_id INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,                -- forget (new again) | due (a date set)
+  due REAL,                          -- kind due: the date it was given
+  at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS card_reschedules_card ON card_reschedules(card_id, at);
+
+-- Migrations from Anki (cards/anki.py): a file uploaded in pieces, what it holds, the decks and
+-- options chosen, and the report of what came and what was skipped.
+CREATE TABLE IF NOT EXISTS card_imports (
+  id INTEGER PRIMARY KEY,
+  filename TEXT NOT NULL,            -- as uploaded: collection.anki2, *.colpkg or *.apkg
+  size INTEGER NOT NULL,             -- bytes, as announced
+  received INTEGER NOT NULL DEFAULT 0, -- bytes received so far
+  status TEXT NOT NULL,              -- uploading | ready (read: summary known) | importing | done | error
+  summary TEXT NOT NULL DEFAULT '{}', -- JSON: its decks, notes, cards, reviews, media, FSRS
+  options TEXT NOT NULL DEFAULT '{}', -- JSON: the decks picked and the options
+  report TEXT NOT NULL DEFAULT '{}',  -- JSON (anki.Report)
+  error TEXT NOT NULL DEFAULT '',
+  job_id INTEGER,
+  created_at REAL NOT NULL,
+  updated_at REAL NOT NULL
+);
+
 -- =====================================================================================
 -- Chats, the passages they quote, and notes (docs/margin-plan.md 5.1). Study Reader's are
 -- imported as transcripts (imports/study_reader.py); Phase 6 makes chats live.
