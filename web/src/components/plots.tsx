@@ -310,7 +310,9 @@ export function BarChart({ labels, series, label, height = 190 }: { labels: stri
       ctx.fillStyle = theme.muted;
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
-      const every = Math.ceil(n / Math.max(1, Math.floor(f.pw / 46)));
+      // Every label that fits: a step wide enough for the longest one, with a little air.
+      const widest = Math.max(1, ...labels.map((l) => ctx.measureText(l).width));
+      const every = Math.max(1, Math.ceil((widest + 8) / slot));
       labels.forEach((l, i) => {
         if (i % every === 0) ctx.fillText(l, f.l + (i + 0.5) * slot, f.t + f.ph + 8);
       });

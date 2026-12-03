@@ -1,8 +1,9 @@
 // Smoke test against a REAL running server (`margin serve`) with at least one built chapter.
 //   BASE=http://127.0.0.1:8000 CHAPTER=<chapter id> [NODE=<node id>] OUT=<dir> node e2e/real.cjs
 // Opens Today, reads one section of the chapter in the Reader (every question answered with "I
-// have no idea", faded problems skipped), practises one concept, and visits every other screen,
-// failing on any browser console error. UNIT=<unit id> picks the section; NODE=<node id> the
+// have no idea", faded problems skipped), practises one concept (a card linked to it may come
+// first: a self-rated one is shown and rated), and visits every other screen (Stats and the
+// Practice settings included), failing on any browser console error. UNIT=<unit id> picks the section; NODE=<node id> the
 // concept to practise.
 const { chromium } = require("playwright");
 const path = require("path");
@@ -71,6 +72,13 @@ fs.mkdirSync(OUT, { recursive: true });
   if (concept) {
     await page.goto(`${BASE}/practice?node=${concept.node_id}`);
     await page.waitForSelector('[data-testid="practice-counts"]', { timeout: 20000 });
+    if (await page.locator('[data-testid="card-reveal"]').count()) {
+      await page.locator('[data-testid="card-reveal"]').click();
+      await page.waitForSelector('[data-testid="card-result"]', { timeout: 15000 });
+      await shot("10a-practise-card");
+      await page.locator('[data-testid="rate-3"]').click();
+      await page.waitForTimeout(1500);
+    }
     if (await page.locator('[data-testid="no-idea"]').count()) {
       await page.locator('[data-testid="no-idea"]').click();
       await page.waitForSelector('[data-testid="answer-result"]', { timeout: 15000 });
@@ -80,13 +88,15 @@ fs.mkdirSync(OUT, { recursive: true });
 
   // ---- every other screen loads on real data
   for (const [name, url, wait] of [
-    ["12-tests", "/tests", "text=/Sealed/i"],
+    ["11-stats", "/stats", '[data-testid="stats-counts"]'],
+    ["12-tests", "/tests", "text=/Unseen tests/i"],
     ["13-experiment", "/experiment", "text=/Experiment|Efficiency/i"],
     ["14-graph", `/books/${chapter.book_id}/graph`, "canvas"],
-    ["15-diagnostic", `/books/${chapter.book_id}/diagnostic`, "text=/diagnostic/i"],
+    ["15-diagnostic", `/books/${chapter.book_id}/diagnostic`, "text=/placement quiz/i"],
     ["16-settings", "/settings", "text=/Theme|Interests/i"],
     ["16b-settings-claude", "/settings/claude", "text=/Claude plan/i"],
     ["16c-settings-system", "/settings/system", "text=/Health/i"],
+    ["16d-settings-practice", "/settings/practice", '[data-testid="fsrs-card"]'],
   ]) {
     await page.goto(BASE + url);
     await page.waitForSelector(wait, { timeout: 20000 });

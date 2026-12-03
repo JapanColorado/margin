@@ -116,7 +116,7 @@ function CardStatsView({ s }: { s: CardStats }) {
         <p className="stats-today">
           {t.reviews ? (
             <>
-              {plural(t.reviews, "card")} answered in {plural(Math.round(t.minutes), "minute")}
+              {plural(t.reviews, "card")} answered in {t.minutes < 1 ? "under a minute" : plural(Math.round(t.minutes), "minute")}
               {t.new ? `, ${t.new} of them new` : ""}. {t.missed ? `${t.missed} missed` : "None missed"}
               {t.pass_rate !== null ? `: ${fmtPct(t.pass_rate)} remembered.` : "."}
             </>
