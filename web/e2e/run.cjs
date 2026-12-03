@@ -78,6 +78,10 @@ function waitFor(url, tries = 60) {
       // Settings: the tabs at one width, the plan / API switch, configuration, a book reset, the token.
       ["settings.cjs", "light", "phone"],
       ["settings.cjs", "dark", "desktop"],
+      // Chats and notes: in the Reader (a selection asked about, Stop, edit, a visualisation,
+      // regenerate, highlights reopening chats and notes, the notes panel, a figure) and in Practice.
+      ["chat.cjs", "light", "desktop"],
+      ["chat.cjs", "dark", "phone"],
       // Cards: the mock of the cards API, driven directly as the Practice page drives it.
       ["cards.cjs", "light"],
     ];

@@ -1,5 +1,5 @@
 import { SignedOutError } from "./auth";
-import { Api, ApiError, PracticeScope } from "./types";
+import { Api, ApiError, ChatEvent, PracticeScope } from "./types";
 
 /**
  * Behind Cloudflare Access, an expired login is answered by Access, not the server: a redirect to
@@ -15,7 +15,8 @@ async function accessLoginExpired(): Promise<boolean> {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** The response to a request, or the error it is (thrown) when there is no answer or a refusal. */
+async function send(method: string, path: string, body?: unknown): Promise<Response> {
   const init: RequestInit = { method, headers: {} };
   if (body instanceof FormData) {
     init.body = body;
@@ -48,8 +49,61 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     }
     throw new ApiError(res.status, detail);
   }
+  return res;
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await send(method, path, body);
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
+}
+
+/**
+ * A chat reply's server-sent events, handed to `on` as they arrive; settles after "end". A
+ * connection that drops before then is followed again from the reply's start (the server keeps
+ * writing it whatever the connection does), so `on` may see the events a second time: "user"
+ * and "delta" restart the reply's text.
+ */
+async function events(method: string, path: string, body: unknown, on: (e: ChatEvent) => void, chatId: number): Promise<void> {
+  let res = await send(method, path, body);
+  for (let tries = 0; ; tries++) {
+    if (await readEvents(res, on)) return;
+    if (tries >= 3) throw new ApiError(0, "The connection to the server dropped while the reply was coming.");
+    on({ type: "status", text: "" });
+    res = await send("GET", `/api/chats/${chatId}/stream`);
+  }
+}
+
+/** True once "end" has been read. */
+async function readEvents(res: Response, on: (e: ChatEvent) => void): Promise<boolean> {
+  if (!res.body) return false;
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buf = "";
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return false;
+      buf += value;
+      let cut: number;
+      while ((cut = buf.indexOf("\n\n")) !== -1) {
+        const block = buf.slice(0, cut);
+        buf = buf.slice(cut + 2);
+        const data = block
+          .split("\n")
+          .filter((l) => l.startsWith("data: "))
+          .map((l) => l.slice(6))
+          .join("\n");
+        if (!data) continue; // a keep-alive
+        const ev = JSON.parse(data) as ChatEvent;
+        on(ev);
+        if (ev.type === "end") return true;
+      }
+    }
+  } catch {
+    return false;
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 const get = <T>(p: string) => request<T>("GET", p);
@@ -242,6 +296,28 @@ export const httpApi: Api = {
   deleteExperiment: (id) => del(`/api/experiments/${id}`),
   registerExperiment: (id) => post(`/api/experiments/${id}/register`),
   experimentById: (id) => get(`/api/experiments/${id}`),
+
+  chats: (query = {}) => get(`/api/chats${q(query)}`),
+  createChat: (body) => post("/api/chats", body),
+  chat: (id) => get(`/api/chats/${id}`),
+  patchChat: (id, body) => patch(`/api/chats/${id}`, body),
+  deleteChat: (id) => del(`/api/chats/${id}`),
+  sendChat: (id, body, on) => events("POST", `/api/chats/${id}/messages`, body, on, id),
+  followChat: (id, on) => events("GET", `/api/chats/${id}/stream`, undefined, on, id),
+  stopChat: (id) => post(`/api/chats/${id}/stop`),
+  regenerateChat: (id, messageId, on) => events("POST", `/api/chats/${id}/messages/${messageId}/regenerate`, {}, on, id),
+  editChatMessage: (id, messageId, body, on) => events("POST", `/api/chats/${id}/messages/${messageId}/edit`, body, on, id),
+  unitMarks: (unitId) => get(`/api/reader/units/${unitId}/marks`),
+  bookNotes: (bookId) => get(`/api/books/${bookId}/notes`),
+  exportNotes: async (bookId) => {
+    const res = await send("GET", `/api/books/${bookId}/notes/export`);
+    const cd = res.headers.get("content-disposition") ?? "";
+    const m = /filename\*=UTF-8''([^;]+)/i.exec(cd);
+    return { filename: m ? decodeURIComponent(m[1]) : "notes.md", markdown: await res.text() };
+  },
+  createNote: (body) => post("/api/notes", body),
+  patchNote: (id, body) => patch(`/api/notes/${id}`, body),
+  deleteNote: (id) => del(`/api/notes/${id}`),
 
   starters: () => get("/api/starters"),
   importStarter: (slug) => post(`/api/starters/${encodeURIComponent(slug)}/import`, {}),

@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, PracticeCounts, PracticeNext, PracticeScope, PracticeScopes, RewardEvent, Rewards } from "../api";
 import { ItemAnswer } from "../components/answer";
+import { PracticeChatButton, usePracticeChat } from "../chat/PracticeChat";
 import { ErrorNote, ReportButton, Spinner } from "../components/controls";
 import { Hint, ScreenIntro, Term } from "../components/help";
 import { fmtClock, plural } from "../lib/format";
@@ -328,6 +329,10 @@ export function PracticeView({
   };
 
   const entry = state?.next ?? null;
+  // The chat panel follows the question on screen, and knows once it has been answered here.
+  const shownKey = entry ? `${entry.kind === "card" ? `c${entry.card.id}` : `i${entry.item.item_id}`}:${shown}` : null;
+  const [answeredKey, setAnsweredKey] = useState<string | null>(null);
+  usePracticeChat(ended ? null : entry, answeredKey !== null && answeredKey === shownKey, state?.book_id ?? null, offline);
   // The queue ran out after answers: everything due in the scope is done.
   const caughtUp = !!state && !entry && tally.answered > 0;
   const told = useRef(false);
@@ -440,7 +445,22 @@ export function PracticeView({
           </div>
         </div>
       ) : entry.kind === "card" ? (
-        <CardAnswer key={`${entry.card.id}:${shown}`} card={entry.card} head={<CardReason reason={entry.reason} />} onAnswered={() => void earned()} onDone={(d) => moveOn(d.passed)} onSkip={load} />
+        <CardAnswer
+          key={`${entry.card.id}:${shown}`}
+          card={entry.card}
+          head={
+            <>
+              <CardReason reason={entry.reason} />
+              {!offline && <PracticeChatButton />}
+            </>
+          }
+          onAnswered={() => {
+            setAnsweredKey(shownKey);
+            void earned();
+          }}
+          onDone={(d) => moveOn(d.passed)}
+          onSkip={load}
+        />
       ) : (
         <ItemAnswer
           key={`${entry.item.item_id}:${shown}`}
@@ -459,11 +479,15 @@ export function PracticeView({
                 </span>
               )}
               <span className="spacer" />
+              {!offline && <PracticeChatButton />}
               {!offline && <ReportButton itemId={entry.item.item_id} onReported={load} />}
             </>
           }
           nextLabel="Next question"
-          onAnswered={() => void earned()}
+          onAnswered={() => {
+            setAnsweredKey(shownKey);
+            void earned();
+          }}
           onNext={(res) => moveOn(res.correct === true || (res.correct === null && (res.score ?? 0) >= 0.6))}
           onUnknown={load}
         />
