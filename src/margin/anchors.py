@@ -254,16 +254,21 @@ def _run_on(text: BookText, q: str, page: int | None) -> list[tuple[_Unit, int, 
     return out
 
 
-def place(db: DB, book_id: int, quote: str, context_before: str = "", context_after: str = "", page: int | None = None, *, text: BookText | None = None) -> Anchor | None:
+def place(
+    db: DB, book_id: int, quote: str, context_before: str = "", context_after: str = "", page: int | None = None, *, text: BookText | None = None, unit_id: int | None = None
+) -> Anchor | None:
     """The anchor of a quote in the book's Reader units, or None if it can't be placed (the book
     has no units, the quote is too short, or it isn't found). page: 1-based, where the quote was
-    taken from; units near it are searched first. text: the book's units already read (BookText),
-    when placing many quotes."""
+    taken from; units near it are searched first. unit_id: the unit it was selected in (a passage
+    chosen in the Reader), searched before any other. text: the book's units already read
+    (BookText), when placing many quotes."""
     text = text if text is not None else BookText(db, book_id)
     q = reduced(quote)
     if not text or len(q) < MIN_QUOTE:
         return None
-    found = _find(text.near(page), q) if page is not None else []
+    found = _find([u for u in text.units if u.id == unit_id], q) if unit_id is not None else []
+    if not found and page is not None:
+        found = _find(text.near(page), q)
     if not found and (page is None or len(q) >= FAR_MIN):  # a short quote elsewhere in the book is likely another place saying the same
         found = _find(text.units, q)
     if not found and len(q) >= LONG_QUOTE:
