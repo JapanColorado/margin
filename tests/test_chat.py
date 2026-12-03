@@ -1,7 +1,8 @@
-"""Chats (chat.py, api/chat.py) and notes (notes.py), run through the real AgentSDKLLM against a
-stand-in Claude Agent SDK that keeps sessions in memory: forks, resumes, branching at a reply,
-replay when a session is gone, what each turn sends (nothing of an answer before an attempt),
-Stop, throwaway chats, the chat lane, metering."""
+"""Chats (chat.py, api/chat.py, llm.ChatAPI) and notes (notes.py). Chats run through the real
+`anthropic` SDK client on an in-memory HTTP transport (FakeAPI: no network) that answers as the
+Messages API does, streams, keeps the API's request rules and simulates its prompt cache: what each
+turn sends (the cached chapter, the transcript, nothing of an answer before an attempt), regenerate
+and edit, Stop, imported chats, metering, the monthly limit, each error, no key at all."""
 
 from __future__ import annotations
 
@@ -11,143 +12,217 @@ import shutil
 import sqlite3
 import subprocess
 import threading
-import uuid
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 
+import anthropic
+import httpx2
 import pytest
-from claude_agent_sdk import AssistantMessage, RateLimitEvent, ResultMessage, StreamEvent, TextBlock
 
-from margin import chat
+from margin import chat, pricing
 from margin import config as config_mod
 from margin import db as db_mod
 from margin import llm as llm_mod
-from margin import pricing
 from margin.db import DB
-from margin.util import jload
+from margin.util import jload, sha
 from tests.cards_util import quiz_cards
 
+KEY = "sk-ant-api03-test-" + "k" * 30
 
-# ---------------------------------------------------------------------- the stand-in SDK
+
+# ---------------------------------------------------------------------- the stand-in Messages API
 
 
 @dataclass
-class Call:
-    kind: str  # chat | text (a one-shot call through _query, e.g. the titler)
-    resume: str | None
-    fork: bool
-    resume_at: str | None
-    cwd: str
-    content: list = field(default_factory=list)
-    session_id: str = ""
+class Fail:
+    """An error answer: an HTTP status with the API's error body, or (mid_stream) an `error`
+    event after the reply has begun, or (connect) no connection at all."""
+
+    status: int = 500
+    type: str = "api_error"
+    message: str = "Internal server error"
+    headers: dict = field(default_factory=dict)
+    details: dict | None = None
+    mid_stream: bool = False
+    connect: bool = False
+
+
+@dataclass
+class Refuse:
+    """A reply the safety checks stop (after `partial` has streamed): stop_reason refusal."""
+
+    partial: str = ""
+
+
+def text_of(content) -> str:
+    return "\n".join(b.get("text", "") for b in content if b.get("type") == "text")
+
+
+@dataclass
+class Sent:
+    body: dict
+    headers: dict
 
     @property
-    def text(self) -> str:
-        return "\n".join(b.get("text", "") for b in self.content if b.get("type") == "text")
+    def titling(self) -> bool:
+        return self.body["system"][0]["text"] == chat.TITLE_PROMPT
+
+    @property
+    def last(self) -> str:
+        """The text of the message being answered."""
+        return text_of(self.body["messages"][-1]["content"])
+
+    @property
+    def everything(self) -> str:
+        return text_of(self.body["system"]) + "\n" + "\n".join(text_of(m["content"]) for m in self.body["messages"])
+
+    @property
+    def turns(self) -> list[tuple[str, str]]:
+        return [(m["role"], text_of(m["content"])) for m in self.body["messages"]]
 
 
-class FakeSDK:
-    """Claude Code as far as chats see it: sessions are lists of entries with uuids; a fork copies
-    its source (up to resume_at); a resume continues it; replies stream in a few pieces."""
+def _clean(b: dict) -> dict:
+    return {k: v for k, v in b.items() if k != "cache_control"}
+
+
+class FakeAPI:
+    """The Messages API as chats see it, behind a real AsyncAnthropic client."""
 
     def __init__(self):
-        self.sessions: dict[str, tuple[str, list[dict]]] = {}  # id -> (directory, entries)
-        self.calls: list[Call] = []
-        self.replies: list[str] = []  # scripted chat replies, in order; then "Reply n."
+        self.requests: list[Sent] = []
+        self.script: list = []  # what the next chat requests get, in order: a reply's text, a Fail, a Refuse; then "Reply n."
         self.title = "Conditioning on what is known"
-        self.hold: threading.Event | None = None  # set: a chat reply waits after its first piece until it is set
-        self.limit = False  # the next chat call hits the usage limit
-        self.deleted: list[str] = []
+        self.hold: threading.Event | None = None  # set: a reply waits after its first piece until it is set
         self.n = 0
-        # Claude Code's running cost per session: a resume or a fork starts from the total of the
-        # session it resumes, as the CLI restores it, so total_cost_usd includes the turns before.
-        self.totals: dict[str, float] = {}
-        self.turn_costs: list[float] = []  # each chat turn's own cost, in order
+        self.cached: set[str] = set()
+        self.usages: list[dict] = []  # the usage each answered request reported, in order
+        self.broken: list[str] = []  # requests that broke the API's rules
+        self.flying = 0
+        self.most_flying = 0
 
-    def chats(self) -> list[Call]:
-        return [c for c in self.calls if c.kind == "chat"]
+    def client(self, key: str):
+        transport = httpx2.MockTransport(self.handle)
+        return anthropic.AsyncAnthropic(api_key=key, max_retries=0, http_client=httpx2.AsyncClient(transport=transport))
 
-    def get_session_info(self, session_id, directory=None):
-        s = self.sessions.get(session_id)
-        return {"session_id": session_id} if s is not None and (directory is None or s[0] == directory) else None
+    def chats(self) -> list[Sent]:
+        return [r for r in self.requests if not r.titling]
 
-    def delete_session(self, session_id, directory=None):
-        self.deleted.append(session_id)
-        self.sessions.pop(session_id, None)
+    def _check(self, body: dict, headers: dict) -> None:
+        """What the API would reject (a 400) or what Margin must always send."""
+        bad = self.broken.append
+        if "thinking" in body and body["thinking"].get("type") != "adaptive":
+            bad("thinking can be neither disabled nor budgeted on Opus 5.5")
+        if any(k in body for k in ("temperature", "top_p", "top_k")):
+            bad("sampling parameters")
+        if not body["messages"] or body["messages"][0]["role"] != "user" or body["messages"][-1]["role"] != "user":
+            bad("a transcript starts with the reader and ends with the message answered (no prefill)")
+        if not (body.get("output_config") or {}).get("effort"):
+            bad("effort is set explicitly")
+        titling = body["system"][0]["text"] == chat.TITLE_PROMPT
+        if titling and ("fallbacks" in body or "anthropic-beta" in headers):
+            bad("no fallbacks for Haiku")
+        if not titling and (body.get("fallbacks") != "default" or llm_mod.FALLBACK_BETA not in headers.get("anthropic-beta", "")):
+            bad("refusal fallbacks by default")
+        blocks = list(body["system"]) + [b for m in body["messages"] for b in m["content"]]
+        marks = [b["cache_control"].get("ttl", "5m") for b in blocks if "cache_control" in b]
+        if len(marks) > 4 or marks != sorted(marks, key=lambda t: t != "1h"):
+            bad("at most four breakpoints, the one-hour ones first")
+        for b in blocks:
+            if b["type"] == "image" and (b["source"]["type"] != "base64" or not b["source"]["data"]):
+                bad("images go as base64")
 
-    def query(self, *, prompt, options):
-        return self._chat(prompt, options) if options.include_partial_messages else self._text(prompt, options)
+    def _account(self, body: dict) -> dict:
+        """The usage the API would report: a cache read of the longest prefix written before (at
+        a breakpoint of an earlier request, found from a breakpoint of this one looking back up to
+        20 blocks), writes up to the last breakpoint (one-hour or five-minute), the rest fresh."""
+        blocks = [("system", b) for b in body["system"]] + [(m["role"], b) for m in body["messages"] for b in m["content"]]
 
-    async def _text(self, prompt, options):
-        self.calls.append(Call("text", None, False, None, str(options.cwd), [{"type": "text", "text": prompt}]))
-        yield ResultMessage(subtype="success", duration_ms=1, duration_api_ms=1, is_error=False, num_turns=1, session_id="t", total_cost_usd=0.001, usage={}, result=self.title)
+        def toks(seq) -> int:
+            return sum(len(json.dumps(_clean(b))) for _r, b in seq) // 4
 
-    async def _chat(self, prompt, options):
-        msgs = [m async for m in prompt]
-        content = msgs[0]["message"]["content"]
-        cwd = str(options.cwd)
-        call = Call("chat", options.resume, bool(options.fork_session), options.resume_session_at, cwd, content)
-        self.calls.append(call)
-        if self.limit:
-            self.limit = False
-            yield RateLimitEvent(rate_limit_info=_Limit(), uuid="x", session_id="x")
-            yield ResultMessage(subtype="error_during_execution", duration_ms=1, duration_api_ms=1, is_error=True, num_turns=1, session_id="x", result="Claude AI usage limit reached")
-            return
-        entries: list[dict] = []
-        if options.resume:
-            if options.resume not in self.sessions:
-                yield ResultMessage(subtype="error_during_execution", duration_ms=1, duration_api_ms=1, is_error=True, num_turns=0, session_id="x", result="No conversation found")
-                return
-            entries = list(self.sessions[options.resume][1])
-            if options.resume_session_at:
-                k = next(i for i, e in enumerate(entries) if e["uuid"] == options.resume_session_at)
-                entries = entries[: k + 1]
-        sid = str(uuid.uuid4()) if (not options.resume or options.fork_session) else options.resume
-        call.session_id = sid
-        self.n += 1
-        reply = self.replies.pop(0) if self.replies else ("Ready." if "Reply with just: Ready." in call.text else f"Reply {self.n}.")
-        entries.append({"uuid": str(uuid.uuid4()), "role": "user", "text": call.text})
-        self.sessions[sid] = (cwd, entries)  # the CLI writes the user's turn first
-        words = reply.split(" ")
-        for k, w in enumerate(words):
-            piece = w if k == 0 else " " + w
-            yield StreamEvent(uuid="e", session_id=sid, event={"type": "content_block_delta", "delta": {"type": "text_delta", "text": piece}})
-            if self.hold is not None:
-                while not self.hold.is_set():
-                    await asyncio.sleep(0.01)
-        a = str(uuid.uuid4())
-        entries.append({"uuid": a, "role": "assistant", "text": reply})
-        yield AssistantMessage(content=[TextBlock(text=reply)], model="m", uuid=a)
-        # The turn's own usage: a fresh session writes the prompt to the cache, a resumed one reads it.
-        usage = {"input_tokens": 4, "output_tokens": 10 * len(words)}
-        usage |= {"cache_read_input_tokens": 0, "cache_creation_input_tokens": 50_000} if not options.resume else {"cache_read_input_tokens": 50_000 + 200 * len(entries), "cache_creation_input_tokens": 300}
-        own = pricing.turn_cost(options.model, usage) or 0.0
-        self.turn_costs.append(own)
-        self.totals[sid] = (self.totals.get(options.resume, 0.0) if options.resume else 0.0) + own
-        yield ResultMessage(
-            subtype="success", duration_ms=1, duration_api_ms=1, is_error=False, num_turns=1, session_id=sid, total_cost_usd=self.totals[sid],
-            usage=usage, result=reply,
-        )  # fmt: skip
+        def key(j: int) -> str:
+            return sha(body["model"], [(r, _clean(b)) for r, b in blocks[: j + 1]])
 
-    def history(self, sid: str) -> list[dict]:
-        return self.sessions[sid][1]
+        marks = [i for i, (_r, b) in enumerate(blocks) if "cache_control" in b]
+        ttls = {i: blocks[i][1]["cache_control"].get("ttl", "5m") for i in marks}
+        hit = max((j for j in range(len(blocks)) if any(0 <= m - j <= 20 for m in marks) and key(j) in self.cached), default=-1)
+        start = hit + 1
+        read, w = toks(blocks[:start]), {"5m": 0, "1h": 0}
+        for m in marks:
+            if m >= start:
+                w[ttls[m]] += toks(blocks[start : m + 1])
+                start = m + 1
+        self.cached.update(key(m) for m in marks)
+        return {
+            "input_tokens": toks(blocks[start:]) + 3, "output_tokens": 1, "cache_read_input_tokens": read,
+            "cache_creation_input_tokens": w["5m"] + w["1h"], "cache_creation": {"ephemeral_5m_input_tokens": w["5m"], "ephemeral_1h_input_tokens": w["1h"]},
+        }  # fmt: skip
 
+    async def handle(self, request):
+        body = json.loads(request.content)
+        headers = dict(request.headers)
+        self.requests.append(Sent(body, headers))
+        self._check(body, headers)
+        titling = self.requests[-1].titling
+        step = self.title if titling else (self.script.pop(0) if self.script else None)
+        if isinstance(step, Fail) and step.connect:
+            raise httpx2.ConnectError("no route to host", request=request)
+        if isinstance(step, Fail) and not step.mid_stream:
+            err = {"type": step.type, "message": step.message} | ({"details": step.details} if step.details else {})
+            return httpx2.Response(step.status, headers={"request-id": "req_failed", **step.headers}, json={"type": "error", "error": err, "request_id": "req_failed"})
+        if not titling:
+            self.n += 1
+        text = step if isinstance(step, str) else (f"Reply {self.n}." if step is None else getattr(step, "partial", ""))
+        usage = self._account(body)
+        self.flying += 1
+        self.most_flying = max(self.most_flying, self.flying)
+        rid = f"req_{len(self.requests)}"
 
-@dataclass
-class _Limit:
-    status: str = "rejected"
-    resets_at: int = 1_900_000_000
+        def ev(e: dict) -> bytes:
+            return f"event: {e['type']}\ndata: {json.dumps(e)}\n\n".encode()
+
+        async def gen():
+            try:
+                yield ev({"type": "message_start", "message": {
+                    "id": rid, "type": "message", "role": "assistant", "model": body["model"], "content": [], "stop_reason": None, "stop_sequence": None, "usage": usage,
+                }})  # fmt: skip
+                # Opus 5.5 always thinks; the thinking comes back empty (display omitted).
+                yield ev({"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}})
+                yield ev({"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": "sig"}})
+                yield ev({"type": "content_block_stop", "index": 0})
+                yield ev({"type": "content_block_start", "index": 1, "content_block": {"type": "text", "text": ""}})
+                words = text.split(" ") if text else []
+                for k, w in enumerate(words):
+                    yield ev({"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": w if k == 0 else " " + w}})
+                    if self.hold is not None:
+                        while not self.hold.is_set():
+                            await asyncio.sleep(0.01)
+                if isinstance(step, Fail):
+                    yield ev({"type": "error", "error": {"type": step.type, "message": step.message}})
+                    return
+                yield ev({"type": "content_block_stop", "index": 1})
+                out = 10 * len(words) + 25  # its thinking counts too
+                refused = isinstance(step, Refuse)
+                delta = {"stop_reason": "refusal" if refused else "end_turn", "stop_sequence": None}
+                if refused:
+                    delta["stop_details"] = {"type": "refusal", "category": "cyber", "explanation": None}
+                yield ev({"type": "message_delta", "delta": delta, "usage": {"output_tokens": out}})
+                self.usages.append(usage | {"output_tokens": out})
+                yield ev({"type": "message_stop"})
+            finally:
+                self.flying -= 1
+
+        return httpx2.Response(200, headers={"content-type": "text/event-stream", "request-id": rid}, content=gen())
 
 
 @pytest.fixture
-def sdk(monkeypatch):
-    import claude_agent_sdk
+def api():
+    fake = FakeAPI()
+    yield fake
+    assert not fake.broken, fake.broken
 
-    fake = FakeSDK()
-    monkeypatch.setattr(claude_agent_sdk, "query", fake.query)
-    monkeypatch.setattr(claude_agent_sdk, "get_session_info", fake.get_session_info)
-    monkeypatch.setattr(claude_agent_sdk, "delete_session", fake.delete_session)
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    return fake
+
+# ---------------------------------------------------------------------- the book
 
 
 @pytest.fixture(scope="module")
@@ -190,30 +265,37 @@ def _fresh_settings():
 
 
 @pytest.fixture
-def book(built_home, sdk, tmp_path, monkeypatch):
-    """A copy of the built book, with chats answered by the stand-in SDK through the real
-    AgentSDKLLM. Yields (client, db, book_id, chapter 2 id, the first unit of chapter 2, sdk)."""
+def book(built_home, api, tmp_path, monkeypatch):
+    """A copy of the built book, with an API key saved from the Settings page and chats answered
+    by the FakeAPI. Yields (client, db, book_id, chapter 2 id, the first unit of chapter 2, api)."""
     from fastapi.testclient import TestClient
 
     from margin import util
     from margin.api.app import create_app
+    from tests.conftest import Scripted
 
     book_id, ch2, built = built_home
     shutil.copytree(built, tmp_path / "home")
     monkeypatch.setenv("MARGIN_HOME", str(tmp_path / "home"))
     monkeypatch.delenv("MARGIN_AUTH_MODE", raising=False)
-    _fresh_settings()
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    config_mod._ENV_KEY.clear()
+    s = _fresh_settings()
+    config_mod.store_api_key(s, KEY)
     db_mod.set_db(None)
     db = db_mod.get_db()
-    llm_mod.set_llm(llm_mod.AgentSDKLLM())
+    llm_mod.set_llm(llm_mod.FakeLLM(Scripted()))  # builds and grading: scripted; chats never use it
+    llm_mod.set_chat_api(llm_mod.ChatAPI(make_client=api.client))
     unit = db.one("SELECT * FROM reader_units WHERE chapter_id = ? ORDER BY ord LIMIT 1", [ch2])
     try:
         with TestClient(create_app()) as client:
-            yield client, db, book_id, ch2, unit, sdk
+            yield client, db, book_id, ch2, unit, api
     finally:
         util.shift_clock(None)
         llm_mod.set_llm(None)
+        llm_mod.set_chat_api(None)
         db_mod.set_db(None)
+        config_mod._ENV_KEY.clear()
         config_mod.reset_settings_cache()
 
 
@@ -350,177 +432,184 @@ def test_prices_by_model():
 
 
 async def test_the_base_holds_the_chapter_without_its_held_back_passages(book):
-    client, db, book_id, ch2, unit, _sdk = book
+    client, db, book_id, ch2, unit, _api = book
     stop = predict_stop(db, unit)
     held = [block_md(unit, i) for i in range(stop["after_block"] + 1, stop["reveal_to"] + 1)]
-    prompt, chapter_id = chat.base_prompt(db, book_id, ch2)
-    assert chapter_id == ch2 and "<chapter>" in prompt and "[[page " in prompt and chat.HELD_BACK in prompt
-    assert first_text(unit)[1] in prompt
-    assert held and not any(h in prompt for h in held)
+    base, chapter_id = chat.base_text(db, book_id, ch2)
+    assert chapter_id == ch2 and "<chapter>" in base and "[[page " in base and chat.HELD_BACK in base
+    assert first_text(unit)[1] in base
+    assert held and not any(h in base for h in held)
     # The concept map in brief: every chapter, the chapter's own concepts with their descriptions.
     node = db.one("SELECT name, description FROM nodes WHERE chapter_id = ? AND status = 'active' LIMIT 1", [ch2])
-    assert node["name"] in prompt and " ".join(node["description"].split()) in prompt
+    assert node["name"] in base and " ".join(node["description"].split()) in base
     # Answering the question does not change the base (so no base ever holds a held-back passage).
     assert client.post(f"/api/reader/items/{stop['item_id']}/answer", json={"unknown": True}).status_code == 200
-    assert chat.base_prompt(db, book_id, ch2)[0] == prompt
+    assert chat.base_text(db, book_id, ch2)[0] == base
     # A chat with no chapter has the book's base: contents and concepts only.
-    small, none = chat.base_prompt(db, book_id, None)
+    small, none = chat.base_text(db, book_id, None)
     assert none is None and "<chapter>" not in small and node["name"] in small
 
 
-# ---------------------------------------------------------------------- sessions
+# ---------------------------------------------------------------------- a turn on the API
 
 
-async def test_a_new_chat_forks_the_chapters_base_and_follow_ups_resume_it(book):
-    client, db, book_id, ch2, unit, sdk = book
+async def test_a_chat_sends_the_cached_chapter_then_its_transcript(book):
+    client, db, book_id, ch2, unit, api = book
     _i, text = first_text(unit)
     quote = text[:60]
     c = client.post("/api/chats", json={"unit_id": unit["id"]}).json()
     assert (c["book_id"], c["chapter_id"], c["context"], c["title"]) == (book_id, ch2, "chapter", "New chat")
 
     ev = stream(client, f"/api/chats/{c['id']}/messages", {"text": "", "passages": [passage(unit, quote)]})
-    assert kinds(ev) == ["user", "status", "status", "delta", "done", "title", "end"]
+    assert kinds(ev) == ["user", "delta", "done", "title", "end"]
     assert ev[0]["message"]["text"] == chat.DEFAULT_MESSAGE and ev[0]["message"]["passages"][0]["quote"] == quote
     assert ev[0]["message"]["passages"][0]["unit_id"] == unit["id"] and ev[0]["message"]["passages"][0]["start_block"] is not None
-    prime, first = sdk.chats()
-    assert prime.resume is None and "<chapter>" in prime.text and prime.cwd.endswith(f"sessions/book-{book_id}")
-    assert (first.resume, first.fork, first.resume_at) == (prime.session_id, True, None)
-    assert first.content[0]["text"] == chat.READER_INSTRUCTIONS and quote in first.text and "<transcript>" not in first.text
-    assert ev[-3]["message"]["text"] == "Reply 2." and ev[-2]["title"] == sdk.title
-    assert db.val("SELECT COUNT(*) FROM chat_bases WHERE chapter_id = ?", [ch2]) == 1
+    assert ev[-3]["message"]["text"] == "Reply 1." and ev[-2]["title"] == api.title
+    first, titled = api.requests
+    b = first.body
+    assert (b["model"], b["output_config"], b["fallbacks"], b["max_tokens"]) == ("claude-opus-5-5", {"effort": "medium"}, "default", chat.CHAT_MAX_TOKENS)
+    assert "thinking" not in b and first.headers["anthropic-beta"] == llm_mod.FALLBACK_BETA and first.headers["x-api-key"] == KEY
+    # The cached prefix: the instructions, then the chapter, its breakpoint an hour long.
+    assert [x["text"] for x in b["system"]] == [chat.SYSTEM_PROMPT, chat.base_text(db, book_id, ch2)[0]]
+    assert "cache_control" not in b["system"][0] and b["system"][1]["cache_control"] == {"type": "ephemeral", "ttl": "1h"}
+    # Then the message, the conversation's breakpoint on its last block.
+    assert first.turns == [("user", f"Selected passage:\n<passage>\n{quote}\n</passage>\n{chat.DEFAULT_MESSAGE}")]
+    assert b["messages"][-1]["content"][-1]["cache_control"] == {"type": "ephemeral"}
+    # The title: Haiku at low effort, with no fallbacks.
+    assert titled.titling and (titled.body["model"], titled.body["output_config"]) == ("claude-haiku-5-5", {"effort": "low"})
+    assert quote in titled.last and "Reply 1." in titled.last
 
-    # A follow-up resumes the chat's own session; the instructions travel again.
+    # A follow-up sends the whole transcript, the first message exactly as before (so it is read
+    # from the cache), and the same system prompt.
     stream(client, f"/api/chats/{c['id']}/messages", {"text": "And then?"})
-    follow = sdk.chats()[-1]
-    assert (follow.resume, follow.fork) == (first.session_id, False) and follow.content[0]["text"] == chat.READER_INSTRUCTIONS
+    follow = api.chats()[-1]
+    assert follow.turns == [*first.turns, ("assistant", "Reply 1."), ("user", "And then?")]
+    assert _clean(follow.body["messages"][0]["content"][-1]) == _clean(b["messages"][0]["content"][-1])
+    assert follow.body["messages"][0]["content"][:-1] == b["messages"][0]["content"][:-1] and follow.body["system"] == b["system"]
+    assert sum("cache_control" in x for m in follow.body["messages"] for x in m["content"]) == 1
     assert [m["role"] for m in client.get(f"/api/chats/{c['id']}").json()["messages"]] == ["user", "assistant", "user", "assistant"]
 
-    # A second chat on the chapter forks the same base: nothing is primed again.
+    # A second chat on the chapter has the same prefix: its first turn reads the chapter from the cache.
     c2 = client.post("/api/chats", json={"unit_id": unit["id"], "title": "Second"}).json()
     ev = stream(client, f"/api/chats/{c2['id']}/messages", {"text": "Hello"})
-    assert "status" not in kinds(ev) and "title" not in kinds(ev)  # named by the page: kept
-    assert sdk.chats()[-1].resume == prime.session_id and sdk.chats()[-1].fork
+    assert "title" not in kinds(ev)  # named by the page: kept
+    assert api.chats()[-1].body["system"] == b["system"]
 
-    # Metered: every chat turn and the title, without their text; each turn at its own cost,
-    # though Claude Code's total for a resumed or forked session includes the turns before it.
-    rows = db.all("SELECT role, response, cost_usd, input_tokens, usage FROM llm_calls WHERE role IN ('chat', 'titler') ORDER BY id")
-    assert [r["role"] for r in rows] == ["chat", "chat", "titler", "chat", "chat"]
-    turns = [r for r in rows if r["role"] == "chat"]
-    assert all(r["response"] is None for r in turns)
-    assert [r["cost_usd"] for r in turns] == pytest.approx(sdk.turn_costs) and all(c > 0 for c in sdk.turn_costs)
-    assert [jload(r["usage"])["sdk_total_usd"] for r in turns] == pytest.approx(
-        [sdk.turn_costs[0], sum(sdk.turn_costs[:2]), sum(sdk.turn_costs[:3]), sdk.turn_costs[0] + sdk.turn_costs[3]]
-    )  # cumulative along each lineage: base, its fork, the fork resumed; the second chat forked from the base
-    assert sum(r["cost_usd"] for r in turns[:3]) == pytest.approx(sdk.totals[first.session_id])
+    # Metered: one row a request, without its text, priced from the usage the API reported, with
+    # its request id and its cache writes split by duration.
+    rows = db.all("SELECT * FROM llm_calls WHERE role IN ('chat', 'titler') ORDER BY id")
+    assert [r["role"] for r in rows] == ["chat", "titler", "chat", "chat"] and all(r["response"] is None for r in rows)
+    assert [r["cost_usd"] for r in rows] == pytest.approx([pricing.turn_cost(r["model"], u) for r, u in zip(rows, api.usages, strict=True)])
+    meta = [jload(r["usage"]) for r in rows]
+    assert [m["request_id"] for m in meta] == ["req_1", "req_2", "req_3", "req_4"] and all(m["api"] == "messages" and m["priced"] == "tokens" for m in meta)
+    assert meta[0]["cache_creation"]["ephemeral_1h_input_tokens"] > 1000 and rows[0]["cache_read_tokens"] == 0
+    assert rows[2]["cache_read_tokens"] > meta[0]["cache_creation"]["ephemeral_1h_input_tokens"]  # the chapter and the first exchange
+    assert rows[3]["cache_read_tokens"] >= meta[0]["cache_creation"]["ephemeral_1h_input_tokens"] and meta[3]["cache_creation"]["ephemeral_1h_input_tokens"] == 0
+    assert rows[3]["cost_usd"] < rows[0]["cost_usd"] / 2
     assert [x["id"] for x in client.get("/api/chats", params={"book_id": book_id}).json()["chats"]] == [c2["id"], c["id"]]
 
 
-async def test_regenerate_and_edit_branch_at_the_reply_before(book):
-    client, db, _book_id, _ch2, unit, sdk = book
+async def test_regenerate_and_edit_send_the_transcript_cut_before_the_reply(book):
+    client, db, _book_id, _ch2, unit, api = book
     c = client.post("/api/chats", json={"unit_id": unit["id"]}).json()
     stream(client, f"/api/chats/{c['id']}/messages", {"text": "One"})
     stream(client, f"/api/chats/{c['id']}/messages", {"text": "Two"})
     msgs = client.get(f"/api/chats/{c['id']}").json()["messages"]
-    first_reply = db.one("SELECT * FROM messages WHERE id = ?", [msgs[1]["id"]])
 
-    # Regenerate the second reply: forked at the first reply, so "Two"'s old reply drops out.
+    # Regenerate the second reply: the transcript up to "Two", its old reply gone.
     ev = stream(client, f"/api/chats/{c['id']}/messages/{msgs[3]['id']}/regenerate")
-    call = sdk.chats()[-1]
-    assert (call.resume, call.fork, call.resume_at) == (first_reply["session_id"], True, first_reply["session_uuid"])
-    assert call.text.endswith("Two") and "<transcript>" not in call.text
-    assert [e["text"] for e in sdk.history(call.session_id) if e["role"] == "assistant"][-2:] == ["Reply 2.", ev[-2]["message"]["text"]]
-    after = client.get(f"/api/chats/{c['id']}").json()["messages"]
-    assert [m["text"] for m in after] == ["One", "Reply 2.", "Two", "Reply 4."] and msgs[3]["text"] == "Reply 3."
-    assert db.val("SELECT session_id FROM chats WHERE id = ?", [c["id"]]) == call.session_id
+    assert api.chats()[-1].turns == [("user", "One"), ("assistant", "Reply 1."), ("user", "Two")]
+    assert [m["text"] for m in client.get(f"/api/chats/{c['id']}").json()["messages"]] == ["One", "Reply 1.", "Two", "Reply 3."]
+    assert msgs[3]["text"] == "Reply 2." and ev[-2]["type"] == "done"
 
-    # Edit the first message: back to the base, and everything after it goes.
-    base = db.val("SELECT session_id FROM chat_bases")
+    # Edit the first message: everything after it goes.
     stream(client, f"/api/chats/{c['id']}/messages/{msgs[0]['id']}/edit", {"text": "One, again"})
-    call = sdk.chats()[-1]
-    assert (call.resume, call.fork, call.resume_at) == (base, True, None) and call.text.endswith("One, again")
-    assert [m["text"] for m in client.get(f"/api/chats/{c['id']}").json()["messages"]] == ["One, again", f"Reply {sdk.n}."]
+    assert api.chats()[-1].turns == [("user", "One, again")]
+    assert [m["text"] for m in client.get(f"/api/chats/{c['id']}").json()["messages"]] == ["One, again", "Reply 4."]
     # Only replies regenerate, only one's own messages are edited.
     assert client.post(f"/api/chats/{c['id']}/messages/{msgs[0]['id']}/regenerate").status_code in (404, 422)
 
 
-async def test_a_chat_whose_session_is_gone_replays_its_transcript(book):
-    client, db, _book_id, _ch2, unit, sdk = book
-    c = client.post("/api/chats", json={"unit_id": unit["id"]}).json()
-    stream(client, f"/api/chats/{c['id']}/messages", {"text": "What is conditioning?"})
-    own = db.val("SELECT session_id FROM chats WHERE id = ?", [c["id"]])
-    sdk.sessions.pop(own)  # pruned by Claude Code after cleanupPeriodDays
-    stream(client, f"/api/chats/{c['id']}/messages", {"text": "Say more"})
-    call = sdk.chats()[-1]
-    base = db.val("SELECT session_id FROM chat_bases")
-    assert (call.resume, call.fork) == (base, True)
-    assert "<transcript>" in call.text and "Me: What is conditioning?" in call.text and "You: Reply 2." in call.text
-    assert call.text.index("<transcript>") < call.text.index("Say more")
+async def test_an_imported_chat_simply_continues(book):
+    client, db, book_id, ch2, unit, api = book
+    import pymupdf
 
-
-async def test_an_imported_chats_first_message_replays_it_and_it_continues_live(book):
-    client, db, book_id, ch2, unit, sdk = book
     _i, text = first_text(unit)
     cid = db.insert("chats", book_id=book_id, chapter_id=ch2, title="From Study Reader", source_ref="study-reader:chat:9", created_at="t", updated_at="t")
     m1 = db.insert("messages", chat_id=cid, role="user", text="Why this formula?", source_ref="study-reader:message:1", created_at="t")
     db.insert("passages", message_id=m1, book_id=book_id, kind="text", quote=text[:50], page=3, created_at="t")
+    media = config_mod.get_settings().home / "media"
+    media.mkdir(exist_ok=True)
+    (media / "snip.png").write_bytes(pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 4, 4), False).tobytes("png"))
+    db.insert("passages", message_id=m1, book_id=book_id, kind="image", image="snip.png", page=4, created_at="t")
     db.insert("messages", chat_id=cid, role="assistant", text="Because of symmetry.", source_ref="study-reader:message:2", created_at="t")
     c = client.get(f"/api/chats/{cid}").json()
     assert c["imported"] and [m["role"] for m in c["messages"]] == ["user", "assistant"]
 
     ev = stream(client, f"/api/chats/{cid}/messages", {"text": "And the converse?"})
     assert "title" not in kinds(ev)  # it has its title
-    call = sdk.chats()[-1]
-    assert call.fork and call.resume == db.val("SELECT session_id FROM chat_bases WHERE chapter_id = ?", [ch2])
-    assert f"Me: [the passage on page 3: «{' '.join(text[:50].split())}»] Why this formula?" in call.text and "You: Because of symmetry." in call.text
-    # From then on it is a live chat: the next message resumes its own session.
+    sent = api.chats()[-1]
+    assert sent.turns == [
+        ("user", f"Selected passage from page 3:\n<passage>\n{text[:50]}\n</passage>\nA picture I cut from the book from page 4:\nWhy this formula?"),
+        ("assistant", "Because of symmetry."),
+        ("user", "And the converse?"),
+    ]  # fmt: skip
+    image = next(x for x in sent.body["messages"][0]["content"] if x["type"] == "image")
+    assert image["source"]["media_type"] == "image/png" and image["source"]["data"]
+    assert [jload(r["context"]) for r in db.all("SELECT context FROM messages WHERE chat_id = ? AND id <= ?", [cid, m1])] == [None]  # nothing rewritten
     stream(client, f"/api/chats/{cid}/messages", {"text": "Thanks"})
-    assert sdk.chats()[-1].resume == call.session_id and "<transcript>" not in sdk.chats()[-1].text
+    assert api.chats()[-1].turns[:3] == sent.turns
 
 
 async def test_chats_with_no_chapter_or_no_book(book):
-    client, db, book_id, _ch2, _unit, sdk = book
+    client, db, book_id, _ch2, _unit, api = book
     # A card with a book but no page: the book's base (contents and concept map).
     deck_cards = quiz_cards(db, book_id)
     db.run("UPDATE cards SET page = NULL WHERE id = ?", [deck_cards[0]])
     c = client.post("/api/chats", json={"card_id": deck_cards[0]}).json()
     assert (c["book_id"], c["chapter_id"], c["context"]) == (book_id, None, "book")
     stream(client, f"/api/chats/{c['id']}/messages", {"text": "Hint?", "question": {"card_id": deck_cards[0], "answered": False}})
-    prime = sdk.chats()[-2]
-    assert "<book_map>" in prime.text and "<chapter>" not in prime.text
-    # A card of no book: no base, a fresh session in the cards folder.
+    system = api.chats()[-1].body["system"]
+    assert len(system) == 2 and "<book_map>" in system[1]["text"] and "<chapter>" not in system[1]["text"]
+    # A card of no book: the instructions alone, still the cached prefix.
     loose = quiz_cards(db, None, deck="Loose")[0]
     c = client.post("/api/chats", json={"card_id": loose}).json()
     assert c["context"] == "none"
     stream(client, f"/api/chats/{c['id']}/messages", {"text": "Hint?", "question": {"card_id": loose, "answered": False}})
-    call = sdk.chats()[-1]
-    assert call.resume is None and call.cwd.endswith("sessions/cards") and "How many legs?" in call.text
+    sent = api.chats()[-1]
+    assert sent.body["system"] == [{"type": "text", "text": chat.SYSTEM_PROMPT, "cache_control": {"type": "ephemeral", "ttl": "1h"}}]
+    assert "How many legs?" in sent.last
 
 
 # ---------------------------------------------------------------------- what a turn may carry
 
 
 async def test_a_held_back_passage_reaches_the_chat_only_once_unlocked_and_once(book):
-    client, db, _book_id, _ch2, unit, sdk = book
+    client, db, _book_id, _ch2, unit, api = book
     stop = predict_stop(db, unit)
     held = block_md(unit, stop["after_block"] + 1)
     c = client.post("/api/chats", json={"unit_id": unit["id"]}).json()
     stream(client, f"/api/chats/{c['id']}/messages", {"text": "Before"})
-    assert all(held not in call.text for call in sdk.chats())
+    assert all(held not in r.everything for r in api.requests)
 
-    item = db.one("SELECT id FROM items WHERE id = ?", [stop["item_id"]])
-    assert client.post(f"/api/reader/items/{item['id']}/answer", json={"unknown": True}).status_code == 200
+    assert client.post(f"/api/reader/items/{stop['item_id']}/answer", json={"unknown": True}).status_code == 200
     stream(client, f"/api/chats/{c['id']}/messages", {"text": "After"})
-    assert "<unlocked>" in sdk.chats()[-1].text and held in sdk.chats()[-1].text
+    assert "<unlocked>" in api.chats()[-1].last and held in api.chats()[-1].last
     stream(client, f"/api/chats/{c['id']}/messages", {"text": "Again"})
-    assert held not in sdk.chats()[-1].text  # the session has it
+    again = api.chats()[-1]
+    assert held not in again.last and again.everything.count(held) == 1  # in the transcript, with "After"
+    # Regenerating "After" sends it again with that message (it is the conversation's first to have it).
+    msgs = client.get(f"/api/chats/{c['id']}").json()["messages"]
+    stream(client, f"/api/chats/{c['id']}/messages/{msgs[3]['id']}/regenerate")
+    assert held in api.chats()[-1].last
     # A chat started afterwards gets it with its first message (the base never has it).
     c2 = client.post("/api/chats", json={"unit_id": unit["id"]}).json()
     stream(client, f"/api/chats/{c2['id']}/messages", {"text": "New"})
-    assert held in sdk.chats()[-1].text
+    assert held in api.chats()[-1].last and held not in text_of(api.chats()[-1].body["system"])
 
 
 async def test_a_problems_answer_reaches_the_chat_only_after_an_attempt(book):
-    client, db, _book_id, _ch2, _unit, sdk = book
+    client, db, _book_id, _ch2, _unit, api = book
     row = db.one("SELECT * FROM items WHERE role = 'variant' AND status = 'verified' AND kind = 'numeric' AND sealed = 0 LIMIT 1")
     p = jload(row["payload"], {})
     solution = p.get("solution_md") or p.get("why_md")
@@ -529,55 +618,71 @@ async def test_a_problems_answer_reaches_the_chat_only_after_an_attempt(book):
     assert c["item_id"] == row["id"] and c["chapter_id"] == row["chapter_id"]
     q = {"item_id": row["id"], "answered": True}  # the page claims an answer: the server checks
     stream(client, f"/api/chats/{c['id']}/messages", {"text": "Help", "question": q})
-    before = sdk.chats()[-1].text
+    before = api.chats()[-1].last
     assert p["question_md"].strip()[:40] in before and solution not in before and "\nAnswer:" not in before and "haven't answered it yet" in before
 
     r = client.post(f"/api/items/{row['id']}/answer", json={"text": "0.01234", "confidence": 2})
     assert r.status_code == 200, r.text
     stream(client, f"/api/chats/{c['id']}/messages", {"text": "Why?", "question": {"item_id": row["id"], "answered": False}})
-    assert solution not in sdk.chats()[-1].text  # shown again, not answered in this showing
+    assert solution not in api.chats()[-1].last  # shown again, not answered in this showing
     stream(client, f"/api/chats/{c['id']}/messages", {"text": "Why?", "question": q})
-    after = sdk.chats()[-1].text
-    assert solution in after and "\nAnswer: " in after and "I answered 0.01234 (wrong)" in after
+    after = api.chats()[-1]
+    assert solution in after.last and "\nAnswer: " in after.last and "I answered 0.01234 (wrong)" in after.last
+    # The first message is sent as it was, its question unanswered then: the transcript is not rewritten.
+    assert after.turns[0] == api.chats()[0].turns[0] and solution not in after.turns[0][1]
     # The message keeps which question went with it, for the page's chip.
     assert client.get(f"/api/chats/{c['id']}").json()["messages"][0]["question"] == q
 
 
 async def test_a_cards_answer_reaches_the_chat_only_after_it_is_answered(book):
-    client, db, book_id, _ch2, _unit, sdk = book
+    from margin.cards import store, variants
+
+    client, db, book_id, _ch2, _unit, api = book
     card = quiz_cards(db, book_id)[0]  # "How many legs?", Seven, "Page 1 says seven."
+    shown = client.get("/api/cards/practice/next", params={"card": card}).json()["card"]
     c = client.post("/api/chats", json={"card_id": card}).json()
-    q = {"card_id": card, "answered": True}
+    q = {"card_id": card, "answered": True, "version": shown["version"]}
     stream(client, f"/api/chats/{c['id']}/messages", {"text": "Help", "question": q})
-    before = sdk.chats()[-1].text
+    before = api.chats()[-1].last
     assert "How many legs?" in before and "- Seven" in before and "Page 1 says seven" not in before and "Answer:" not in before
-    assert client.post(f"/api/cards/{card}/answer", json={"response": {"choice": 0}, "confidence": 2}).status_code == 200
+    r = client.post(f"/api/cards/{card}/answer", json={"response": {"choice": 0}, "confidence": 2, "version": shown["version"]})
+    assert r.status_code == 200
+    # Answering wrote the card's next version, which practice shows next time; the chat describes
+    # the version answered, never the new one (its answer is not the learner's to know yet).
+    new = variants.shown(store.card(db, card))
+    assert variants.is_varied(store.card(db, card)) and new["explanation"] not in before
     stream(client, f"/api/chats/{c['id']}/messages", {"text": "Why?", "question": q})
-    after = sdk.chats()[-1].text
-    assert "Answer: Seven" in after and "Page 1 says seven" in after and "I answered: Six (wrong)" in after
+    after = api.chats()[-1].last
+    assert "Answer: Seven" in after and "Page 1 says seven" in after and "I answered: Six (wrong)" in after and new["explanation"] not in after
+    assert client.get(f"/api/chats/{c['id']}").json()["messages"][-2]["question"] == q
+    # A page that names no version: once answered, the card as written.
+    stream(client, f"/api/chats/{c['id']}/messages", {"text": "Again?", "question": {"card_id": card, "answered": True}})
+    assert "Page 1 says seven" in api.chats()[-1].last and new["explanation"] not in api.chats()[-1].last
 
 
 async def test_unseen_test_and_placement_questions_cannot_be_discussed(book):
-    client, db, _book_id, _ch2, _unit, sdk = book
+    client, db, _book_id, _ch2, _unit, api = book
     row = db.one("SELECT * FROM items WHERE role = 'variant' AND status = 'verified' LIMIT 1")
     db.run("UPDATE items SET sealed = 1 WHERE id = ?", [row["id"]])
     assert client.post("/api/chats", json={"item_id": row["id"]}).status_code == 403
     c = client.post("/api/chats", json={}).json()
     r = client.post(f"/api/chats/{c['id']}/messages", json={"text": "Help", "question": {"item_id": row["id"]}})
-    assert r.status_code == 403 and not sdk.chats()
+    assert r.status_code == 403 and not api.requests
     assert db.val("SELECT COUNT(*) FROM messages WHERE chat_id = ?", [c["id"]]) == 0
     db.run("UPDATE items SET sealed = 0, role = 'diagnostic' WHERE id = ?", [row["id"]])
     assert client.post("/api/chats", json={"item_id": row["id"]}).status_code == 403
 
 
 async def test_asking_about_a_figure(book):
-    client, db, _book_id, _ch2, unit, sdk = book
+    client, db, _book_id, _ch2, unit, api = book
     stop = predict_stop(db, unit)
     blocks = jload(unit["blocks"], [])
     hidden_i, shown_i = stop["after_block"] + 1, first_text(unit)[0]
-    for b in blocks:  # make one held-back block and one shown block figures, described in words
+    for b in blocks:  # one held-back block and one shown block become figures: the shown one cut from page 1
         if b["i"] in (hidden_i, shown_i):
             b.update(type="figure", label=f"Figure {b['i']}", md="A tree of outcomes.")
+        if b["i"] == shown_i:
+            b["figure"] = {"page": 1, "clip": [50, 50, 300, 200]}
     db.run("UPDATE reader_units SET blocks = ? WHERE id = ?", [json.dumps(blocks), unit["id"]])
     c = client.post("/api/chats", json={"unit_id": unit["id"]}).json()
     r = client.post(f"/api/chats/{c['id']}/messages", json={"passages": [{"kind": "figure", "unit_id": unit["id"], "block": hidden_i}]})
@@ -585,24 +690,30 @@ async def test_asking_about_a_figure(book):
     ev = stream(client, f"/api/chats/{c['id']}/messages", {"passages": [{"kind": "figure", "unit_id": unit["id"], "block": shown_i}]})
     assert ev[0]["message"]["passages"][0] | {"kind": "figure", "quote": f"Figure {shown_i}"} == ev[0]["message"]["passages"][0]
     assert ev[0]["message"]["passages"][0]["image_url"] == f"/api/reader/units/{unit['id']}/figures/{shown_i}"
-    assert f"The figure I mean: Figure {shown_i}" in sdk.chats()[-1].text and "A tree of outcomes." in sdk.chats()[-1].text
-    assert client.get(f"/api/chats/{c['id']}").json()["title"] == sdk.title
+    sent = api.chats()[-1]
+    assert f"The figure I mean: Figure {shown_i}" in sent.last and "(its picture follows)" in sent.last and "A tree of outcomes." in sent.last
+    image = [x for x in sent.body["messages"][-1]["content"] if x["type"] == "image"]
+    assert len(image) == 1 and image[0]["source"]["media_type"] == "image/png" and len(image[0]["source"]["data"]) > 100
+    assert client.get(f"/api/chats/{c['id']}").json()["title"] == api.title
+    # The figure goes again, the same, with the transcript.
+    stream(client, f"/api/chats/{c['id']}/messages", {"text": "More?"})
+    assert [x for x in api.chats()[-1].body["messages"][0]["content"] if x["type"] == "image"] == image
 
 
 # ---------------------------------------------------------------------- stop, errors, throwaway
 
 
-async def test_stop_keeps_what_arrived_and_the_next_message_says_so(book):
-    client, db, _book_id, _ch2, unit, sdk = book
+async def test_stop_keeps_what_arrived_and_it_stays_in_the_transcript(book):
+    client, db, _book_id, _ch2, unit, api = book
     c = client.post("/api/chats", json={"unit_id": unit["id"]}).json()
-    stream(client, f"/api/chats/{c['id']}/messages", {"text": "Warm up"})  # the base is primed
-    sdk.hold = threading.Event()
-    sdk.replies = ["A long answer that goes on"]
+    api.hold = threading.Event()
+    api.script = ["A long answer that goes on"]
     seen: list[dict] = []
 
     def on(ev):
         if ev["type"] == "delta" and len([e for e in seen if e["type"] == "delta"]) == 0:
             assert client.get(f"/api/chats/{c['id']}").json()["streaming"]
+            assert client.get(f"/api/chats/{c['id']}").json()["reply"] == {"text": "A"}
             assert client.post(f"/api/chats/{c['id']}/messages", json={"text": "x"}).status_code == 409
             assert client.post(f"/api/chats/{c['id']}/stop").json() == {"stopped": True}
         seen.append(ev)
@@ -611,44 +722,162 @@ async def test_stop_keeps_what_arrived_and_the_next_message_says_so(book):
     assert kinds(ev) == ["user", "delta", "stopped", "end"]
     stopped = ev[-2]["message"]
     assert stopped["stopped"] and stopped["text"] == "A"
-    assert db.val("SELECT usage FROM llm_calls WHERE role = 'chat' ORDER BY id DESC LIMIT 1") == json.dumps({"stopped": True, "priced": "tokens"})
+    # Metered from what message_start reported, the output estimated from what arrived.
+    row = db.one("SELECT * FROM llm_calls WHERE role = 'chat' ORDER BY id DESC LIMIT 1")
+    meta = jload(row["usage"])
+    assert (meta["cut_off"], meta["output_estimated"], meta["request_id"]) == ("stopped", True, "req_1")
+    assert row["cache_write_tokens"] > 1000 and row["output_tokens"] >= 1 and row["cost_usd"] > 0
     assert stream(client, f"/api/chats/{c['id']}/stream", method="GET")[-1]["type"] == "end"
-    sdk.hold = None
+    api.hold = None
     stream(client, f"/api/chats/{c['id']}/messages", {"text": "Go on"})
-    call = sdk.chats()[-1]
-    assert "<stopped_reply>\nA\n</stopped_reply>" in call.text and "Tell me everything" in call.text
+    sent = api.chats()[-1]
+    assert sent.turns == [("user", "Tell me everything"), ("assistant", "A"), ("user", f"{chat.STOPPED_NOTE}\nGo on")]
     assert client.post(f"/api/chats/{c['id']}/stop").json() == {"stopped": False}
 
 
-async def test_a_usage_limit_is_said_in_the_chat(book):
-    client, db, _book_id, _ch2, unit, sdk = book
-    c = client.post("/api/chats", json={}).json()
-    sdk.limit = True
+ERRORS = {
+    "auth": Fail(401, "authentication_error", "invalid x-api-key"),
+    "credits": Fail(400, "invalid_request_error", "Your credit balance is too low to access the Anthropic API."),
+    "billing": Fail(402, "billing_error", "Payment required."),
+    "spend_cap": Fail(429, "rate_limit_error", "Monthly spend limit reached.", details={"error_code": "enforced_spend_limit_reached"}),
+    "rate_limit": Fail(429, "rate_limit_error", "Too many requests.", headers={"retry-after": "30"}),
+    "overloaded": Fail(529, "overloaded_error", "Overloaded"),
+    "server": Fail(500, "api_error", "Internal server error"),
+    "mid_stream": Fail(200, "overloaded_error", "Overloaded", mid_stream=True),
+    "connection": Fail(connect=True),
+    "model": Fail(404, "not_found_error", "model: claude-opus-9"),
+    "refusal": Refuse(partial="Here is how"),
+}
+SAYS = {
+    "auth": ("auth", "did not accept the API key"),
+    "credits": ("credits", "API credits that come with the Claude plan are spent"),
+    "billing": ("credits", "no credit left"),
+    "spend_cap": ("spend_cap", "monthly spend limit"),
+    "rate_limit": ("rate_limit", "limiting how many requests"),
+    "overloaded": ("overloaded", "overloaded or had an error"),
+    "server": ("overloaded", "overloaded or had an error"),
+    "mid_stream": ("overloaded", "overloaded or had an error"),
+    "connection": ("connection", "could not reach Claude's API"),
+    "model": ("model", "not available to the API key's organization"),
+    "refusal": ("refusal", "Claude declined to answer this"),
+}
+
+
+@pytest.mark.parametrize("case", list(ERRORS))
+async def test_each_error_is_said_in_the_chat(book, case):
+    client, db, _book_id, _ch2, unit, api = book
+    c = client.post("/api/chats", json={"unit_id": unit["id"]}).json()
+    api.script = [ERRORS[case]]
     ev = stream(client, f"/api/chats/{c['id']}/messages", {"text": "Hello"})
     err = next(e for e in ev if e["type"] == "error")
-    assert err["message"]["role"] == "error" and "usage limit" in err["message"]["text"] and err["resets_at"]
-    # Regenerate after an error asks again.
+    reason, words = SAYS[case]
+    assert err["reason"] == reason and words in err["message"]["text"] and err["message"]["role"] == "error", err
+    assert (err["resets_at"] is not None) == (case == "rate_limit")
+    if case == "credits":
+        assert "Your credit balance is too low" in err["message"]["text"]
+    assert [m["role"] for m in client.get(f"/api/chats/{c['id']}").json()["messages"]] == ["user", "error"]
+    # Metered when the request got as far as being billed: a refusal, or an error after the reply began.
+    metered = db.all("SELECT usage FROM llm_calls WHERE role = 'chat'")
+    assert len(metered) == (1 if case in ("refusal", "mid_stream") else 0)
+    # "Try again" asks again, with the transcript as it was (the error is not part of it).
     ev = stream(client, f"/api/chats/{c['id']}/messages/{err['message']['id']}/regenerate")
-    assert ev[-2]["type"] in ("done", "title") and [m["role"] for m in client.get(f"/api/chats/{c['id']}").json()["messages"]] == ["user", "assistant"]
+    assert ev[-2]["type"] in ("done", "title") and api.chats()[-1].turns == [("user", "Hello")]
+    assert [m["role"] for m in client.get(f"/api/chats/{c['id']}").json()["messages"]] == ["user", "assistant"]
+
+
+async def test_without_an_api_key_chats_say_where_to_put_one(book, monkeypatch):
+    client, db, _book_id, _ch2, unit, api = book
+    s = config_mod.get_settings()
+    config_mod.store_api_key(s, None)
+    assert client.get("/api/chats/usage").json()["has_key"] is False
+    health = {x["name"]: x for x in client.get("/api/health").json()["checks"]}
+    assert not health["chats"]["ok"] and "Settings, on the Claude tab" in health["chats"]["detail"]
+    c = client.post("/api/chats", json={"unit_id": unit["id"]}).json()
+    ev = stream(client, f"/api/chats/{c['id']}/messages", {"text": "Hello"})
+    err = next(e for e in ev if e["type"] == "error")
+    assert err["reason"] == "key" and "Chats need an API key" in err["message"]["text"] and "Settings, on the Claude tab" in err["message"]["text"]
+    assert not api.requests
+
+    # A key pasted on the Settings page in subscription mode: chats use it; builds keep the plan.
+    r = client.put("/api/config", json={"api_key": KEY})
+    assert r.status_code == 200 and r.json()["fields"]["auth.mode"]["value"] == "subscription"
+    stream(client, f"/api/chats/{c['id']}/messages/{err['message']['id']}/regenerate")
+    assert api.requests[-1].headers["x-api-key"] == KEY
+    u = client.get("/api/chats/usage").json()
+    assert (u["has_key"], u["key_source"]) == (True, "stored")
+
+
+async def test_the_key_never_reaches_claude_code_in_subscription_mode(book, monkeypatch):
+    client, db, _book_id, _ch2, unit, api = book
+    import os
+
+    env_key = "sk-ant-api03-env-" + "e" * 30
+    config_mod.store_api_key(config_mod.get_settings(), None)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", env_key)
+    builds = llm_mod.AgentSDKLLM()  # subscription mode: the environment's key is taken away from Claude Code
+    assert "ANTHROPIC_API_KEY" not in os.environ and builds._env == {}
+    c = client.post("/api/chats", json={"unit_id": unit["id"]}).json()
+    stream(client, f"/api/chats/{c['id']}/messages", {"text": "Hello"})
+    assert api.requests[-1].headers["x-api-key"] == env_key  # chats still have it, passed to the client
+    assert "ANTHROPIC_API_KEY" not in os.environ and builds._env == {}
+    health = {x["name"]: x for x in client.get("/api/health").json()["checks"]}
+    assert health["chats"]["ok"] and "ANTHROPIC_API_KEY" in health["chats"]["detail"] and "kept from them" in health["auth"]["detail"]
+
+
+async def test_the_monthly_limit_refuses_a_new_message_before_any_request(book):
+    from margin import util
+    from margin.api.learn import user_settings
+
+    client, db, _book_id, _ch2, unit, api = book
+    assert client.put("/api/settings", json={"timezone": "Pacific/Auckland"}).status_code == 200
+    assert user_settings()["timezone"] == "Pacific/Auckland"
+    # 20:00 on 31 December in London is already 1 January in Auckland: a new month there.
+    now = datetime(2026, 12, 31, 20, 0, tzinfo=timezone.utc)
+    util.shift_clock(now - datetime.now(timezone.utc))
+    start, end = chat.month_bounds()
+    assert start == datetime(2026, 12, 31, 11, 0, tzinfo=timezone.utc) and end == datetime(2027, 1, 31, 11, 0, tzinfo=timezone.utc)
+
+    def spent(cost: float, ts: str, api_row: bool = True, role: str = "chat") -> None:
+        usage = json.dumps({"api": "messages"} if api_row else {"turns": 1})
+        db.run("INSERT INTO llm_calls (key, role, model, cost_usd, duration_ms, usage, ts) VALUES (?, ?, 'claude-opus-5-5', ?, 1, ?, ?)", [f"x{ts}{cost}{role}", role, cost, usage, ts])
+
+    spent(30.0, "2026-12-31T10:59:00+00:00")  # last month, in Auckland
+    spent(30.0, "2026-12-31T12:00:00+00:00", api_row=False)  # a Claude Code chat: on the plan, not the key
+    spent(45.0, "2026-12-31T12:00:00+00:00")
+    spent(5.5, "2026-12-31T13:00:00+00:00", role="titler")
+    u = client.get("/api/chats/usage").json()
+    assert (u["spent_usd"], u["limit_usd"], u["over"], u["resets_at"]) == (50.5, 50.0, True, "2027-01-31T11:00:00+00:00")
+    c = client.post("/api/chats", json={"unit_id": unit["id"]}).json()
+    ev = stream(client, f"/api/chats/{c['id']}/messages", {"text": "Hello"})
+    err = next(e for e in ev if e["type"] == "error")
+    assert err["reason"] == "limit" and err["resets_at"].startswith("2027-01-31T11:00")
+    text = err["message"]["text"]
+    assert "$50.50" in text and "$50.00" in text and "1 February" in text and "Settings, on the Claude tab" in text
+    assert not api.requests and "!" not in text
+    health = {x["name"]: x for x in client.get("/api/health").json()["checks"]}
+    assert "reached" in health["chats"]["detail"]
+
+    # Raised in Settings: the message goes, and the chat is named again as usual.
+    assert client.put("/api/config", json={"values": {"chat.monthly_usd": 80}}).json()["fields"]["chat.monthly_usd"]["value"] == 80
+    ev = stream(client, f"/api/chats/{c['id']}/messages/{err['message']['id']}/regenerate")
+    assert ev[-3]["type"] == "done" and ev[-2]["type"] == "title"
+    assert client.put("/api/config", json={"values": {"chat.monthly_usd": -1}}).status_code == 422
 
 
 async def test_a_throwaway_chat_is_not_kept_unless_saved(book):
-    client, db, book_id, _ch2, unit, sdk = book
+    client, db, book_id, _ch2, unit, api = book
     c = client.post("/api/chats", json={"unit_id": unit["id"], "throwaway": True}).json()
     ev = stream(client, f"/api/chats/{c['id']}/messages", {"text": "Quick one"})
-    assert "title" not in kinds(ev) and not [x for x in sdk.calls if x.kind == "text"]  # not named while throwaway
+    assert "title" not in kinds(ev) and not [r for r in api.requests if r.titling]  # not named while throwaway
     assert client.get("/api/chats", params={"book_id": book_id}).json()["chats"] == []
     saved = client.patch(f"/api/chats/{c['id']}", json={"throwaway": False}).json()
-    assert not saved["throwaway"] and saved["title"] == sdk.title
+    assert not saved["throwaway"] and saved["title"] == api.title
     assert [x["id"] for x in client.get("/api/chats").json()["chats"]] == [c["id"]]
 
-    # Left without saving: deleted, with its session (never the base's).
+    # Left without saving: deleted.
     t = client.post("/api/chats", json={"unit_id": unit["id"], "throwaway": True}).json()
     stream(client, f"/api/chats/{t['id']}/messages", {"text": "Gone soon"})
-    own = db.val("SELECT session_id FROM chats WHERE id = ?", [t["id"]])
     assert client.delete(f"/api/chats/{t['id']}").json() == {"deleted": True}
-    base = db.val("SELECT session_id FROM chat_bases")
-    assert own in sdk.deleted and base not in sdk.deleted and base in sdk.sessions
     assert client.get(f"/api/chats/{t['id']}").status_code == 404
     # One a stopped server left behind is dropped when it starts.
     db.insert("chats", book_id=book_id, title="Left", throwaway=1, created_at="t", updated_at="t")
@@ -657,7 +886,7 @@ async def test_a_throwaway_chat_is_not_kept_unless_saved(book):
 
 
 async def test_rename_and_delete(book):
-    client, db, _book_id, _ch2, unit, sdk = book
+    client, db, _book_id, _ch2, unit, api = book
     c = client.post("/api/chats", json={"unit_id": unit["id"]}).json()
     assert client.patch(f"/api/chats/{c['id']}", json={"title": "  My   chat "}).json()["title"] == "My chat"
     ev = stream(client, f"/api/chats/{c['id']}/messages", {"text": "Hi"})
@@ -670,17 +899,17 @@ async def test_rename_and_delete(book):
 # ---------------------------------------------------------------------- the chat lane
 
 
-async def test_a_chat_does_not_wait_behind_a_build(env, sdk, monkeypatch):
-    """With every build slot taken by calls still running, a chat's reply still comes."""
+async def test_chats_have_their_own_small_lane(env, api, monkeypatch):
+    """With every build slot taken by calls still running, a chat's reply still comes; and no more
+    than CHAT_LANE chat requests are in flight at once."""
     s, _db_, _script = env
     s.concurrency = 1
-    llm = llm_mod.AgentSDKLLM()
+    config_mod.store_api_key(s, KEY)
+    builds_llm = llm_mod.AgentSDKLLM()
     release = asyncio.Event()
-    original = sdk.query
 
     def query(*, prompt, options):
-        if options.include_partial_messages:
-            return original(prompt=prompt, options=options)
+        from claude_agent_sdk import ResultMessage
 
         async def slow():
             await release.wait()
@@ -691,13 +920,24 @@ async def test_a_chat_does_not_wait_behind_a_build(env, sdk, monkeypatch):
     import claude_agent_sdk
 
     monkeypatch.setattr(claude_agent_sdk, "query", query)
-    builds = [asyncio.create_task(llm.text("smith", "sys", f"build {k}", use_cache=False)) for k in range(3)]
+    chats = llm_mod.ChatAPI(make_client=api.client)
+    builds = [asyncio.create_task(builds_llm.text("smith", "sys", f"build {k}", use_cache=False)) for k in range(3)]
     await asyncio.sleep(0.05)
-    turn = await asyncio.wait_for(llm.chat(model="m", effort="low", system="s", content=[{"type": "text", "text": "hi"}], cwd=s.home / "sessions" / "x"), timeout=5)
-    assert turn.text == "Reply 1." and not any(b.done() for b in builds)
+
+    def ask(k: int):
+        return chats.stream(role="chat", model="claude-opus-5-5", effort="medium", system=[{"type": "text", "text": "s"}], messages=[{"role": "user", "content": [{"type": "text", "text": f"hi {k}"}]}], max_tokens=100)
+
+    reply = await asyncio.wait_for(ask(0), timeout=5)
+    assert reply.text == "Reply 1." and reply.request_id == "req_1" and not any(b.done() for b in builds)
+    api.hold = threading.Event()
+    many = [asyncio.create_task(ask(k)) for k in range(1, 6)]
+    await asyncio.sleep(0.2)
+    assert api.flying == llm_mod.CHAT_LANE == 3
+    api.hold.set()
+    assert len(await asyncio.gather(*many)) == 5 and api.most_flying == 3
     release.set()
     assert await asyncio.gather(*builds) == ["built"] * 3
-    assert llm_mod.CHAT_LANE == 2 and llm._lane("chat") is llm._lane("titler") is llm._sem_chat
+    config_mod._ENV_KEY.clear()
 
 
 # ---------------------------------------------------------------------- notes and highlights
