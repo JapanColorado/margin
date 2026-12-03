@@ -5,7 +5,7 @@
 #
 # Nothing is published on the host: cloudflared, on the same `edge` network, forwards https://margin.rdwhite.fyi
 # to http://margin-web:8000, behind a Cloudflare Access login that the server checks too (src/margin/access.py).
-# Run this from the checkout, next to .env (CLAUDE_CODE_OAUTH_TOKEN, MARGIN_ACCESS_*; see .env.example) and data/
+# Run this from the checkout, next to .env (CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY, MARGIN_ACCESS_*; see .env.example) and data/
 # (the Margin home: database, books, config.toml), which stay on the host.
 #
 # Two containers from one image. `web` is the server. `sandbox` runs the model-written code the Verifier checks:
@@ -23,7 +23,7 @@ services:
     env_file: .env
     environment:
       MARGIN_HOME: /app/data
-      HOME: /app/data/home  # Claude Code's own config (~/.claude.json), and chats' session transcripts (~/.claude/projects; builds keep none, llm.py)
+      HOME: /app/data/home  # Claude Code's own config (~/.claude.json); builds keep no transcripts (llm.py), and chats use no Claude Code
       TMPDIR: /app/data/tmp  # uploads are spooled here, not in memory
       MARGIN_SANDBOX_SOCKET: /run/sandbox/sandbox.sock
       # One model call at a time: each starts a Claude Code process of 200-400 MB, and the VPS is small.

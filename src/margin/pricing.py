@@ -1,14 +1,15 @@
-"""List prices of Claude models, for the cost of one chat turn worked out from its own tokens.
+"""List prices of Claude models, for the cost of a model call worked out from its own tokens.
 
-Claude Code's `total_cost_usd` is its running total for the session. When it resumes a session
-(a chat's follow-up, or a fork of the chapter's base) it restores the total it saved for that
-session, so the figure carries every turn before, the base's priming included. A chat turn's
-cost is therefore its own usage at list prices (`llm.chat`). Builds and titles run in fresh
-sessions, whose total is the call's own, and keep Claude Code's figure.
+Chats and their titles run on the Messages API (llm.ChatAPI), billed to the API key's Console
+organization: each request is priced here from the usage the API reports (with a refusal
+fallback, each attempt at its own model's price). Builds run through Claude Code in fresh
+sessions, whose `total_cost_usd` is the call's own, and keep Claude Code's figure. Chat turns
+metered when chats still ran on Claude Code (whose total for a resumed session carried every turn
+before) were priced again from their tokens when the database opened (db.py).
 
 Prices are dollars per million tokens. Cache writes cost 1.25 times the input price for the
-five-minute duration and twice it for the one-hour duration; Claude Code writes the chapter's
-cache with the one-hour duration, which is what a turn is charged when its usage does not say.
+five-minute duration and twice it for the one-hour duration; a usage that does not split its
+writes by duration is charged the one-hour price (Claude Code wrote chapters for an hour).
 Update this table when the models or their prices change."""
 
 from __future__ import annotations

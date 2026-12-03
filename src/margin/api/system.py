@@ -26,16 +26,17 @@ def health_checks() -> list[dict]:
         )
         checks.append({"name": "auth", "ok": source is not None, "detail": detail})
     else:
-        stray = bool(os.environ.get("ANTHROPIC_API_KEY"))
+        stray = api_key(s)[1] == "env"
         checks.append(
             {
                 "name": "auth",
                 "ok": True,
-                "detail": "subscription mode: uses the plan you are signed in to with `claude`"
+                "detail": "subscription mode: builds use the plan you are signed in to with `claude`"
                 + (", through CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`)" if os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") else "")
-                + ("; an ANTHROPIC_API_KEY is present in the environment and will be ignored" if stray else ""),
+                + ("; the environment's ANTHROPIC_API_KEY is kept from them (chats use it)" if stray else ""),
             }
         )
+    checks.append(chat_check())
 
     node = jsrunner.node_path()
     if node:
@@ -95,6 +96,27 @@ def health_checks() -> list[dict]:
     )
     checks.append({"name": "Cloudflare Access", "ok": not access.half_set(), "detail": access.describe()})
     return checks
+
+
+def chat_check() -> dict:
+    """Chats run on the Messages API with the API key, in either auth mode."""
+    from ..chat import month_usage
+
+    u = month_usage(get_db())
+    if not u["has_key"]:
+        return {
+            "name": "chats",
+            "ok": False,
+            "detail": "no API key: chats need one (builds do not). Paste a key from the Claude Console organization linked to your plan "
+            "in Settings, on the Claude tab, or set ANTHROPIC_API_KEY where Margin is started",
+        }
+    where = {"env": "ANTHROPIC_API_KEY", "stored": "the key saved from the Settings page"}[u["key_source"]]
+    return {
+        "name": "chats",
+        "ok": True,
+        "detail": f"on the Messages API with {where}; this month ${u['spent_usd']:.2f} of the ${u['limit_usd']:.2f} limit ([chat] monthly_usd)"
+        + (": reached, new messages are refused until the month turns" if u["over"] else ""),
+    }
 
 
 def usage_report() -> dict:

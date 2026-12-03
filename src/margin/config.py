@@ -55,10 +55,17 @@ DEFAULT_CONFIG_TOML = """\
 # Margin configuration. Delete any line to fall back to the built-in default.
 
 [auth]
+# How builds (and everything but chats) reach Claude:
 # "subscription": use the Claude plan you are signed in to with `claude` (personal use on
-#                 your own machine). Any ANTHROPIC_API_KEY in the environment is ignored.
+#                 your own machine). Any ANTHROPIC_API_KEY in the environment is kept from it.
 # "api_key":      bill a Console API key instead; reads ANTHROPIC_API_KEY.
+# Chats always use the API key (ANTHROPIC_API_KEY, or the key saved on the Settings page).
 mode = "subscription"
+
+[chat]
+# Chats and their titles call the Messages API with the API key, billed to its Console
+# organization, whatever the auth mode.
+monthly_usd = 50.0       # a new chat message is refused once this calendar month's chats cost this much
 
 [limits]
 concurrency = 3          # parallel model calls during ingestion
@@ -150,6 +157,8 @@ class Settings:
     cards_variants: bool = True
     rewards_enabled: bool = True
     rewards_daily_goal: int = 20
+    # Chats (chat.py): what they may cost a calendar month, in the learner's time zone
+    chat_monthly_usd: float = 50.0
 
     @property
     def db_path(self) -> Path:
@@ -220,6 +229,7 @@ def load_settings(home: Path | None = None, raw: dict | None = None) -> Settings
     rw = raw.get("rewards", {})
     s.rewards_enabled = bool(rw.get("enabled", s.rewards_enabled))
     s.rewards_daily_goal = int(rw.get("daily_goal", s.rewards_daily_goal))
+    s.chat_monthly_usd = float(raw.get("chat", {}).get("monthly_usd", s.chat_monthly_usd))
 
     # Environment wins over the file.
     if os.environ.get("MARGIN_TOKEN"):
@@ -245,6 +255,8 @@ def load_settings(home: Path | None = None, raw: dict | None = None) -> Settings
         raise ValueError(f"limits.transcribe must be auto|all|none, got {s.transcribe!r}")
     if not 0.7 <= s.cards_desired_retention <= 0.99:
         raise ValueError("cards.desired_retention must be between 0.7 and 0.99")
+    if s.chat_monthly_usd < 0:
+        raise ValueError("chat.monthly_usd must be 0 or more")
     if s.cards_new_per_day < 0 or s.rewards_daily_goal < 1:
         raise ValueError("cards.new_per_day must be 0 or more, and rewards.daily_goal 1 or more")
     return s
@@ -271,8 +283,9 @@ def reset_settings_cache() -> None:
 # ---------------------------------------------------------------------- the API key
 
 # In subscription mode the LLM layer removes ANTHROPIC_API_KEY from this process's environment
-# (so a stray key cannot silently bill the API). It is kept here, so that switching to api_key
-# mode from the Settings page works without a restart.
+# (so Claude Code, which would put it ahead of the plan's login, never sees it). It is kept here:
+# chats use it in either mode (llm.ChatAPI passes it to the SDK client, never through the
+# environment), and switching to api_key mode from the Settings page works without a restart.
 _ENV_KEY: dict[str, str] = {}
 
 
@@ -342,6 +355,7 @@ FIELDS: list[Field] = [
     Field("limits.max_job_usd", "max_job_usd", "float", 0.5, 1000, env="MARGIN_MAX_JOB_USD"),
     Field("limits.concurrency", "concurrency", "int", 1, 8, env="MARGIN_CONCURRENCY"),
     Field("limits.transcribe", "transcribe", "enum", choices=("auto", "all", "none")),
+    Field("chat.monthly_usd", "chat_monthly_usd", "float", 0, 1000),
     Field("prepare.auto", "prepare_auto", "bool", env="MARGIN_PREPARE_AUTO"),
     Field("prepare.max_usd_per_day", "prepare_max_usd_per_day", "float", 0, 100),
     Field("prepare.lookahead_days", "prepare_lookahead_days", "int", 1, 14),
