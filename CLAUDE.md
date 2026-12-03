@@ -50,7 +50,7 @@ pixi run margin serve                    # http://127.0.0.1:8000 (--reload avail
 Tests:
 
 ```bash
-pixi run pytest                                # whole suite: no model calls, but ~20 min on 4 cores (sandbox verification)
+pixi run pytest                                # whole suite: no model calls, but ~10 min on 4 cores (sandbox verification)
 pixi run pytest tests/test_learner.py          # learner model / scheduler / Practice's queue only: seconds
 pixi run pytest tests/test_units.py::test_name # a single test
 pixi run e2e                                   # mock build + Playwright smoke tests of every screen

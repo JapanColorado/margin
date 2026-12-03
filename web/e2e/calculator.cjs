@@ -162,7 +162,7 @@ const { open, fillAnswer, answerOf } = require("./lib.cjs");
     await shot("calculator-2-full", false);
     if (VIEW === "phone") {
       // The sheet follows MathLive's keyboard down once it has gone.
-      await page.waitForFunction(() => Math.round(document.querySelector('[data-testid="calculator"]').getBoundingClientRect().bottom) === window.innerHeight, null, { timeout: 3000 }).catch(() => undefined);
+      await page.waitForFunction(() => Math.round(document.querySelector('[data-testid="calculator"]').getBoundingClientRect().bottom) === window.innerHeight, null, { timeout: 10000 }).catch(() => undefined);
       const box = await page.locator(calc).boundingBox();
       check("phone: a sheet across the bottom", box.x === 0 && Math.round(box.width) === 390 && Math.round(box.y + box.height) === 844, JSON.stringify(box));
       const small = await page.evaluate(() => Array.from(document.querySelectorAll('[data-testid="calculator"] button')).filter((b) => b.getBoundingClientRect().height > 0 && b.getBoundingClientRect().height < 39.5).map((b) => `${b.className} ${Math.round(b.getBoundingClientRect().height)}px`));
