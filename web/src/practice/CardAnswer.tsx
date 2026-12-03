@@ -258,7 +258,7 @@ export function CardAnswer({ card, head, onAnswered, onDone, onSkip }: { card: P
               <button className="btn btn-primary btn-large" disabled={!ready || confidence === null || busy} onClick={() => void check()} data-testid="card-check">
                 {p.type === "short_answer" ? "Check my answer" : "Check"}
               </button>
-              <span className="muted small keys-hint">{!ready ? "Answer first" : confidence === null ? "Tap how sure you are" : p.type === "short_answer" ? "Ctrl+Enter to check" : "Enter to check"}</span>
+              <span className="muted small">{!ready ? "Answer first" : confidence === null ? "Tap how sure you are" : p.type === "short_answer" ? "Ctrl+Enter to check" : "Enter to check"}</span>
             </div>
           </div>
         ) : (
@@ -375,7 +375,7 @@ function CardPromptBox({ card, revealed, answerText, children }: { card: Practic
         )}
         {children}
       </CalculatorSiteContext.Provider>
-      {!beside && (
+      {!beside && p.type !== "image_labels" && (
         <div className="calc-open-row">
           <CalculatorButton site={ref} />
         </div>

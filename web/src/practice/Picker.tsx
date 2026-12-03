@@ -25,7 +25,8 @@ export function Picker({ scopes, picks, onPick }: { scopes: PracticeScopes; pick
   const [tab, setTab] = useState<"decks" | "books">(firstKind === "deck" || (!firstKind && hasDecks && !hasBooks) ? "decks" : hasBooks ? "books" : "decks");
   const [open, setOpen] = useState<Set<string>>(() => openFor(scopes, picks));
   const anchor = useRef<string | null>(null);
-  const press = useRef<{ timer: number | null; x: number; y: number; at: number }>({ timer: null, x: 0, y: 0, at: 0 });
+  // swallow: the row a long press just picked, whose own ending click is not a second pick.
+  const press = useRef<{ timer: number | null; x: number; y: number; swallow: { key: string; until: number } | null }>({ timer: null, x: 0, y: 0, swallow: null });
   const picked = new Set(picks.map(pickKey));
 
   const rows: Row[] = [{ key: "all", pick: null, depth: 0, name: "All", title: "Every question, in every deck and book", due: scopes.all.due, new: scopes.all.new, twist: null }];
@@ -113,7 +114,9 @@ export function Picker({ scopes, picks, onPick }: { scopes: PracticeScopes; pick
               title={r.title}
               data-row={r.key}
               onClick={(e) => {
-                if (Date.now() - press.current.at < 800) return; // the click that ends a long press
+                const sw = press.current.swallow;
+                press.current.swallow = null;
+                if (sw && sw.key === r.key && Date.now() < sw.until) return; // the click that ends a long press
                 choose(r, { toggle: e.ctrlKey || e.metaKey, range: e.shiftKey });
               }}
               onKeyDown={(e) => {
@@ -129,7 +132,7 @@ export function Picker({ scopes, picks, onPick }: { scopes: PracticeScopes; pick
                 press.current.y = e.touches[0].clientY;
                 press.current.timer = window.setTimeout(() => {
                   press.current.timer = null;
-                  press.current.at = Date.now();
+                  press.current.swallow = { key: r.key, until: Infinity };
                   navigator.vibrate?.(15);
                   choose(r, { toggle: true });
                 }, LONG_PRESS_MS);
@@ -138,7 +141,11 @@ export function Picker({ scopes, picks, onPick }: { scopes: PracticeScopes; pick
                 const t = e.touches[0];
                 if (Math.hypot(t.clientX - press.current.x, t.clientY - press.current.y) > 10) cancelPress();
               }}
-              onTouchEnd={cancelPress}
+              onTouchEnd={() => {
+                cancelPress();
+                // A browser's click follows the touch's end at once; a later one is the next tap.
+                if (press.current.swallow) press.current.swallow.until = Date.now() + 400;
+              }}
               onTouchCancel={cancelPress}
             >
               {r.twist ? (

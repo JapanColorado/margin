@@ -40,7 +40,7 @@ const NEW_PER_DAY = 20;
 const HEART_SVG =
   "data:image/svg+xml;utf8," +
   encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="#f4efe6"/><path d="M200 260 C60 170 80 60 160 70 C185 73 195 90 200 100 C205 90 215 73 240 70 C320 60 340 170 200 260Z" fill="#c9605a"/><rect x="185" y="20" width="30" height="60" fill="#a64b45"/><rect x="250" y="40" width="22" height="45" fill="#6d84b4"/></svg>',
+    '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300"><rect width="400" height="300" fill="#f4efe6"/><path d="M200 260 C60 170 80 60 160 70 C185 73 195 90 200 100 C205 90 215 73 240 70 C320 60 340 170 200 260Z" fill="#c9605a"/><rect x="185" y="20" width="30" height="60" fill="#a64b45"/><rect x="250" y="40" width="22" height="45" fill="#6d84b4"/></svg>',
   );
 
 interface MockDeck {

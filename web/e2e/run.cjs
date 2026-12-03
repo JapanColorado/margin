@@ -44,6 +44,9 @@ function waitFor(url, tries = 60) {
       // Today's two doors, Practice, and the apprentice and missions opened from a concept.
       ["practice.cjs", "light", "phone"],
       ["practice.cjs", "dark", "desktop"],
+      // Practice with cards: the picker, every card type and a concept problem, the summary, a quick session.
+      ["practice-cards.cjs", "light", "desktop"],
+      ["practice-cards.cjs", "dark", "phone"],
       ["stage23.cjs", "light", "desktop"],
       ["stage23.cjs", "dark", "phone"],
       ["experiment.cjs", "light", "phone"],

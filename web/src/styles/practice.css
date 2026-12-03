@@ -717,3 +717,10 @@
     animation: none;
   }
 }
+
+/* Keys mean nothing on a touch screen. */
+@media (pointer: coarse) {
+  .keys-hint {
+    display: none;
+  }
+}
