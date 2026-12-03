@@ -234,6 +234,46 @@ SOLUTIONS = {  # phrase in the question text -> solver code / choice
 }
 
 
+# ---- Cards (tests/test_cards*.py): the variant writer and its blind solver ------------------
+# The scripted `varier` knows the card questions in tests/cards_util.py by a phrase in them; the
+# solver below knows its new versions by a phrase in those.
+CARD_VARIANTS = {
+    # a calculation: new numbers, exact code agreeing, the solver agreeing
+    "Rinse time": {"skip": False, "question": "A zorblatt is rinsed for 6 seconds a leg and has three legs. What is its rinse time?", "answer": "18",
+                   "unit": "s", "tolerance": None, "explanation": "Three legs at 6 seconds each is 18 seconds.",
+                   "exact_py": "def exact(params):\n    return 3 * 6\n"},
+    # the answer it states is not what its own code computes
+    "Boil time": {"skip": False, "question": "A zorblatt is boiled for 4 minutes a leg and has five legs. What is its boil time?", "answer": "24",
+                  "unit": "min", "tolerance": None, "explanation": "Five legs at 4 minutes is 20 minutes.", "exact_py": "def exact(params):\n    return 5 * 4\n"},
+    # the blind solver reaches another value
+    "Soak time": {"skip": False, "question": "A zorblatt is soaked twice for 5 minutes and dried for 2. How long does it take?", "answer": "12",
+                  "unit": "min", "tolerance": None, "explanation": "Two soaks and a drying.", "exact_py": "def exact(params):\n    return 2 * 5 + 2\n"},
+    # nothing to vary
+    "How many legs does the standard": {"skip": True, "question": "", "answer": "", "unit": "", "tolerance": None, "explanation": "", "exact_py": ""},
+    # a choice card: new choices, the solver picking the same one
+    "How many legs?": {"choices": ["Seven", "Nine", "Five"], "answer": 0, "explanation": "The manual's first page says seven."},
+    # a choice card the solver answers differently
+    "Which colour": {"choices": ["Green", "Blue", "Red"], "answer": 1, "explanation": "They are blue."},
+}
+CARD_SOLUTIONS = {
+    "rinsed for 6 seconds a leg": "def solve():\n    return 18\n",
+    "boiled for 4 minutes a leg": "def solve():\n    return 20\n",
+    "soaked twice for 5 minutes": "def solve():\n    return 10\n",  # forgets the drying
+    "How many legs?": 0,
+    "Which colour": 2,
+}
+SOLUTIONS.update(CARD_SOLUTIONS)
+
+
+def vary_like_a_model(prompt: str) -> dict:
+    """The scripted varier: the new version for the first card phrase in the question."""
+    question = prompt.split("<question>")[1].split("</question>")[0]
+    for phrase, out in CARD_VARIANTS.items():
+        if phrase in question:
+            return dict(out)
+    raise llm_mod.LLMError("the scripted varier knows no such card")
+
+
 def grade_like_a_model(prompt: str) -> dict:
     """The scripted grader: a rubric point is met when the answer shares two of its longer
     words; the word "multiplies" is the planted wrong claim."""
@@ -264,6 +304,9 @@ class Scripted:
         self.break_first_concept = True  # first concept's first draft contains BAD
 
     def __call__(self, role, system, prompt, schema, docs):
+        if role == "varier":  # cards (tests/test_cards*.py)
+            self.calls.append((role, "vary"))
+            return vary_like_a_model(prompt)
         if role == "transcribe":
             self.calls.append((role, "transcribe"))
             pages = [int(x) for x in re.search(r"in the same order: ([\d, ]+)\.", prompt).group(1).split(",")]
