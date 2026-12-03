@@ -107,7 +107,8 @@ cards for Practice, `reading.py` choosing what to read next) → `api/` (FastAPI
   and `clean_layout` holds it to that. Do not add a path by which model-written prose is shown
   as teaching text. Today's "Continue reading" opens the next unit (`learner/reading.py`).
 - **Today and Practice (`api/learn.py`, `learner/practice.py`, `learner/queue.py`)**: `GET
-  /api/today` gives the counts from both sides and each book's two doors; `GET
+  /api/today` gives the counts from both sides and each book's line on Today (next section,
+  what waits for it; its plan and preparing ahead show on the book's page, the concept map); `GET
   /api/practice/next` serves one question at a time from both schedulers (due work from either
   side by recall chance, then problems on what was just read, "prove it" pairs, new cards within
   the daily cap, extra problems on a chosen chapter or concept, learning cards a little ahead),

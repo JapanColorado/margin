@@ -10,7 +10,7 @@ the idea.
 It runs on your own machine, for one learner, on your own Claude plan or API key.
 
 <p align="center">
-  <img src="docs/img/today.png" alt="The Today screen: a Read door naming the next section of the book with Continue reading, a Practice door with three concepts waiting and Start practice, and the plan's finish date" width="820">
+  <img src="docs/img/today.png" alt="The Today screen: seven questions waiting and six new cards with Start practice and Continue reading, the level, streak and daily goal in one strip, a line for each book with its next section and what waits for it, and the decks, each with a button that starts it" width="820">
 </p>
 
 ## Why it is different
