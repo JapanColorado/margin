@@ -20,12 +20,13 @@ const { open } = require("./lib.cjs");
     await page.goto(BASE + "/settings");
     await page.waitForSelector('[data-testid="settings-card"]');
     const tabs = await page.$$eval('[data-testid="settings-tabs"] a', (as) => as.map((a) => a.textContent.trim()));
-    check("the tabs", tabs.join("|") === "General|Claude|Studying|Books|System", tabs.join("|"));
+    check("the tabs", tabs.join("|") === "General|Claude|Studying|Practice|Books|System", tabs.join("|"));
     const widths = {};
     for (const [label, ready] of [
       ["General", '[data-testid="settings-card"]'],
       ["Claude", '[data-testid="claude-access"]'],
       ["Studying", '[data-testid="config-reviews"]'],
+      ["Practice", '[data-testid="config-cards"]'],
       ["Books", '[data-testid="book-reset"]'],
       ["System", '[data-testid="health-card"]'],
     ]) {
@@ -113,6 +114,34 @@ const { open } = require("./lib.cjs");
     check("saved as fractions, and the learner settings follow", s.target_retention === 0.85 && s.calibration_levels[0] === 0.5, JSON.stringify(s.calibration_levels));
     await shot("settings-studying");
     check("the memory model is here", (await count('[data-testid="memory-model"]')) === 1);
+  });
+
+  await step("Practice: new cards a day, retention, rewards, and fitting FSRS", async () => {
+    await page.click('[data-testid="settings-tabs"] a:has-text("Practice")');
+    const card = '[data-testid="config-cards"]';
+    await page.waitForSelector(card);
+    check("desired retention as a percentage", (await page.inputValue(`${card} [data-key="cards.desired_retention"] input`)) === "90");
+    await page.fill(`${card} [data-key="cards.new_per_day"] input`, "12");
+    await page.fill(`${card} [data-key="cards.desired_retention"] input`, "88");
+    await page.click(`${card} button:has-text("Save")`);
+    await page.waitForSelector(`${card} :text("Saved.")`);
+    const f = (await mock(() => window.__marginMock.config())).fields;
+    check("saved, retention as a fraction", f["cards.new_per_day"].value === 12 && Math.abs(f["cards.desired_retention"].value - 0.88) < 1e-9, JSON.stringify([f["cards.new_per_day"].value, f["cards.desired_retention"].value]));
+    const rewards = '[data-testid="config-rewards"]';
+    check("rewards: a switch and the daily goal", (await count(`${rewards} [data-key="rewards.enabled"] input[role="switch"]`)) === 1 && (await count(`${rewards} [data-key="rewards.daily_goal"] input`)) === 1);
+    check("fitting waits for enough answers", await page.locator('[data-testid="fsrs-optimize"]').isDisabled());
+    await shot("settings-practice");
+    // Enough answers to fit (the mock's threshold lowered), then fit and go back.
+    await page.evaluate(() => (window.__marginMockFsrs.min = 1));
+    await page.click('[data-testid="settings-tabs"] a:has-text("Studying")');
+    await page.click('[data-testid="settings-tabs"] a:has-text("Practice")');
+    await page.waitForSelector('[data-testid="fsrs-optimize"]:not([disabled])');
+    await page.click('[data-testid="fsrs-optimize"]');
+    await page.waitForSelector('[data-testid="fsrs-done"]');
+    check("fitted: the badge says so, and the way back is offered", /fitted to your answers/.test(await text('[data-testid="fsrs-card"]')) && (await count('[data-testid="fsrs-reset"]')) === 1);
+    await page.click('[data-testid="fsrs-reset"]');
+    await page.waitForFunction(() => /Back on FSRS's default parameters/.test(document.querySelector('[data-testid="fsrs-done"]')?.textContent || ""));
+    check("back on the defaults", /default parameters/.test(await text('[data-testid="fsrs-card"] .card-head')));
   });
 
   await step("Books: reset some chapters", async () => {

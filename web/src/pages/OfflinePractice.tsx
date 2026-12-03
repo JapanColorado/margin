@@ -89,7 +89,7 @@ export function OfflinePracticePage() {
         </b>{" "}
         Numbers, choices and drawings are checked on this device; written answers get their real grade when you sync.
       </div>
-      <PracticeView scope={{ book_id: bookId }} />
+      <PracticeView scope={{ books: [bookId] }} />
     </OfflineMode.Provider>
   );
 }

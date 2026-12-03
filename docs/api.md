@@ -526,7 +526,12 @@ interface PlanForecast {
   on_track: boolean | null;                    // against exam_date; null without one
 }
 
-interface TodayView { day: string; books: TodayBook[] }   // every book with text to read, most recently used first
+interface TodayView {
+  day: string;
+  books: TodayBook[];                          // every book with text to read, most recently used first
+  practice: PracticeCounts;                    // all of Practice: every book's concepts and every card
+  forecast: PracticeForecastDay[];             // the coming 7 practice days, both sides
+}
 interface TodayBook {
   book_id: number; title: string;
   read: TodayRead | null;                      // null when every unit is read, or nothing new can be read yet
@@ -549,29 +554,68 @@ interface PracticeCounts {                     // the Practice door, and Practic
   due: number;                                 // concepts with a review due now
   practice: number;                            // concepts read and not yet known
   prove: number;                               // concepts the placement quiz left borderline (a two-question check)
-  extra: number;                               // with a chapter or concept chosen: its unanswered problems beyond the queue
-  answered_today: number;                      // questions answered in Practice today, in this book
+  extra: number;                               // with chapters or concepts chosen: their unanswered problems beyond the queue
+  cards_due: number;                           // cards due today (learning ones due now)
+  cards_new: number;                           // new cards that can be introduced today (cards.new_per_day less those introduced)
+  cards_total: number;                         // cards in the scope, suspended ones included
+  answered_today: number;                      // questions answered in Practice today in this scope: concept problems and cards
 }
+
+// A Practice scope: any union of these; none at all is everything. Decks (with their subdecks) and
+// tags (a card section, Book::Chapter::Section, with the sections under it) hold cards only; books,
+// chapters and concepts hold their concepts and the cards about them (a card is in a chapter when it
+// is linked to one of its concepts, or, linked to none, when its page is in the chapter's range).
+// Query: repeat each key, e.g. ?deck=3&chapter=12&chapter=13.
+interface PracticeScope { decks?: number[]; books?: number[]; chapters?: number[]; tags?: string[]; nodes?: number[] }
 
 interface PracticeNext {
   next: PracticeEntry | null;                  // null: nothing waiting in this scope
   counts: PracticeCounts;
-  book_id: number;                             // the book practised (given, or found from the chapter or concept)
+  book_id: number | null;                      // the book, when the scope is some or all of one book's concepts (no decks or tags)
 }
-interface PracticeEntry {
-  kind: "item";                                // only questions so far
+type PracticeEntry = PracticeItemEntry | PracticeCardEntry;
+interface PracticeItemEntry {
+  kind: "item";
   context: "practice" | "review" | "prove";    // send it back as the answer's `context`
   reason: "due" | "overconfident" | "shaky" | "new" | "borderline" | "extra";
   repeat: boolean;                             // seen before: no unseen surface was left in stock
   node_id: number; node_name: string; chapter_id: number;
+  book_id?: number;                            // the concept's book (from /api/practice/next; not in the offline batch)
   item: ItemView;                              // with can_mark_unknown
+}
+interface PracticeCardEntry {
+  kind: "card";
+  reason: "due" | "new" | "ahead";             // ahead: a card in learning due within the next 20 minutes
+  card: PracticeCard;                          // as in Cards below: answer with /api/cards/{id}/answer or /reveal
+}
+
+interface PracticeForecastDay { date: string; concepts: number; cards: number }   // practice days run from 4 am; today holds the overdue
+
+interface PracticeScopes {                     // the Practice page's picker
+  all: { due: number; new: number };           // everything
+  decks: CardDeck[];                           // new: within today's allowance
+  books: PracticeBookScope[];                  // books with concepts or cards
+  new_left_today: number; new_per_day: number;
+}
+interface PracticeBookScope {
+  id: number; title: string; due: number; new: number;
+  chapters: PracticeChapterScope[];            // in reading order: those with concepts or cards
+  sections: CardSection[];                     // card sections in no chapter (their first card's page is in none)
+}
+interface PracticeChapterScope {
+  id: number; number: number | null; title: string;
+  due: number;                                 // concepts waiting (due, just read, to confirm) and cards due
+  new: number;                                 // new cards, within today's allowance
+  sections: CardSection[];                     // the card sections whose first card's page is in the chapter
 }
 ```
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| GET | `/api/today` | | `TodayView` — the two doors for every book whose text has been prepared for reading |
-| GET | `/api/practice/next?book_id=&chapter_id=&node_id=` | | `PracticeNext` — the next question within a book, optionally one chapter or one concept (the book may be left out when a chapter or concept is given; 422 with none of the three, 404 for a chapter or concept of another book). Order (`learner/queue.py`): due reviews, most overdue first; problems on concepts just read, most recently read first; "prove it" pairs on borderline placements; with a chapter or concept chosen, the rest of its unanswered problems. A concept is served at most once a day as a review (three times as practice, twice as proof), and the concept answered last is not served twice in a row while another waits in the same tier. Answer with `POST /api/items/{id}/answer` (no `session_id`, the entry's `context`), then ask again. When the whole book's queue runs out after answers today, a background `prepare` job may start (within the day's budget) |
+| GET | `/api/today` | | `TodayView` — the two doors for every book whose text has been prepared for reading (each book's `practice` counts its concepts and the cards about it), with all of Practice's counts and the coming week's forecast |
+| GET | `/api/practice/next?deck=&book=&chapter=&tag=&node=` | | `PracticeNext` — the next question, concept problem or card, within a `PracticeScope` (none: everything; 404 for an id that does not exist). Order (`learner/practice.py`, plan 5.2): due work from either side, the least likely to be recalled first (a concept's recall chance against a card's retrievability); problems on concepts just read, most recently read first; "prove it" pairs on borderline placements; new cards, oldest first, within today's allowance; with chapters or concepts chosen, the rest of their unanswered problems; cards in learning due within 20 minutes. A concept is served at most once a day as a review (three times as practice, twice as proof), and the concept answered last is not served twice in a row while another waits in the same tier; the card answered last waits for any other question. Answer an item with `POST /api/items/{id}/answer` (no `session_id`, the entry's `context`), a card with `POST /api/cards/{id}/answer` or `/reveal`, then ask again. When a whole book's queue (the scope is that one book) runs out after answers today, a background `prepare` job may start (within the day's budget) |
+| GET | `/api/practice/scopes` | | `PracticeScopes` — what the picker offers, with what is waiting in each |
+| GET | `/api/practice/forecast?deck=&book=&chapter=&tag=&node=&days=` | | `PracticeForecastDay[]` — concepts and cards falling due on each of the next `days` (7; 1-90) practice days, within a scope |
 | GET | `/api/books/{id}/plan` | | `Plan` |
 | PUT | `/api/books/{id}/plan` | `{goal_chapter_ids?: number[], goal_node_ids?: number[], daily_minutes: number, days_per_week: number, exam_date?: string \| null}` | `Plan` — 422 outside 5-240 minutes or 1-7 days |
 | POST | `/api/concepts/{node_id}/mark-unknown` | | `{node: GraphNode}` — the learner's correction of the placement quiz: "I do not know this". Allowed (`can_mark_unknown`) only for a concept the quiz placed, that no lesson has taught, and that is still treated as possibly known (it has a review schedule, or was placed at 0.5 or above); 409 otherwise. The concept goes back to "nothing known" (p 0.10, no memory, no review due), logged as a learner event with source `unknown` so a replay gives the same state; answers already given stay in the log. It is then read as a new concept, stays out of Practice until that reading, and a later placement quiz leaves it alone |
@@ -1168,6 +1212,14 @@ interface CardStats {                          // Study Reader's statistics
   settings: { desired_retention: number; custom_parameters: boolean; total_reviews: number; optimizable_reviews: number; min_optimize_reviews: number };
 }
 
+interface CardFsrs {
+  custom: boolean;                             // fitted or imported weights in use (else FSRS's defaults)
+  parameters: number[];                        // FSRS-6's 21 weights
+  optimizable_reviews: number;                 // reviews of cards after their first: what a fit learns from
+  min_optimize_reviews: number;                // fitting is refused below this (400)
+  can_optimize: boolean;                       // the optimiser (PyTorch) is installed
+}
+
 type RewardEvent = { id: number; at: number } & (       // at: Unix seconds of the attempt that earned it
   | { kind: "xp"; xp: number; combo: number; multiplier: number }
   | { kind: "level"; level: number; title: string; xp: number; into: number; need: number }
@@ -1214,14 +1266,17 @@ interface Rewards {
 | POST | `/api/cards/{id}/reveal` | `{ version?, duration_ms? }` | `CardAnswerResult` with rating 1 (recorded) |
 | POST | `/api/cards/reviews/{review_id}/rate` | `CardRateBody` | `CardRateResult` (the card's schedule replayed) |
 | GET | `/api/cards/stats` | `CardScope` | `CardStats` |
+| GET | `/api/cards/fsrs` | – | `CardFsrs`: the weights cards are scheduled with |
+| POST | `/api/cards/fsrs/optimize` | – | `CardFsrs & { changed }`: FSRS fitted to the card reviews (off the event loop; seconds to minutes) and used from now on, cards keeping their memory state; 409 below `min_optimize_reviews` or without PyTorch (`can_optimize`), 500 if the fit fails |
+| POST | `/api/cards/fsrs/reset` | – | `CardFsrs & { changed }`: back to FSRS's defaults |
 | GET | `/api/rewards` | query `since` (an event id) | `Rewards` (counts every attempt recorded since it last looked: cards and concept work) |
 | POST | `/api/rewards/finished` | `{ caught_up, quick }` | `Rewards` with the events it earned (practicing everything due meets the daily goal) |
 | POST | `/api/media` | multipart `file` (PNG, JPEG, GIF, WebP, SVG, AVIF, BMP; 20 MB) | `{ name, url }`; fields refer to the image by `url` (`/api/media/<name>`, named by content) |
 | GET | `/api/media/{name}` | – | the image (SVG is served sandboxed) |
 
-The merged practice queue (`GET /api/practice/next`, concepts and cards) is built from
-`cards.schedule.next_card(db, scope, when)` and `cards.schedule.counts(db, scope, when)`, which
-take a `cards.store.Scope`.
+Practice uses the merged queue (`GET /api/practice/next`, `/api/practice/scopes`, concepts and
+cards, in Stage 2 above); `/api/cards/practice/next` and `/api/cards/scopes` are the cards' side
+alone (the scheduler's own order, `cards.schedule.next_card`).
 
 Rewards (`rewards.py`) count XP for every attempt: card reviews made in practice or synced from a
 phone, and concept attempts (`attempts`: problems, Reader stops, apprentice turns, missions; not

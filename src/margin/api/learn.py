@@ -8,7 +8,7 @@ import logging
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from ..config import get_settings
@@ -16,7 +16,7 @@ from ..jobs import create_job
 from ..learner import measures, reading, scheduler
 from ..learner import model as lm
 from ..learner import plan as plan_mod
-from ..learner import queue
+from ..learner import practice, queue
 from ..util import now
 from .common import db, need, node_view
 
@@ -235,6 +235,9 @@ def _today_book(d, b, when) -> dict:
     cands = scheduler.candidates(d, book_id, when, path, g, states)
     _slots, counts, _g, _s = queue.slots(d, queue.Scope(book_id), when)
     counts.pop("last_node_id", None)
+    mix = practice.Mix(books=(book_id,))
+    counts.update(practice.card_counts(d, mix, when.timestamp()))
+    counts["answered_today"] += practice.cards_answered_today(d, mix, when.timestamp())
     needs = scheduler.stock_needs(d, book_id, when)
     live = [nid for nid in g.order if nid not in g.excluded]
     return {
@@ -255,8 +258,10 @@ def _today_book(d, b, when) -> dict:
 @router.get("/today")
 def today() -> dict:
     """Today's two doors for every book in progress (one whose text has been prepared for
-    reading): Read (the next unit) and Practice (what is waiting), with the plan's finish date
-    and the coming week's reviews. Books with the most recent activity come first."""
+    reading): Read (the next unit) and Practice (what is waiting, its concepts and its cards), with
+    the plan's finish date and the coming week's reviews. Books with the most recent activity come
+    first. Also what is waiting in all of Practice (cards outside any book included) and the
+    coming week's forecast, both sides."""
     d = db()
     when = now()
     rows = d.all(
@@ -266,42 +271,61 @@ def today() -> dict:
            ORDER BY b.id"""
     )
     rows.sort(key=lambda r: max(r["answered"] or "", r["read"] or "", r["created_at"] or ""), reverse=True)
-    return {"day": local_day(when), "books": [_today_book(d, r, when) for r in rows]}
+    return {"day": local_day(when), "books": [_today_book(d, r, when) for r in rows], "practice": practice.counts(d, practice.Mix(), when), "forecast": practice.forecast(d, practice.Mix(), when, days=7)}
 
 
 # ---------------------------------------------------------------- Practice
 
 
+def mix_of(d, deck: list[int], book: list[int], chapter: list[int], tag: list[str], node: list[int]) -> practice.Mix:
+    """A Practice scope from the query, every id checked."""
+    for table, ids, what in (("books", book, "book"), ("chapters", chapter, "chapter"), ("decks", deck, "deck")):
+        for i in ids:
+            need(d.one(f"SELECT id FROM {table} WHERE id = ?", [i]), what)
+    for i in node:
+        need(d.one("SELECT id FROM nodes WHERE id = ? AND status = 'active'", [i]), "concept")
+    return practice.Mix(tuple(deck), tuple(book), tuple(chapter), tuple(t for t in tag if t), tuple(node))
+
+
 @router.get("/practice/next")
-async def practice_next(request: Request, book_id: int | None = None, chapter_id: int | None = None, node_id: int | None = None) -> dict:
-    """The next question in Practice, within a book and optionally one chapter or one concept
-    (the book may be left out when a chapter or concept is given):
+async def practice_next(
+    request: Request, deck: list[int] = Query([]), book: list[int] = Query([]), chapter: list[int] = Query([]), tag: list[str] = Query([]), node: list[int] = Query([]),
+) -> dict:  # fmt: skip
+    """The next question in Practice, concept problem or card, within a scope: any union of decks,
+    books, chapters, card tags (sections) and concepts; none is everything.
     {"next": {"kind": "item", "item", "context", "reason", "repeat", "node_id", "node_name",
-    "chapter_id"} | null, "counts": {...}, "book_id"}. Answer it with POST /api/items/{id}/answer,
-    passing `context`; then ask again. See learner/queue.py for the order."""
+    "chapter_id"} | {"kind": "card", "reason", "card"} | null, "counts": {...}, "book_id"}. Answer
+    an item with POST /api/items/{id}/answer (passing `context`), a card with POST
+    /api/cards/{id}/answer or /reveal; then ask again. See learner/practice.py for the order."""
     d = db()
-    if node_id is not None:
-        n = need(d.one("SELECT book_id FROM nodes WHERE id = ? AND status = 'active'", [node_id]), "concept")
-        book_id = book_id if book_id is not None else n["book_id"]
-        if n["book_id"] != book_id:
-            raise HTTPException(404, "concept not found")
-    if chapter_id is not None:
-        ch = need(d.one("SELECT book_id FROM chapters WHERE id = ?", [chapter_id]), "chapter")
-        book_id = book_id if book_id is not None else ch["book_id"]
-        if ch["book_id"] != book_id:
-            raise HTTPException(404, "chapter not found")
-    if book_id is None:
-        raise HTTPException(422, "Give a book, a chapter or a concept.")
-    need(d.one("SELECT id FROM books WHERE id = ?", [book_id]), "book")
-    out = queue.next_entry(d, queue.Scope(book_id, chapter_id, node_id))
-    if out["next"] is None and out["counts"]["answered_today"] and chapter_id is None and node_id is None:
+    mix = mix_of(d, deck, book, chapter, tag, node)
+    out = practice.next_entry(d, mix)
+    whole = mix.whole_book()
+    if out["next"] is None and out["counts"]["answered_today"] and whole is not None:
         # Practice has run out after some answers (as finishing a unit of reading does): the moment
         # to top up upcoming material in the background, within the day's budget.
         try:
-            maybe_prepare(request, d, book_id)
+            maybe_prepare(request, d, whole)
         except Exception as e:  # never let topping up break Practice
             log.warning("could not start the prepare job: %s", e)
-    return {**out, "book_id": book_id}
+    return {**out, "book_id": mix.one_book(d)}
+
+
+@router.get("/practice/scopes")
+def practice_scopes() -> dict:
+    """What Practice can cover, with what is waiting in each: decks, and books with their chapters
+    and card sections (learner/practice.py: scopes)."""
+    return practice.scopes(db())
+
+
+@router.get("/practice/forecast")
+def practice_forecast(
+    deck: list[int] = Query([]), book: list[int] = Query([]), chapter: list[int] = Query([]), tag: list[str] = Query([]), node: list[int] = Query([]),
+    days: int = Query(7, ge=1, le=90),
+) -> list[dict]:  # fmt: skip
+    """How many concepts and cards fall due on each of the coming days, within a scope."""
+    d = db()
+    return practice.forecast(d, mix_of(d, deck, book, chapter, tag, node), days=days)
 
 
 # ---------------------------------------------------------------- correcting the placement quiz

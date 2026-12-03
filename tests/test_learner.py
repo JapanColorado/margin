@@ -638,7 +638,7 @@ def test_mark_unknown_over_http_takes_the_concept_out_of_practice(book):
     d, bid, n = book["db"], book["book_id"], book["nodes"]
     lm.apply_diagnostic(d, bid, {n["a"]: 0.95, n["b"]: 0.95}, when=util.now() - timedelta(days=40))
     client = TestClient(create_app())
-    nxt = client.get("/api/practice/next", params={"book_id": bid}).json()
+    nxt = client.get("/api/practice/next", params={"book": bid}).json()
     assert nxt["counts"]["due"] == 2 and nxt["next"]["context"] == "review"
     mine = queue.batch(d, queue.Scope(bid), 5)
     a_item = next(e["item"]["item_id"] for e in mine if e["node_id"] == n["a"])
@@ -656,7 +656,7 @@ def test_mark_unknown_over_http_takes_the_concept_out_of_practice(book):
     assert client.get(f"/api/items/{a_item}").json()["can_mark_unknown"] is False
     assert client.post(f"/api/concepts/{n['a']}/mark-unknown").status_code == 409, "once is enough"
     # Practice now serves only b's review, and "Continue reading" teaches a.
-    nxt = client.get("/api/practice/next", params={"book_id": bid}).json()
+    nxt = client.get("/api/practice/next", params={"book": bid}).json()
     assert nxt["counts"]["due"] == 1 and nxt["next"]["node_id"] == n["b"]
     today = next(b for b in client.get("/api/today").json()["books"] if b["book_id"] == bid)
     assert "A" in today["read"]["new_concepts"]

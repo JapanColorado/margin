@@ -17,11 +17,17 @@ import {
   MemoryReport,
   Plan,
   PlanForecast,
+  CardSection,
+  PracticeBookScope,
+  PracticeCard,
+  PracticeChapterScope,
   PracticeCounts,
-  PracticeEntry,
+  PracticeForecastDay,
+  PracticeItemEntry,
   PracticeNext,
   PracticeReason,
   PracticeScope,
+  PracticeScopes,
   RetentionBin,
   Settings,
   TodayBook,
@@ -56,6 +62,7 @@ import {
   preparing,
 } from "./mock";
 import { unitFor } from "./mock_reader";
+import { CardPlace, cardSide, deckSubtree, earnAttempt, hasTag } from "./mock_cards";
 
 // ---------- fixtures: material on the knowledge map's own nodes ----------
 
@@ -195,18 +202,26 @@ export const answered = new Set<number>();
 
 interface Slot {
   id: number;
-  context: PracticeEntry["context"];
+  context: PracticeItemEntry["context"];
   reason: PracticeReason;
 }
 
 const servable = (id: number) => !!items[id] && !items[id].sealed && !retired.has(id) && !answered.has(id);
 
-function slotsOf(bookId: number, scope: PracticeScope): { slots: Slot[]; counts: PracticeCounts } {
+/** One book's concepts in a Practice scope: all of them, or some chapters and concepts. */
+interface ConceptPart {
+  bookId: number;
+  chapters: number[];
+  nodes: number[];
+}
+
+function slotsOf(bookId: number, part: { chapters?: number[]; nodes?: number[] } = {}): { slots: Slot[]; counts: PracticeCounts } {
+  const chosen = part.nodes ?? [];
+  const narrowed = (part.chapters?.length ?? 0) + chosen.length > 0;
   const holds = (nodeId: number | null) => {
     if (nodeId === null) return false;
-    if (scope.node_id !== undefined) return nodeId === scope.node_id;
-    if (scope.chapter_id !== undefined) return findNode(nodeId)?.chapter_id === scope.chapter_id;
-    return true;
+    if (!narrowed) return true;
+    return chosen.includes(nodeId) || (part.chapters ?? []).includes(findNode(nodeId)?.chapter_id ?? -1);
   };
   const taken = new Set<number>();
   const slots: Slot[] = [];
@@ -231,38 +246,210 @@ function slotsOf(bookId: number, scope: PracticeScope): { slots: Slot[]; counts:
     }
   }
   let extra = 0;
-  if (scope.chapter_id !== undefined || scope.node_id !== undefined) {
+  if (narrowed) {
     // The rest of the unanswered problems in what was chosen: a whole chapter offers only the
-    // concepts already read or known; a single concept offers its own.
+    // concepts already read or known; a concept chosen offers its own.
     for (const it of Object.values(items)) {
       const id = it.view.item_id;
       const nid = it.view.node_id;
       if (it.view.role !== "variant" || !servable(id) || taken.has(id) || !holds(nid) || nid === null || !nodesOf(bookId).some((n) => n.id === nid)) continue;
-      if (scope.node_id === undefined && !nodeOf(nid).studied_at && !isLearned(learners.get(nid) ?? { p: 0 } as never)) continue;
+      if (!chosen.includes(nid) && !nodeOf(nid).studied_at && !isLearned(learners.get(nid) ?? ({ p: 0 } as never))) continue;
       slots.push({ id, context: "practice", reason: "extra" });
       taken.add(id);
       extra++;
     }
   }
-  return { slots, counts: { due: nodes.review.size, practice: nodes.practice.size, prove: 0, extra, answered_today: answered.size } };
+  return { slots, counts: { due: nodes.review.size, practice: nodes.practice.size, prove: 0, extra, cards_due: 0, cards_new: 0, cards_total: 0, answered_today: answered.size } };
 }
 
+const empty = (s: PracticeScope) => !(s.decks?.length || s.books?.length || s.chapters?.length || s.tags?.length || s.nodes?.length);
+
+/** The books whose concepts a scope holds (learner/practice.py: Mix.concept_scopes). */
+function conceptParts(s: PracticeScope): ConceptPart[] {
+  if (empty(s)) return books.filter((b) => graphs[b.id]).map((b) => ({ bookId: b.id, chapters: [], nodes: [] }));
+  const whole = (s.books ?? []).filter((b) => books.some((x) => x.id === b));
+  const parts = new Map<number, ConceptPart>();
+  for (const ch of s.chapters ?? []) {
+    const b = bookOfChapter(ch);
+    if (whole.includes(b)) continue;
+    if (!parts.has(b)) parts.set(b, { bookId: b, chapters: [], nodes: [] });
+    parts.get(b)!.chapters.push(ch);
+  }
+  for (const n of s.nodes ?? []) {
+    const b = bookOfNode(n);
+    if (whole.includes(b)) continue;
+    if (!parts.has(b)) parts.set(b, { bookId: b, chapters: [], nodes: [] });
+    parts.get(b)!.nodes.push(n);
+  }
+  return [...whole.map((b) => ({ bookId: b, chapters: [], nodes: [] })), ...parts.values()];
+}
+
+/** The chapter a card is in: its concept's, or (linked to none that the map knows) the one its page is in. */
+function cardChapter(c: CardPlace): number | null {
+  const byNode = c.node_id !== null ? findNode(c.node_id)?.chapter_id : undefined;
+  if (byNode !== undefined) return byNode;
+  if (c.book_id === null || c.page === null) return null;
+  const page = c.page + 1;
+  return books.find((b) => b.id === c.book_id)?.chapters.find((ch) => ch.page_start <= page && page <= ch.page_end)?.id ?? null;
+}
+
+/** Whether a scope holds a card (cards.store.Scope.sql). */
+function holdsCard(s: PracticeScope): (c: CardPlace) => boolean {
+  if (empty(s)) return () => true;
+  return (c) =>
+    Boolean(
+      s.decks?.some((d) => deckSubtree(d).includes(c.deck_id)) ||
+        (c.book_id !== null && s.books?.includes(c.book_id)) ||
+        s.tags?.some((t) => hasTag(c, t)) ||
+        (c.node_id !== null && s.nodes?.includes(c.node_id)) ||
+        (s.chapters?.length && s.chapters.includes(cardChapter(c) ?? -1)),
+    );
+}
+
+function checkScope(s: PracticeScope) {
+  for (const b of s.books ?? []) bookOf(b);
+  for (const ch of s.chapters ?? []) bookOfChapter(ch);
+  for (const n of s.nodes ?? []) nodeOf(n);
+  const deckIds = new Set(cardSide.decks().map((d) => d.id));
+  for (const d of s.decks ?? []) if (!deckIds.has(d)) fail(404, "deck not found");
+}
+
+function practiceCounts(s: PracticeScope): PracticeCounts {
+  const holds = holdsCard(s);
+  const out: PracticeCounts = { due: 0, practice: 0, prove: 0, extra: 0, ...cardSide.counts(holds), answered_today: answered.size + cardSide.answeredToday(holds) };
+  for (const part of conceptParts(s)) {
+    const c = slotsOf(part.bookId, part).counts;
+    out.due += c.due;
+    out.practice += c.practice;
+    out.prove += c.prove;
+    out.extra += c.extra;
+  }
+  return out;
+}
+
+/** The last concept item answered in Practice, with when (ms). */
+let lastItem: { node: number; at: number } | null = null;
+
 function practiceNext(scope: PracticeScope): PracticeNext {
-  const bookId = scope.book_id ?? (scope.node_id !== undefined ? bookOfNode(scope.node_id) : scope.chapter_id !== undefined ? bookOfChapter(scope.chapter_id) : fail(422, "Give a book, a chapter or a concept."));
-  bookOf(bookId);
-  const { slots, counts } = slotsOf(bookId, scope);
-  const first = slots[0];
-  if (!first) return { next: null, counts, book_id: bookId };
-  const view = flagUnknown(items[first.id].view);
+  checkScope(scope);
+  const parts = conceptParts(scope);
+  const oneBook = empty(scope) || scope.decks?.length || scope.tags?.length ? null : new Set(parts.map((p) => p.bookId)).size === 1 ? parts[0].bookId : null;
+  type Waiting = { tier: string; key: number; item?: { slot: Slot; bookId: number }; card?: PracticeCard };
+  const rank = ["due", "fresh", "prove", "new", "extra", "ahead"];
+  const waiting: Waiting[] = [];
+  for (const part of parts) {
+    slotsOf(part.bookId, part).slots.forEach((sl, i) => {
+      // The fixture's reviews stand for recall chances a little below what the due cards have.
+      const tier = sl.reason === "extra" ? "extra" : sl.context === "review" ? "due" : sl.context === "practice" ? "fresh" : "prove";
+      waiting.push({ tier, key: tier === "due" ? 0.2 + i * 0.05 : i, item: { slot: sl, bookId: part.bookId } });
+    });
+  }
+  for (const w of cardSide.waiting(holdsCard(scope))) waiting.push({ tier: w.tier, key: w.key, card: w.card });
+  waiting.sort((a, b) => rank.indexOf(a.tier) - rank.indexOf(b.tier) || a.key - b.key);
+  // The card answered last waits for any other question; the concept answered last for another in its tier.
+  const lastCard = cardSide.lastAnswered();
+  const last = lastCard && (!lastItem || lastCard.at >= lastItem.at) ? { card: lastCard.id } : lastItem ? { node: lastItem.node } : null;
+  const isLast = (w: Waiting) => (last?.card !== undefined && w.card?.id === last.card) || (last?.node !== undefined && w.item !== undefined && items[w.item.slot.id].view.node_id === last.node);
+  let pick = waiting[0];
+  if (pick && isLast(pick)) {
+    const first = pick;
+    pick = waiting.find((w) => !isLast(w) && (first.card !== undefined || w.tier === first.tier)) ?? first;
+  }
+  const counts = practiceCounts(scope);
+  if (!pick) return { next: null, counts, book_id: oneBook };
+  if (pick.card) return { next: { kind: "card", reason: pick.tier as "due" | "new" | "ahead", card: pick.card }, counts, book_id: oneBook };
+  const sl = pick.item!.slot;
+  const view = flagUnknown(items[sl.id].view);
   const nid = view.node_id as number;
   const n = nodeOf(nid);
-  return { next: { kind: "item", context: first.context, reason: first.reason, repeat: false, node_id: nid, node_name: n.name, chapter_id: n.chapter_id, item: view }, counts, book_id: bookId };
+  return { next: { kind: "item", context: sl.context, reason: sl.reason, repeat: false, node_id: nid, node_name: n.name, chapter_id: n.chapter_id, book_id: pick.item!.bookId, item: view }, counts, book_id: oneBook };
+}
+
+/** The picker's tree (learner/practice.py: scopes). */
+function practiceScopes(): PracticeScopes {
+  const left = cardSide.newLeft();
+  const places = cardSide.places();
+  const slotsIn = new Map<number, number>();
+  for (const b of books) {
+    if (!graphs[b.id]) continue;
+    // One a concept, as the counts are (the mock's slots are questions, several to a concept).
+    const seen = new Set<number>();
+    for (const sl of slotsOf(b.id).slots) {
+      const node = items[sl.id].view.node_id as number;
+      const ch = findNode(node)?.chapter_id;
+      if (ch === undefined || sl.reason === "extra" || seen.has(node)) continue;
+      seen.add(node);
+      slotsIn.set(ch, (slotsIn.get(ch) ?? 0) + 1);
+    }
+  }
+  const tally = (pred: (c: CardPlace) => boolean) => {
+    const here = places.filter(pred);
+    return { due: here.filter((c) => c.due).length, new: here.filter((c) => c.isNew).length, total: here.length };
+  };
+  const out: PracticeBookScope[] = [];
+  for (const b of books) {
+    const chapters: PracticeChapterScope[] = [];
+    for (const ch of b.chapters) {
+      const t = tally((c) => cardChapter(c) === ch.id);
+      const hasNodes = graphs[b.id]?.nodes.some((n) => n.chapter_id === ch.id);
+      if (!hasNodes && !t.total) continue;
+      chapters.push({ id: ch.id, number: ch.number, title: ch.title, due: (slotsIn.get(ch.id) ?? 0) + t.due, new: Math.min(t.new, left), sections: [] });
+    }
+    const loose: CardSection[] = [];
+    const tags = new Map<string, CardSection>();
+    for (const c of places) {
+      if (c.book_id !== b.id) continue;
+      for (const tag of c.tags) {
+        const parts = tag.split("::");
+        for (let i = 2; i <= parts.length; i++) {
+          const t = parts.slice(0, i).join("::");
+          const sec = tags.get(t) ?? { tag: t, name: parts[i - 1].replace(/_/g, " "), parent: i > 2 ? parts.slice(0, i - 1).join("::") : null, due: 0, new: 0, total: 0, page: c.page };
+          sec.due += c.due ? 1 : 0;
+          sec.new += c.isNew ? 1 : 0;
+          sec.total++;
+          if (c.page !== null && (sec.page === null || c.page < sec.page)) sec.page = c.page;
+          tags.set(t, sec);
+        }
+      }
+    }
+    const sorted = [...tags.values()].sort((x, y) => (x.page ?? 1e9) - (y.page ?? 1e9) || x.tag.split("::").length - y.tag.split("::").length);
+    const rootChapter = new Map<string, number | null>();
+    for (const sec of sorted) {
+      const root = sec.tag.split("::").slice(0, 2).join("::");
+      if (!rootChapter.has(root)) rootChapter.set(root, cardChapter({ id: 0, deck_id: 0, book_id: b.id, node_id: null, page: sec.page, tags: [] }));
+      const home = chapters.find((ch) => ch.id === rootChapter.get(root));
+      (home ? home.sections : loose).push({ ...sec, new: Math.min(sec.new, left) });
+    }
+    const t = tally((c) => c.book_id === b.id);
+    if (!chapters.length && !t.total) continue;
+    const conceptDue = b.chapters.reduce((n, ch) => n + (slotsIn.get(ch.id) ?? 0), 0);
+    out.push({ id: b.id, title: b.title, due: conceptDue + t.due, new: Math.min(t.new, left), chapters, sections: loose });
+  }
+  const all = tally(() => true);
+  return {
+    all: { due: [...slotsIn.values()].reduce((a, b) => a + b, 0) + all.due, new: Math.min(all.new, left) },
+    decks: cardSide.decks().map((d) => ({ ...d, new: Math.min(d.new, left) })),
+    books: out,
+    new_left_today: left,
+    new_per_day: cardSide.newPerDay,
+  };
+}
+
+function practiceForecast(scope: PracticeScope, days: number): PracticeForecastDay[] {
+  const cardDays = cardSide.forecast(holdsCard(scope), days);
+  const concepts = new Array(days).fill(0);
+  for (const part of conceptParts(scope)) {
+    dueForecast(part.bookId, days).forEach((d, i) => (concepts[i] += d.n_due));
+  }
+  // The fixture's reviews waiting now are due today.
+  concepts[0] = Math.max(concepts[0], practiceCounts(scope).due);
+  return Array.from({ length: days }, (_v, i) => ({ date: dayOf(i), concepts: concepts[i], cards: cardDays[i] }));
 }
 
 /** What the offline batch carries: the queue as it stands, without answers. */
-export function practiceBatch(bookId: number, n: number): PracticeEntry[] {
-  const out: PracticeEntry[] = [];
-  for (const sl of slotsOf(bookId, { book_id: bookId }).slots.slice(0, n)) {
+export function practiceBatch(bookId: number, n: number): PracticeItemEntry[] {
+  const out: PracticeItemEntry[] = [];
+  for (const sl of slotsOf(bookId).slots.slice(0, n)) {
     const view = items[sl.id].view;
     const node = nodeOf(view.node_id as number);
     out.push({ kind: "item", context: sl.context, reason: sl.reason, repeat: false, node_id: node.id, node_name: node.name, chapter_id: node.chapter_id, item: { ...view, can_mark_unknown: false } });
@@ -294,7 +481,7 @@ function todayBook(bookId: number): TodayBook {
     book_id: bookId,
     title: book.title,
     read: nextReading(bookId),
-    practice: slotsOf(bookId, { book_id: bookId }).counts,
+    practice: practiceCounts({ books: [bookId] }),
     concepts: { total: nodesOf(bookId).length, learned: c.learned, mastered: c.mastered },
     plan: planView(bookId),
     due_forecast: dueForecast(bookId, 7),
@@ -683,14 +870,25 @@ preparing.maybe = maybePrepare;
 export const mockLearn = {
   today: () => {
     tickJobs();
-    const view: TodayView = { day: dayOf(), books: books.filter((b) => graphs[b.id] && b.chapters.length > 0).map((b) => todayBook(b.id)) };
+    const view: TodayView = {
+      day: dayOf(),
+      books: books.filter((b) => graphs[b.id] && b.chapters.length > 0).map((b) => todayBook(b.id)),
+      practice: practiceCounts({}),
+      forecast: practiceForecast({}, 7),
+    };
     return delay(view);
   },
 
-  practiceNext: (scope) => {
+  practiceNext: (scope: PracticeScope) => {
     const out = practiceNext(scope);
-    if (out.next === null && out.counts.answered_today > 0 && scope.chapter_id === undefined && scope.node_id === undefined) maybePrepare(out.book_id);
+    const whole = scope.books?.length === 1 && !(scope.decks?.length || scope.chapters?.length || scope.tags?.length || scope.nodes?.length) ? scope.books[0] : null;
+    if (out.next === null && out.counts.answered_today > 0 && whole !== null) maybePrepare(whole);
     return delay(out);
+  },
+  practiceScopes: () => delay(practiceScopes()),
+  practiceForecast: (scope: PracticeScope, days = 7) => {
+    checkScope(scope);
+    return delay(practiceForecast(scope, days));
   },
 
   plan: (bookId) => {
@@ -766,8 +964,12 @@ export const mockLearn = {
 export function withPracticeBookkeeping(api: Pick<Api, "answer">): Pick<Api, "answer"> {
   return {
     answer: (itemId, body) => {
+      const first = !answered.has(itemId);
       const out = api.answer(itemId, body);
       answered.add(itemId);
+      const node = items[itemId]?.view.node_id;
+      if (node !== null && node !== undefined) lastItem = { node, at: Date.now() };
+      earnAttempt(first); // XP for every attempt (decision 7)
       return out;
     },
   };

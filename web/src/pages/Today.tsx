@@ -1,10 +1,12 @@
-// Today: two doors for each book in progress. Read opens the next unit of the book; Practice
-// starts the queue of questions waiting (due reviews, then problems on what was just read). Below
-// them, the plan's finish date and the reviews coming due this week. No streaks and no nagging: a
-// missed day is simply planned around. Unseen tests and the placement quiz are on the book's page.
+// Today: what is waiting in Practice across every book and deck, with Start practice and
+// Continue reading; the streak, daily goal and XP (rewards.py, which Settings can switch off); then
+// two doors for each book in progress (Read opens the next unit, Practice starts that book's
+// questions and cards), its plan, the decks with a button that starts each straight away, the coming
+// week's forecast and the practice calendar. A missed day is planned around; a streak freeze covers
+// one by itself. Unseen tests and the placement quiz are on the book's page.
 import { useEffect, useRef } from "react";
 import { Link, Navigate } from "react-router-dom";
-import { api, TodayBook } from "../api";
+import { api, PracticeScopes, TodayBook, TodayView } from "../api";
 import { ErrorNote, Spinner } from "../components/controls";
 import { Hint, ScreenIntro, Term } from "../components/help";
 import { isActive, JobCard } from "../components/JobCard";
@@ -16,8 +18,11 @@ import { OfflineTile, OfflineToday } from "../offline/OfflinePanel";
 import { PlanForecastLine } from "../components/summary";
 import { PartIcon } from "../session/common";
 import { useState } from "react";
+import { countsLine, practiceUrl, waitingTotal } from "./Practice";
+import { ForecastStrip, Heatmap, PlayerBar } from "../practice/rewards";
 import "../styles/learn.css";
 import "../styles/today.css";
+import "../styles/practice.css";
 
 export function TodayPage() {
   const today = useAsync(() => api.today(), []);
@@ -30,6 +35,8 @@ export function TodayPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [online]);
 
+  const rewards = useAsync(() => api.rewards().catch(() => null), []);
+  const scopes = useAsync(() => api.practiceScopes().catch(() => null), []);
   if (today.loading && !today.data) return <Spinner />;
   // No connection, or no answer from the server: what is stored on the device is what there is.
   if (!online || (today.error && unreachable(today.error))) return <OfflineToday error={today.error ?? "This device is offline."} onRetry={today.reload} />;
@@ -46,24 +53,153 @@ export function TodayPage() {
       </div>
       <ScreenIntro id="today" title="Read, or practise">
         <p>
-          <b>Read</b> opens the next section of your book, in the author's own words, with questions between its paragraphs. <b>Practice</b> asks one question at a time: <Term k="review">reviews</Term> that are <Term k="due">due</Term>, then
-          problems on what you have just read. Do either, both, or neither; a missed day is simply planned around.
+          <b>Read</b> opens the next section of your book, in the author's own words, with questions between its paragraphs. <b>Practice</b> asks one question at a time: whatever is <Term k="due">due</Term>, from your concepts and your{" "}
+          <Term k="card">cards</Term>, then problems on what you have just read, then a few <Term k="new_card">new cards</Term>. Do either, both, or neither; a missed day is simply planned around.
         </p>
       </ScreenIntro>
+      <TodayPractice t={t} />
+      {rewards.data?.enabled && <PlayerBar r={rewards.data} />}
       {t.books.length === 0 ? (
-        <div className="empty" data-testid="today-empty">
-          No book is ready to read yet. Add a textbook in the <Link to="/">Library</Link>, or pick one from its shelf of starters.
-        </div>
+        !scopes.data?.decks.length && (
+          <div className="empty" data-testid="today-empty">
+            No book is ready to read yet. Add a textbook in the <Link to="/">Library</Link>, or pick one from its shelf of starters.
+          </div>
+        )
       ) : (
         t.books.map((b) => <BookDoors key={b.book_id} book={b} many={t.books.length > 1} onChanged={today.reload} />)
       )}
+      {scopes.data && scopes.data.decks.length > 0 && <DeckList scopes={scopes.data} />}
+      <ForecastStrip days={t.forecast} title="The coming week" />
+      {rewards.data && (
+        <div className="card card-flat" data-testid="calendar">
+          <h3 className="due-title">
+            Practice calendar
+            <Hint text="Each square is a day, a column a week: the darker, the more questions answered. A day a streak freeze covered is outlined." />
+          </h3>
+          <Heatmap heat={rewards.data.heat} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** What is waiting everywhere, Start practice, and the next section to read. */
+/** Whether a section's title says its chapter already ("Chapter 1 Probability and Events"), or it has none. */
+const namesChapter = (r: { chapter_number: number | null; unit_title: string }) => r.chapter_number === null || /^chapter\s*\d/i.test(r.unit_title);
+
+function TodayPractice({ t }: { t: TodayView }) {
+  const c = t.practice;
+  const total = waitingTotal(c);
+  const last = lastBook();
+  const reading = t.books.find((b) => b.read && b.book_id === last) ?? t.books.find((b) => b.read);
+  return (
+    <section className="card practice-hero today-hero" data-testid="today-practice">
+      <div className="hero-counts">
+        <div className="big-count">
+          <span className={`big-n due-c${c.due + c.cards_due + c.practice + c.prove ? "" : " is-zero"}`} data-testid="today-due">
+            {c.due + c.cards_due + c.practice + c.prove}
+          </span>
+          <span className="big-l">waiting</span>
+        </div>
+        <div className="big-count">
+          <span className={`big-n new-c${c.cards_new ? "" : " is-zero"}`} data-testid="today-new">
+            {c.cards_new}
+          </span>
+          <span className="big-l">new cards</span>
+        </div>
+      </div>
+      <p className="muted small" data-testid="today-counts">
+        {countsLine(c)}
+      </p>
+      <div className="hero-actions">
+        <Link className={`btn btn-large${total ? " btn-primary" : ""}`} to={practiceUrl({})} data-testid="today-start">
+          Start practice
+        </Link>
+        {reading?.read && (
+          <Link className={`btn btn-large${total ? "" : " btn-primary"}`} to={`/read/${reading.read.unit_id}`} onClick={() => rememberBook(reading.book_id)} data-testid="today-continue">
+            Continue reading
+          </Link>
+        )}
+      </div>
+      {reading?.read && (
+        <p className="muted small" style={{ margin: "8px 0 0" }}>
+          Next to read: {t.books.length > 1 ? `${reading.title}, ` : ""}
+          {namesChapter(reading.read) ? "" : `chapter ${reading.read.chapter_number}, `}
+          {reading.read.unit_title}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** The decks, with what is waiting in each and a button that starts it straight away. */
+function DeckList({ scopes }: { scopes: PracticeScopes }) {
+  const [open, setOpen] = useState<Set<number>>(new Set());
+  const kids = (id: number | null) => scopes.decks.filter((d) => d.parent_id === id);
+  const rows: { d: PracticeScopes["decks"][number]; depth: number }[] = [];
+  const add = (id: number | null, depth: number) => {
+    for (const d of kids(id)) {
+      rows.push({ d, depth });
+      if (open.has(d.id)) add(d.id, depth + 1);
+    }
+  };
+  add(null, 0);
+  return (
+    <div className="card card-flat deck-list" data-testid="today-decks">
+      <div className="today-line-head">
+        <h3>
+          <Term k="deck">Decks</Term>
+        </h3>
+        <Link className="btn btn-small" to="/practice">
+          Pick what to practise
+        </Link>
+      </div>
+      <div className="picker-head" aria-hidden="true">
+        <span className="picker-name">Deck</span>
+        <span className="picker-n">Due</span>
+        <span className="picker-n">New</span>
+        <span />
+      </div>
+      {rows.map(({ d, depth }) => {
+        const has = kids(d.id).length > 0;
+        return (
+          <div className="deck-row" key={d.id} data-deck={d.id} style={{ paddingLeft: depth * 16 }}>
+            {has ? (
+              <button
+                type="button"
+                className="picker-twist"
+                aria-expanded={open.has(d.id)}
+                aria-label={open.has(d.id) ? `Close ${d.short}` : `Open ${d.short}`}
+                onClick={() => {
+                  const next = new Set(open);
+                  if (next.has(d.id)) next.delete(d.id);
+                  else next.add(d.id);
+                  setOpen(next);
+                }}
+              >
+                {open.has(d.id) ? "▾" : "▸"}
+              </button>
+            ) : (
+              <span className="picker-twist-gap" />
+            )}
+            <span className="picker-name" title={d.name}>
+              {d.short}
+            </span>
+            <span className={`picker-n picker-due${d.due ? "" : " is-zero"}`}>{d.due}</span>
+            <span className={`picker-n picker-new${d.new ? "" : " is-zero"}`}>{d.new}</span>
+            <Link className="btn btn-small btn-ghost deck-play" to={practiceUrl({ decks: [d.id] })} aria-label={`Practise ${d.name.replace(/::/g, " › ")}`} title="Practise this deck now" data-testid="deck-play">
+              ▶
+            </Link>
+          </div>
+        );
+      })}
     </div>
   );
 }
 
 function BookDoors({ book: b, many, onChanged }: { book: TodayBook; many: boolean; onChanged: () => void }) {
   const p = b.practice;
-  const waiting = p.due + p.practice + p.prove;
+  const waiting = waitingTotal(p);
   const blocked = b.read === null && b.stock.read_needed > 0;
   const needed = b.stock.review_needed + b.stock.study_needed + b.stock.read_needed;
   return (
@@ -89,7 +225,7 @@ function BookDoors({ book: b, many, onChanged }: { book: TodayBook; many: boolea
             {b.read ? (
               <>
                 <p className="door-what">
-                  {b.read.chapter_number !== null ? `Chapter ${b.read.chapter_number} · ` : ""}
+                  {namesChapter(b.read) ? "" : `Chapter ${b.read.chapter_number} · `}
                   {b.read.unit_title}
                 </p>
                 <p className="muted small door-detail">
@@ -120,11 +256,19 @@ function BookDoors({ book: b, many, onChanged }: { book: TodayBook; many: boolea
             </h3>
           </div>
           <p className="door-what" data-testid="practice-waiting">
-            {waiting ? plural(waiting, "concept") + " waiting" : "Nothing waiting"}
+            {waiting ? `${waiting} waiting` : "Nothing waiting"}
           </p>
           <p className="muted small door-detail">
             {waiting
-              ? [p.due ? `${p.due} due for review` : "", p.practice ? `${p.practice} just read` : "", p.prove ? `${p.prove} to confirm` : ""].filter(Boolean).join(" · ")
+              ? [
+                  p.due ? `${plural(p.due, "concept")} due for review` : "",
+                  p.practice ? `${p.practice} just read` : "",
+                  p.prove ? `${p.prove} to confirm` : "",
+                  p.cards_due ? `${plural(p.cards_due, "card")} due` : "",
+                  p.cards_new ? plural(p.cards_new, "new card") : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
               : p.answered_today
                 ? `${plural(p.answered_today, "question")} answered today.`
                 : "Read on, and the problems on what you read come here."}
@@ -135,7 +279,6 @@ function BookDoors({ book: b, many, onChanged }: { book: TodayBook; many: boolea
         </div>
       </div>
       <PlanLine book={b} />
-      <DueStrip days={b.due_forecast} />
       {!blocked && (needed > 0 || b.stock.job_id !== null) && <MaterialCard today={b} blocking={false} onChanged={onChanged} />}
       <ul className="entries today-more">
         <OfflineTile bookId={b.book_id} onSynced={onChanged} />
@@ -161,30 +304,6 @@ function PlanLine({ book: b }: { book: TodayBook }) {
         {plural(b.concepts.learned, "concept")} learned of {b.concepts.total} · {p.daily_minutes} min a day, {p.days_per_week} {p.days_per_week === 1 ? "day" : "days"} a week
         {p.exam_date ? ` · exam ${fmtDay(p.exam_date, false)}` : ""}.
       </p>
-    </div>
-  );
-}
-
-function DueStrip({ days }: { days: { date: string; n_due: number }[] }) {
-  if (!days.length) return null;
-  const max = Math.max(1, ...days.map((d) => d.n_due));
-  return (
-    <div className="card card-flat">
-      <h3 className="due-title">
-        Reviews coming due
-        <Hint text="Today's bar includes anything overdue. A day you skip is not lost: its reviews wait in Practice." />
-      </h3>
-      <div className="due-strip" role="img" aria-label={`Reviews due over the next ${days.length} days: ${days.map((d) => d.n_due).join(", ")}`}>
-        {days.map((d, i) => (
-          <div className="due-day" key={d.date}>
-            <span className="due-n">{d.n_due}</span>
-            <span className="due-bar">
-              <i style={{ height: `${(d.n_due / max) * 100}%` }} />
-            </span>
-            <span className="due-label">{i === 0 ? "today" : new Date(`${d.date}T12:00:00`).toLocaleDateString(undefined, { weekday: "short" })}</span>
-          </div>
-        ))}
-      </div>
     </div>
   );
 }
@@ -304,6 +423,50 @@ export function BookRedirect({ to }: { to: "progress" | "graph" }) {
             </Link>
           ))}
         </div>
+      )}
+    </div>
+  );
+}
+
+// ---------- /reader: the Reader's entry in the navigation ----------
+
+/** Opens the next section to read: in the book last worked in, else the first book with one. */
+export function ReaderRedirect() {
+  const today = useAsync(() => api.today(), []);
+  if (today.loading && !today.data) return <Spinner />;
+  if (today.error) return <ErrorNote error={today.error} onRetry={today.reload} />;
+  const books = today.data?.books ?? [];
+  const last = lastBook();
+  const next = books.find((b) => b.read && b.book_id === last) ?? books.find((b) => b.read);
+  if (next?.read) return <Navigate replace to={`/read/${next.read.unit_id}`} />;
+  return (
+    <div className="page-narrow" style={{ margin: "0 auto" }}>
+      <div className="page-head">
+        <div>
+          <h1>Reader</h1>
+          <p className="muted">Nothing new is ready to read.</p>
+        </div>
+      </div>
+      {books.length === 0 ? (
+        <div className="empty" data-testid="reader-empty">
+          Add a textbook in the <Link to="/">Library</Link> first, or pick one from its shelf of starters.
+        </div>
+      ) : (
+        <>
+          <p className="muted" data-testid="reader-empty">
+            What comes next needs a concept you have not learned yet, or its chapter is not prepared. A book's map shows its chapters; any chapter prepared can be read from there.
+          </p>
+          <div className="entries">
+            {books.map((b) => (
+              <Link key={b.book_id} to={`/books/${b.book_id}/graph`} className="entry">
+                <span className="entry-title">{b.title}</span>
+                <span className="entry-text">
+                  {b.concepts.learned} of {b.concepts.total} concepts learned
+                </span>
+              </Link>
+            ))}
+          </div>
+        </>
       )}
     </div>
   );

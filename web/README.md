@@ -26,15 +26,16 @@ bundled, so the UI works offline.
 
 | Path | What |
 |---|---|
-| `src/api/` | `types.ts` (the contract), `client.ts` (HTTP), `index.ts` (the `api` object every screen calls: it forwards to the HTTP client, the mock, or offline practice's stand-in, and retries after the access-token prompt), `auth.ts` (that prompt's state), and the in-memory mock (`VITE_MOCK=1` only): `mock.ts` (Stages 0-1, plus the items, learner model, stand-in grader and jobs every stage shares), `mock_learn.ts` (Stage 2: Today, Practice's queue, plan, settings, measures), `mock_stage3.ts` (the apprentice and missions, opened and written on demand), `mock_stage4.ts` (grading record, token, push, the experiment), `mock_offline.ts` (the practice batch and its sync), `mock_starters.ts` (starter textbooks and the setup guide), `mock_reader.ts` (the Reader's sittings), `mock_cards.ts` (decks, cards of every type, card practice, rewards and card statistics; no screen uses it yet), `mock_figures.ts` (the figure fixtures), `mock_api.ts` (assembles them) |
+| `src/api/` | `types.ts` (the contract), `client.ts` (HTTP), `index.ts` (the `api` object every screen calls: it forwards to the HTTP client, the mock, or offline practice's stand-in, and retries after the access-token prompt), `auth.ts` (that prompt's state), and the in-memory mock (`VITE_MOCK=1` only): `mock.ts` (Stages 0-1, plus the items, learner model, stand-in grader and jobs every stage shares), `mock_learn.ts` (Stage 2: Today, Practice's queue, plan, settings, measures), `mock_stage3.ts` (the apprentice and missions, opened and written on demand), `mock_stage4.ts` (grading record, token, push, the experiment), `mock_offline.ts` (the practice batch and its sync), `mock_starters.ts` (starter textbooks and the setup guide), `mock_reader.ts` (the Reader's sittings), `mock_cards.ts` (decks, cards of every type, card practice, rewards, card statistics and the cards' FSRS parameters; `cardSide` is what `mock_learn.ts` merges into Practice's queue), `mock_figures.ts` (the figure fixtures), `mock_api.ts` (assembles them) |
 | `src/components/` | `FigureView` (a question's figure, and a graph question answered on it: see "Figures and graph questions"), `drawing.ts` (the canvas pieces of a figure: axes, regions, curves, labels placed off the ink, hit testing), `chart.ts` (shared canvas helpers), `plots.tsx` (the Progress charts), `GraphCanvas` (cytoscape: chapter tiles, or one chapter's concepts), `help.tsx` (`Term`, `Hint`, `ScreenIntro`, `MoreDetails`: see "Built-in explanations"), `Markdown`, form controls (`controls.tsx`), `BookPassage` in `controls.tsx` (the book's own words beside an answer: the first passage quoted, every source as a chip), `answer.tsx` (`ItemAnswer`: answering one item; rubric marks, spot-check, the note on what an answer did to the learner model), `Calculator` and `CalcImport` (see "The calculator"), `PushSetting`, `TokenGate`, `SignInGate`, `summary.tsx` (the plan's forecast in a line), `SettingsCard` (time zone, interests, push), `ConfigFields` (a card of config.toml values on a Settings tab: typed inputs, percentages, back to the default, environment locks), `SettingsHead` (`SettingsPage`: the Settings heading, tabs and shared width), `MemoryModelCard`, `JobCard`, `StarterShelf` (a card per starter textbook: licence and credit line, what is prebuilt, import and retry; the Library and the setup guide), `BookUpload` (the Library's drop zone, also in the guide), `PlanForm` (goal, minutes, days, exam date and the forecast: the Plan page and the guide) |
 | `src/reader/` | The Reader (see "The Reader"): `UnitView` (one sitting: the book's blocks and the questions between them), `Question.tsx` (a question asked in the reading, and its result), `ReaderPage` (`/read/:unitId`), `ContentsPage` (`/chapters/:id/read`), `engine.ts` (the server's rules for a sitting and for grading its answers, used by the mock) |
+| `src/practice/` | Practice's pieces (see "Today and Practice"): `CardAnswer.tsx` (a card of any type, its rating row, `choiceOrder`, the image-label masks), `CardEdit.tsx` (Suspend, Flag, the Edit dialog), `Picker.tsx` (decks or books, chapters, sections; Ctrl/Shift/long press), `scope.ts` (a scope as the query, as picker rows, and remembered on the device), `rewards.tsx` (player bar, goal ring, calendar, forecast strip, achievements, the quiet notes) |
 | `src/session/` | What is opened from a concept: `Apprentice.tsx` (the Flawed Apprentice exchange), `Mission.tsx` (a transfer mission), `common.tsx` (their shared pieces); `pages/ConceptActivity.tsx` opens them |
 | `src/offline/` | Offline practice: `idb.ts` (a promise wrapper over IndexedDB), `store.ts` (what the device keeps), `api.ts` (an `Api` built from the batch, with local grading and the answer log), `OfflinePanel.tsx` (Today's offline dialog: download, stored, start, sync) |
 | `src/pwa/` | `register.ts` (registers `public/sw.js`, production builds only) |
 | `src/lib/` | `grading.ts` (the server's number parser, on the calculator's engine, and grading rules, `graphMarked` / `graphCorrect` for graph answers, for offline grading), `settings.ts` (settings fetched once and shared), `online.ts`, `mode.ts` (is this offline practice), `book.ts` (the last-used book), `glossary.ts`, `unknown.ts` (the last concept marked as not known), `native.ts` (the Android app's bridge), `theme.ts`, `format.ts`, `hooks.ts` |
 | `src/pages/` | One file per route |
-| `src/styles.css`, `src/styles/` | The base stylesheet, and one file per group of screens (`learn.css` shared idioms, `session.css` (Practice, the apprentice and missions), `today.css` (Today's doors and the plan editor), `reader.css`, `progress.css`, `experiment.css`, `offline.css`, `calculator.css`, `settings.css`, `library.css`, `help.css`, `welcome.css` (the setup guide and the starter shelf)), each imported by the pages that use it |
+| `src/styles.css`, `src/styles/` | The base stylesheet, and one file per group of screens (`learn.css` shared idioms, `session.css` (Practice's items, the apprentice and missions), `practice.css` (Practice's overview, cards, ratings, summary, rewards, Stats), `today.css` (Today's doors and the plan editor), `reader.css`, `progress.css`, `experiment.css`, `offline.css`, `calculator.css`, `settings.css`, `library.css`, `help.css`, `welcome.css` (the setup guide and the starter shelf)), each imported by the pages that use it |
 | `public/` | Served as it is from the site root: `manifest.webmanifest`, `sw.js` (the service worker, plain JS), `icons/` |
 | `scripts/` | `make-icons.cjs` (draws the icons with Playwright) |
 | `e2e/` | Playwright smoke tests against the mock build (see "Smoke tests"); `lib.cjs` is their shared plumbing and layout checks; `real.cjs` runs against a live server |
@@ -45,9 +46,11 @@ bundled, so the UI works offline.
 |---|---|
 | `/` | Library: upload; the chapter list leaves out covers, contents and indexes, and shows appendices on request; each book card has a progress trail (added, mapped, first chapter ready, placement quiz (optional), studying), exactly one primary next step, a button under the Map and Progress links (Map its concepts, Prepare chapter N, Take the placement quiz with Skip, or Study today; a running build's job card takes its place until a chapter is ready), top-up offers for chapters prepared after the quiz, the chapter table, links to the map and Progress, and Manage this book (map again, placement questions for the rest, retake, delete). Starter textbooks open in a dialog from a Choose starter button beside Choose file (the main button while the library is empty), listing those not imported yet. A first visit is sent to `/welcome` (see below) |
 | `/welcome` | The setup guide: Setup (what Margin is, the health checks, with the fix for a missing Claude sign-in or Node) → Book (a starter, an upload, or a book already in the library) → You (interests, a few lines that missions are set in; optional) → Plan (minutes, days, goal: the chapters that are ready by default; the forecast once saved) → Start (summary, "Your first day": the two doors, then Open Today, the diagnostic and the map). The server remembers the step and the book; "Skip setup" and finishing end it |
-| `/today` | Today: for every book in progress (most recently used first, each under its title when there are several), two doors. **Read** names the next section of the book (chapter, title, reading time, the concepts new in it) with "Continue reading" to `/read/:unitId`; when the next section's questions are not written yet, the "have to be prepared first" card takes its place. **Practice** says how many concepts wait (due for review, just read, to confirm) with "Start practice" to `/practice?book=ID`. Under the doors: the plan's finish date and pace, the week's reviews coming due, Prepare now when material is still needed, and a tile for practising offline (a dialog). No streaks, cards or rewards. Without a connection: what is stored on the device, and "Start practice" from it |
+| `/today` | Today: what waits in Practice across every book and deck (concepts due, cards due, just read, to confirm, new cards) with **Start practice** (`/practice?all=1`) and **Continue reading** (the next section, in the book last used); the level, streak and daily goal (hidden when rewards are off); then for every book in progress (most recently used first, each under its title when there are several), two doors. **Read** names the next section of the book (chapter, title, reading time, the concepts new in it) with "Continue reading" to `/read/:unitId`; when the next section's questions are not written yet, the "have to be prepared first" card takes its place. **Practice** says what waits in that book, concepts and cards, with "Start practice" to `/practice?book=ID`. Under the doors: the plan's finish date and pace, Prepare now when material is still needed, and a tile for practising offline (a dialog). Then the decks (due and new, each opening onto its subdecks, with ▶ to `/practice?deck=ID`), the coming week (concepts and cards stacked) and the practice calendar. Without a connection: what is stored on the device, and "Start practice" from it |
 | `/books/:id/today` | Redirects to `/today` (old links) |
-| `/practice` | Practice (`?book=ID`, `?chapter=ID` or `?node=ID`): one question at a time from `GET /api/practice/next`, answered with `ItemAnswer` (confidence taps, the calculator, "I have no idea", the spot-check of a model grade, "Report error"), sent with the entry's `context` and no session id; the reason tag (due, overconfident, shaky, new, borderline, extra) and a repeat tag; a concept just read is named above its problem, a review is not. When nothing is left: how many were answered, and back to Today (or the chapter) |
+| `/practice` | Practice. Without a query, the overview: the counts, **Start practice**, "Just 5 questions", "5 minutes", the player bar and the picker (tabs Decks and Books; a book opens onto its chapters in reading order and their card sections, with due and new for each; a click picks one, Ctrl+click or a long press adds one, Shift+click a range; kept in `localStorage`, `margin.practice.scope`). With a query (`?deck=`, `?book=`, `?chapter=`, `?tag=`, `?node=`, each repeatable and combined as a union, or `?all=1`; `&quick=questions` or `&quick=time`) a session: one question at a time from `GET /api/practice/next`, a concept problem answered with `ItemAnswer` or a card with `CardAnswer`; the counts in the head, the reason tag, a quick session's progress, the run of answers; at the end Study Reader's summary |
+| `/reader` | The bar's Reader: the next section to read (in the book last used, else the first with one), or which books have nothing ready |
+| `/stats` | Stats: card statistics for every card, a deck or a book (kept in `localStorage`, `margin.stats.scope`): today, counts by state, the calendar, answers over 30 days, the 30-day forecast, true retention, the four spreads (canvas bars, `BarChart` in `components/plots.tsx`); rewards with achievements; links to each book's Progress (calibration) and the unseen tests |
 | `/books/:id/offline` | Practice from the batch stored on the device: the same Practice view, talking to `offline/api.ts` |
 | `/progress`, `/map` | Redirect to the last-used book (kept in `localStorage`), or the only book; otherwise a short list to pick from |
 | `/books/:id/plan` | Plan editor: whole book or chosen chapters, minutes a day, days a week, exam date; shows the resulting forecast (finish date, study days left) |
@@ -66,16 +69,19 @@ bundled, so the UI works offline.
 | `/settings` | Settings → General (the cog in the top bar): theme (Auto / Light / Dark), time zone, interests (read when a mission is written), push notifications for this device, "Run the setup guide again"; a failing health check in plain words. `/system` redirects here |
 | `/settings/claude` | Settings → Claude: the one switch between the Claude plan and an API key (and the key: from the environment, or pasted and saved on the server, shown only by its last four characters), spending and preparing, the model and effort of each role (refusing a solver equal to the author), usage so far |
 | `/settings/studying` | Settings → Studying: reviews and practice (target retention, stock, confidence levels, study time a day for a new plan, the apprentice), the placement quiz, preparing material, the memory model (fit / defaults) |
+| `/settings/practice` | Settings → Practice: cards (new cards a day, desired retention, new versions of cards), rewards (on or off, the daily goal), and the cards' memory model: how many answers it can learn from, **Optimize FSRS parameters** once there are enough, and Back to defaults |
 | `/settings/books` | Settings → Books: reset a book's progress, or chosen chapters' (a dry run counts what would go, then typed confirmation); material is kept |
 | `/settings/system` | Settings → System: health checks, version, data directory, the config file's path, the access token (set, change, remove), background jobs |
 
 ## Navigation and built-in explanations
 
-The top bar has five destinations (Today, Library, Progress, Map, Tests); on a phone they are a
-tab bar at the bottom. At its right-hand end are a light/dark switch, a cog for **Settings** (five
+The top bar has five destinations (Today, Library, Reader, Practice, Stats); on a phone they are a
+tab bar at the bottom. At its right-hand end are a light/dark switch, a cog for **Settings** (six
 tabs, every one at the same 860px width (`SettingsPage` in `components/SettingsHead.tsx`): General,
-Claude, Studying, Books and System), and
-**About** (`/help`). The self-experiment and the pilot report are reached from Progress.
+Claude, Studying, Practice, Books and System), and **About** (`/help`). A book's map, plan,
+chapters and placement quiz belong to the Library (its entry stays lit there); its Progress page,
+the unseen tests and the self-experiment belong to Stats, which links them, and are reached from
+the book as before (`/progress` and `/map` still go to the last book used).
 
 The interface explains itself in four ways, all in `components/help.tsx`:
 
@@ -131,22 +137,42 @@ request (it is idempotent).
 
 ## Today and Practice
 
-Today (`pages/Today.tsx`) composes nothing: it shows `GET /api/today` as two doors per book and
-links out. Read is `/read/:unitId` for `TodayRead.unit_id`; Practice is `/practice?book=ID`. The
-plan's finish date (`PlanForecastLine`), the week's reviews (`DueStrip`), the material card and
-the offline tile sit under the doors. Unseen tests and the placement quiz are reached from the
-book's own pages, not from Today.
+Today (`pages/Today.tsx`) composes nothing: it shows `GET /api/today` (the counts from both sides
+and the week's forecast, then the books), `GET /api/rewards` (the player bar and the calendar) and
+`GET /api/practice/scopes` (the decks). Read is `/read/:unitId` for `TodayRead.unit_id`; a book's
+Practice door is `/practice?book=ID`, the top's Start practice `/practice?all=1`, a deck's ▶
+`/practice?deck=ID`. The plan's finish date (`PlanForecastLine`), the material card and the
+offline tile sit under each book's doors. Unseen tests and the placement quiz are reached from
+the book's own pages, not from Today.
 
 `pages/Practice.tsx` (`PracticeView`, shared with offline practice) asks
-`api.practiceNext(scope)` for one entry, shows it with `ItemAnswer`, and asks again after
-"Next question". The server decides the order (`learner/queue.py`); the page keeps no queue of
-its own, so leaving and coming back simply asks again. Each answer goes to `api.answer` with the
-entry's `context` and no session id. The head shows the counts (`practice-counts`); each entry
-has its reason tag and, for a repeat, a repeat tag; a concept just read is named above its
-problem, a review is not (the question is its only cue). "I have no idea" sends
+`api.practiceNext(scope)` for one entry and shows it: an `item` with `ItemAnswer`, a `card` with
+`CardAnswer`; after "Next question" or a rating it asks again. The server decides the order
+(`learner/practice.py`); the page keeps no queue of its own, so leaving and coming back simply
+asks again. Each item answer goes to `api.answer` with the entry's `context` and no session id.
+The head shows the counts (`practice-counts`); each entry has its reason tag (cards: card due,
+new card, again soon) and, for a repeated item, a repeat tag; a concept just read is named above
+its problem, a review is not (the question is its only cue). "I have no idea" sends
 `{unknown: true}` (counted wrong, nothing graded); marking a placed concept as not known
-(`can_mark_unknown`) asks for the next entry at once. When `next` is null the page says how many
-were answered and what is left in the scope, with the way back.
+(`can_mark_unknown`) asks for the next entry at once. When `next` is null after answers the page
+shows the summary with how many were answered and the way back; "End session" and the end of a
+quick session show it too.
+
+A card (`practice/CardAnswer.tsx`) holds nothing of its answer until the attempt is recorded: a
+self-rated card (self-check, both ways, fill-in, image labels) has **Show answer** (Space), which
+records a provisional Missed (`api.revealCard`), then the four ratings (keys 1-4, Space for the
+suggested Got it), each with when the card would come back; any rating but Missed replaces it
+(`api.rateCardReview`). An auto-graded card (choice, true / false, calculation, short answer)
+takes the answer and a confidence tap before Check (`api.answerCard`), then shows the rating it
+earned (wrong: Missed; right at 40 / 70 / 95%: Shaky / Got it / Easy) with when it comes back; a
+key or a tap changes it. A short answer's verdict can be overruled (`{verdict}`), and the rating
+follows; one the grader could not mark is rated by the learner. Choices are drawn in a new order
+for every showing (`choiceOrder`, Study Reader's rule). Text goes through `Markdown rich` (Anki's
+HTML, sanitised; `\htmlClass{cloze}` allowed in math; bare image names served from
+`/api/media/`). Suspend and Edit ask for the next entry; an edit to a card already answered keeps
+the answer on screen. Rewards: after each answer `api.rewards(since)` brings the events earned
+(a fading "+N XP"; a quiet note for a level, the daily goal, a freeze, an achievement); a session
+caught up or a quick one finished sends `api.rewardsFinished`. Offline, rewards are left out.
 
 The result shows the note on a foreseen wrong answer (`note_md`, under "About this answer") when
 there is one, the working, and the book's passage quoted in full under "From the book".
@@ -334,10 +360,12 @@ State lives in memory and is lost on a full page load, so follow links rather th
   numeric question with a figure (`mock_figures.ts`). The chapter 1 unseen test ends with a graph
   question, the placement quiz's third question is one, and the offline batch ends with a
   `place` question.
-- Cards (`mock_cards.ts`, no screen yet): decks `Odds and Ends::Chapter 2`, `Physics::Electrostatics`,
-  `Biology::Anatomy` and `Languages::Japanese` (with their parents) hold cards of all eight types:
-  new ones, a learning card due now, learned ones due today and later, one flagged and one
-  suspended. Book 1's cards carry a section tag. A calculation card gets a new version after any
+- Cards (`mock_cards.ts`, in Practice's queue through `cardSide`): decks `Odds and Ends::Chapter 2`,
+  `Physics::Electrostatics`, `Biology::Anatomy` and `Languages::Japanese` (with their parents) hold
+  cards of all eight types: new ones, a learning card due now, learned ones due today (a self-check
+  with an HTML table on its back) and later, one flagged and one suspended. Book 1's cards come
+  after its concept reviews in `/practice?book=1`. The cards' FSRS fit needs 400 answers; the e2e
+  lowers it through `window.__marginMockFsrs`. Book 1's cards carry a section tag. A calculation card gets a new version after any
   answer. Rewards start at level 8 on a five-day streak with today's goal not yet met.
 - The experiment: book 1 has none. `localStorage["margin.mock.experiment"] = "partial"` or
   `"complete"` (then reload) starts it with one registered weeks ago, to see the later states.
@@ -383,17 +411,19 @@ console error fails a script. Screenshots go to `e2e/shots/`, named after the vi
 | Script | What it walks |
 |---|---|
 | `pages.cjs` | every other screen loads, in both schemes |
-| `practice.cjs` | Today's two doors (what Read offers, what waits in Practice, the plan's finish date, the week's reviews, no streaks or session cards); Practice through the reviews (a numeric one with its foreseen mistake and the book's passage, a wrong choice, a written answer with the spot-check, "I have no idea"), then nothing left; "Continue reading" through a section with its questions; practice on what was just read; a chapter's practice and a concept's three actions; the apprentice opened from the chapter page (wrong step, 422s, a 503, convinced, the reveal), another one written and opened when ready, a clean one accepted; a mission opened from the map's panel, one written on first open; a concept with nothing to open |
+| `practice.cjs` | Today's two doors (what Read offers, what waits in Practice from both sides, the plan's finish date, the coming week, the streak, goal and XP, Start practice and Continue reading, the decks, the calendar); Practice through the reviews (a numeric one with its foreseen mistake and the book's passage, a wrong choice, a written answer with the spot-check, "I have no idea"), then the book's cards in the same queue, then nothing left and the summary; "Continue reading" through a section with its questions; practice on what was just read; a chapter's practice and a concept's three actions; the apprentice opened from the chapter page (wrong step, 422s, a 503, convinced, the reveal), another one written and opened when ready, a clean one accepted; a mission opened from the map's panel, one written on first open; a concept with nothing to open |
+| `practice-cards.cjs` | Practice's overview (counts from both sides, the picker's All agreeing with them, chapters in reading order, Ctrl+click or a long press for two, the choice remembered); a whole session through every card type and a concept problem (nothing of an answer before the attempt, Show answer and the four ratings, the confidence tap before Check and the rating earned, a short answer overruled, a card flagged, edited and suspended, cards back while learning rated Easy), the summary with XP; a quick session of five |
+| `today-stats.cjs` | Today (counts, Start practice, Continue reading, streak, goal and XP, a deck opened and started from its ▶, the week, the calendar); the bar's Reader opening the next section; Stats for every card, one deck and one book (six charts drawn, retention by period, rewards and achievements, the links to Progress and unseen tests, the choice remembered) |
 | `reader.cjs` | the Reader from Today's "Continue reading" (the text up to the first question and no further, filler folded, a foreseen mistake with its note, "I have no idea" on a prediction and the held-back passage appearing, two problems step by step, the book's drawing, finishing), the chapter page's concept list (status, "Read its section", "Practise this concept") and practising one concept until nothing is waiting, the map's concept panel with its actions, a chapter's sittings (read mark, minutes, passed over), a sitting on its own page and the next one |
-| `stage23.cjs` | navigation, Today with every book on one page, plan, Progress (with the grading record, data and empty), settings with the interests field, the map, a new book's material prepared and its first plain sitting read, an apprentice exchange left in the middle and resumed |
+| `stage23.cjs` | navigation (the five destinations, the Library lit on a book's map, Stats on its Progress), Today with every book on one page, plan, Progress (with the grading record, data and empty), settings with the interests field, the map, a new book's material prepared and its first plain sitting read, an apprentice exchange left in the middle and resumed |
 | `graph.cjs` | graph questions in Practice on "The tax wedge": each mode chosen on the drawing and with its buttons, the key absent before the answer, what is sent, the reveal (a wrong pick set apart, the figure afterwards); a numeric question with a figure; an unseen test and the placement quiz (sent, nothing revealed) |
 | `experiment.cjs` | create (and a refused unit) → edit text and pairs → register behind the confirmation → the report while building, empty, partial and complete |
 | `pwa.cjs` | manifest and icons; the service worker registering and caching; starting offline; the token prompt; the signed-out notice; the push toggle, a test ping, and the worker's notifications |
 | `welcome.cjs` | the setup guide on a first visit (a deep link left alone, the checks with the sign-in fix, importing a starter, interests saved, a plan for the ready chapters, the summary, Today's two doors); the Library's starter dialog with a failed download and its retry; resuming, Back and focus, "Skip setup"; an empty library's shelf; "Run the setup guide again" |
 | `calculator.cjs` | the calculator opened from a sealed test: typing in its MathLive field, the level each item allows (arithmetic only refuses derivatives, sums and solving; the full one differentiates, solves, integrates and sums), the decimal / fraction switch and thousands separators, a function's derivative and plot, a solution clicked into the input, degrees, ↑ for earlier lines, a row's menu, the history kept for the book, the question's formulas as one-click buttons, a result put into the item's own answer box, the sheet on a phone above MathLive's keyboard, and the answer box (a MathLive field) reading expressions typed and pasted |
 | `placement.cjs` | a book from upload to study: the progress trail and the one primary step at each stage, the job card naming the chapter and its stage, the placement quiz (Resume and "Discard and start again" for a run in progress, the summary's copy, Back), a chapter queued behind another job and not queued twice, the top-up offer on the card and the chapter page, the top-up quiz scoped to that chapter |
-| `settings.cjs` | every Settings tab at one width; the plan / API switch refused without a key, a key pasted (only its end shown) and forgotten; a spending value saved and back to its default; a value locked by an environment variable; the models card's solver guard; the Studying tab's percentages refused out of order, then saved; a chapter reset (counted, typed confirmation, done); the access token; `/system` redirecting |
-| `cards.cjs` | the cards mock driven through `window.__marginMock` as the Practice page will drive it (no screen yet): decks with their parents, every card type, a prompt with no answer in it, a derived rating then a changed one, a self-rated card revealed then rated, a wrong calculation Missed whatever the tap and a new version after it, an unreadable answer refused, rewards and statistics, a fill-in making one card per blank |
+| `settings.cjs` | every Settings tab at one width; the plan / API switch refused without a key, a key pasted (only its end shown) and forgotten; a spending value saved and back to its default; a value locked by an environment variable; the models card's solver guard; the Studying tab's percentages refused out of order, then saved; the Practice tab's cards and rewards saved, FSRS fitted (the mock's threshold lowered) and put back; a chapter reset (counted, typed confirmation, done); the access token; `/system` redirecting |
+| `cards.cjs` | the cards mock driven through `window.__marginMock` as the Practice page drives it: decks with their parents, every card type, a prompt with no answer in it, a derived rating then a changed one, a self-rated card revealed then rated, a wrong calculation Missed whatever the tap and a new version after it, an unreadable answer refused, rewards and statistics, a fill-in making one card per blank |
 | `offline.cjs` | download the practice batch, go offline, practise from it (numeric, choice, a written answer scored by the learner, a reload in the middle, a `place` question graded on the device), sync with the real grades beside the provisional ones, a used-up batch not stored again, a duplicate sync |
 
 What the tests fake, because a headless browser cannot do the real thing: the push subscription

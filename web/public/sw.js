@@ -21,7 +21,7 @@
  *
  * Bump VERSION to drop every cached file on the next activation.
  */
-const VERSION = "v7";
+const VERSION = "v8";
 const CACHE = "margin-" + VERSION;
 const SHELL = "/index.html";
 

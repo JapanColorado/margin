@@ -317,6 +317,8 @@ interface ItemAnswerProps {
   nextLabel: string;
   /** Called when the learner moves on; may save something first (a rejected promise is shown). */
   onNext: (res: AnswerResult) => void | Promise<void>;
+  /** The answer was recorded (before the learner moves on): Practice fetches what it earned. */
+  onAnswered?: (res: AnswerResult) => void;
   /**
    * The learner marked the item's concept as not known (offered only when the item allows it,
    * before or after the answer): the caller moves on without this question.
@@ -324,7 +326,7 @@ interface ItemAnswerProps {
   onUnknown?: (r: MarkUnknownResult) => void;
 }
 
-export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName, nextLabel, onNext, onUnknown }: ItemAnswerProps) {
+export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName, nextLabel, onNext, onAnswered, onUnknown }: ItemAnswerProps) {
   const offline = useOfflineMode();
   const [text, setText] = useState("");
   const [choice, setChoice] = useState<number | null>(null);
@@ -361,6 +363,7 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
         });
         setGaveUp(true);
         setRes(r);
+        onAnswered?.(r);
       } catch (e) {
         setError(errText(e));
       } finally {
@@ -390,6 +393,7 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
         context,
       });
       setRes(r);
+      onAnswered?.(r);
     } catch (e) {
       setError(errText(e));
     } finally {

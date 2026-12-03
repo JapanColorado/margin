@@ -1,6 +1,6 @@
-// The cards API's mock (src/api/mock_cards.ts) against the MOCK build (see run.cjs): no screen
-// uses it yet, so this drives `window.__marginMock` the way the Practice page will, and checks the
-// server's rules hold in the mock too: practice shows no answer before an attempt, ratings are
+// The cards API's mock (src/api/mock_cards.ts) against the MOCK build (see run.cjs): this drives
+// `window.__marginMock` directly, the way the Practice page does (practice-cards.cjs walks the page
+// itself), and checks the server's rules hold in the mock too: practice shows no answer before an attempt, ratings are
 // derived from the verdict and the tap, a reveal is recorded and then rated, rewards and stats
 // answer in their shapes. Exits non-zero on a failed check or any browser console error.
 const { chromium } = require("playwright");

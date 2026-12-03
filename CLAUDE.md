@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Margin is a single-user learning tool: it lays a textbook (PDF/EPUB) out for reading with
 questions between its paragraphs, compiles verified practice problems, and schedules reviews.
-Today has two doors: Read (the next section) and Practice (one question at a time). A Python backend (FastAPI + SQLite + the Claude Agent
+Today has two doors: Read (the next section) and Practice (one question at a time, concept problems and cards in one queue). A Python backend (FastAPI + SQLite + the Claude Agent
 SDK) lives in `src/margin/`; a React + Vite + TypeScript PWA lives in `web/`.
 
 Margin was called Crucible until December 2026, and is being merged with Study Reader
@@ -78,8 +78,8 @@ There is no lint step configured beyond `tsc --noEmit` in the web build. Ruff's 
 `ingest/` (PDF/EPUB → chapters → page-anchored chunks) → `pipeline/` (author model writes
 concepts, reading layouts, practice problems with a tempting wrong answer per concept, and on
 demand apprentice episodes and missions; the Verifier accepts or rejects them) → SQLite →
-`learner/` (model, scheduler, plan, `queue.py` ordering Practice, `reading.py` choosing what to
-read next) → `api/` (FastAPI routers) → `web/`.
+`learner/` (model, scheduler, plan, `queue.py` ordering concepts and `practice.py` merging them with
+cards for Practice, `reading.py` choosing what to read next) → `api/` (FastAPI routers) → `web/`.
 
 - **`llm.py` is the only place that calls Claude**, through the Claude Agent SDK. Calls are
   tool-less, JSON-schema structured, cached by a hash of the full input, and metered into
@@ -106,10 +106,15 @@ read next) → `api/` (FastAPI routers) → `web/`.
   out only labels block numbers and writes questions; it never emits a sentence of the reading,
   and `clean_layout` holds it to that. Do not add a path by which model-written prose is shown
   as teaching text. Today's "Continue reading" opens the next unit (`learner/reading.py`).
-- **Today and Practice (`api/learn.py`, `learner/queue.py`)**: `GET /api/today` gives each book's
-  two doors; `GET /api/practice/next` serves one question at a time (due reviews, then problems
-  on what was just read, then "prove it" pairs; a chapter or concept may be chosen), answered
-  through `POST /api/items/{id}/answer` with the entry's `context`. Nothing composes a session.
+- **Today and Practice (`api/learn.py`, `learner/practice.py`, `learner/queue.py`)**: `GET
+  /api/today` gives the counts from both sides and each book's two doors; `GET
+  /api/practice/next` serves one question at a time from both schedulers (due work from either
+  side by recall chance, then problems on what was just read, "prove it" pairs, new cards within
+  the daily cap, extra problems on a chosen chapter or concept, learning cards a little ahead),
+  scoped by any union of `deck`, `book`, `chapter`, `tag` and `node` (none: everything). An item
+  is answered through `POST /api/items/{id}/answer` with the entry's `context`, a card through
+  the cards API. Nothing composes a session. The web page is `pages/Practice.tsx` with
+  `web/src/practice/` (card renderers, picker, rewards).
 - **The apprentice and missions** open from a concept (`api/stage3.py`, `POST
   /api/concepts/{id}/apprentice` or `/mission`): one is written the first time it is asked for,
   by a job of kind `apprentice` / `mission` (`pipeline/material.py`); the page polls the job and
@@ -130,7 +135,8 @@ read next) → `api/` (FastAPI routers) → `web/`.
   (new versions written by the `varier` role and accepted only by the Verifier, in the
   background). Card tables keep REAL Unix seconds read from `store.clock()` (which follows
   `util.now()`); the API shows ISO times. A card's state must stay reconstructible by replay of
-  `card_reviews` (`rebuild_card`). `rewards.py` replays `card_reviews` and `attempts` past a stored
+  `card_reviews` (`rebuild_card`). Practice's merged queue reads `schedule.py`'s `DUE` / `NEW` /
+  `AHEAD` SQL through `learner/practice.py`; keep the two in step. `rewards.py` replays `card_reviews` and `attempts` past a stored
   checkpoint: nothing else calls into it, so new attempt-recording code needs no hook.
 - **Imports (`imports/`) and anchors (`anchors.py`)**: `margin study-reader-pack` (laptop) and
   `margin import-study-reader` (server) bring Study Reader's history over (design.md 2.9,

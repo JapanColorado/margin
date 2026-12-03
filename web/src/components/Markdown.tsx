@@ -1,8 +1,11 @@
 import { memo } from "react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
+import remarkBreaks from "remark-breaks";
 import rehypeKatex from "rehype-katex";
+import rehypeRaw from "rehype-raw";
+import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import "katex/dist/katex.min.css";
 import { CalcImport } from "./CalcImport";
 
@@ -108,19 +111,63 @@ interface Props {
   children: string | null | undefined;
   className?: string;
   inline?: boolean;
+  /**
+   * A card's text (Study Reader's and Anki's): inline HTML kept but sanitized to formatting only,
+   * a line break is a break, a bare image name is a media file (/api/media/<name>), and a fill-in
+   * blank inside math (\htmlClass{cloze}{…}) is marked.
+   */
+  rich?: boolean;
 }
 
 const remarkPlugins = [remarkGfm, remarkMath];
 const rehypePlugins = [[rehypeKatex, { throwOnError: false, strict: "ignore" }]] as never;
 
-function MarkdownImpl({ children, className, inline }: Props) {
+// Card HTML can come from shared Anki decks: keep formatting, drop anything that could run code or
+// reach outside the page (Study Reader's allowlist, markdown.js).
+const RICH_TAGS = (
+  "a b i u s em strong small big mark sub sup code kbd samp var pre span div p br hr wbr ul ol li dl dt dd blockquote " +
+  "h1 h2 h3 h4 h5 h6 img table thead tbody tfoot tr td th caption colgroup col font center ruby rt rp details summary " +
+  "figure figcaption abbr cite q del ins"
+).split(" ");
+const RICH_ATTRS = ["className", "style", "title", "align", "valign", "colSpan", "rowSpan", "width", "height", "color", "size", "face", "start", "type", "alt", "open", "dir", "lang"];
+const richSchema = {
+  ...defaultSchema,
+  tagNames: RICH_TAGS,
+  strip: ["script", "style", "iframe", "object", "embed", "form", "input", "button", "textarea", "select", "template", "svg", "math", "audio", "video", "canvas"],
+  clobberPrefix: "",
+  attributes: { "*": RICH_ATTRS, a: [...RICH_ATTRS, "href"], img: [...RICH_ATTRS, "src"] },
+  protocols: { href: ["http", "https", "mailto"], src: ["http", "https", "data"] },
+};
+const richRemark = [remarkGfm, remarkMath, remarkBreaks];
+const richRehype = [
+  rehypeRaw,
+  [rehypeSanitize, richSchema],
+  [rehypeKatex, { throwOnError: false, strict: "ignore", trust: (ctx: { command?: string }) => ctx.command === "\\htmlClass" }],
+] as never;
+
+/** Where a card's image lives: a bare name (as Study Reader and Anki store them) is a media file. */
+export function mediaUrl(src: string): string {
+  if (!src || /^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith("/")) return src;
+  return "/api/media/" + src.split("/").map(encodeURIComponent).join("/");
+}
+
+function richUrl(url: string, key: string): string {
+  if (key === "src") {
+    if (/^data:image\/(png|jpe?g|gif|webp);/i.test(url)) return url;
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(url) && !url.startsWith("/")) return mediaUrl(url);
+  }
+  return defaultUrlTransform(url);
+}
+
+function MarkdownImpl({ children, className, inline, rich }: Props) {
   if (!children) return null;
-  const cls = `prose${inline ? " prose-inline" : ""}${className ? ` ${className}` : ""}`;
+  const cls = `prose${inline ? " prose-inline" : ""}${rich ? " prose-card" : ""}${className ? ` ${className}` : ""}`;
   return (
     <div className={cls}>
       <ReactMarkdown
-        remarkPlugins={remarkPlugins}
-        rehypePlugins={rehypePlugins}
+        remarkPlugins={rich ? richRemark : remarkPlugins}
+        rehypePlugins={rich ? richRehype : rehypePlugins}
+        urlTransform={rich ? richUrl : undefined}
         components={{
           a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer noopener" />,
           // A rendered formula, followed (inside an item that allows the calculator) by the

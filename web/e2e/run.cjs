@@ -44,6 +44,12 @@ function waitFor(url, tries = 60) {
       // Today's two doors, Practice, and the apprentice and missions opened from a concept.
       ["practice.cjs", "light", "phone"],
       ["practice.cjs", "dark", "desktop"],
+      // Practice with cards: the picker, every card type and a concept problem, the summary, a quick session.
+      ["practice-cards.cjs", "light", "desktop"],
+      ["practice-cards.cjs", "dark", "phone"],
+      // Today (counts from both sides, rewards, decks, the week, the calendar), the Reader's entry, Stats.
+      ["today-stats.cjs", "light", "desktop"],
+      ["today-stats.cjs", "dark", "phone"],
       ["stage23.cjs", "light", "desktop"],
       ["stage23.cjs", "dark", "phone"],
       ["experiment.cjs", "light", "phone"],
@@ -72,7 +78,7 @@ function waitFor(url, tries = 60) {
       // Settings: the tabs at one width, the plan / API switch, configuration, a book reset, the token.
       ["settings.cjs", "light", "phone"],
       ["settings.cjs", "dark", "desktop"],
-      // Cards: the mock of the cards API, driven as the Practice page will drive it (no screen yet).
+      // Cards: the mock of the cards API, driven directly as the Practice page drives it.
       ["cards.cjs", "light"],
     ];
     // `npm run e2e -- practice` runs only the scripts whose name contains "practice".
