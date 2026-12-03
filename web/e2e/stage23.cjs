@@ -31,7 +31,7 @@ const { open } = require("./lib.cjs");
     await page.goto(BASE + "/");
     await page.waitForSelector("[data-book-id='1']");
     const links = await page.locator(".nav a").allTextContents();
-    check("nav: five destinations in the bar", links.join("|") === "Today|Library|Progress|Map|Tests", links.join("|"));
+    check("nav: five destinations in the bar", links.join("|") === "Today|Library|Reader|Practice|Stats", links.join("|"));
     check("nav: the theme switch, Settings and About end the bar", (await count('.topbar [data-testid="theme-toggle"]')) === 1 && (await count('.topbar a[data-testid="nav-settings"][href="/settings"]')) === 1 && (await text('.topbar a.nav-help[href="/help"]')).trim() === "About");
     const before = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     await page.click('[data-testid="theme-toggle"]');
@@ -65,10 +65,10 @@ const { open } = require("./lib.cjs");
     await page.click('[data-testid="nav-settings"]');
     await page.waitForSelector('[data-testid="settings-card"]');
     const tabs = await page.locator('[data-testid="settings-tabs"] a').allTextContents();
-    check("nav at 360px: the cog reaches Settings and its tabs", /\/settings$/.test(page.url()) && tabs.join("|") === "General|Claude|Studying|Books|System", tabs.join("|"));
+    check("nav at 360px: the cog reaches Settings and its tabs", /\/settings$/.test(page.url()) && tabs.join("|") === "General|Claude|Studying|Practice|Books|System", tabs.join("|"));
     await page.goto(BASE + "/map");
     await page.waitForFunction(() => /\/books\/\d+\/graph$/.test(location.pathname) || document.querySelector("[data-pick-book]"), null, { timeout: 8000 });
-    check("nav: Map goes to a book's concept map, or asks which book", true);
+    check("map: the bare /map goes to a book's concept map, or asks which book", true);
     await page.goto(BASE + "/help");
     await page.waitForSelector('[data-testid="help-loop"]');
     check("help: the loop in six steps, and every term", (await count('[data-testid="help-loop"] > li')) === 6 && (await count('[data-testid="glossary"] dt')) > 30);
@@ -83,10 +83,15 @@ const { open } = require("./lib.cjs");
     await shot("today-books");
     await page.click('section[data-book-id="1"] .today-book-title a');
     await page.waitForURL(/\/books\/1\/graph/);
-    await nav("Progress"); // the bare /progress now knows the book
+    check("nav: Library is lit on a book's map", (await page.getAttribute('.nav a:has-text("Library")', "class")) === "active");
+    // Progress is no longer in the bar: the bare /progress knows the book, and Stats links each one.
+    await page.evaluate(() => {
+      history.pushState({}, "", "/progress");
+      dispatchEvent(new PopStateEvent("popstate"));
+    });
     await page.waitForSelector('[data-testid="memory-tab"]');
     check("progress: goes to the last-used book", /\/books\/1\/progress$/.test(page.url()), page.url());
-    check("nav: Progress is lit on a book's progress page", (await page.getAttribute('.nav a:has-text("Progress")', "class")) === "active");
+    check("nav: Stats is lit on a book's progress page", (await page.getAttribute('.nav a:has-text("Stats")', "class")) === "active");
   });
 
   // ---------------------------------------------------------------- progress, with data
@@ -133,7 +138,7 @@ const { open } = require("./lib.cjs");
     check("experiments: ?tab=experiments in the address", /\?tab=experiments$/.test(page.url()), page.url());
     await page.waitForSelector('[data-testid="textbook-experiment-state"]');
     check("experiments: the textbook one, with its way in and the pilot report", (await count('[data-testid="textbook-experiment"] a[data-testid="open-experiment"]')) === 1 && (await count('[data-testid="textbook-experiment"] a[href="/experiment"]')) === 1, await text('[data-testid="textbook-experiment-state"]'));
-    check("tests: in the bar", (await count('.nav a[href="/tests"]')) === 1);
+    check("nav: Stats stays lit on Progress's tabs", (await page.getAttribute('.nav a:has-text("Stats")', "class")) === "active");
     await shot("progress-experiments");
   });
 

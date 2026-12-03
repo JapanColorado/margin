@@ -34,7 +34,7 @@ export function CardActions({ card, onChanged, answered }: { card: PracticeCard;
         type="button"
         className="btn btn-ghost btn-small"
         disabled={busy}
-        title="Leave this card out of practice until you take the suspension off in the question browser"
+        title="Leave this card out of practice from now on"
         onClick={async () => {
           if (await patch({ suspended: true })) onChanged();
         }}

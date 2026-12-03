@@ -22,9 +22,11 @@ import { SettingsGeneralPage } from "./pages/Settings";
 import { SettingsBooksPage } from "./pages/SettingsBooks";
 import { SettingsClaudePage } from "./pages/SettingsClaude";
 import { SettingsStudyingPage } from "./pages/SettingsStudying";
+import { SettingsPracticePage } from "./pages/SettingsPractice";
 import { SettingsSystemPage } from "./pages/SettingsSystem";
 import { TestsPage, TestTakePage } from "./pages/Tests";
-import { BookRedirect, TodayPage } from "./pages/Today";
+import { BookRedirect, ReaderRedirect, TodayPage } from "./pages/Today";
+import { StatsPage } from "./pages/Stats";
 import { ApprenticePage, MissionPage } from "./pages/ConceptActivity";
 import { WelcomePage } from "./pages/Welcome";
 import { ContentsPage } from "./reader/ContentsPage";
@@ -33,14 +35,14 @@ import { ReaderPage } from "./reader/ReaderPage";
 // The knowledge map pulls in cytoscape + dagre; load it only when the map is opened.
 const GraphPage = lazy(() => import("./pages/GraphPage").then((m) => ({ default: m.GraphPage })));
 
-// Progress lives under a book (/books/:id/…); these patterns keep the nav entries lit on every
-// screen that belongs to them. Practice is one of Today's two doors.
-const TODAY = /^\/(today$|practice$|books\/\d+\/(plan|offline)$)/;
-// The experiments are reached from Progress, and belong to it.
-const PROGRESS = /^\/(progress$|experiment$|books\/\d+\/(progress|experiment)$)/;
-const TESTS = /^\/tests(\/|$)/;
-
-const MAP = /^\/(map$|books\/\d+\/graph)/;
+// These patterns keep the nav entries lit on every screen that belongs to them. A book's map,
+// chapters and placement quiz belong to the Library; its Progress, the experiments and unseen
+// tests to Stats (they are reached from there and from the book).
+const TODAY = /^\/(today$|books\/\d+\/(plan|offline)$)/;
+const LIBRARY = /^\/($|map$|books\/\d+\/(graph|diagnostic)|chapters\/\d+$|concepts\/)/;
+const READER = /^\/(reader$|read\/|chapters\/\d+\/read$)/;
+const PRACTICE = /^\/practice$/;
+const STATS = /^\/(stats$|progress$|experiment$|tests(\/|$)|books\/\d+\/(progress|experiment)$)/;
 const SETTINGS = /^\/settings(\/|$)/;
 
 /** One tap between light and dark. "Follow this device" is in Settings. */
@@ -103,17 +105,17 @@ export function App() {
           <Link to="/today" className={lit(TODAY)}>
             Today
           </Link>
-          <NavLink to="/" end>
+          <Link to="/" className={lit(LIBRARY)}>
             Library
-          </NavLink>
-          <Link to="/progress" className={lit(PROGRESS)}>
-            Progress
           </Link>
-          <Link to="/map" className={lit(MAP)}>
-            Map
+          <Link to="/reader" className={lit(READER)}>
+            Reader
           </Link>
-          <Link to="/tests" className={lit(TESTS)}>
-            Tests
+          <Link to="/practice" className={lit(PRACTICE)}>
+            Practice
+          </Link>
+          <Link to="/stats" className={lit(STATS)}>
+            Stats
           </Link>
         </nav>
         <ThemeToggle />
@@ -138,6 +140,8 @@ export function App() {
           <Route path="/" element={<LibraryPage />} />
           <Route path="/today" element={<TodayPage />} />
           <Route path="/practice" element={<PracticePage />} />
+          <Route path="/reader" element={<ReaderRedirect />} />
+          <Route path="/stats" element={<StatsPage />} />
           <Route path="/progress" element={<BookRedirect to="progress" />} />
           <Route path="/map" element={<BookRedirect to="graph" />} />
           <Route path="/books/:id/today" element={<Navigate to="/today" replace />} />
@@ -166,6 +170,7 @@ export function App() {
           <Route path="/settings" element={<SettingsGeneralPage />} />
           <Route path="/settings/claude" element={<SettingsClaudePage />} />
           <Route path="/settings/studying" element={<SettingsStudyingPage />} />
+          <Route path="/settings/practice" element={<SettingsPracticePage />} />
           <Route path="/settings/books" element={<SettingsBooksPage />} />
           <Route path="/settings/system" element={<SettingsSystemPage />} />
           {/* The old address of the General tab, kept for links and bookmarks. */}

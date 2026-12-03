@@ -121,20 +121,21 @@ export function ForecastStrip({ days, title = "Coming due" }: { days: PracticeFo
       </div>
       <div className="legend small muted">
         <span>
-          <i className="swatch due-concepts" /> concepts
+          <i className="fc-swatch due-concepts" /> concepts
         </span>
         <span>
-          <i className="swatch due-cards" /> cards
+          <i className="fc-swatch due-cards" /> cards
         </span>
       </div>
     </div>
   );
 }
 
+/** Earned ones first, the rest greyed out with what each takes. */
 export function AchievementGrid({ achievements }: { achievements: Achievement[] }) {
   return (
     <div className="ach-grid" data-testid="achievements">
-      {achievements.map((a) => (
+      {[...achievements.filter((a) => a.unlocked_at), ...achievements.filter((a) => !a.unlocked_at)].map((a) => (
         <div key={a.id} className={`ach${a.unlocked_at ? "" : " locked"}`} title={a.desc}>
           <span className="ach-icon" aria-hidden="true">
             {iconOf(a.icon)}

@@ -266,3 +266,61 @@ export function TrendChart({ points, label, fmt, zero, tone = "learner" }: { poi
   );
   return <canvas ref={ref} className="chart chart-trend" role="img" aria-label={label} />;
 }
+
+// ---------- bars: counts by day or by bucket, stacked when there are several series ----------
+
+export interface BarSeries {
+  label: string;
+  /** A theme colour (exact, accent, prediction, bar, bad) or a CSS colour. */
+  tone: "exact" | "accent" | "prediction" | "bar" | "bad";
+  values: number[];
+}
+
+/** Bars over labelled slots (days, buckets); series stack bottom to top in the order given. */
+export function BarChart({ labels, series, label, height = 190 }: { labels: string[]; series: BarSeries[]; label: string; height?: number }) {
+  const ref = useCanvas(
+    (ctx, w, h, theme) => {
+      const f = frame(w, h, { l: 40, r: 10, t: 10, b: 26 });
+      const n = labels.length;
+      if (!n) return;
+      const totals = labels.map((_, i) => series.reduce((s, x) => s + (x.values[i] ?? 0), 0));
+      const top = Math.max(1, ...totals);
+      const ticks = niceTicks(0, top, 4);
+      const hi = Math.max(top, ticks[ticks.length - 1]);
+      const Y = (v: number) => f.t + (1 - v / hi) * f.ph;
+      hGrid(ctx, theme, f, ticks, Y, (v) => (Number.isInteger(v) ? String(v) : v.toFixed(1)));
+      const bad = getComputedStyle(ctx.canvas).getPropertyValue("--bad").trim() || "#a83428";
+      const colour = (t: BarSeries["tone"]) => (t === "bad" ? bad : t === "exact" ? theme.exact : t === "accent" ? theme.accent : t === "prediction" ? theme.prediction : theme.bar);
+      const slot = f.pw / n;
+      const bw = Math.max(1, Math.min(28, slot * 0.72));
+      for (let i = 0; i < n; i++) {
+        let base = 0;
+        const x = f.l + i * slot + (slot - bw) / 2;
+        for (const s of series) {
+          const v = s.values[i] ?? 0;
+          if (v <= 0) continue;
+          ctx.fillStyle = colour(s.tone);
+          const y1 = Y(base + v);
+          const y0 = Y(base);
+          ctx.fillRect(x, y1, bw, Math.max(1, y0 - y1));
+          base += v;
+        }
+      }
+      ctx.font = SMALL;
+      ctx.fillStyle = theme.muted;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      const every = Math.ceil(n / Math.max(1, Math.floor(f.pw / 46)));
+      labels.forEach((l, i) => {
+        if (i % every === 0) ctx.fillText(l, f.l + (i + 0.5) * slot, f.t + f.ph + 8);
+      });
+      ctx.strokeStyle = theme.muted;
+      ctx.beginPath();
+      ctx.moveTo(f.l, Math.round(Y(0)) + 0.5);
+      ctx.lineTo(f.l + f.pw, Math.round(Y(0)) + 0.5);
+      ctx.stroke();
+    },
+    [labels, series],
+  );
+  return <canvas ref={ref} className="chart chart-bars" style={{ height }} role="img" aria-label={label} />;
+}

@@ -173,7 +173,7 @@ function PracticeOverview() {
   );
 }
 
-function countsLine(c: PracticeCounts): string {
+export function countsLine(c: PracticeCounts): string {
   const parts = [
     c.due ? `${plural(c.due, "concept")} due` : "",
     c.cards_due ? `${plural(c.cards_due, "card")} due` : "",

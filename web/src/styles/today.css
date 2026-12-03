@@ -221,3 +221,14 @@
     padding: 10px 12px;
   }
 }
+
+/* the offline tile under a book */
+ul.today-more {
+  list-style: none;
+  padding: 0;
+}
+ul.today-more li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
