@@ -81,11 +81,15 @@ demand apprentice episodes and missions; the Verifier accepts or rejects them) �
 `learner/` (model, scheduler, plan, `queue.py` ordering concepts and `practice.py` merging them with
 cards for Practice, `reading.py` choosing what to read next) → `api/` (FastAPI routers) → `web/`.
 
-- **`llm.py` is the only place that calls Claude**, through the Claude Agent SDK. Calls are
-  tool-less, JSON-schema structured, cached by a hash of the full input, and metered into
-  `llm_calls`. Models are chosen by *role* (`smith`, `solver`, `grader`, `examiner`,
-  `apprentice`, `transcribe`, …) configured under `[models]` / `[effort]`. Auth mode
-  `subscription` (default) deliberately drops `ANTHROPIC_API_KEY` from the environment.
+- **`llm.py` is the only place that calls Claude.** Builds, grading, the apprentice and Make a
+  deck go through the Claude Agent SDK (Claude Code): tool-less, JSON-schema structured, cached by a hash
+  of the full input, and metered into `llm_calls`. Chats and their titles go through the Messages
+  API (`llm.ChatAPI`, the official `anthropic` SDK). Models are chosen by *role* (`smith`,
+  `solver`, `grader`, `examiner`, `apprentice`, `transcribe`, `maker`, `chat`, …) configured under
+  `[models]` / `[effort]`. Auth: builds use the subscription by default (auth mode
+  `subscription`, which drops `ANTHROPIC_API_KEY` from the process so Claude Code never sees
+  it), or the API key in `api_key` mode; chats always use the API key (`config.api_key()`: the
+  environment's, kept aside, or `$MARGIN_HOME/api_key`), passed to the `anthropic` client only.
 - **Jobs (`jobs.py`, `pipeline/build.py::run_job`)** are asyncio tasks in whichever process starts
   them (server or CLI). Every pipeline step is idempotent and model calls are cached, so "resume"
   means "run it again". Jobs pause on `RateLimited` and resume at the reset; `BudgetExceeded`
@@ -167,14 +171,17 @@ cards for Practice, `reading.py` choosing what to read next) → `api/` (FastAPI
   their quoted text (`anchors.place`), never by page rectangles; unplaced ones are retried when a
   chapter's units are written.
 - **Chats and notes (`chat.py`, `api/chat.py`, `notes.py`, `web/src/chat/`)**: design.md 2.10.
-  A reply is a Claude Code session turn through `llm.chat` (streamed, free text, uncached,
-  metered as role `chat`), in its own lane (`CHAT_LANE` processes, apart from builds). Each
-  (book, chapter) has a base session primed with the chapter's Reader text (`chat_bases`); new
-  chats fork it, follow-ups resume, regenerate and edit fork at the reply before, and a chat
-  whose session is gone (pruned, or imported) is replayed into a fresh fork. Sessions live under
-  `$MARGIN_HOME/sessions/`. Replies run as server tasks (`ChatService`) and reach the page as
-  server-sent events. Keep the chat no-leak rules (below) in `chat.py`'s `chapter_text`,
-  `question_context` and `check_question`.
+  A reply is one streamed Messages API request through `llm.ChatAPI.stream` (Opus 5.5, medium
+  effort, refusal fallbacks), in its own small lane (`CHAT_LANE`, apart from builds), metered as
+  one `llm_calls` row priced from its usage (`pricing.py`). The instructions and the chapter's
+  base (`base_text`, held-back blocks left out) are a cached prefix shared by every chat on the
+  chapter; the transcript from `messages` follows, and what went with each message is stored
+  (`context.sent`) and resent byte for byte so the cache holds. Regenerate and edit resend a cut
+  transcript; Stop cancels the stream and keeps the partial reply. `[chat] monthly_usd` is
+  checked before each request (`check_limit`); API errors become plain messages saved in the
+  chat (`llm._api_failure`). `chat_bases` and the session columns are unused leftovers. Replies
+  run as server tasks (`ChatService`) and reach the page as server-sent events. Keep the chat
+  no-leak rules (below) in `chat.py`'s `chapter_text`, `question_context` and `check_question`.
 - **`db.py`**: one short-lived SQLite connection per operation (WAL), safe from the event loop,
   job tasks and threads. Schema is `schema.sql` (`CREATE TABLE IF NOT EXISTS`); a column added to
   an existing table must also be listed in `DB._ADDED_COLUMNS`, since databases are migrated in
@@ -207,10 +214,12 @@ These are rules of the product, enforced in the API and asserted in tests. Do no
 - A review is a fresh surface (new verified problem), not a repeat, until stock runs out.
 - Push messages carry only `{kind, n, book_id}`.
 - Chats get no more than the page shows: a card's or problem's answer only once the page says it
-  is answered and its attempt is recorded; no unseen-test or placement question (403); no base
-  session holds the blocks a stop keeps back, which reach a chat only after that stop is answered,
-  nor a Study section ahead still plain text and unopened (its stops are not written yet). A
-  Read-only book's chapters hold nothing back.
+  is answered and its attempt is recorded (and of a card, the version the page showed, never the
+  next one written after the answer); no unseen-test or placement question (403); no base holds
+  the blocks a stop keeps back, which reach a chat only after that stop is answered, nor a Study
+  section ahead still plain text and unreached (its stops are not written yet); a base holds only
+  what the learner could read, and a chat keeps its base byte for byte. A Read-only book's
+  chapters hold nothing back.
 
 ### Testing seams
 
@@ -222,6 +231,8 @@ These are rules of the product, enforced in the API and asserted in tests. Do no
   can break its matching. `script.calls` records `(role, task)` for assertions;
 - the `env` fixture (isolated `MARGIN_HOME`, fresh DB via `db.set_db`), and `graph_book`
   (a mapped book with Stage 0 material and a `TestClient`);
+- chats: `tests/test_chat.py`'s `FakeAPI`, the Messages API on an in-memory transport behind the
+  real `anthropic` client, installed with `llm.set_chat_api(ChatAPI(make_client=fake.client))`;
 - `util.shift_clock(delta)` moves `util.now()`; spacing, memory and sealed-test delays all read
   that clock, so use `util.now()` / `now_iso()` in new code, never `datetime.now()` directly.
 

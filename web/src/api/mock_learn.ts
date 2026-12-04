@@ -615,6 +615,7 @@ const config: ConfigView = {
     "limits.max_job_usd": f(40, "float", 0.5, 1000),
     "limits.concurrency": { ...f(3, "int", 1, 8), value: 4, locked: "MARGIN_CONCURRENCY" }, // one value set by the environment, to show the lock
     "limits.transcribe": f("auto", "enum", null, null, ["auto", "all", "none"]),
+    "chat.monthly_usd": f(50, "float", 0, 1000),
     "prepare.auto": f(true, "bool"),
     "prepare.max_usd_per_day": f(3, "float", 0, 100),
     "prepare.lookahead_days": f(3, "int", 1, 14),
@@ -644,6 +645,10 @@ const config: ConfigView = {
   token: { set: false, locked: null },
 };
 let storedKey: string | null = null;
+
+/** For the chats mock: where the API key comes from (null: none), and this month's limit. */
+export const mockApiKeySource = (): "env" | "stored" | null => config.api_key.source;
+export const mockChatLimit = (): number => config.fields["chat.monthly_usd"].value as number;
 
 function checkValue(key: string, v: ConfigValue): ConfigValue {
   const fd = config.fields[key];

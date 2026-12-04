@@ -676,10 +676,9 @@ CREATE TABLE IF NOT EXISTS card_imports (
 -- =====================================================================================
 -- Chats, the passages they quote, and notes (docs/margin-plan.md 5.1). Study Reader's are
 -- imported as transcripts (imports/study_reader.py); chat.py makes them live. Columns added since
--- (db.py): chats.session_id (the chat's own Claude Code session, where follow-ups resume),
--- messages.session_id and session_uuid (a reply's session and its last transcript entry, where a
--- regenerate or an edit forks), messages.context (JSON: what went with a user message beside its
--- text, chat.py).
+-- (db.py): messages.context (JSON: what went with a user message beside its text, and what was
+-- sent with it, chat.py); and, unused since chats moved to the Messages API (4 December 2026),
+-- chats.session_id, messages.session_id and session_uuid (the Claude Code sessions chats ran in).
 -- =====================================================================================
 -- An anchor (anchors.py) ties a passage or note to the book's text, never to a rectangle of a page:
 -- while it can be placed, the Reader unit and the blocks (their `i`) where the quote starts and
@@ -763,12 +762,9 @@ CREATE TABLE IF NOT EXISTS notes (
 CREATE UNIQUE INDEX IF NOT EXISTS notes_source ON notes(source_ref) WHERE source_ref IS NOT NULL;
 CREATE INDEX IF NOT EXISTS notes_book ON notes(book_id, unit_id);
 
--- A chat's starting point (chat.py): one Claude Code session primed with a chapter's text (its
--- Reader units, without the blocks a predict stop keeps back) and the book's concept map in brief,
--- or, for a chapter-less chat, the book's contents. New chats fork from it. A base whose text
--- changed (new units, a block now laid out differently) is a new row; a session Claude Code has
--- pruned is primed again under the same key. Chats themselves keep their own session ids
--- (chats.session_id, messages.session_id / session_uuid, columns added in db.py).
+-- Unused since chats moved to the Messages API (4 December 2026), kept so the live database is
+-- never rewritten: the Claude Code sessions chats were forked from, one per (book, chapter),
+-- primed with the chapter's text. A chat's base is now a cached prompt prefix (chat.base_text).
 CREATE TABLE IF NOT EXISTS chat_bases (
   id INTEGER PRIMARY KEY,
   book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,

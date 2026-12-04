@@ -1,53 +1,52 @@
 """The only place Margin talks to Claude.
 
-Calls go through the Claude Agent SDK so that, on your own machine, they can draw on the
-Claude plan you are signed in to (auth mode "subscription"), or on a Console API key
-(auth mode "api_key"). Switching is one switch on the Settings page, or one line of
-config; see config.py.
+Builds and everything else a job or a page asks of a model go through the Claude Agent SDK, so
+that, on your own machine, they can draw on the Claude plan you are signed in to (auth mode
+"subscription"), or on a Console API key (auth mode "api_key"). Switching is one switch on the
+Settings page, or one line of config; see config.py.
 
-Every call is:
+Every such call is:
   * tool-less and settings-less (no built-in tools, no user/project settings, no MCP),
   * structured (JSON schema) unless plain text is asked for,
   * cached by a hash of its full input, so re-running or resuming a job costs nothing,
   * metered (list-price-equivalent cost and tokens land in the llm_calls table).
 
-Chats (chat.py) are the one exception to the first three: `chat()` is one streamed, free-text turn
-of a Claude Code session that is kept on disk (so it can be resumed or forked), never cached by
-hash, but metered like every other call.
+Chats and their titles (chat.py) are the exception: `ChatAPI` sends them to the Messages API with
+the official `anthropic` SDK and the API key (config.api_key), in either auth mode, billed to the
+key's Console organization. No Claude Code process runs for a chat; each turn sends the chat's
+transcript, after a cached prefix of the instructions and the chapter. They are streamed, never
+cached by hash, metered like every other call, and held to the monthly limit `[chat] monthly_usd`.
 
 Calls wait in one of three lanes, so that what the learner waits for never queues behind a build:
 builds and background work share `limits.concurrency` processes; grading and the apprentice have
-their own three (INTERACTIVE_ROLES); chats have their own CHAT_LANE (CHAT_ROLES).
+their own three (INTERACTIVE_ROLES); chats have their own CHAT_LANE requests.
 """
 
 from __future__ import annotations
 
 import asyncio
 import base64
-import contextlib
 import json
 import logging
+import math
 import os
 import shutil
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from pathlib import Path
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any, Awaitable, Callable
 
+from . import pricing
 from .config import Settings, api_key, get_settings, stash_env_api_key
 from .db import DB, get_db
-from .util import fix_strings, now_iso, sha
+from .util import fix_strings, now, now_iso, sha
 
 log = logging.getLogger("margin.llm")
 
 
 INTERACTIVE_ROLES = {"grader", "examiner", "apprentice"}  # answered while the learner waits
-CHAT_ROLES = {"chat", "titler"}  # the chat lane: a reply, a chapter being primed, a chat's title
-# Claude Code processes the chat lane may run at once (each one 200-400 MB). Two lets a title or a
-# second chat go on beside a reply; a third waits its turn.
-CHAT_LANE = 2
 
 
 class LLMError(RuntimeError):
@@ -64,17 +63,6 @@ class RateLimited(LLMError):
 
 class BudgetExceeded(LLMError):
     """A job passed limits.max_job_usd."""
-
-
-@dataclass
-class ChatTurn:
-    """One turn of a chat's Claude Code session (LLM.chat)."""
-
-    session_id: str
-    text: str
-    # The reply's last transcript entry: resuming there (resume_at, with fork) drops what came after.
-    message_uuid: str | None = None
-    cost_usd: float = 0.0
 
 
 @dataclass
@@ -105,32 +93,6 @@ class LLM:
     async def text(self, role: str, system: str, prompt: str, *, job_id: int | None = None, use_cache: bool = True) -> str:
         raise NotImplementedError
 
-    async def chat(
-        self,
-        *,
-        model: str,
-        effort: str | None,
-        system: str,
-        content: list[dict],
-        cwd: Path,
-        resume: str | None = None,
-        fork: bool = False,
-        resume_at: str | None = None,
-        on_delta: Callable[[str], None] | None = None,
-        role: str = "chat",
-    ) -> ChatTurn:
-        """One user message (Messages-API content blocks) to a Claude Code session kept on disk
-        under `cwd`'s project: a new session (resume None), the session `resume` continued, or
-        (fork) a copy of it, cut after its entry `resume_at` if given. The reply streams through
-        on_delta. Not cached; metered. Cancelling the task ends the process at once."""
-        raise NotImplementedError
-
-    def session_exists(self, session_id: str | None, cwd: Path) -> bool:
-        return False
-
-    def forget_session(self, session_id: str | None, cwd: Path) -> None:
-        """Delete a session's transcript, if it is there."""
-
 
 class AgentSDKLLM(LLM):
     def __init__(self, settings: Settings | None = None, db: DB | None = None):
@@ -139,8 +101,6 @@ class AgentSDKLLM(LLM):
         self._sem = asyncio.Semaphore(self.s.concurrency)
         # In-session calls (grading, the apprentice) must not wait behind a build's queue of generation calls.
         self._sem_interactive = asyncio.Semaphore(3)
-        # Nor must a chat, whose reply the learner watches arrive.
-        self._sem_chat = asyncio.Semaphore(CHAT_LANE)
         self._cwd = self.s.home / "sdk_cwd"
         self._cwd.mkdir(parents=True, exist_ok=True)
         self._apply_auth_mode()
@@ -187,108 +147,9 @@ class AgentSDKLLM(LLM):
         out = await self._call(role, system, prompt, None, job_id, None, use_cache, "")
         return out if isinstance(out, str) else json.dumps(out)
 
-    async def chat(self, *, model, effort, system, content, cwd, resume=None, fork=False, resume_at=None, on_delta=None, role="chat"):
-        from claude_agent_sdk import AssistantMessage, ClaudeAgentOptions, ProcessError, RateLimitEvent, ResultMessage, StreamEvent, TextBlock, query
-
-        Path(cwd).mkdir(parents=True, exist_ok=True)
-        opts = ClaudeAgentOptions(
-            model=model,
-            effort=effort,
-            system_prompt=system,  # short: the chapter itself travels in the base session's first message
-            tools=[],
-            mcp_servers={},
-            strict_mcp_config=True,
-            setting_sources=[],
-            permission_mode="dontAsk",
-            cwd=str(cwd),
-            resume=resume,
-            fork_session=fork,
-            resume_session_at=resume_at,
-            include_partial_messages=True,
-            max_turns=1,
-            # claude.ai connectors would otherwise load from the account (tens of thousands of tokens of schemas).
-            env={**self._env, "ENABLE_CLAUDEAI_MCP_SERVERS": "false"},
-        )  # session persistence stays on: the transcript is what a follow-up resumes
-
-        async def prompt():
-            yield {"type": "user", "message": {"role": "user", "content": content}, "parent_tool_use_id": None}
-
-        key = f"chat:{uuid.uuid4().hex}"  # never looked up: a chat is not cached
-        streamed: list[str] = []
-        final: list[str] = []
-        result: Any = None
-        limit: Any = None
-        last_uuid: str | None = None
-        t0 = time.time()
-        async with self._sem_chat:
-            try:
-                # aclosing: a stopped reply (the task cancelled) ends the process right away.
-                async with contextlib.aclosing(query(prompt=prompt(), options=opts)) as messages:
-                    async for msg in messages:
-                        if isinstance(msg, StreamEvent):
-                            ev = msg.event or {}
-                            if ev.get("type") == "content_block_delta" and (ev.get("delta") or {}).get("type") == "text_delta":
-                                piece = ev["delta"].get("text") or ""
-                                if piece:
-                                    streamed.append(piece)
-                                    if on_delta:
-                                        on_delta(piece)
-                        elif isinstance(msg, AssistantMessage):
-                            final.extend(b.text for b in msg.content if isinstance(b, TextBlock))
-                            last_uuid = msg.uuid or last_uuid
-                        elif isinstance(msg, RateLimitEvent):
-                            limit = msg.rate_limit_info
-                        elif isinstance(msg, ResultMessage):
-                            result = msg
-            except asyncio.CancelledError:
-                self._meter(key, role, model, {"cost": 0.0, "ms": int((time.time() - t0) * 1000), "usage": {"stopped": True}})
-                raise
-            except ProcessError as e:
-                if result is None:
-                    raise LLMError(f"the Claude process failed: {e}") from e
-            except LLMError:
-                raise
-            except Exception as e:  # CLI missing, not logged in, a broken pipe
-                raise LLMError(str(e) or type(e).__name__) from e
-        if result is None:
-            raise LLMError("Claude returned no result")
-        if result.is_error:
-            err = _failure(result, limit)
-            raise err if not isinstance(err, _Transient) else LLMError(str(err))
-        usage = result.usage or {}
-        self._meter(key, role, model, {
-            "cost": float(result.total_cost_usd or 0.0), "in": int(usage.get("input_tokens") or 0), "out": int(usage.get("output_tokens") or 0),
-            "cache_read": int(usage.get("cache_read_input_tokens") or 0), "cache_write": int(usage.get("cache_creation_input_tokens") or 0),
-            "ms": int((time.time() - t0) * 1000), "usage": {"turns": result.num_turns, "session_id": result.session_id, "resumed": bool(resume), "forked": bool(fork)},
-        })  # fmt: skip
-        text = "".join(final) or "".join(streamed) or (result.result or "")
-        return ChatTurn(session_id=result.session_id, text=text, message_uuid=last_uuid, cost_usd=float(result.total_cost_usd or 0.0))
-
-    def session_exists(self, session_id, cwd) -> bool:
-        if not session_id:
-            return False
-        try:
-            from claude_agent_sdk import get_session_info
-
-            return get_session_info(session_id, directory=str(cwd)) is not None
-        except Exception:
-            return False
-
-    def forget_session(self, session_id, cwd) -> None:
-        if not session_id:
-            return
-        try:
-            from claude_agent_sdk import delete_session
-
-            delete_session(session_id, directory=str(cwd))
-        except Exception:  # already gone, or never written
-            pass
-
     # ------------------------------------------------------------------ internals
 
     def _lane(self, role: str) -> asyncio.Semaphore:
-        if role in CHAT_ROLES:
-            return self._sem_chat
         return self._sem_interactive if role in INTERACTIVE_ROLES else self._sem
 
     def _check_budget(self, job_id: int | None) -> None:
@@ -338,15 +199,6 @@ class AgentSDKLLM(LLM):
                 key, role, model, job_id, json.dumps(out), meta["cost"], meta["in"], meta["out"],
                 meta["cache_read"], meta["cache_write"], meta["ms"], json.dumps(meta.get("usage")), now_iso(),
             ],
-        )
-
-    def _meter(self, key: str, role: str, model: str, meta: dict) -> None:
-        """A chat turn's cost and tokens, without its text (the messages table has that)."""
-        self.db.run(
-            """INSERT INTO llm_calls (key, role, model, job_id, response, cost_usd, input_tokens, output_tokens,
-                                       cache_read_tokens, cache_write_tokens, duration_ms, usage, ts)
-               VALUES (?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            [key, role, model, meta["cost"], meta.get("in", 0), meta.get("out", 0), meta.get("cache_read", 0), meta.get("cache_write", 0), meta["ms"], json.dumps(meta.get("usage")), now_iso()],
         )
 
     def _system_file(self, system: str) -> str:
@@ -480,6 +332,256 @@ class FakeLLM(LLM):
         return out
 
 
+# ---------------------------------------------------------------------- chats: the Messages API
+
+# Chat requests (replies and titles) in flight at once. They are HTTP streams, not processes, so
+# this only keeps a burst of them in bounds; it is apart from the build lanes.
+CHAT_LANE = 3
+# Refusal fallbacks (server-side): a reply Opus 5.5's safety checks decline is run again, in the
+# same request, on the model Anthropic recommends for that kind of refusal.
+FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+
+class NoAPIKey(LLMError):
+    """Chats need an API key, and there is none."""
+
+
+class ChatAPIError(LLMError):
+    """A chat request the API refused or could not serve. `kind` names why (auth, credits,
+    spend_cap, rate_limit, overloaded, connection, refusal, permission, model, failed); the
+    message is a plain sentence for the chat. `retry_at`: when to try again, if the API said."""
+
+    def __init__(self, kind: str, message: str, *, retry_at: datetime | None = None, request_id: str | None = None):
+        super().__init__(message)
+        self.kind = kind
+        self.retry_at = retry_at
+        self.request_id = request_id
+
+
+@dataclass
+class ChatReply:
+    """One reply from the Messages API (ChatAPI.stream)."""
+
+    text: str
+    model: str  # the model that wrote it (a refusal fallback may have served it)
+    stop_reason: str | None
+    request_id: str | None
+    cost: float
+
+
+class ChatAPI:
+    """Chats (chat.py) and their titles on the Messages API, with the official `anthropic` SDK and
+    the API key: the environment's ANTHROPIC_API_KEY (kept aside in subscription mode, so it never
+    reaches Claude Code) or the key saved from the Settings page. Each request streams, and is
+    metered as one llm_calls row priced from its usage (pricing.py), the request id kept with it."""
+
+    def __init__(self, settings: Settings | None = None, db: DB | None = None, make_client: Callable[[str], Any] | None = None):
+        self.s = settings or get_settings()
+        self.db = db or get_db()
+        self._make = make_client or _anthropic_client
+        self._client: Any = None
+        self._key: str | None = None
+        self._lane = asyncio.Semaphore(CHAT_LANE)
+
+    def reconfigure(self, settings: Settings) -> None:
+        self.s = settings
+
+    def has_key(self) -> bool:
+        return api_key(self.s)[0] is not None
+
+    def client(self) -> Any:
+        """The SDK client for the current key (made again when the key changes), or NoAPIKey."""
+        key, _source = api_key(self.s)
+        if not key:
+            raise NoAPIKey(
+                "Chats need an API key, and Margin has none. Paste one in Settings, on the Claude tab, or set "
+                "ANTHROPIC_API_KEY where Margin is started. Use a key from the Claude Console organization "
+                "linked to your Claude plan."
+            )
+        if self._client is None or key != self._key:
+            self._client, self._key = self._make(key), key
+        return self._client
+
+    async def stream(
+        self,
+        *,
+        role: str,
+        model: str,
+        effort: str | None,
+        system: list[dict],
+        messages: list[dict],
+        max_tokens: int,
+        on_delta: Callable[[str], None] | None = None,
+    ) -> ChatReply:
+        """One request, streamed: the reply's text through on_delta as it comes. Cancelling the
+        task closes the stream at once; what was billed so far is metered (output estimated)."""
+        import anthropic
+
+        client = self.client()
+        params: dict[str, Any] = {"model": model, "max_tokens": max_tokens, "system": system, "messages": messages}
+        if effort:
+            params["output_config"] = {"effort": effort}
+        if role == "chat":
+            params["fallbacks"] = "default"
+            params["betas"] = [FALLBACK_BETA]
+        key = f"{role}:{uuid.uuid4().hex}"  # never looked up: a chat is not cached
+        seen: dict[str, Any] = {"model": model, "request_id": None, "chars": 0, "usage": {}}
+        t0 = time.time()
+        async with self._lane:
+            try:
+                async with client.beta.messages.stream(**params) as stream:
+                    seen["request_id"] = stream.request_id
+                    async for ev in stream:
+                        if ev.type == "text":
+                            if ev.text:
+                                seen["chars"] += len(ev.text)
+                                if on_delta:
+                                    on_delta(ev.text)
+                        elif ev.type == "message_start":
+                            seen["model"] = ev.message.model or model
+                            seen["usage"] = ev.message.usage.model_dump(exclude_none=True)
+                        elif ev.type == "message_delta" and ev.usage is not None:
+                            seen["usage"].update(ev.usage.model_dump(exclude_none=True))
+                    final = await stream.get_final_message()
+            except asyncio.CancelledError:
+                self._meter_partial(key, role, model, seen, t0, "stopped")
+                raise
+            except anthropic.APIError as e:
+                failure = _api_failure(e, model)
+                log.warning("%s request failed (%s, request %s): %s", role, failure.kind, failure.request_id or seen["request_id"], e)
+                self._meter_partial(key, role, model, seen, t0, failure.kind)
+                raise failure from e
+        usage = final.usage.model_dump(exclude_none=True)
+        cost, tokens, priced = _price(final.model or model, usage)
+        self._meter(key, role, final.model or model, cost, tokens, t0, {
+            "api": "messages", "request_id": seen["request_id"], "priced": priced, "stop_reason": final.stop_reason,
+            "requested_model": model, "cache_creation": usage.get("cache_creation"), "iterations": usage.get("iterations"),
+        })  # fmt: skip
+        if final.stop_reason == "refusal":
+            raise ChatAPIError("refusal", "Claude declined to answer this. Rephrasing the question, or asking about a different part of it, may help.", request_id=seen["request_id"])
+        text = "".join(b.text for b in final.content if b.type == "text")
+        return ChatReply(text=text, model=final.model or model, stop_reason=final.stop_reason, request_id=seen["request_id"], cost=cost)
+
+    def _meter_partial(self, key: str, role: str, model: str, seen: dict, t0: float, why: str) -> None:
+        """A request cut off (stopped, or failed partway): its input as message_start reported it,
+        and its output estimated from the text that arrived (thinking is not seen, so not counted).
+        Nothing is metered for a request that never started (nothing is billed)."""
+        usage = dict(seen["usage"])
+        if not usage:
+            return
+        usage["output_tokens"] = max(int(usage.get("output_tokens") or 0), math.ceil(seen["chars"] / 4))
+        cost, tokens, priced = _price(seen["model"], usage)
+        self._meter(key, role, seen["model"], cost, tokens, t0, {
+            "api": "messages", "request_id": seen["request_id"], "priced": priced, "cut_off": why, "output_estimated": True,
+            "requested_model": model, "cache_creation": usage.get("cache_creation"),
+        })  # fmt: skip
+
+    def _meter(self, key: str, role: str, model: str, cost: float, tokens: dict, t0: float, usage: dict) -> None:
+        self.db.run(
+            """INSERT INTO llm_calls (key, role, model, job_id, response, cost_usd, input_tokens, output_tokens,
+                                       cache_read_tokens, cache_write_tokens, duration_ms, usage, ts)
+               VALUES (?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            [key, role, model, cost, tokens["in"], tokens["out"], tokens["cache_read"], tokens["cache_write"], int((time.time() - t0) * 1000), json.dumps(usage), now_iso()],
+        )
+
+
+def _anthropic_client(key: str) -> Any:
+    import anthropic
+
+    # The SDK retries what retrying can help (429, 5xx, 529, a dropped connection) twice itself.
+    return anthropic.AsyncAnthropic(api_key=key, timeout=anthropic.Timeout(600.0, connect=15.0))
+
+
+def _price(model: str, usage: dict) -> tuple[float, dict, str]:
+    """(cost, tokens, how it was priced) of one request's usage. With refusal fallbacks the usage
+    lists each attempt (`iterations`, each with its model); the top-level fields cover only the
+    attempt that wrote the reply, so the attempts are summed when they are there."""
+    parts = [(it.get("model") or model, it) for it in usage.get("iterations") or [] if it.get("type") in ("message", "fallback_message")]
+    parts = parts or [(model, usage)]
+    tokens = {"in": 0, "out": 0, "cache_read": 0, "cache_write": 0}
+    total: float | None = 0.0
+    for m, u in parts:
+        tokens["in"] += int(u.get("input_tokens") or 0)
+        tokens["out"] += int(u.get("output_tokens") or 0)
+        tokens["cache_read"] += int(u.get("cache_read_input_tokens") or 0)
+        tokens["cache_write"] += int(u.get("cache_creation_input_tokens") or 0)
+        c = pricing.turn_cost(m, u)
+        total = None if c is None or total is None else total + c
+    if total is None:
+        log.warning("no price for %s: its chat costs are not counted", model)
+        return 0.0, tokens, "unknown"
+    return total, tokens, "tokens"
+
+
+def _retry_at(headers: Any) -> datetime | None:
+    """When the API says to try again: retry-after (seconds, or a date)."""
+    raw = (headers or {}).get("retry-after") if headers is not None else None
+    if not raw:
+        return None
+    try:
+        return now() + timedelta(seconds=float(raw))
+    except ValueError:
+        try:
+            return parsedate_to_datetime(raw).astimezone(timezone.utc)
+        except (TypeError, ValueError):
+            return None
+
+
+def _api_failure(e: Exception, model: str) -> ChatAPIError:
+    """An SDK exception as a plain sentence for the chat, by its class, status, error type and code
+    (an error inside a stream comes with status 200: its type tells)."""
+    import anthropic
+
+    if isinstance(e, anthropic.APIConnectionError):  # timeouts included
+        return ChatAPIError("connection", "Margin could not reach Claude's API (a network problem, or no answer in time). Try again in a moment.")
+    if not isinstance(e, anthropic.APIStatusError):
+        return ChatAPIError("failed", f"The request to Claude's API failed: {e}")
+    status, kind, rid = e.status_code, e.type, e.request_id
+    err = e.body.get("error") if isinstance(e.body, dict) and isinstance(e.body.get("error"), dict) else {}
+    said = " ".join(str(err.get("message") or "").split())
+    details = err.get("details") if isinstance(err.get("details"), dict) else {}
+    code = str(details.get("error_code") or "")
+    if status == 401 or kind == "authentication_error":
+        return ChatAPIError("auth", "Claude's API did not accept the API key: it may be mistyped, revoked, or from another organization. Check it in Settings, on the Claude tab.", request_id=rid)
+    # A spent balance: billing_error (402), or, as the API has long reported it, a 400 whose only
+    # mark is its message ("Your credit balance is too low ...").
+    if status == 402 or kind == "billing_error" or "credit" in code or (status == 400 and "credit balance" in said.lower()):
+        return ChatAPIError(
+            "credits",
+            "The API key's Console organization has no credit left: this month's API credits that come with the Claude plan are spent, "
+            f"or its balance ran out{f' (the API said: {said})' if said else ''}. Chats work again once credits are renewed or added in the Claude Console.",
+            request_id=rid,
+        )
+    if code == "enforced_spend_limit_reached":
+        return ChatAPIError("spend_cap", "The Console organization has reached its monthly spend limit. Chats work again when it resets, or once it is raised in the Claude Console.", request_id=rid)
+    if status == 429 or kind == "rate_limit_error":
+        when = _retry_at(e.response.headers) if status == 429 else None
+        return ChatAPIError("rate_limit", "Claude's API is limiting how many requests this key may send just now. Try again in a minute.", retry_at=when, request_id=rid)
+    if status == 529 or kind == "overloaded_error" or status >= 500 or kind in ("api_error", "timeout_error"):
+        return ChatAPIError("overloaded", "Claude's API is overloaded or had an error just now. Try again in a moment.", request_id=rid)
+    if status == 403 or kind == "permission_error":
+        return ChatAPIError("permission", f"The API key may not do this{f' (the API said: {said})' if said else ''}. Check the key's organization in the Claude Console.", request_id=rid)
+    if status == 404 or kind == "not_found_error":
+        return ChatAPIError("model", f"The model {model} is not available to the API key's organization. Choose another model for chats in Settings, on the Claude tab.", request_id=rid)
+    return ChatAPIError("failed", f"Claude's API refused the request ({status}{f', {kind}' if kind else ''}){f': {said}' if said else ''}.", request_id=rid)
+
+
+_chat_api: ChatAPI | None = None
+
+
+def chat_api() -> ChatAPI:
+    global _chat_api
+    if _chat_api is None:
+        _chat_api = ChatAPI()
+    return _chat_api
+
+
+def set_chat_api(c: ChatAPI | None) -> None:
+    """Tests: a ChatAPI on a fake HTTP transport."""
+    global _chat_api
+    _chat_api = c
+
+
 _llm: LLM | None = None
 
 
@@ -494,8 +596,11 @@ def reload_settings() -> None:
     """After config.toml changed: the live model client takes up the new settings."""
     from .config import get_settings as fresh
 
+    s = fresh()
     if isinstance(_llm, AgentSDKLLM):
-        _llm.reconfigure(fresh())
+        _llm.reconfigure(s)
+    if _chat_api is not None:
+        _chat_api.reconfigure(s)
 
 
 def set_llm(llm: LLM | None) -> None:

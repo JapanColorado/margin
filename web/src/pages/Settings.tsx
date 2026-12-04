@@ -17,6 +17,11 @@ function plainProblem(c: HealthCheck): { what: string; fix: string } {
     return { what: "Margin cannot reach Claude, so no new material can be prepared. Studying what is already prepared still works.", fix: "On the machine Margin runs on, run claude in a terminal and sign in, then reload this page." };
   if (name === "auth")
     return { what: "Margin is set to use an API key, but it has none, so no new material can be prepared.", fix: "On the Claude tab of Settings, paste a key or switch back to your Claude plan." };
+  if (name === "chats")
+    return {
+      what: /no API key/.test(c.detail) ? "Chats have no API key, so Claude cannot answer in a chat. Everything else works." : `Chats: ${c.detail}`,
+      fix: "On the Claude tab of Settings, paste a key from the Claude Console organization linked to your plan.",
+    };
   if (name === "node")
     return { what: "Node is missing, so the drawings that come with some questions cannot be checked, and no new question with a drawing can be prepared.", fix: "Run pixi install in the Margin folder (it brings Node), then restart Margin." };
   if (/sandbox/.test(name))

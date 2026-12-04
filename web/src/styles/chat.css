@@ -225,12 +225,6 @@
   overflow-x: auto;
   overflow-y: hidden;
 }
-.chat-status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 6px;
-}
 .chat-passage {
   margin: 0 0 6px;
   padding: 4px 0 4px 10px;
@@ -267,6 +261,10 @@
 }
 .chat-error {
   padding: 0 2px;
+}
+.chat-gate {
+  margin: 0 0 8px;
+  font-size: 0.9em;
 }
 
 /* the box to write in */

@@ -2,10 +2,10 @@
 
 A message's reply streams back over server-sent events, from the request that sent it, and can be
 followed again (`GET /api/chats/{id}/stream`) by a page that left or reloaded: the reply runs on the
-server whatever the connection does. Events: `user` (the message as stored), `status` (the chapter
-is being shared with Claude, or "" when that is done), `delta` (text), then one of `done`,
-`stopped` or `error` (the message as stored; an error carries `resets_at` for a usage limit), maybe
-`title` (the chat's new title), and `end`. A comment line keeps a quiet connection open.
+server whatever the connection does. Events: `user` (the message as stored), `delta` (text), then
+one of `done`, `stopped` or `error` (the message as stored; an error carries its `reason` and, for
+the monthly limit or the API's rate limit, `resets_at`), maybe `title` (the chat's new title), and
+`end`. A comment line keeps a quiet connection open.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from pydantic import BaseModel
 
 from .. import anchors, notes
 from ..chat import (
-    DEFAULT_MESSAGE, NEW_TITLE, Conflict, Forbidden, chapter_of_page, check_question, hidden_now, messages, provisional_title, public, service,
+    DEFAULT_MESSAGE, NEW_TITLE, Conflict, Forbidden, chapter_of_page, check_question, hidden_now, messages, month_usage, provisional_title, public, service,
 )  # fmt: skip
 from ..db import get_db as db
 from ..util import jdump, jload, now_iso
@@ -54,7 +54,7 @@ def chat_detail(d, chat_id: int) -> dict:
     return {
         **chat_view(d, r),
         "messages": [public(m) for m in messages(d, chat_id)],
-        "reply": {"text": reply.text, "status": reply.status} if reply else None,
+        "reply": {"text": reply.text} if reply else None,
     }
 
 
@@ -67,6 +67,12 @@ def sse(chat_id: int) -> StreamingResponse:
 
 
 # ---------------------------------------------------------------------- chats
+
+
+@router.get("/chats/usage")
+def chat_usage() -> dict:
+    """Whether chats can be sent (an API key), and this month's chat spend against its limit."""
+    return month_usage(db())
 
 
 @router.get("/chats")
@@ -192,6 +198,7 @@ class QuestionIn(BaseModel):
     card_id: int | None = None
     item_id: int | None = None
     answered: bool = False  # the page has recorded an answer to it in this showing
+    version: str | None = None  # a card: the version practice showed (its `version`), so a new one written since is not described
 
 
 class SendBody(BaseModel):
@@ -213,7 +220,9 @@ def _question(d, q: QuestionIn | None) -> dict | None:
         raise HTTPException(403, str(e)) from None
     except LookupError as e:
         raise HTTPException(404, f"{e} not found") from None
-    return {"card_id": q.card_id, "answered": q.answered} if q.card_id is not None else {"item_id": q.item_id, "answered": q.answered}
+    if q.card_id is not None:
+        return {"card_id": q.card_id, "answered": q.answered} | ({"version": q.version} if q.version else {})
+    return {"item_id": q.item_id, "answered": q.answered}
 
 
 def _check_passages(d, passages: list[PassageIn]) -> None:
@@ -245,9 +254,9 @@ def _add_passages(d, message_id: int, passages: list[PassageIn]) -> None:
         d.insert("passages", message_id=message_id, book_id=u["book_id"], kind="text", **a.columns(), created_at=now)
 
 
-def _start(d, chat_id: int, user_id: int, *, branch: bool) -> StreamingResponse:
+def _start(d, chat_id: int, user_id: int) -> StreamingResponse:
     try:
-        reply = service().start(chat_id, user_id, branch=branch)
+        reply = service().start(chat_id, user_id)
     except Conflict:
         raise HTTPException(409, "Claude is still replying in this chat.") from None
     reply.emit({"type": "user", "message": public(next(m for m in messages(d, chat_id) if m["id"] == user_id))})
@@ -283,7 +292,7 @@ async def send(chat_id: int, body: SendBody) -> StreamingResponse:
         cols["title"] = provisional_title(text, shown)
         service().untitled[chat_id] = cols["title"]
     d.update("chats", chat_id, **cols)
-    return _start(d, chat_id, mid, branch=False)
+    return _start(d, chat_id, mid)
 
 
 @router.get("/chats/{chat_id}/stream")
@@ -316,7 +325,7 @@ async def regenerate(chat_id: int, message_id: int) -> StreamingResponse:
         raise HTTPException(422, "There is no message before this reply.")
     d.run("DELETE FROM messages WHERE chat_id = ? AND id > ?", [chat_id, asked["id"]])
     d.update("chats", chat_id, updated_at=now_iso())
-    return _start(d, chat_id, asked["id"], branch=True)
+    return _start(d, chat_id, asked["id"])
 
 
 @router.post("/chats/{chat_id}/messages/{message_id}/edit")
@@ -339,7 +348,7 @@ async def edit(chat_id: int, message_id: int, body: EditBody) -> StreamingRespon
     d.run("UPDATE messages SET text = ?, context = ? WHERE id = ?", [text, jdump({"question": question} if question else {}), message_id])
     _add_passages(d, message_id, body.passages)
     d.update("chats", chat_id, updated_at=now_iso())
-    return _start(d, chat_id, message_id, branch=True)
+    return _start(d, chat_id, message_id)
 
 
 # ---------------------------------------------------------------------- the Reader's highlights

@@ -10,6 +10,7 @@ python = "3.13.*"
 nodejs = ">=20"            # builds the UI, and runs the simulations the Verifier checks
 beautifulsoup4 = ">=4.15.0"
 claude-agent-sdk = ">=0.2.187"
+anthropic = ">=1.17,<2"     # chats and their titles, on the Messages API (llm.py ChatAPI); 1.x sends API version 2023-06-01
 fastapi = ">=0.165.0"
 lxml = ">=6.1.3"
 numpy = ">=2.5.5"

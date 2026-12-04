@@ -1,76 +1,78 @@
-"""Chats beside the Reader and Practice (docs/margin-plan.md 5.3), after Study Reader's ChatService.
+"""Chats beside the Reader and Practice (docs/margin-plan.md 5.3, 6.4), after Study Reader's ChatService.
 
-How a message reaches Claude. Every book's chats live in one Claude Code project folder
-(`$MARGIN_HOME/sessions/book-<id>`; chats with no book in `sessions/cards`), as Study Reader's did:
+How a message reaches Claude. Each turn is one request to the Messages API (llm.ChatAPI, with the
+API key, billed to its Console organization), carrying the whole conversation:
 
-- **The base.** One session per (book, chapter) is primed with the chapter's reflowed text from its
-  Reader units, with page markers, and the book's contents with each chapter's concepts (the concept
-  map in brief). A chat with no chapter (a book without units, a card whose page is not known) gets
-  the book's base: its contents and concept map only. A chat with no book has no base: a fresh
-  session. Bases are kept in `chat_bases`, keyed by a hash of what they were primed with.
-- **New chats fork from the base**, follow-ups resume the chat's own session (`chats.session_id`),
-  and regenerate and edit fork at the reply before the message (`messages.session_id` /
-  `session_uuid`), so later turns drop out of the conversation.
-- **A session that is gone** (Claude Code prunes old transcripts; imported chats never had one):
-  the chat forks the base afresh and its saved transcript is replayed in the turn.
-- **The instructions travel with every turn** (READER_INSTRUCTIONS), because a fork keeps the
-  system prompt its base was made with.
+- **The cached prefix.** The system prompt is the instructions (SYSTEM_PROMPT), then the chat's
+  base: the chapter's reflowed text from its Reader units, with page markers, and the book's
+  contents with each chapter's concepts (the concept map in brief). A chat with no chapter (a book
+  without units, a card whose page is not known) gets the book's base: its contents and concept map
+  only. A chat with no book has none. The base ends in a one-hour cache breakpoint, so every chat on
+  a chapter reads the same cached prefix (`system_blocks`).
+- **The transcript** follows, from the messages table (`conversation`): each user message with
+  what went with it when it was sent (kept in `messages.context.sent`, so it is sent again byte for
+  byte and the cache holds), each reply as text, a stopped reply as far as it got. A second
+  breakpoint on the newest message caches the conversation turn to turn. Regenerate and edit send
+  the transcript cut before the reply; an imported chat simply continues.
+- Nothing of Claude Code's is used: no sessions, no forks, no base sessions. `chat_bases` and the
+  session columns (`chats.session_id`, `messages.session_id` / `session_uuid`) stay in the schema,
+  unused, as databases are never rewritten.
 
 What the model may know is what the learner can see (CLAUDE.md's server-enforced invariants):
 
 - **Held-back blocks.** The blocks a predict stop keeps back until it is answered are never in a
   base, answered or not, so a base never changes when a question is answered and can never leak
-  one. Once a block is unlocked (its question has an attempt), it is sent in the next turn of every
-  chat on that chapter, once per session (`messages.context.unlocked` records what each session
-  holds). A faded problem's working lives in its stop, never in the book's blocks, so no base has it.
-- **Sections ahead not laid out yet.** In a Study book the questions are written a section or two
-  ahead of the reading (learner/ahead.py), so which passages a section's stops will hold back is
-  not known until then. A section still plain text that has not been opened or read is left out of
-  the base (NOT_YET); it enters a later base once it is laid out (its held-back passages marked)
-  or opened. A Read-only book's chapters hold nothing back: their bases have the whole text.
+  one. Once a block is unlocked (its question has an attempt), it goes with the next message of
+  every chat on that chapter, once per conversation (`messages.context.unlocked` records what each
+  message carried). A faded problem's working lives in its stop, never in the book's blocks.
+- **Sections not reached.** In a Study book the questions are written a section or two ahead of
+  the reading (learner/ahead.py), so which passages a section's stops will hold back is not known
+  until then. A section still plain text that has not been opened or read is left out of a base
+  (NOT_REACHED); a base holds laid-out sections (held-back passages marked) and those opened or
+  read. A Read-only book's chapters hold nothing back: their bases have the whole text.
 - **Practice questions.** A message sent beside a card or problem carries only what practice shows
   of it until the page says it has been answered *and* an attempt for it is recorded; then its
   answer, explanation or solution and the learner's answer. Unseen-test (sealed) items and placement
   questions cannot be discussed at all (Forbidden, a 403).
 - **Figures.** A figure inside a held-back passage cannot be asked about until it is unlocked.
 
+What chats may spend: `[chat] monthly_usd`, summed over the calendar month in the learner's time
+zone from llm_calls (roles chat and titler). Past it a new message is refused before any request.
+
 A reply runs as a task of its own (`Reply`), not tied to the request that started it: the page
 follows it over server-sent events, can leave and follow it again (`follow`), and Stop cancels it,
-keeping what arrived as a reply marked stopped.
+keeping what arrived as a reply marked stopped, which stays in the transcript.
 """
 
 from __future__ import annotations
 
 import asyncio
 import base64
+import functools
 import logging
 import re
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, AsyncIterator
 
 from .config import get_settings
 from .db import DB, get_db
-from .llm import ChatTurn, LLMError, RateLimited, get_llm
-from .util import jdump, jload, now_iso, sha
+from .llm import ChatAPIError, ChatReply, LLMError, NoAPIKey, chat_api
+from .util import jdump, jload, now_iso
 
 log = logging.getLogger("margin.chat")
 
+# The first part of the cached prefix: the same for every chat, so it never changes per chat or
+# per turn (anything that varies goes in the messages). Study Reader's instructions, without its
+# quiz protocol (Quiz me is retired: nothing a chat writes enters practice).
 SYSTEM_PROMPT = (
     "You are a study companion inside Margin, an app for reading and practising textbooks. The "
     "reader is studying a book and asks short questions about passages, figures or practice "
     "questions from it. Answer directly and concisely, grounded in the book where it is relevant, "
     "and mention page numbers when you refer to other parts of it. Use Markdown, and LaTeX "
-    "($...$ or $$...$$) for math. You have no tools."
-)
-
-# Sent with every message rather than in SYSTEM_PROMPT: a resumed or forked session keeps the system
-# prompt it was created with, so edits there would never reach chats started before the change.
-# Study Reader's, without its quiz protocol (Quiz me is retired: nothing a chat writes enters practice).
-READER_INSTRUCTIONS = (
+    "($...$ or $$...$$) for math. You have no tools.\n\n"
     "<reader_instructions>\n"
-    "These describe how to reply and what the reader app can display. They apply to every reply "
-    "and replace any earlier statement about what you can or can't show.\n\n"
     "Be concise: the reply is read in a narrow side panel, or on a phone. Answer the question "
     "directly, lead with the key point, and skip preamble, restating the question, and closing "
     "summaries. Use short paragraphs or a few bullets; go into detail only when the user asks for it.\n\n"
@@ -120,8 +122,14 @@ DEFAULT_MESSAGE = "Explain this."
 MAX_BASE_CHARS = 450_000  # about 150k tokens of technical text: room is left for the chat itself
 MODEL_ALIASES = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5"}  # Study Reader's chats name these
 HELD_BACK = "[[held back: a passage the reader unlocks by answering a question placed before it; do not guess what it says]]"
-NOT_YET = "[[a section the reader has not reached yet: not shared; do not guess what it says]]"
+NOT_REACHED = "[[a section the reader has not reached yet: not shared; do not guess what it says]]"
 KEEP_FINISHED_S = 120  # a finished reply stays followable this long
+CHAT_MAX_TOKENS = 32_000  # Opus 5.5 always thinks, and its thinking counts against this; replies are short
+TITLE_MAX_TOKENS = 2_000
+BASE_CACHE = {"type": "ephemeral", "ttl": "1h"}  # the instructions and the chapter: shared by every chat on it
+TURN_CACHE = {"type": "ephemeral"}  # the conversation so far: read by the chat's next turn
+STOPPED_NOTE = "(I stopped your previous reply partway: what is above is as far as it got.)"
+STOPPED_EMPTY = "(I stopped your reply to my previous message before any of it arrived.)"
 
 
 class Forbidden(Exception):
@@ -132,12 +140,15 @@ class Conflict(Exception):
     """A reply is still on its way in this chat."""
 
 
-# ---------------------------------------------------------------------- where things are
+class ChatLimitReached(Exception):
+    """This month's chats have cost [chat] monthly_usd: no new message until the month turns."""
+
+    def __init__(self, message: str, resets_at: datetime):
+        super().__init__(message)
+        self.resets_at = resets_at
 
 
-def sessions_dir(book_id: int | None) -> Path:
-    """The Claude Code project folder of a book's chats and bases (None: chats with no book)."""
-    return get_settings().home / "sessions" / (f"book-{book_id}" if book_id is not None else "cards")
+# ---------------------------------------------------------------------- the chat's model
 
 
 def resolve_model(chat_model: str | None) -> str:
@@ -227,7 +238,7 @@ def chapter_text(d: DB, chapter_id: int) -> str | None:
         parts.append(f"\n<section title=\"{u['title']}\">")
         if not plain and u["status"] != "ready" and u["read_at"] is None and u["opened_at"] is None:
             # Ahead of the reading, its stops not written yet: what they will hold back is unknown.
-            parts += [NOT_YET, "</section>"]
+            parts += [NOT_REACHED, "</section>"]
             continue
         shared += 1
         in_held = False
@@ -272,8 +283,9 @@ def book_map(d: DB, book_id: int, chapter_id: int | None) -> str:
     return "\n".join(lines)
 
 
-def base_prompt(d: DB, book_id: int, chapter_id: int | None) -> tuple[str, int | None]:
-    """The first message of a base session, and the chapter it holds (None: the book's base)."""
+def base_text(d: DB, book_id: int, chapter_id: int | None) -> tuple[str, int | None]:
+    """The chat's base, the second block of its system prompt, and the chapter it holds (None: the
+    book's base). The same for every chat on the chapter, whatever has been answered since."""
     book = d.one("SELECT title, author FROM books WHERE id = ?", [book_id])
     title = f"\"{book['title']}\"" + (f" by {book['author']}" if book["author"] else "")
     text = chapter_text(d, chapter_id) if chapter_id is not None else None
@@ -282,20 +294,29 @@ def base_prompt(d: DB, book_id: int, chapter_id: int | None) -> tuple[str, int |
         ch = d.one("SELECT number, title, page_start, page_end FROM chapters WHERE id = ?", [chapter_id])
         label = (f"chapter {ch['number']}, " if ch["number"] is not None else "") + f"\"{ch['title']}\" (pages {ch['page_start']}–{ch['page_end']})"
         return (
-            f"Here is one chapter of the book I am reading, {title}: {label}. Page boundaries are marked "
-            "as [[page N]]. A few passages are held back until I answer a question placed before them: "
-            "their places are marked, and I will send you each one once I have read it.\n\n"
+            f"The reader is studying the book {title}, and this chat is about one of its chapters: {label}. Here is "
+            "that chapter as they read it in the app. Page boundaries are marked as [[page N]]. A few passages are held "
+            "back until the reader answers a question placed before them: their places are marked, and each is sent to "
+            "you once they have read it.\n\n"
             f"<chapter>\n{text}\n</chapter>\n\n"
             "The book's contents, with the concepts of each chapter (the app's concept map), in brief:\n"
-            f"<book_map>\n{m}\n</book_map>\n\n"
-            "I will ask questions about it. Reply with just: Ready."
+            f"<book_map>\n{m}\n</book_map>"
         ), chapter_id
     return (
-        f"I am reading the book {title}. Its text is not shared with you; I will quote the passages I "
-        "ask about. Here are its contents, with the concepts of each chapter (the app's concept map), "
-        f"in brief:\n<book_map>\n{m}\n</book_map>\n\n"
-        "I will ask questions about it. Reply with just: Ready."
+        f"The reader is studying the book {title}. Its text is not shared with you: the reader quotes the passages "
+        "they ask about. Here are its contents, with the concepts of each chapter (the app's concept map), in brief:\n"
+        f"<book_map>\n{m}\n</book_map>"
     ), None
+
+
+def system_blocks(d: DB, chat) -> list[dict]:
+    """The system prompt: the instructions, then the base (if the chat is about a book), the last
+    block carrying the one-hour cache breakpoint. Nothing in it varies by chat or by turn."""
+    blocks = [{"type": "text", "text": SYSTEM_PROMPT}]
+    if chat["book_id"] is not None:
+        blocks.append({"type": "text", "text": base_text(d, chat["book_id"], chat["chapter_id"])[0]})
+    blocks[-1]["cache_control"] = dict(BASE_CACHE)
+    return blocks
 
 
 def unlocked_blocks(d: DB, chapter_id: int) -> list[tuple[str, str]]:
@@ -350,20 +371,36 @@ def check_question(d: DB, card_id: int | None = None, item_id: int | None = None
 
 
 def question_context(d: DB, q: dict) -> str:
-    """The practice question on display beside a message (q: {card_id | item_id, answered}), as the
-    model may see it: what practice shows of it, and only once it has been answered (the page says
-    so and an attempt is recorded) its answer and the learner's."""
+    """The practice question on display beside a message (q: {card_id | item_id, answered}, and a
+    card's version), as the model may see it: what practice shows of it, and only once it has been
+    answered (the page says so and an attempt is recorded) its answer and the learner's."""
     if q.get("card_id") is not None:
-        return _card_context(d, int(q["card_id"]), bool(q.get("answered")))
+        return _card_context(d, int(q["card_id"]), bool(q.get("answered")), q.get("version"))
     return _item_context(d, int(q["item_id"]), bool(q.get("answered")))
 
 
-def _card_context(d: DB, card_id: int, answered: bool) -> str:
+def card_version(row, version: str | None, answered: bool) -> dict:
+    """The version of a card the page showed, by the fingerprint practice gave it (a card's
+    `version`). Without one that matches: before an answer, what practice shows now; after one, the
+    card as written. Never a new version written since the answer (cards/variants.py writes one
+    after every answer): the learner has not seen it, and its answer is not theirs to know yet."""
+    from .cards import variants
+
+    original = jload(row["data"], {})
+    if version:
+        for data in (variants.shown(row), original, jload(row["variant"], None) if variants.is_varied(row) else None):
+            if data is not None and variants.version(data) == version:
+                return data
+    return original if answered else variants.shown(row)
+
+
+def _card_context(d: DB, card_id: int, answered: bool, version: str | None = None) -> str:
     from .api.cards import answer_view, prompt_view
-    from .cards import store, variants
+    from .cards import store
 
     row = check_question(d, card_id=card_id)
-    data = variants.shown(row)
+    last = d.one("SELECT * FROM card_reviews WHERE card_id = ? ORDER BY reviewed_at DESC, id DESC LIMIT 1", [card_id])
+    data = card_version(row, version, answered and last is not None)
     shown = prompt_view(data)
     deck = store.deck(d, row["deck_id"])
     kind = str(data.get("type") or "")
@@ -377,7 +414,6 @@ def _card_context(d: DB, card_id: int, answered: bool) -> str:
     lines += [f"- {c}" for c in choices]  # unlettered: practice shows them in a new order each time
     if shown.get("unit"):
         lines.append(f"(The answer is in {shown['unit']}.)")
-    last = d.one("SELECT * FROM card_reviews WHERE card_id = ? ORDER BY reviewed_at DESC, id DESC LIMIT 1", [card_id])
     if not answered or last is None:
         lines.append(NOT_YET)
         return "The practice question I'm looking at:\n<practice_question>\n" + "\n".join(lines) + "\n</practice_question>"
@@ -474,67 +510,99 @@ def _item_context(d: DB, item_id: int, answered: bool) -> str:
 # ---------------------------------------------------------------------- a turn's content
 
 
-def figure_part(d: DB, unit_id: int, block: int) -> tuple[str, bytes | None]:
-    """A Reader figure for the model: a line naming it (and the book's description, if the
-    transcription wrote one) and its picture cut from the page (None if the book has no file, or
-    the figure is described in words only). Forbidden while the figure is held back."""
+IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
+
+
+@functools.lru_cache(maxsize=32)
+def _clip_png(path: str, page: int, clip: tuple[float, ...]) -> bytes | None:
+    """A figure cut from its page (kept: a chat's figures are sent again with every turn)."""
     from .pipeline import reader
 
+    try:
+        return reader.render_clip_png(path, page, list(clip))
+    except Exception:
+        return None
+
+
+def figure_part(d: DB, unit_id: int, block: int, *, check: bool = True) -> tuple[str, bytes | None]:
+    """A Reader figure for the model: a line naming it (and the book's description, if the
+    transcription wrote one) and its picture cut from the page (None if the book has no file, or
+    the figure is described in words only). Forbidden while the figure is held back (`check`: an
+    earlier message's figure was checked when it was sent)."""
     u = d.one("SELECT u.blocks, b.source_path, b.format FROM reader_units u JOIN books b ON b.id = u.book_id WHERE u.id = ?", [unit_id])
     b = next((x for x in jload(u["blocks"], []) if x.get("i") == block), None) if u else None
     if b is None or b.get("type") != "figure":
         raise LookupError("figure")
-    if block in hidden_now(d, unit_id):
+    if check and block in hidden_now(d, unit_id):
         raise Forbidden("That figure is in a passage still held back: answer the question before it first.")
     label = b.get("label") or "A figure"
     where = f" from page {b['page']}" if b.get("page") is not None else ""
     png = None
     if b.get("figure") and u["format"] == "pdf" and Path(u["source_path"]).exists():
-        try:
-            png = reader.render_clip_png(u["source_path"], b["figure"]["page"], b["figure"]["clip"])
-        except Exception:
-            png = None
+        png = _clip_png(u["source_path"], int(b["figure"]["page"]), tuple(float(x) for x in b["figure"]["clip"]))
     desc = str(b.get("md") or "").strip()
     text = f"{label}{where}" + (" (its picture follows)" if png else "") + (f". The book's text gives it as: {desc}" if desc else "")
     return text, png
 
 
-def build_content(message: str, passages: list[dict], extra: str, figures: dict[int, tuple[str, bytes | None]]) -> list[dict]:
-    """A message, its passages and anything sent with it, as content blocks."""
-    blocks: list[dict] = [{"type": "text", "text": READER_INSTRUCTIONS}]
-    if extra:
-        blocks.append({"type": "text", "text": extra})
-    for p in passages:
-        if p["kind"] == "figure" and p["id"] in figures:
-            text, png = figures[p["id"]]
-            blocks.append({"type": "text", "text": f"The figure I mean: {text}"})
+def _text(t: str) -> dict:
+    return {"type": "text", "text": t}
+
+
+def _image(data: bytes, media_type: str) -> dict:
+    return {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": base64.standard_b64encode(data).decode()}}
+
+
+def user_content(d: DB, m: dict, *, after_stopped: str = "") -> list[dict]:
+    """A user message as content blocks: a note if the reply before it was stopped, what went with
+    it when it was sent (`context.sent`: unlocked passages, the practice question), its passages
+    and figures, then its text. The same blocks every time it is sent, so the cache holds."""
+    blocks: list[dict] = []
+    if after_stopped:
+        blocks.append(_text(after_stopped))
+    blocks += [_text(x) for x in m["_context"].get("sent") or [] if str(x).strip()]
+    for p in m["passages"]:
+        where = f" from page {p['page']}" if p.get("page") else ""
+        if p["kind"] == "figure" and p["unit_id"] is not None and p["start_block"] is not None:
+            try:
+                text, png = figure_part(d, p["unit_id"], p["start_block"], check=False)
+            except LookupError:  # its unit was written again: the label is what is left
+                text, png = (p["quote"] or "A figure") + where, None
+            blocks.append(_text(f"The figure I mean: {text}"))
             if png:
-                blocks.append({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": base64.standard_b64encode(png).decode()}})
+                blocks.append(_image(png, "image/png"))
+        elif p["kind"] == "image":
+            name = m["_images"].get(p["id"])
+            path = get_settings().home / "media" / name if name else None
+            kind = IMAGE_TYPES.get(path.suffix.lower()) if path else None
+            if path is not None and kind and path.is_file():
+                blocks += [_text(f"A picture I cut from the book{where}:"), _image(path.read_bytes(), kind)]
+            else:
+                blocks.append(_text(f"[A picture I cut from the book{where}, no longer available.]"))
+            if p["quote"]:
+                blocks.append(_text(f"Its text:\n<passage>\n{p['quote']}\n</passage>"))
         elif p["quote"]:
-            where = f" from page {p['page']}" if p.get("page") else ""
-            blocks.append({"type": "text", "text": f"Selected passage{where}:\n<passage>\n{p['quote']}\n</passage>"})
-    blocks.append({"type": "text", "text": message})
+            blocks.append(_text(f"Selected passage{where}:\n<passage>\n{p['quote']}\n</passage>"))
+    blocks.append(_text(m["text"]))
     return blocks
 
 
-def replay(history: list[dict]) -> str:
-    """The chat so far, for a session that does not hold it."""
-    lines = []
+def conversation(d: DB, history: list[dict]) -> list[dict]:
+    """The transcript up to and including the message being answered, as Messages API turns: a
+    stopped reply as far as it got (one that never started is left out), error notes left out.
+    The newest message's last block carries the turn-to-turn cache breakpoint."""
+    out: list[dict] = []
+    note = ""
     for m in history:
         if m["role"] == "user":
-            quoted = "".join(
-                f"[the passage{(' on page ' + str(p['page'])) if p.get('page') else ''}: «{' '.join(p['quote'].split())}»] " for p in m["passages"] if p["quote"] and p["kind"] != "figure"
-            ) + "".join(f"[the figure {p['quote']}] " for p in m["passages"] if p["kind"] == "figure")
-            lines.append(f"Me: {quoted}{m['text']}")
-        else:
-            lines.append(f"You: {m['text']}" + (" [I stopped this reply here]" if m["stopped"] else ""))
-    return "Earlier in this conversation:\n<transcript>\n" + "\n\n".join(lines) + "\n</transcript>"
-
-
-def stopped_context(message: str, reply: str) -> str:
-    """For the message after a reply the learner stopped: what they sent and how much they saw."""
-    seen = f"I saw only this much of it:\n<stopped_reply>\n{reply}\n</stopped_reply>" if reply.strip() else "I stopped it before any of it arrived."
-    return f"I stopped your reply to my previous message partway. That message was:\n<message>\n{message}\n</message>\n{seen}"
+            out.append({"role": "user", "content": user_content(d, m, after_stopped=note)})
+            note = ""
+        elif m["role"] == "assistant" and out:  # a transcript starts with the reader
+            if m["text"].strip():
+                out.append({"role": "assistant", "content": [_text(m["text"])]})
+            note = (STOPPED_NOTE if m["text"].strip() else STOPPED_EMPTY) if m["stopped"] else ""
+    out[-1]["content"][-1]["cache_control"] = dict(TURN_CACHE)
+    return out
 
 
 def clean_title(text: str) -> str:
@@ -577,22 +645,77 @@ def passage_view(p) -> dict:
 def messages(d: DB, chat_id: int) -> list[dict]:
     rows = d.all("SELECT * FROM messages WHERE chat_id = ? ORDER BY id", [chat_id])
     by_msg: dict[int, list[dict]] = {}
+    images: dict[int, dict[int, str]] = {}
     for p in d.all("SELECT p.* FROM passages p JOIN messages m ON m.id = p.message_id WHERE m.chat_id = ? ORDER BY p.id", [chat_id]):
         by_msg.setdefault(p["message_id"], []).append(passage_view(p))
+        if p["kind"] == "image" and p["image"]:
+            images.setdefault(p["message_id"], {})[p["id"]] = p["image"]
     out = []
     for m in rows:
         ctx = jload(m["context"], {}) or {}
         out.append({
             "id": m["id"], "role": m["role"], "text": m["text"], "stopped": bool(m["stopped"]), "created_at": m["created_at"],
             "passages": by_msg.get(m["id"], []), "question": ctx.get("question"),
-            # kept on the server: where the reply's session is, what the turn sent
-            "_session_id": m["session_id"], "_session_uuid": m["session_uuid"], "_context": ctx,
+            # kept on the server: what the turn sent, the files of its pictures
+            "_context": ctx, "_images": images.get(m["id"], {}),
         })  # fmt: skip
     return out
 
 
 def public(m: dict) -> dict:
     return {k: v for k, v in m.items() if not k.startswith("_")}
+
+
+# ---------------------------------------------------------------------- what chats may spend
+
+
+def month_bounds(when: datetime | None = None) -> tuple[datetime, datetime]:
+    """The calendar month holding `when` (now), in the learner's time zone, as UTC instants."""
+    from .api.learn import local_now
+
+    start = local_now(when).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    end = start.replace(year=start.year + 1, month=1) if start.month == 12 else start.replace(month=start.month + 1)
+    return start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+
+
+def month_usage(d: DB) -> dict:
+    """This month's chats on the API (replies and titles), against [chat] monthly_usd, and whether
+    there is a key to send them with. Chats made through Claude Code before December 2026 drew on
+    the plan, not the key's credits, and are not counted."""
+    from .config import api_key
+
+    s = get_settings()
+    start, end = month_bounds()
+    spent = float(
+        d.val(
+            "SELECT COALESCE(SUM(cost_usd), 0) FROM llm_calls WHERE role IN ('chat', 'titler') AND ts >= ? AND ts < ? "
+            "AND json_valid(usage) AND json_extract(usage, '$.api') = 'messages'",
+            [start.isoformat(timespec="seconds"), end.isoformat(timespec="seconds")],
+            0.0,
+        )
+    )
+    source = api_key(s)[1]
+    return {
+        "has_key": source is not None, "key_source": source, "spent_usd": round(spent, 4), "limit_usd": s.chat_monthly_usd,
+        "resets_at": end.isoformat(timespec="seconds"), "over": spent >= s.chat_monthly_usd,
+    }  # fmt: skip
+
+
+def check_limit(d: DB) -> None:
+    """ChatLimitReached once this month's chats have cost [chat] monthly_usd."""
+    from .api.learn import local_now
+
+    u = month_usage(d)
+    if not u["over"]:
+        return
+    resets = datetime.fromisoformat(u["resets_at"])
+    day = local_now(resets)
+    raise ChatLimitReached(
+        f"This month's chats have cost ${u['spent_usd']:.2f}, which reaches their limit of ${u['limit_usd']:.2f}, so this message was not sent. "
+        f"Chats work again on {day.day} {day.strftime('%B')}, when the month turns. To change the limit, see \"Most chats may spend a month\" "
+        "in Settings, on the Claude tab.",
+        resets,
+    )
 
 
 # ---------------------------------------------------------------------- the replies on their way
@@ -605,7 +728,6 @@ class Reply:
 
     chat_id: int
     text: str = ""
-    status: str = ""
     events: list[dict] = field(default_factory=list)
     queues: list[asyncio.Queue] = field(default_factory=list)
     task: asyncio.Task | None = None
@@ -616,8 +738,6 @@ class Reply:
     def emit(self, ev: dict) -> None:
         if ev["type"] == "delta":
             self.text += ev["text"]
-        elif ev["type"] == "status":
-            self.status = ev["text"]
         self.events.append(ev)
         for q in self.queues:
             q.put_nowait(ev)
@@ -626,7 +746,6 @@ class Reply:
 class ChatService:
     def __init__(self) -> None:
         self.replies: dict[int, Reply] = {}
-        self.base_locks: dict[str, asyncio.Lock] = {}
         # Chats still named after their first message (chat id -> that title): named by the titler
         # after the first reply, unless renamed meanwhile.
         self.untitled: dict[int, str] = {}
@@ -667,12 +786,14 @@ class ChatService:
 
     # -- starting and stopping
 
-    def start(self, chat_id: int, user_message_id: int, *, branch: bool) -> Reply:
+    def start(self, chat_id: int, user_message_id: int) -> Reply:
+        """Answer a user message: the reply to the transcript up to it (regenerate and edit have
+        deleted what came after it)."""
         if self.running(chat_id):
             raise Conflict()
         reply = Reply(chat_id)
         self.replies[chat_id] = reply
-        reply.task = asyncio.create_task(self._run(reply, user_message_id, branch))
+        reply.task = asyncio.create_task(self._run(reply, user_message_id))
         return reply
 
     def stop(self, chat_id: int) -> bool:
@@ -691,12 +812,19 @@ class ChatService:
 
     # -- the reply
 
-    async def _run(self, reply: Reply, user_id: int, branch: bool) -> None:
+    async def _run(self, reply: Reply, user_id: int) -> None:
         d = get_db()
         chat_id = reply.chat_id
+
+        def failed(text: str, reason: str, resets_at: datetime | None = None) -> None:
+            if d.one("SELECT 1 FROM chats WHERE id = ?", [chat_id]):
+                mid = self._add(d, chat_id, "error", text)
+                when = resets_at.isoformat(timespec="minutes") if resets_at else None
+                reply.emit({"type": "error", "message": self._view(d, chat_id, mid), "reason": reason, "resets_at": when})
+
         try:
             try:
-                turn = await self._turn(d, reply, user_id, branch)
+                turn = await self._turn(d, reply, user_id)
             except asyncio.CancelledError:
                 if d.one("SELECT 1 FROM chats WHERE id = ?", [chat_id]):
                     mid = self._add(d, chat_id, "assistant", reply.text, stopped=True)
@@ -705,24 +833,24 @@ class ChatService:
                 if not reply.stopping:
                     raise  # the server is shutting down
                 return
-            except RateLimited as e:
-                when = e.resets_at.isoformat(timespec="minutes") if e.resets_at else None
-                text = "Claude's usage limit is reached, so this reply could not be written." + (" Chats work again when the limit resets." if when else " Try again later.")
-                mid = self._add(d, chat_id, "error", text)
-                reply.emit({"type": "error", "message": self._view(d, chat_id, mid), "resets_at": when})
+            except ChatLimitReached as e:
+                failed(str(e), "limit", e.resets_at)
+                return
+            except NoAPIKey as e:
+                failed(str(e), "key")
+                return
+            except ChatAPIError as e:
+                failed(str(e), e.kind, e.retry_at)
                 return
             except Exception as e:  # noqa: BLE001 - shown in the chat, as Study Reader did
                 if not isinstance(e, (LLMError, Forbidden)):
                     log.exception("chat %s: reply failed", chat_id)
-                msg = str(e) if isinstance(e, Forbidden) else f"Claude request failed: {e or type(e).__name__}"
-                if d.one("SELECT 1 FROM chats WHERE id = ?", [chat_id]):
-                    mid = self._add(d, chat_id, "error", msg)
-                    reply.emit({"type": "error", "message": self._view(d, chat_id, mid), "resets_at": None})
+                failed(str(e) if isinstance(e, Forbidden) else f"Claude request failed: {e or type(e).__name__}", "forbidden" if isinstance(e, Forbidden) else "failed")
                 return
             if d.one("SELECT 1 FROM chats WHERE id = ?", [chat_id]) is None:  # deleted while it was written
                 return
-            mid = self._add(d, chat_id, "assistant", turn.text, session_id=turn.session_id, session_uuid=turn.message_uuid)
-            d.run("UPDATE chats SET session_id = ?, updated_at = ? WHERE id = ?", [turn.session_id, now_iso(), chat_id])
+            mid = self._add(d, chat_id, "assistant", turn.text)
+            d.run("UPDATE chats SET updated_at = ? WHERE id = ?", [now_iso(), chat_id])
             reply.replied = True
             reply.emit({"type": "done", "message": self._view(d, chat_id, mid)})
             await self.name(d, chat_id, turn.text, reply)
@@ -739,103 +867,67 @@ class ChatService:
         if self.replies.get(reply.chat_id) is reply and not reply.queues:
             self.replies.pop(reply.chat_id, None)
 
-    def _add(self, d: DB, chat_id: int, role: str, text: str, *, stopped: bool = False, session_id: str | None = None, session_uuid: str | None = None) -> int:
-        return d.insert(
-            "messages", chat_id=chat_id, role=role, text=text, stopped=int(stopped), session_id=session_id, session_uuid=session_uuid, created_at=now_iso()
-        )
+    def _add(self, d: DB, chat_id: int, role: str, text: str, *, stopped: bool = False) -> int:
+        return d.insert("messages", chat_id=chat_id, role=role, text=text, stopped=int(stopped), created_at=now_iso())
 
     def _view(self, d: DB, chat_id: int, message_id: int) -> dict:
         return public(next(m for m in messages(d, chat_id) if m["id"] == message_id))
 
-    async def _turn(self, d: DB, reply: Reply, user_id: int, branch: bool) -> ChatTurn:
-        llm = get_llm()
+    async def _turn(self, d: DB, reply: Reply, user_id: int) -> ChatReply:
         s = get_settings()
         chat = d.one("SELECT * FROM chats WHERE id = ?", [reply.chat_id])
         msgs = messages(d, reply.chat_id)
         user = next(m for m in msgs if m["id"] == user_id)
-        prior = [m for m in msgs if m["id"] < user_id and m["role"] != "error"]
-        cwd = sessions_dir(chat["book_id"])
-        model = resolve_model(chat["model"])
-        effort = s.effort.get("chat")
-        ctx = dict(user["_context"])
+        history = [m for m in msgs if m["id"] < user_id and m["role"] != "error"]
+        check_limit(d)
+        api = chat_api()
+        api.client()  # NoAPIKey before anything is written
 
-        session, resume_at = chat["session_id"], None
-        if branch:
-            # Until the new reply lands, nothing may continue the old conversation.
-            d.run("UPDATE chats SET session_id = NULL WHERE id = ?", [reply.chat_id])
-            session = None
-            last = next((m for m in reversed(prior) if m["role"] == "assistant" and m["_session_uuid"]), None)
-            if last is not None:
-                session, resume_at = last["_session_id"], last["_session_uuid"]
+        for m in history:
+            if m["role"] == "user" and "sent" not in m["_context"] and (m["_context"].get("question") or "unlocked" in m["_context"]):
+                self._freeze(d, m)
+        # What goes with this message, kept with it: held-back passages unlocked since the
+        # conversation last had them, and the practice question as it stands now.
+        ctx = {k: v for k, v in user["_context"].items() if k not in ("replayed",)}
+        sent: list[str] = []
+        unlocked: list[str] = []
+        if chat["chapter_id"] is not None and chat["book_id"] is not None:
+            given = {k for m in history if m["role"] == "user" for k in m["_context"].get("unlocked") or []}
+            fresh = [(k, t) for k, t in unlocked_blocks(d, chat["chapter_id"]) if k not in given]
+            if fresh:
+                sent.append(
+                    "Passages of the chapter that were held back until I answered the question before them, which I have now read:\n<unlocked>\n"
+                    + "\n\n".join(t for _k, t in fresh) + "\n</unlocked>"
+                )
+                unlocked = [k for k, _t in fresh]
+        if ctx.get("question"):
+            sent.append(question_context(d, ctx["question"]))
+        ctx.update(sent=sent, unlocked=unlocked)
+        d.run("UPDATE messages SET context = ? WHERE id = ?", [jdump(ctx), user_id])
+        user["_context"] = ctx
 
-        figures = {p["id"]: figure_part(d, p["unit_id"], p["start_block"]) for p in user["passages"] if p["kind"] == "figure" and p["unit_id"] is not None}
+        system = await asyncio.to_thread(system_blocks, d, chat)
+        turns = await asyncio.to_thread(conversation, d, [*history, user])
+        return await api.stream(
+            role="chat", model=resolve_model(chat["model"]), effort=s.effort.get("chat"), system=system, messages=turns, max_tokens=CHAT_MAX_TOKENS,
+            on_delta=lambda t: reply.emit({"type": "delta", "text": t}),
+        )  # fmt: skip
 
-        async def attempt(session: str | None, resume_at: str | None) -> ChatTurn:
-            extra: list[str] = []
-            if session and await asyncio.to_thread(llm.session_exists, session, cwd):
-                resume, fork, at, replayed = session, bool(resume_at), resume_at, False
-            else:
-                base = await self.ensure_base(d, reply, chat, model, effort)
-                resume, fork, at, replayed = base, bool(base), None, True
-                if prior:
-                    extra.append(replay(prior))
-            last = prior[-1] if prior else None
-            if last is not None and last["role"] == "assistant" and last["stopped"]:
-                asked = next((m for m in reversed(prior[:-1]) if m["role"] == "user"), None)
-                extra.insert(0, stopped_context(asked["text"] if asked else "", last["text"]))
-            if chat["chapter_id"] is not None and chat["book_id"] is not None:
-                given = set() if replayed else _given(prior)
-                fresh = [(k, t) for k, t in unlocked_blocks(d, chat["chapter_id"]) if k not in given]
-                if fresh:
-                    extra.append(
-                        "Passages of the chapter that were held back until I answered the question before them, which I have now read:\n<unlocked>\n"
-                        + "\n\n".join(t for _k, t in fresh) + "\n</unlocked>"
-                    )
-                ctx["unlocked"] = sorted(given | {k for k, _t in fresh})
-            if ctx.get("question"):
-                extra.append(question_context(d, ctx["question"]))
-            ctx["replayed"] = replayed
-            d.run("UPDATE messages SET context = ? WHERE id = ?", [jdump(ctx), user_id])
-            content = build_content(user["text"], user["passages"], "\n\n".join(extra), figures)
-            return await llm.chat(
-                model=model, effort=effort, system=SYSTEM_PROMPT, content=content, cwd=cwd, resume=resume, fork=fork, resume_at=at,
-                on_delta=lambda t: reply.emit({"type": "delta", "text": t}),
-            )  # fmt: skip
-
-        try:
-            return await attempt(session, resume_at)
-        except RateLimited:
-            raise
-        except LLMError:
-            if not resume_at or reply.text:
-                raise
-            # The branch point could not be loaded: start over from the base and replay.
-            return await attempt(None, None)
-
-    async def ensure_base(self, d: DB, reply: Reply, chat, model: str, effort: str | None) -> str | None:
-        """The session new turns of this chat fork from (primed now if it is missing), or None for
-        a chat with no book."""
-        if chat["book_id"] is None:
-            return None
-        llm = get_llm()
-        cwd = sessions_dir(chat["book_id"])
-        prompt, chapter_id = await asyncio.to_thread(base_prompt, d, chat["book_id"], chat["chapter_id"])
-        key = sha("chat-base-1", SYSTEM_PROMPT, prompt)
-        async with self.base_locks.setdefault(key, asyncio.Lock()):
-            row = d.one("SELECT * FROM chat_bases WHERE key = ?", [key])
-            if row is not None and await asyncio.to_thread(llm.session_exists, row["session_id"], cwd):
-                return row["session_id"]
-            reply.emit({"type": "status", "text": "Sharing the chapter with Claude (once per chapter; it can take a minute)…" if chapter_id else "Sharing the book's contents with Claude…"})
+    @staticmethod
+    def _freeze(d: DB, m: dict) -> None:
+        """A message sent before what went with it was kept (Claude Code's sessions held it, or an
+        import): its practice question as it stands now, kept from here on so the transcript is
+        sent the same way every turn. Unlocked passages it carried are sent again with the next."""
+        sent: list[str] = []
+        if m["_context"].get("question"):
             try:
-                turn = await llm.chat(model=model, effort=effort, system=SYSTEM_PROMPT, content=[{"type": "text", "text": prompt}], cwd=cwd)
-            finally:
-                reply.emit({"type": "status", "text": ""})
-            d.run(
-                """INSERT INTO chat_bases (book_id, chapter_id, key, session_id, model, chars, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-                   ON CONFLICT(key) DO UPDATE SET session_id = excluded.session_id, model = excluded.model, created_at = excluded.created_at""",
-                [chat["book_id"], chapter_id, key, turn.session_id, model, len(prompt), now_iso()],
-            )
-            return turn.session_id
+                sent.append(question_context(d, m["_context"]["question"]))
+            except (LookupError, Forbidden):
+                pass
+        ctx = {k: v for k, v in m["_context"].items() if k not in ("replayed", "unlocked")}
+        ctx.update(sent=sent, unlocked=[])
+        d.run("UPDATE messages SET context = ? WHERE id = ?", [jdump(ctx), m["id"]])
+        m["_context"] = ctx
 
     # -- titles
 
@@ -858,8 +950,14 @@ class ChatService:
             parts.append(f"<passage>\n{passage[:600]}\n</passage>")
         parts.append(f"<message>\n{first['text'][:600]}\n</message>")
         parts.append(f"<reply>\n{reply_text[:1500]}\n</reply>")
+        s = get_settings()
         try:
-            title = clean_title(await get_llm().text("titler", TITLE_PROMPT, "\n".join(parts), use_cache=False))
+            check_limit(d)
+            named = await chat_api().stream(
+                role="titler", model=s.models["titler"], effort=s.effort.get("titler"), system=[_text(TITLE_PROMPT)],
+                messages=[{"role": "user", "content": [_text("\n".join(parts))]}], max_tokens=TITLE_MAX_TOKENS,
+            )  # fmt: skip
+            title = clean_title(named.text)
         except Exception as e:  # noqa: BLE001
             log.info("chat %s: no title (%s)", chat_id, e)
             return
@@ -871,22 +969,13 @@ class ChatService:
     # -- deleting
 
     async def delete(self, d: DB, chat_id: int) -> None:
-        """Delete a chat (a throwaway one when it is left), with the Claude sessions it was in, after
-        stopping a reply still on its way. A base's session is never one of them."""
-        chat = d.one("SELECT * FROM chats WHERE id = ?", [chat_id])
-        if chat is None:
+        """Delete a chat (a throwaway one when it is left), after stopping a reply still on its way."""
+        if d.one("SELECT 1 FROM chats WHERE id = ?", [chat_id]) is None:
             return
         if self.stop(chat_id):
             await self.wait(chat_id)
-        sids = {chat["session_id"], *[r["session_id"] for r in d.all("SELECT DISTINCT session_id FROM messages WHERE chat_id = ? AND session_id IS NOT NULL", [chat_id])]}
-        sids.discard(None)
-        bases = {r["session_id"] for r in d.all("SELECT session_id FROM chat_bases")}
         d.run("DELETE FROM chats WHERE id = ?", [chat_id])
         self.untitled.pop(chat_id, None)
-        cwd = sessions_dir(chat["book_id"])
-        llm = get_llm()
-        for sid in sids - bases:
-            await asyncio.to_thread(llm.forget_session, sid, cwd)
 
     async def drop_throwaway(self, d: DB) -> int:
         """Throwaway chats left by a server that stopped before the page left them."""
@@ -894,16 +983,6 @@ class ChatService:
         for r in rows:
             await self.delete(d, r["id"])
         return len(rows)
-
-
-def _given(prior: list[dict]) -> set[str]:
-    """The held-back blocks the session at the end of `prior` already holds: those recorded on the
-    last user message whose reply came back whole (a stopped turn may not have reached the session)."""
-    for k in range(len(prior) - 1, -1, -1):
-        m = prior[k]
-        if m["role"] == "user" and k + 1 < len(prior) and prior[k + 1]["role"] == "assistant" and not prior[k + 1]["stopped"]:
-            return set(m["_context"].get("unlocked") or [])
-    return set()
 
 
 _service: ChatService | None = None

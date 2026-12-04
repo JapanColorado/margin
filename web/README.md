@@ -73,7 +73,7 @@ bundled, so the UI works offline.
 | `/books/:id/diagnostic` | Placement quiz (adaptive); `?chapters=<ids>` is a top-up over those chapters only |
 | `/help` | How it works: the loop in six steps, what each screen is for, and every term in plain words (the glossary the popovers read from) |
 | `/settings` | Settings → General (the cog in the top bar): theme (Auto / Light / Dark), time zone, interests (read when a mission is written), push notifications for this device, the daily reminder ("Remind me to practise at", off by default), "Run the setup guide again"; a failing health check in plain words. `/system` redirects here |
-| `/settings/claude` | Settings → Claude: the one switch between the Claude plan and an API key (and the key: from the environment, or pasted and saved on the server, shown only by its last four characters), spending and preparing, the model and effort of each role (refusing a solver equal to the author), usage so far |
+| `/settings/claude` | Settings → Claude: the one switch between the Claude plan and an API key for builds (and the key, which chats always use: from the environment, or pasted and saved on the server, shown only by its last four characters), what chats may spend a month and this month's spend, spending and preparing, the model and effort of each role (refusing a solver equal to the author), usage so far |
 | `/settings/studying` | Settings → Studying: reviews and practice (target retention, stock, confidence levels, study time a day for a new plan, the apprentice), the placement quiz, preparing material, the memory model (fit / defaults) |
 | `/settings/practice` | Settings → Practice: cards (new cards a day, desired retention, new versions of cards), rewards (on or off, the daily goal), and the cards' memory model: how many answers it can learn from, **Optimize FSRS parameters** once there are enough, and Back to defaults |
 | `/settings/books` | Settings → Books: reset a book's progress, or chosen chapters' (a dry run counts what would go, then typed confirmation); material is kept |
@@ -270,14 +270,17 @@ selection, a highlight, a figure, or Practice's Open chat; `chat/store.ts` holds
   panel.
 - **A chat.** Messages are Markdown with maths; a reply streams in as it comes (the events of
   `POST /api/chats/{id}/messages`, read in `client.ts::events`, which follows the reply again
-  through `GET .../stream` if the connection drops), with a status line while the chapter is
-  shared with Claude. Stop keeps what arrived, marked stopped. Every reply has Regenerate (a
+  through `GET .../stream` if the connection drops). Stop keeps what arrived, marked stopped. Every reply has Regenerate (a
   confirmation first when later messages would go), every message of the learner's Edit;
   both replace what came after. Rename, Delete (confirmed), and for a throwaway chat Keep this
   chat; a throwaway chat is deleted when the panel leaves it. A practice chat shows the question
   as a chip on the composer ("not answered yet" until it is), sent with each message unless
   taken off; a message sent with one carries a question mark icon. The line under the title
   says what Claude has been given (the chapter, the book's contents, or nothing) with a `Hint`.
+  Above the composer a note says when nothing can be sent (`GET /api/chats/usage`, read on
+  opening and after each reply): chats have no API key (with the way to the Claude tab of
+  Settings), or this month's limit is reached (what was spent, when it lifts, where to change
+  it). Send is off meanwhile. A reply that fails is kept as an error message with Try again.
 - **Passages.** A selection in the Reader (`ReaderTools.tsx`) opens a popup: Ask in a new chat,
   Add to the current chat (when one is open), Note. Its text is taken from the page with each
   formula's TeX from KaTeX's annotation (`text.ts::sourceText`), so the server can anchor it
@@ -476,6 +479,9 @@ State lives in memory and is lost on a full page load, so follow links rather th
   `"complete"` (then reload) starts it with one registered weeks ago, to see the later states.
 - `?mocktoken=1` makes the mock demand an access token (`let-me-in`) like a server with
   `server.token` set; `?mocktoken=0` switches that off again.
+- Chats have an API key and $3.41 spent this month. `?mockchats=nokey` (kept in localStorage)
+  starts with no key until one is saved on the Claude tab of Settings; `?mockchats=limit` with
+  this month's limit reached until it is raised there; `?mockchats=0` goes back to the default.
 - `?mocksignedout=1` (for the tab) stands for an expired Cloudflare Access login: every call
   fails as the HTTP client reports one, and the signed-out notice opens; `?mocksignedout=0`
   signs back in.

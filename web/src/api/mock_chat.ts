@@ -9,19 +9,20 @@
 //   a practice question     a hint before it is answered, the answer after
 //   anything else           a short explanation with a formula
 //
-// The first message of a chapter's first chat says it is sharing the chapter (once per chapter, as
-// the server primes its base session); a chat still named after its first message gets a title
-// after the first reply, unless it is throwaway.
-import type { Api, BookNotes, ChatDetail, ChatEvent, ChatMessage, ChatPassage, ChatPassageIn, ChatQuestion, ChatSummary, Note, NoteCreate, ReaderBlock, ReaderUnit } from "./types";
+// A chat still named after its first message gets a title after the first reply, unless it is
+// throwaway. Chats have an API key and $3.41 spent this month, unless `?mockchats=nokey` (no key
+// until one is saved on the Claude tab of Settings) or `?mockchats=limit` (this month's limit
+// reached until it is raised there); the flag is kept in localStorage, `?mockchats=0` clears it.
+import type { Api, BookNotes, ChatDetail, ChatEvent, ChatMessage, ChatPassage, ChatPassageIn, ChatQuestion, ChatSummary, ChatUsage, Note, NoteCreate, ReaderBlock, ReaderUnit } from "./types";
 import { books, delay, fail, iso, items, newId, pace } from "./mock";
 import { mockReader, READER_BOOK, READER_CHAPTER } from "./mock_reader";
 import { mockCards } from "./mock_cards";
+import { mockApiKeySource, mockChatLimit } from "./mock_learn";
 
 // ---------- state ----------
 
 interface Reply {
   text: string;
-  status: string;
   events: ChatEvent[];
   listeners: Set<(e: ChatEvent) => void>;
   timers: number[];
@@ -39,8 +40,6 @@ interface MockChat extends Omit<ChatSummary, "n_messages" | "streaming"> {
 
 const chats: MockChat[] = [];
 const notes: Note[] = [];
-/** Chapters whose text has been shared (the server's base sessions). */
-const primed = new Set<number>();
 let replies = 0;
 
 const NEW_TITLE = "New chat";
@@ -56,7 +55,48 @@ function summary(c: MockChat): ChatSummary {
 
 function detail(c: MockChat): ChatDetail {
   const live = c.reply && !c.reply.finished ? c.reply : null;
-  return { ...summary(c), messages: c.messages, reply: live ? { text: live.text, status: live.status } : null };
+  return { ...summary(c), messages: c.messages, reply: live ? { text: live.text } : null };
+}
+
+// ---------- the key and the monthly limit (chat.month_usage, chat.check_limit) ----------
+
+const GATE = "margin.mock.chats";
+let gate: string | null = null;
+try {
+  const q = new URLSearchParams(location.search).get("mockchats");
+  if (q === "nokey" || q === "limit") localStorage.setItem(GATE, q);
+  if (q === "0") localStorage.removeItem(GATE);
+  gate = localStorage.getItem(GATE);
+} catch {
+  /* no storage: the default */
+}
+let spent = gate === "limit" ? 50.18 : 3.41;
+
+function usage(): ChatUsage {
+  const source = mockApiKeySource();
+  const hasKey = gate !== "nokey" || source !== null;
+  const now = new Date();
+  const limit = mockChatLimit();
+  return {
+    has_key: hasKey, key_source: hasKey ? (source ?? "env") : null, spent_usd: Math.round(spent * 1e4) / 1e4, limit_usd: limit,
+    resets_at: new Date(now.getFullYear(), now.getMonth() + 1, 1).toISOString(), over: spent >= limit,
+  }; // prettier-ignore
+}
+
+/** Why a reply cannot be asked for (the server's saved messages), or null. */
+function refused(): { text: string; reason: "key" | "limit"; resets_at: string | null } | null {
+  const u = usage();
+  if (!u.has_key)
+    return {
+      reason: "key", resets_at: null,
+      text: "Chats need an API key, and Margin has none. Paste one in Settings, on the Claude tab, or set ANTHROPIC_API_KEY where Margin is started. Use a key from the Claude Console organization linked to your Claude plan.",
+    }; // prettier-ignore
+  if (!u.over) return null;
+  const day = new Date(u.resets_at).toLocaleDateString("en-GB", { day: "numeric", month: "long" });
+  return {
+    reason: "limit", resets_at: u.resets_at,
+    text: `This month's chats have cost $${u.spent_usd.toFixed(2)}, which reaches their limit of $${u.limit_usd.toFixed(2)}, so this message was not sent. Chats work again on ${day}, when the month turns. To change the limit, see "Most chats may spend a month" in Settings, on the Claude tab.`,
+  }; // prettier-ignore
 }
 
 const chatOr404 = (id: number): MockChat => chats.find((c) => c.id === id) ?? fail(404, "chat not found");
@@ -212,7 +252,6 @@ function scriptFor(c: MockChat, text: string, passages: ChatPassage[], question:
 
 function emit(r: Reply, e: ChatEvent): void {
   if (e.type === "delta") r.text += e.text;
-  if (e.type === "status") r.status = e.text;
   r.events.push(e);
   r.listeners.forEach((l) => l(e));
 }
@@ -240,9 +279,23 @@ function listen(r: Reply, on: (e: ChatEvent) => void): Promise<void> {
 
 function start(c: MockChat, user: ChatMessage, on: (e: ChatEvent) => void): Promise<void> {
   if (c.reply && !c.reply.finished) fail(409, "Claude is still replying in this chat.");
-  const r: Reply = { text: "", status: "", events: [], listeners: new Set(), timers: [], finished: false, stop: () => undefined };
+  const r: Reply = { text: "", events: [], listeners: new Set(), timers: [], finished: false, stop: () => undefined };
   c.reply = r;
   emit(r, { type: "user", message: structuredClone(user) });
+  const no = refused();
+  if (no) {
+    // Refused before any request: the message is kept, with the reason saved after it.
+    r.timers.push(
+      window.setTimeout(() => {
+        const m: ChatMessage = { id: newId(), role: "error", text: no.text, stopped: false, created_at: iso(), passages: [], question: null };
+        c.messages.push(m);
+        emit(r, { type: "error", message: structuredClone(m), reason: no.reason, resets_at: no.resets_at });
+        r.finished = true;
+        emit(r, { type: "end" });
+      }, 30),
+    );
+    return listen(r, on);
+  }
   const script = scriptFor(c, user.text, user.passages, user.question);
   const pieces = script.match(/\S+\s*/g) ?? [script];
   const step = (/everything/i.test(user.text) ? 90 : 18) * pace.scale;
@@ -257,17 +310,10 @@ function start(c: MockChat, user: ChatMessage, on: (e: ChatEvent) => void): Prom
     r.finished = true;
     emit(r, { type: "end" });
   };
-  if (c.chapter_id !== null && !primed.has(c.chapter_id)) {
-    const chapter = c.chapter_id;
-    later(10, () => emit(r, { type: "status", text: "Sharing the chapter with Claude (once per chapter; it can take a minute)…" }));
-    later(500 * pace.scale, () => {
-      primed.add(chapter);
-      emit(r, { type: "status", text: "" });
-    });
-  }
   for (const piece of pieces) later(step, () => emit(r, { type: "delta", text: piece }));
   later(step, () => {
     replies++;
+    spent += 0.04 + script.length / 1e5;
     finish({ id: newId(), role: "assistant", text: script, stopped: false, created_at: iso(), passages: [], question: null }, "done");
     if (c.provisional !== null && !c.throwaway && c.title === c.provisional) {
       c.provisional = null;
@@ -278,7 +324,7 @@ function start(c: MockChat, user: ChatMessage, on: (e: ChatEvent) => void): Prom
   });
   r.stop = () => {
     r.timers.forEach((x) => window.clearTimeout(x));
-    if (r.status) emit(r, { type: "status", text: "" });
+    spent += 0.02;
     finish({ id: newId(), role: "assistant", text: r.text, stopped: true, created_at: iso(), passages: [], question: null }, "stopped");
     end();
   };
@@ -302,7 +348,7 @@ function provisionalTitle(text: string, passages: ChatPassage[]): string {
 
 type ChatApi = Pick<
   Api,
-  | "chats" | "createChat" | "chat" | "patchChat" | "deleteChat" | "sendChat" | "followChat" | "stopChat" | "regenerateChat" | "editChatMessage"
+  | "chats" | "createChat" | "chat" | "patchChat" | "deleteChat" | "sendChat" | "followChat" | "stopChat" | "regenerateChat" | "editChatMessage" | "chatUsage"
   | "unitMarks" | "bookNotes" | "exportNotes" | "createNote" | "patchNote" | "deleteNote"
 >; // prettier-ignore
 
@@ -428,6 +474,8 @@ export const mockChat: ChatApi = {
     Object.assign(m, { text, passages: [...kept, ...added], question: body.question !== undefined ? body.question : m.question });
     return start(c, m, on);
   },
+
+  chatUsage: () => delay(usage()),
 
   unitMarks: (unitId) => {
     const passages = chats

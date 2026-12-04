@@ -489,16 +489,16 @@ def test_a_chat_base_leaves_out_sections_ahead_whose_stops_are_not_written(graph
     assert len(units) >= 2 and all(u["status"] == "text" for u in units)
     assert chat.chapter_text(db, ch1) is None, "nothing opened: the book's base serves"
     client.get(f"/api/reader/units/{units[0]['id']}")
-    prompt, chapter_id = chat.base_prompt(db, book_id, ch1)
-    assert chapter_id == ch1 and chat.NOT_YET in prompt
+    prompt, chapter_id = chat.base_text(db, book_id, ch1)
+    assert chapter_id == ch1 and chat.NOT_REACHED in prompt
     opened = db.one("SELECT * FROM reader_units WHERE id = ?", [units[0]["id"]])
     assert all(p in prompt for p in _paras(opened))
     ahead_paras = [p for u in units[1:] for p in _paras(db.one("SELECT * FROM reader_units WHERE id = ?", [u["id"]]))]
     assert ahead_paras and not any(p in prompt for p in ahead_paras)
     # Chapter 2 was laid out by its chapter job: every section is in, held-back passages marked.
     _stop, _unit, held = _predict_stop(db, ch2)
-    full, _ = chat.base_prompt(db, book_id, ch2)
-    assert chat.NOT_YET not in full and chat.HELD_BACK in full and not any(h in full for h in held)
+    full, _ = chat.base_text(db, book_id, ch2)
+    assert chat.NOT_REACHED not in full and chat.HELD_BACK in full and not any(h in full for h in held)
 
 
 def test_a_read_only_chapter_holds_nothing_back_from_a_chat(graph_book):
@@ -510,9 +510,9 @@ def test_a_read_only_chapter_holds_nothing_back_from_a_chat(graph_book):
     _stop, unit, held = _predict_stop(db, ch2)
     assert held and chat.hidden_now(db, unit["id"])
     client.put(f"/api/books/{book_id}/mode", json={"mode": "read"})
-    prompt, _ = chat.base_prompt(db, book_id, ch2)
-    assert chat.HELD_BACK not in prompt and chat.NOT_YET not in prompt and all(h.strip() in prompt for h in held)
+    prompt, _ = chat.base_text(db, book_id, ch2)
+    assert chat.HELD_BACK not in prompt and chat.NOT_REACHED not in prompt and all(h.strip() in prompt for h in held)
     assert chat.hidden_now(db, unit["id"]) == set() and chat.unlocked_blocks(db, ch2) == []
     # An unopened chapter of a Read-only book is shared whole too.
     client.get(f"/api/chapters/{ch1}/reader")
-    assert chat.NOT_YET not in (chat.chapter_text(db, ch1) or "")
+    assert chat.NOT_REACHED not in (chat.chapter_text(db, ch1) or "")

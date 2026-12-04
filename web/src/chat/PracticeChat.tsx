@@ -20,14 +20,15 @@ function label(text: string): string {
 
 /** Tell the chat panel which question is on screen (none: offline, or nothing left). */
 export function usePracticeChat(entry: PracticeEntry | null, answered: boolean, bookId: number | null, offline: boolean): void {
-  const key = !entry || offline ? null : entry.kind === "card" ? `c${entry.card.id}` : `i${entry.item.item_id}`;
+  // A card's version is part of it: an edit (Practice's Edit) shows a new one, which the chat must name.
+  const key = !entry || offline ? null : entry.kind === "card" ? `c${entry.card.id}:${entry.card.version}` : `i${entry.item.item_id}`;
   useEffect(() => {
     if (!entry || offline) {
       setPlace(null);
       return;
     }
     if (entry.kind === "card") {
-      setPlace({ bookId: entry.card.book_id, question: { card_id: entry.card.id, answered, label: label(entry.card.prompt.question || "This card") } });
+      setPlace({ bookId: entry.card.book_id, question: { card_id: entry.card.id, answered, version: entry.card.version, label: label(entry.card.prompt.question || "This card") } });
     } else {
       const it = entry.item;
       setPlace({ bookId: entry.book_id ?? it.book_id ?? bookId, question: { item_id: it.item_id, answered, label: label(it.question_md || it.setup_md) } });
