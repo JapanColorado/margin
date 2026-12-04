@@ -64,6 +64,35 @@ def _covered(con: sqlite3.Connection, run) -> set[int]:
     return set(_ids(con, sql, args))
 
 
+def in_transaction(db: DB, work, dry_run: bool):
+    """`work(con)` in one immediate transaction, committed, or rolled back for a dry run (so a dry
+    run's counts are exactly what the real run changes). Returns what `work` returns."""
+    con = db.connect()
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        out = work(con)
+        con.execute("ROLLBACK" if dry_run else "COMMIT")
+        return out
+    except BaseException:
+        if con.in_transaction:
+            con.execute("ROLLBACK")
+        raise
+    finally:
+        con.close()
+
+
+def reopen_chapters(con: sqlite3.Connection, chapter_ids: Iterable[int]) -> None:
+    """These chapters' reading is no longer complete: their own unseen tests not yet taken lock
+    again, and open after their delay once the chapter is next marked complete
+    (POST /chapters/{id}/study-complete). Taken tests keep their results."""
+    ids = [int(c) for c in chapter_ids]
+    if not ids:
+        return
+    marks = ",".join("?" * len(ids))
+    con.execute(f"UPDATE chapters SET study_completed_at = NULL WHERE id IN ({marks})", ids)
+    con.execute(f"UPDATE sealed_tests SET available_at = NULL WHERE kind = 'chapter' AND taken_at IS NULL AND chapter_id IN ({marks})", ids)
+
+
 def reset_progress(db: DB, book_id: int, chapter_ids: list[int] | None = None, dry_run: bool = False) -> dict:
     """Forget the learner's progress on a book (`chapter_ids` None) or on those chapters of it.
     Returns {"book_id", "chapter_ids", "dry_run", "removed": {key: count}}; see docs/api.md."""
@@ -79,17 +108,7 @@ def reset_progress(db: DB, book_id: int, chapter_ids: list[int] | None = None, d
             raise ResetError(f"chapter {stray[0]} is not in this book")
     run_ids = [r["id"] for r in db.all("SELECT id FROM diagnostic_runs WHERE book_id = ?", [book_id])]
 
-    con = db.connect()
-    try:
-        con.execute("BEGIN IMMEDIATE")
-        removed, rebuild = _reset(con, book_id, chapter_ids)
-        con.execute("ROLLBACK" if dry_run else "COMMIT")
-    except BaseException:
-        if con.in_transaction:
-            con.execute("ROLLBACK")
-        raise
-    finally:
-        con.close()
+    removed, rebuild = in_transaction(db, lambda con: _reset(con, book_id, chapter_ids), dry_run)
 
     if not dry_run:
         from ..diagnostic import service as diag
@@ -250,20 +269,19 @@ def _reset(con: sqlite3.Connection, book_id: int, chapter_ids: list[int] | None)
     removed["apprentice_episodes"] = con.execute("UPDATE apprentice_episodes SET used_at = NULL WHERE node_id IN (SELECT id FROM _r_nodes) AND used_at IS NOT NULL").rowcount
     removed["missions"] = con.execute("UPDATE missions SET used_at = NULL WHERE node_id IN (SELECT id FROM _r_nodes) AND used_at IS NOT NULL").rowcount
     con.execute("UPDATE nodes SET p_mastery = NULL, mastery_source = NULL, studied_at = NULL, study_seconds = 0 WHERE id IN (SELECT id FROM _r_nodes)")
-    con.execute("UPDATE chapters SET study_seconds = 0, study_completed_at = NULL WHERE id IN (SELECT id FROM _r_ch)")
+    con.execute("UPDATE chapters SET study_seconds = 0 WHERE id IN (SELECT id FROM _r_ch)")
     removed["readings"] = con.execute(
         "UPDATE reader_units SET read_at = NULL, read_seconds = 0 WHERE chapter_id IN (SELECT id FROM _r_ch) AND (read_at IS NOT NULL OR read_seconds > 0)"
     ).rowcount
 
     if cleared:
-        # A chapter's tests unlock again when the chapter is next marked as studied
-        # (POST /chapters/{id}/study-complete); a placement check stays available.
+        # Their results go; a placement check stays available.
         con.execute(
-            f"""UPDATE sealed_tests SET session_id = NULL, score = NULL, n_correct = NULL, seconds = NULL, taken_at = NULL,
-                    available_at = CASE WHEN kind = 'chapter' THEN NULL ELSE available_at END
-                WHERE id IN ({','.join('?' * len(cleared))})""",
+            f"UPDATE sealed_tests SET session_id = NULL, score = NULL, n_correct = NULL, seconds = NULL, taken_at = NULL WHERE id IN ({','.join('?' * len(cleared))})",
             cleared,
         )
+    # A reset chapter's tests (taken or not, now cleared) unlock again when it is next marked as studied.
+    reopen_chapters(con, chapters)
     if dropped:
         con.execute(f"DELETE FROM sealed_tests WHERE id IN ({','.join('?' * len(dropped))})", dropped)
     if runs_gone:
