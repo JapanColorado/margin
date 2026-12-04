@@ -172,6 +172,11 @@ interface Book {
   resume: { chapter_id: number | null; unit_id: number | null };
       // where reading picks up: the unit opened last (its chapter), else the chapter holding the
       // page an imported book was left at, else the first chapter (unit_id null)
+  last_read_at: string | null;
+      // when the book was last read: the latest of a unit opened or finished in the Reader, a
+      // note written on it, and a message sent in a chat on its text (not one started beside a
+      // card or problem); notes and chats imported from Study Reader keep their own times. null:
+      // never opened. The Library lists books by it, the one read last first
   n_pages: number; created_at: string;
   chapters: ChapterSummary[];
   graph: { status: BuildStatus; n_nodes: number; n_edges: number; };

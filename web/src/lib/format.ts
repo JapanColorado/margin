@@ -81,6 +81,22 @@ export function fmtDue(iso: string | null | undefined, now = Date.now()): string
   return `in ${Math.round(days / 30)} months`;
 }
 
+/** "today", "yesterday", "3 days ago", "2 weeks ago", "4 months ago" for a past time, by local days. */
+export function fmtAgo(iso: string | null | undefined, now = Date.now()): string {
+  if (!iso) return "–";
+  const t = new Date(iso);
+  if (isNaN(t.getTime())) return "–";
+  const day = (d: Date) => Math.round(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 86_400_000);
+  const days = day(new Date(now)) - day(t);
+  if (days <= 0) return "today";
+  if (days === 1) return "yesterday";
+  if (days < 14) return `${days} days ago`;
+  if (days < 60) return `${Math.round(days / 7)} weeks ago`;
+  if (days < 365) return `${Math.round(days / 30.4)} months ago`;
+  const years = Math.round(days / 365);
+  return years === 1 ? "a year ago" : `${years} years ago`;
+}
+
 /** "12 min", "1 h 05 min". */
 export function fmtMinutes(minutes: number | null | undefined): string {
   if (minutes === null || minutes === undefined || !isFinite(minutes)) return "–";

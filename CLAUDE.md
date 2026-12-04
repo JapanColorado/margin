@@ -121,7 +121,7 @@ cards for Practice, `reading.py` choosing what to read next) → `api/` (FastAPI
   per-chapter check the Reader asks. More practice is a job of kind `more` (`run_more_job`).
 - **Today and Practice (`api/learn.py`, `learner/practice.py`, `learner/queue.py`)**: `GET
   /api/today` gives the counts from both sides and each book's line on Today (next section,
-  what waits for it; its plan and preparing ahead show on the book's page, the concept map); `GET
+  what waits for it; its plan and preparing ahead show on the book's page, `pages/Book.tsx`); `GET
   /api/practice/next` serves one question at a time from both schedulers (due work from either
   side by recall chance, then problems on what was just read, "prove it" pairs, new cards within
   the daily cap, extra problems on a chosen chapter or concept, learning cards a little ahead),

@@ -1,10 +1,11 @@
-// A book's way from upload to study, against the MOCK build (see run.cjs): upload → map its
-// concepts → prepare chapter 1 (its placement questions come with it) → the placement quiz →
-// Study today; then chapter 2, queued behind another job ("Waiting to prepare", no second job),
-// prepared later → its top-up offer on the card and on the chapter page → the top-up quiz,
-// scoped to that chapter. On the way: the progress trail advancing, exactly one primary
-// button per card, the job card naming the chapter and its stage, a quiz in progress offering
-// Resume and "Discard and start again" (no second Begin), and Back on the summary.
+// A book's way from upload to study, against the MOCK build (see run.cjs): upload in the Library →
+// the book's page → map its concepts → prepare chapter 1 (its placement questions come with it) →
+// the placement quiz → Study today; then chapter 2, queued behind another job ("Waiting to
+// prepare", no second job), prepared later → its top-up offer on the book's page and on the
+// chapter page → the top-up quiz, scoped to that chapter. On the way: the progress trail
+// advancing while the book is set up, exactly one primary button in the page's header, the job
+// card naming the chapter and its stage, a quiz in progress offering Resume and "Discard and start
+// again" (no second Begin), and Back on the summary.
 //
 //   VIEW=phone|desktop  SCHEME=light|dark
 //
@@ -15,13 +16,15 @@ const { open, fillAnswer, answerOf } = require("./lib.cjs");
   const t = await open();
   const { page, BASE, check, text, count, shot, step } = t;
   let bookId = null;
-  const card = () => `[data-book-id="${bookId}"]`;
+  const card = () => `[data-testid="book-page"][data-book-id="${bookId}"]`;
   const trail = async () =>
     page.evaluate((sel) => Object.fromEntries([...document.querySelectorAll(`${sel} [data-testid="book-trail"] li`)].map((li) => [li.dataset.step, li.dataset.state])), card());
-  const primaries = () => count(`${card()} .book-next .btn-primary`);
+  const primaries = () => count(`${card()} [data-testid="book-next"] .btn-primary`);
   const next = () => page.getAttribute(`${card()} [data-testid="book-next"]`, "data-next");
-  const toLibrary = async () => {
+  // Through the Library to the book's page, as the owner goes.
+  const toBook = async () => {
     await page.click('.nav a:has-text("Library")');
+    await page.click(`.lib-row[data-book-id="${bookId}"] [data-testid="book-open"]`);
     await page.waitForSelector(card());
   };
   const waitNext = (kind, timeout = 25000) => page.waitForSelector(`${card()} [data-testid="book-next"][data-next="${kind}"]`, { timeout });
@@ -55,23 +58,26 @@ const { open, fillAnswer, answerOf } = require("./lib.cjs");
 
   await step("upload: the trail starts, one next step", async () => {
     await page.goto(BASE + "/");
-    await page.waitForSelector("[data-book-id='1']");
+    await page.waitForSelector(".lib-row[data-book-id='1']");
+    await page.click('[data-testid="add-book"]');
     await page.setInputFiles("input[type=file]", { name: "Waves and Optics.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 mock") });
-    await page.waitForSelector('[data-book-id]:has(h2:text-is("Waves and Optics"))');
-    bookId = await page.getAttribute('[data-book-id]:has(h2:text-is("Waves and Optics"))', "data-book-id");
+    await page.waitForSelector('.lib-row:has-text("Waves and Optics")');
+    bookId = await page.getAttribute('.lib-row:has-text("Waves and Optics")', "data-book-id");
+    check("the Library's row: its next step", /Map its concepts/.test(await text(`.lib-row[data-book-id="${bookId}"] [data-testid="book-next"]`)));
+    await page.click(`.lib-row[data-book-id="${bookId}"] [data-testid="book-open"]`);
+    await page.waitForSelector(card());
     const tr = await trail();
     check("trail: added, nothing else", tr.added === "done" && tr.mapped === "todo" && tr.chapter === "todo" && tr.placement === "todo" && tr.studying === "todo", JSON.stringify(tr));
     check("the placement step is marked optional", /optional/.test(await text(`${card()} [data-step="placement"]`)));
-    check("next: map its concepts, the only primary button", (await next()) === "map" && (await primaries()) === 1 && /Map its concepts/.test(await text(`${card()} .book-next .btn-primary`)));
-    check("says it uses model time and can be left running", /model time/.test(await text(`${card()} .book-next-note`)) && /leave it running/.test(await text(`${card()} .book-next-note`)));
+    check("next: map its concepts, the only primary button", (await next()) === "map" && (await primaries()) === 1 && /Map its concepts/.test(await text(`${card()} [data-testid="book-next"] .btn-primary`)));
+    check("says it uses model time and can be left running", /model time/.test(await text(`${card()} [data-testid="book-next-note"]`)) && /leave it running/.test(await text(`${card()} [data-testid="book-next-note"]`)));
     check("no Study today yet", (await count(`${card()} a:has-text("Study today")`)) === 0);
-    await page.locator(card()).scrollIntoViewIfNeeded();
     await shot("placement-1-added");
   });
 
   await step("map: the job card takes the button's place, then the trail advances", async () => {
-    await page.click(`${card()} .book-next .btn-primary`);
-    await page.waitForSelector(`${card()} .book-next-note .job[data-job-status="running"]`, { timeout: 8000 });
+    await page.click(`${card()} [data-testid="book-next"] .btn-primary`);
+    await page.waitForSelector(`${card()} [data-testid="book-jobs"] .job[data-job-status="running"]`, { timeout: 8000 });
     check("no button while it runs", (await primaries()) === 0);
     await page.waitForSelector(`${card()} [data-testid="job-stage"]`, { timeout: 8000 });
     check("the stage in plain words, without opening Details", /Now: /.test(await text(`${card()} [data-testid="job-stage"]`)), await text(`${card()} [data-testid="job-stage"]`));
@@ -79,36 +85,34 @@ const { open, fillAnswer, answerOf } = require("./lib.cjs");
     await waitNext("prepare");
     const tr = await trail();
     check("trail: mapped", tr.mapped === "done" && tr.chapter === "todo", JSON.stringify(tr));
-    check("next: prepare chapter 1", /Prepare Chapter 1/.test(await text(`${card()} .book-next .btn-primary`)) && (await primaries()) === 1);
-    check("the map link appears", (await count(`${card()} a.btn:has-text("Map")`)) === 1);
+    check("next: prepare chapter 1", /Prepare Chapter 1/.test(await text(`${card()} [data-testid="book-next"] .btn-primary`)) && (await primaries()) === 1);
+    check("the map link appears", (await count(`${card()} [data-testid="book-open-map"]`)) === 1);
   });
 
   await step("prepare chapter 1: named on the job card, then the quiz is offered", async () => {
-    await page.click(`${card()} .book-next .btn-primary`);
-    await page.waitForSelector(`${card()} .book-next-note .job[data-job-status="running"]`, { timeout: 8000 });
-    check("the job names the chapter", /chapter 1, Chapter one/.test(await text(`${card()} .book-next-note .job`)), await text(`${card()} .book-next-note .job`));
+    await page.click(`${card()} [data-testid="book-next"] .btn-primary`);
+    await page.waitForSelector(`${card()} [data-testid="book-jobs"] .job[data-job-status="running"]`, { timeout: 8000 });
+    check("the job names the chapter", /chapter 1, Chapter one/.test(await text(`${card()} [data-testid="book-jobs"] .job`)), await text(`${card()} [data-testid="book-jobs"] .job`));
     await shot("placement-3-preparing");
     await waitNext("quiz");
     const tr = await trail();
     check("trail: first chapter ready", tr.chapter === "done" && tr.placement === "todo", JSON.stringify(tr));
-    check("one primary: take the placement quiz", (await primaries()) === 1 && /Take the placement quiz/.test(await text(`${card()} .book-next .btn-primary`)));
-    check("with a way to skip it", (await count(`${card()} .book-next a:has-text("Skip and start studying")`)) === 1);
-    await page.click(`${card()} summary:has-text("Manage this book")`);
-    const manage = await text(`${card()} [data-testid="manage-placement"]`);
-    check("manage: coverage as M of N concepts", /4 of 8 concepts have placement questions/.test(manage), manage);
-    await page.click(`${card()} summary:has-text("Manage this book")`);
+    check("one primary: take the placement quiz", (await primaries()) === 1 && /Take the placement quiz/.test(await text(`${card()} [data-testid="book-next"] .btn-primary`)));
+    check("with a way to skip it", (await count(`${card()} [data-testid="book-next"] a:has-text("Skip and start studying")`)) === 1);
+    const placement = await text(`${card()} [data-testid="placement-state"]`);
+    check("placement: coverage as M of N concepts, in view", /4 of 8 concepts have placement questions/.test(placement), placement);
     await shot("placement-4-quiz-offered");
   });
 
   await step("the placement quiz: a run in progress offers Resume, not a second Begin", async () => {
-    await page.click(`${card()} .book-next a:has-text("Take the placement quiz")`);
+    await page.click(`${card()} [data-testid="book-next"] a:has-text("Take the placement quiz")`);
     await page.waitForSelector("button:has-text('Begin')");
     check("whole-book title", (await text("h1")) === "Placement quiz");
     await page.click("button:has-text('Begin')");
     await page.waitForSelector("[data-diagnostic-item]");
     // Leave mid-quiz and come back.
-    await toLibrary();
-    await page.click(`${card()} .book-next a:has-text("Take the placement quiz")`);
+    await toBook();
+    await page.click(`${card()} [data-testid="book-next"] a:has-text("Take the placement quiz")`);
     await page.waitForSelector('[data-testid="placement-in-progress"]');
     check("Resume and Discard, no Begin", (await count("button:has-text('Resume')")) === 1 && (await count("button:has-text('Discard and start again')")) === 1 && (await count("button:has-text('Begin')")) === 0);
     await shot("placement-5-in-progress", false);
@@ -128,19 +132,18 @@ const { open, fillAnswer, answerOf } = require("./lib.cjs");
     check("Back stays back: the summary does not return", (await count('[data-testid="diagnostic-summary"]')) === 0 && (await count("[data-diagnostic-item]")) === 0);
   });
 
-  await step("after the quiz: Study today, and the trail shows it", async () => {
-    await toLibrary();
+  await step("after the quiz: Study today, and the book is set up", async () => {
+    await toBook();
     await waitNext("study");
-    const tr = await trail();
-    check("trail: placement done", tr.placement === "done", JSON.stringify(tr));
-    check("one primary: Study today", (await primaries()) === 1 && /Study today/.test(await text(`${card()} .book-next .btn-primary`)));
+    check("set up: the trail is gone", (await count(`${card()} [data-testid="book-trail"]`)) === 0);
+    check("placement: taken", /· taken/.test(await text(`${card()} [data-testid="placement-state"]`)), await text(`${card()} [data-testid="placement-state"]`));
+    check("one primary: Study today", (await primaries()) === 1 && /Study today/.test(await text(`${card()} [data-testid="book-next"] .btn-primary`)));
     check("no top-up yet", (await count(`${card()} [data-testid="placement-topup"]`)) === 0);
   });
 
   await step("chapter 2 waits behind another job, and is not queued twice", async () => {
-    await page.click(`${card()} summary:has-text("Manage this book")`);
-    await page.click(`${card()} [data-testid="manage-map"] button`);
-    await page.waitForSelector(`${card()} .job[data-job-status="running"]`, { timeout: 8000 });
+    await page.click(`${card()} [data-testid="map-build"]`);
+    await page.waitForSelector(`${card()} [data-testid="book-jobs"] .job[data-job-status="running"]`, { timeout: 8000 });
     const row = `${card()} tr[data-chapter-id]:has-text("Chapter two")`;
     await page.click(`${row} button:has-text("Prepare")`);
     await page.waitForSelector(`${row}[data-chapter-state="queued"]`, { timeout: 8000 });
@@ -155,10 +158,10 @@ const { open, fillAnswer, answerOf } = require("./lib.cjs");
     await page.waitForSelector(`${row}[data-chapter-state="ready"]`, { timeout: 30000 });
   });
 
-  await step("chapter 2 ready: a top-up on the card and on its page", async () => {
+  await step("chapter 2 ready: a top-up on the book's page and on the chapter's", async () => {
     await page.waitForSelector(`${card()} [data-testid="placement-topup"]`, { timeout: 10000 });
     const offer = await text(`${card()} [data-testid="placement-topup"]`);
-    check("the card offers a top-up for chapter 2", /Chapter 2 is ready/.test(offer) && /Check what you already know in it/.test(offer), offer);
+    check("the book's page offers a top-up for chapter 2", /Chapter 2 is ready/.test(offer) && /Check what you already know in it/.test(offer), offer);
     check("still one primary button", (await primaries()) === 1);
     await shot("placement-8-topup");
     await page.click(`${card()} tr[data-chapter-id]:has-text("Chapter two") a:has-text("Open")`);
@@ -176,10 +179,10 @@ const { open, fillAnswer, answerOf } = require("./lib.cjs");
     const n = await answerAll();
     check("a short quiz", n >= 1 && n <= 3, String(n));
     await page.waitForSelector('[data-testid="diagnostic-summary"]');
-    await toLibrary();
+    await toBook();
     await page.waitForTimeout(500);
     check("the offer is gone", (await count(`${card()} [data-testid="placement-topup"]`)) === 0);
-    check("still one primary: Study today", (await primaries()) === 1 && /Study today/.test(await text(`${card()} .book-next .btn-primary`)));
+    check("still one primary: Study today", (await primaries()) === 1 && /Study today/.test(await text(`${card()} [data-testid="book-next"] .btn-primary`)));
     await shot("placement-10-done");
   });
 

@@ -34,7 +34,7 @@ export function ProgressPage() {
   return (
     <div className="progress">
       <div className="crumbs">
-        <Link to="/">Library</Link> / <Link to={`/books/${bookId}/graph`}>{book.data?.title ?? "…"}</Link>
+        <Link to="/">Library</Link> / <Link to={`/books/${bookId}`}>{book.data?.title ?? "…"}</Link>
       </div>
       <div className="page-head">
         <div>

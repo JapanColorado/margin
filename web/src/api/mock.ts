@@ -354,6 +354,7 @@ export const books: Book[] = [
     format: "pdf",
     mode: "study",
     resume: { chapter_id: 6, unit_id: null },
+    last_read_at: iso(-2 * 3600_000),
     n_pages: 237,
     created_at: iso(-9 * DAY),
     chapters,
@@ -368,6 +369,7 @@ export const books: Book[] = [
     format: "epub",
     mode: "study",
     resume: { chapter_id: 100, unit_id: null },
+    last_read_at: null,
     n_pages: 500,
     created_at: iso(-2 * DAY),
     chapters: bigChapters,
@@ -382,6 +384,7 @@ export const books: Book[] = [
     format: "pdf",
     mode: "read",
     resume: { chapter_id: 301, unit_id: null },
+    last_read_at: iso(-2 * DAY - 3 * 3600_000),
     n_pages: 40,
     created_at: iso(-20 * DAY),
     chapters: riverChapters,
@@ -966,6 +969,50 @@ export const publicJob = (j: MockJob): Job => {
   return rest;
 };
 
+// ---------- a full library ----------
+//
+// `?mocklibrary=full` (kept in localStorage as margin.mock.library; `?mocklibrary=0` clears it)
+// adds nine Read-only books to the three above, as the owner's library has: web pages and
+// sequences brought over from Study Reader, read at different times or never, one whose chapters
+// are still being found. Twelve books in all, to see how the Library's list holds them.
+let fullLibrary = false;
+try {
+  const q = new URLSearchParams(location.search).get("mocklibrary");
+  if (q === "full") localStorage.setItem("margin.mock.library", "full");
+  if (q === "0") localStorage.removeItem("margin.mock.library");
+  fullLibrary = localStorage.getItem("margin.mock.library") === "full";
+} catch {
+  /* no storage: the usual three books */
+}
+if (fullLibrary) {
+  const readOnly = (id: number, title: string, author: string | null, chapterTitles: string[], at: number, lastRead: number | null, created: number): Book => {
+    // A web page is one chapter without a number; a sequence's essays are numbered.
+    const chs = chapterTitles.map((t, i) => ({ ...mkChapter(id * 100 + i, i + 1, t, 1 + i * 6), number: chapterTitles.length > 1 ? i + 1 : null, graph: { status: "none" as const, n_nodes: 0 } }));
+    graphs[id] = { nodes: [], edges: [], citations: {}, reviews: {}, sample: [] };
+    return {
+      id, title, author, format: "epub", mode: "read",
+      resume: { chapter_id: chs[at]?.id ?? null, unit_id: null },
+      last_read_at: lastRead === null ? null : iso(-lastRead), n_pages: Math.max(1, chs.length * 6), created_at: iso(-created), chapters: chs,
+      graph: { status: "none", n_nodes: 0, n_edges: 0 },
+      diagnostic_bank: { status: "none", n_items: 0, n_nodes_covered: 0, n_nodes_total: 0, taken: false, topup_chapter_ids: [] }, n_concepts_studied: 0,
+    };
+  };
+  const sequence = (n: number, first: string[]) => [...first, ...Array.from({ length: n - first.length }, (_v, i) => `Essay ${first.length + i + 1}`)];
+  books.push(
+    readOnly(21, "Map and Territory", "Eliezer Yudkowsky", sequence(26, ["Predictably Wrong", "Fake Beliefs", "Noticing Confusion", "Mysterious Answers"]), 1, 2 * DAY + 3600_000, 30 * DAY),
+    readOnly(22, "How to Actually Change Your Mind", "Eliezer Yudkowsky", sequence(12, ["Overly Convenient Excuses", "Politics and Rationality", "Against Rationalization"]), 4, 9 * DAY, 30 * DAY),
+    readOnly(23, "Making Beliefs Pay Rent (in Anticipated Experiences)", "Eliezer Yudkowsky", ["Making Beliefs Pay Rent"], 0, 3 * DAY, 30 * DAY),
+    readOnly(24, "Guessing the Teacher's Password", "Eliezer Yudkowsky", ["Guessing the Teacher's Password"], 0, 16 * DAY, 30 * DAY),
+    readOnly(25, "Policy Debates Should Not Appear One-Sided", "Eliezer Yudkowsky", ["Policy Debates Should Not Appear One-Sided"], 0, null, 30 * DAY),
+    readOnly(26, "The Bottom Line", "Eliezer Yudkowsky", ["The Bottom Line"], 0, 45 * DAY, 30 * DAY),
+    readOnly(27, "Fake Explanations", "Eliezer Yudkowsky", ["Fake Explanations"], 0, null, 30 * DAY),
+    readOnly(28, "Local Validity as a Key to Sanity and Civilization", "Eliezer Yudkowsky", ["Local Validity as a Key to Sanity and Civilization"], 0, 70 * DAY, 30 * DAY),
+    // A book whose file marks no chapters: they are being found.
+    readOnly(29, "Notes on the Craft of Rationality", null, [], 0, null, DAY),
+  );
+  startJob("structure", 29, { durationMs: 10 * 60_000, stages: ["finding chapters"] });
+}
+
 const findChapter = (id: number) => {
   for (const b of books) {
     const c = b.chapters.find((x) => x.id === id);
@@ -1162,7 +1209,7 @@ export const mockCore = {
     const title = file.name.replace(/\.(pdf|epub)$/i, "");
     const chs = [mkChapter(id * 100 + 1, 1, "Chapter one", 1), mkChapter(id * 100 + 2, 2, "Chapter two", 11)].map((c) => ({ ...c, graph: { status: "none" as const, n_nodes: 0 } }));
     const book: Book = {
-      id, title, author: null, format: /\.epub$/i.test(file.name) ? "epub" : "pdf", mode: "study", resume: { chapter_id: chs[0].id, unit_id: null }, n_pages: 20, created_at: iso(), chapters: chs, graph: { status: "none", n_nodes: 0, n_edges: 0 },
+      id, title, author: null, format: /\.epub$/i.test(file.name) ? "epub" : "pdf", mode: "study", resume: { chapter_id: chs[0].id, unit_id: null }, last_read_at: null, n_pages: 20, created_at: iso(), chapters: chs, graph: { status: "none", n_nodes: 0, n_edges: 0 },
       diagnostic_bank: { status: "none", n_items: 0, n_nodes_covered: 0, n_nodes_total: 0, taken: false, topup_chapter_ids: [] }, n_concepts_studied: 0,
     };
     books.push(book);
@@ -1232,13 +1279,20 @@ export const mockCore = {
       const eligible = book.chapters.filter((c) => !excludedReason(c) && nodesOf(bookId, c.id).length > 0);
       if (!eligible.length) fail(409, "This book has no concepts to write placement questions for yet. Map its concepts or prepare a chapter first.");
     }
+    if (body.kind === "structure") {
+      if (book.chapters.length) fail(409, "This book's chapters are already known.");
+      const running = jobs.find((j) => j.book_id === bookId && j.kind === "structure" && (j.status === "queued" || j.status === "running"));
+      if (running) return delay({ job_id: running.id });
+    }
     const one = chs.length === 1 ? chs[0].title : "";
     const stages =
       body.kind === "chapter"
         ? ["transcribing pages", `extracting concepts: ${one}`, `building study material: ${one}`, `sealed test: ${one}`, ...(body.baseline ? [] : ["writing placement questions"])]
         : body.kind === "graph"
           ? ["transcribing pages", "extracting knowledge components", "linking chapters"]
-          : ["writing placement questions"];
+          : body.kind === "structure"
+            ? ["finding chapters"]
+            : ["writing placement questions"];
     const job: MockJob = {
       id: nextId++,
       kind: body.kind,
@@ -1276,6 +1330,10 @@ export const mockCore = {
         if (body.kind === "diagnostic_bank") {
           for (const c of book.chapters) if (!excludedReason(c) && nodesOf(bookId, c.id).length > 0) st.questions.add(c.id);
           st.bankError = false;
+        }
+        if (body.kind === "structure" && !book.chapters.length) {
+          book.chapters = ["Opening", "The middle", "Closing"].map((t, i) => ({ ...mkChapter(bookId * 100 + 50 + i, i + 1, t, 1 + i * 8), graph: { status: "none" as const, n_nodes: 0 } }));
+          book.resume = { chapter_id: book.chapters[0].id, unit_id: null };
         }
       },
     };
