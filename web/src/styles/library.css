@@ -356,6 +356,19 @@
 .chapter-rejected {
   white-space: nowrap;
 }
+/* Open (or Prepare) with Mark read under it, as wide as each other. */
+.book-chapters td.chapter-action .table-actions {
+  flex-direction: column;
+  align-items: stretch;
+}
+.book-chapters .chapter-mark {
+  text-align: center;
+}
+.book-marks {
+  margin-top: 12px;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 /* On a phone a chapter is its title with its button beside it; then its status and its numbers, small, in a line that wraps. */
 @media (max-width: 640px) {
   table.stack.book-chapters tr {
@@ -395,6 +408,20 @@
   table.stack.book-chapters td.chapter-fact::before {
     max-width: none;
     font-size: 0.82rem;
+  }
+  /* Open beside the title; Mark read closes the line of numbers, at its right. */
+  table.stack.book-chapters td.chapter-action,
+  table.stack.book-chapters td.chapter-action .table-actions {
+    display: contents;
+  }
+  table.stack.book-chapters td.chapter-action .btn {
+    order: 1;
+    flex: none;
+  }
+  table.stack.book-chapters td.chapter-action .chapter-mark {
+    order: 4;
+    flex: none;
+    margin-left: auto;
   }
   /* A Read-only book's chapter: title and pages, its Open beside them. */
   table.stack.book-chapters-read td.stack-head {

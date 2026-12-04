@@ -815,6 +815,13 @@ th.num {
   justify-content: flex-end;
   flex-wrap: wrap;
 }
+/* Mark read and Mark unread: what the action does, line by line (components/MarkRead.tsx). */
+.mark-summary {
+  margin: 0 0 10px;
+  padding-left: 1.2em;
+  display: grid;
+  gap: 8px;
+}
 
 /* ---------- modal ---------- */
 

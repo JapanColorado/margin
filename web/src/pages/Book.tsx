@@ -15,10 +15,11 @@ import { api, Book, BuildRequest, ChapterSummary, TodayBook } from "../api";
 import { ModeBadge, ModeSwitch } from "../components/BookMode";
 import { BookExperimentControls } from "../components/BookExperiment";
 import { MaterialCard, PlanLine } from "../components/BookStanding";
-import { bookState, BookState, chapterLabel, chapterState, inExperiment, readingLink, STATE_NAME, STATE_TONE, webHost } from "../components/bookState";
+import { bookState, BookState, chapterLabel, chapterState, inExperiment, readingLink, readSome, readWhole, STATE_NAME, STATE_TONE, webHost } from "../components/bookState";
 import { Badge, ErrorNote, Modal, Spinner } from "../components/controls";
 import { ScreenIntro, Term } from "../components/help";
 import { chapterName, isActive, JobCard } from "../components/JobCard";
+import { doneText, MarkButton, MarkReport } from "../components/MarkRead";
 import { RenderControls } from "../components/RenderControls";
 import { WebBookControls } from "../components/WebBookControls";
 import { rememberBook } from "../lib/book";
@@ -331,10 +332,56 @@ function placementWords(c: ChapterSummary): string {
   return c.stage0.status === "ready" ? "no questions yet" : "once prepared";
 }
 
-/** One table of the book's chapters: where each stands, what it holds, and Open or Prepare. */
+/**
+ * A chapter's Mark read, or Mark unread once every section of it is read (or, in a Study book, its
+ * reading is complete). None while a job is marking it, nor on a chapter of a running self-experiment.
+ */
+function ChapterMark({ ctx, chapter: c, onDone }: { ctx: BookCtx; chapter: ChapterSummary; onDone: (m: MarkReport) => void }) {
+  const { book: b, s } = ctx;
+  if (c.condition !== null || inExperiment(c)) return null;
+  if (s.active.some((j) => j.kind === "mark_read" && j.chapter_ids.includes(c.id)))
+    return (
+      <span className="muted small nowrap chapter-mark" data-testid="chapter-marking">
+        Marking read…
+      </span>
+    );
+  const undo = readWhole(c) || (b.mode === "study" && !!c.study.completed_at);
+  const name = chapterLabel(c);
+  return undo ? (
+    <MarkButton bookId={b.id} request={{ kind: "unread", body: { chapter_ids: [c.id] } }} label="Mark unread" title={`Mark ${name} unread?`} className="btn btn-small btn-ghost chapter-mark" testid="chapter-mark-unread" onDone={onDone} />
+  ) : (
+    <MarkButton bookId={b.id} request={{ kind: "read", body: { chapter_ids: [c.id] } }} label="Mark read" title={`Mark ${name} read?`} className="btn btn-small btn-ghost chapter-mark" testid="chapter-mark-read" onDone={onDone} />
+  );
+}
+
+/** Mark the whole book read, or unread, under its chapters. */
+function BookMarks({ ctx, onDone }: { ctx: BookCtx; onDone: (m: MarkReport) => void }) {
+  const { book: b, s } = ctx;
+  const own = s.study.filter((c) => c.condition === null && !inExperiment(c));
+  if (own.length === 0) return null;
+  const allRead = own.every((c) => readWhole(c) || s.active.some((j) => j.kind === "mark_read" && j.chapter_ids.includes(c.id)));
+  const anyRead = own.some((c) => readSome(c) || (b.mode === "study" && !!c.study.completed_at));
+  return (
+    <div className="row book-marks" data-testid="book-marks">
+      {!allRead && (
+        <MarkButton bookId={b.id} request={{ kind: "read", body: {} }} label="Mark whole book read" title="Mark the whole book read?" testid="book-mark-read" onDone={onDone} />
+      )}
+      {anyRead && (
+        <MarkButton bookId={b.id} request={{ kind: "unread", body: {} }} label="Mark whole book unread" title="Mark the whole book unread?" className="btn btn-small btn-ghost" testid="book-mark-unread" onDone={onDone} />
+      )}
+    </div>
+  );
+}
+
+/** One table of the book's chapters: where each stands, what it holds, Open or Prepare, and Mark read. */
 function ChaptersSection({ ctx }: { ctx: BookCtx }) {
-  const { book: b, s, busy, build } = ctx;
+  const { book: b, s, busy, build, reload } = ctx;
   const [showAll, setShowAll] = useState(false);
+  const [marked, setMarked] = useState<string | null>(null);
+  const onMarked = (m: MarkReport) => {
+    setMarked(doneText(m));
+    reload();
+  };
   if (b.chapters.length === 0) {
     return (
       <BookSection title="Chapters" testid="book-chapters">
@@ -382,7 +429,15 @@ function ChaptersSection({ ctx }: { ctx: BookCtx }) {
           <tbody>
             {chapters.map((c) =>
               study ? (
-                <StudyRow key={c.id} chapter={c} reading={c.id === readingId} paged={paged} busy={busy} onBuild={() => void build({ kind: "chapter", chapter_ids: [c.id] })} />
+                <StudyRow
+                  key={c.id}
+                  chapter={c}
+                  reading={c.id === readingId}
+                  paged={paged}
+                  busy={busy}
+                  onBuild={() => void build({ kind: "chapter", chapter_ids: [c.id] })}
+                  mark={<ChapterMark ctx={ctx} chapter={c} onDone={onMarked} />}
+                />
               ) : (
                 <tr key={c.id} data-chapter-id={c.id} data-chapter={c.id}>
                   <td className="stack-head">
@@ -398,6 +453,7 @@ function ChaptersSection({ ctx }: { ctx: BookCtx }) {
                       <Link className="btn btn-small" to={`/chapters/${c.id}/read`}>
                         Open
                       </Link>
+                      <ChapterMark ctx={ctx} chapter={c} onDone={onMarked} />
                     </div>
                   </td>
                 </tr>
@@ -411,6 +467,12 @@ function ChaptersSection({ ctx }: { ctx: BookCtx }) {
           {showAll ? "Hide the appendices" : `Show the ${extras === 1 ? "appendix" : `${extras} appendices and other sections`}`}
         </button>
       )}
+      {marked && (
+        <div className="note note-ok" role="status" data-testid="mark-done">
+          {marked}
+        </div>
+      )}
+      <BookMarks ctx={ctx} onDone={onMarked} />
       {study && <p className="muted small book-section-note">Questions are counted once checked; those the checker turned down never reach you and are counted apart.</p>}
     </BookSection>
   );
@@ -431,7 +493,21 @@ function ChapterTitle({ chapter: c, to, reading }: { chapter: ChapterSummary; to
   );
 }
 
-function StudyRow({ chapter: c, reading, paged, busy, onBuild }: { chapter: ChapterSummary; reading: boolean; paged: boolean; busy: boolean; onBuild: () => void }) {
+function StudyRow({
+  chapter: c,
+  reading,
+  paged,
+  busy,
+  onBuild,
+  mark,
+}: {
+  chapter: ChapterSummary;
+  reading: boolean;
+  paged: boolean;
+  busy: boolean;
+  onBuild: () => void;
+  mark: ReactNode;
+}) {
   const state = chapterState(c);
   const ready = c.stage0.status === "ready";
   const s = c.stage0;
@@ -439,7 +515,7 @@ function StudyRow({ chapter: c, reading, paged, busy, onBuild }: { chapter: Chap
   return (
     <tr data-chapter-id={c.id} data-chapter-state={state}>
       <td className="stack-head">
-        <ChapterTitle chapter={c} to={ready ? `/chapters/${c.id}` : null} reading={reading} />
+        <ChapterTitle chapter={c} to={ready || readSome(c) ? `/chapters/${c.id}` : null} reading={reading} />
       </td>
       {paged && (
         <td className="muted nowrap chapter-fact" data-label="Pages">
@@ -478,6 +554,7 @@ function StudyRow({ chapter: c, reading, paged, busy, onBuild }: { chapter: Chap
               {state === "error" ? "Try again" : "Prepare"}
             </button>
           ) : null}
+          {mark}
         </div>
       </td>
     </tr>

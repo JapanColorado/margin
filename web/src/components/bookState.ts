@@ -6,11 +6,18 @@ import { Book, ChapterSummary, Job } from "../api";
 import { fmtAgo, plural } from "../lib/format";
 import { isActive } from "./JobCard";
 
-/** A chapter's state for the learner, in plain words. */
-export type ChapterState = "none" | "queued" | "building" | "error" | "ready" | "studied";
-export const chapterState = (c: ChapterSummary): ChapterState => (c.stage0.status === "ready" ? (c.study.completed_at ? "studied" : "ready") : c.stage0.status);
-export const STATE_NAME: Record<ChapterState, string> = { none: "Not prepared", queued: "Waiting to prepare", building: "Preparing", error: "Preparing failed", ready: "Ready", studied: "Studied" };
-export const STATE_TONE: Record<ChapterState, "neutral" | "info" | "bad" | "ok" | "accent"> = { none: "neutral", queued: "neutral", building: "info", error: "bad", ready: "accent", studied: "ok" };
+/** Every section of the chapter is read (in the Reader, or marked read). */
+export const readWhole = (c: ChapterSummary) => (c.reading?.n_units ?? 0) > 0 && c.reading?.n_read === c.reading?.n_units;
+/** Some section of the chapter is read. */
+export const readSome = (c: ChapterSummary) => (c.reading?.n_read ?? 0) > 0;
+
+/** A chapter's state for the learner, in plain words. A chapter read whole (marked read, too) is
+ * Read, or Studied once its reading is complete, whether or not its questions were prepared. */
+export type ChapterState = "none" | "queued" | "building" | "error" | "ready" | "read" | "studied";
+export const chapterState = (c: ChapterSummary): ChapterState =>
+  c.stage0.status === "ready" || readWhole(c) ? (c.study.completed_at ? "studied" : readWhole(c) ? "read" : "ready") : c.stage0.status;
+export const STATE_NAME: Record<ChapterState, string> = { none: "Not prepared", queued: "Waiting to prepare", building: "Preparing", error: "Preparing failed", ready: "Ready", read: "Read", studied: "Studied" };
+export const STATE_TONE: Record<ChapterState, "neutral" | "info" | "bad" | "ok" | "accent"> = { none: "neutral", queued: "neutral", building: "info", error: "bad", ready: "accent", read: "ok", studied: "ok" };
 
 /** "Chapter 3" (or the title, for a chapter without a number), for buttons and offers. */
 export const chapterLabel = (c: Pick<ChapterSummary, "number" | "title">) => (c.number !== null ? `Chapter ${c.number}` : `“${c.title}”`);
@@ -55,15 +62,17 @@ export function bookState(book: Book, jobs: Job[]): BookState {
   const building = (kind: Job["kind"]) => running.some((j) => j.kind === kind);
   const mapped = book.graph.status === "ready";
   const partlyMapped = !mapped && book.graph.n_nodes > 0;
-  const studied = (book.n_concepts_studied ?? 0) > 0;
+  // Sections read, or being marked read (a book read elsewhere is being read, not set up).
+  const read = study.some(readSome) || active.some((j) => j.kind === "mark_read");
+  const studied = (book.n_concepts_studied ?? 0) > 0 || read;
   const bank = book.diagnostic_bank;
-  const toPrepare = study.find((c) => c.stage0.status !== "ready" && !inExperiment(c));
-  // Until a chapter is ready, a running build is the next step. Once something can be studied,
-  // studying is, with the optional quiz first.
+  const toPrepare = study.find((c) => c.stage0.status !== "ready" && !readWhole(c) && !inExperiment(c));
+  // Until a chapter is ready (or read), a running build is the next step. Once something can be
+  // studied, studying is, with the optional quiz first.
   let next: NextStep;
-  if (building("structure") || (ready.length === 0 && running.length > 0)) next = { kind: "job" };
-  else if (!mapped && !partlyMapped && ready.length === 0) next = { kind: "map" };
-  else if (ready.length === 0 && toPrepare) next = { kind: "prepare", chapter: toPrepare };
+  if (building("structure") || (ready.length === 0 && !read && running.length > 0)) next = { kind: "job" };
+  else if (!mapped && !partlyMapped && ready.length === 0 && !read) next = { kind: "map" };
+  else if (ready.length === 0 && !read && toPrepare) next = { kind: "prepare", chapter: toPrepare };
   else if (ready.length > 0 && bank.n_items > 0 && !bank.taken && !studied) next = { kind: "quiz" };
   else next = { kind: "study" };
   const reading = book.chapters.find((c) => c.id === book.resume.chapter_id) ?? null;
@@ -130,6 +139,7 @@ const JOB_WORD: Record<Job["kind"], string> = {
   cards_import: "Importing",
   experiment: "Preparing the experiment",
   render: "Rendering audio",
+  mark_read: "Marking read",
 };
 
 /** A running job's state in a word or two ("Mapping 40%", "Paused", "Waiting"), for the Library's row. */

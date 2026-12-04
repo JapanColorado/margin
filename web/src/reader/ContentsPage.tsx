@@ -1,8 +1,12 @@
 // /chapters/:chapterId/read — a chapter's sittings in order: how long each takes, which have
 // been read, and which the daily sessions pass over because everything in them is known. A chapter
 // whose text has not been prepared yet starts a job for it (`job_id`); the page waits for it.
+// Beside each section: "Read up to here" (it and every section before it in the book marked read)
+// or, once read, Mark unread (components/MarkRead.tsx).
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Badge, ErrorNote, Spinner } from "../components/controls";
+import { doneText, MarkButton, MarkReport } from "../components/MarkRead";
 import { fmtDate } from "../lib/format";
 import { useAsync, useInterval } from "../lib/hooks";
 import { api } from "../api";
@@ -16,6 +20,11 @@ export function ContentsPage() {
   const contents = useAsync(() => api.readerContents(chapterId), [chapterId]);
   const preparing = !!contents.data && contents.data.units.length === 0 && contents.data.job_id !== null;
   useInterval(() => contents.reload(), 3000, preparing);
+  const [marked, setMarked] = useState<string | null>(null);
+  const onMarked = (m: MarkReport) => {
+    setMarked(doneText(m));
+    contents.reload();
+  };
 
   if (contents.loading && !contents.data) return <Spinner label="Loading the chapter…" />;
   if (contents.error || !contents.data) return <ErrorNote error={contents.error ?? "Chapter not found"} onRetry={contents.reload} />;
@@ -42,7 +51,7 @@ export function ContentsPage() {
         <>
           <ol className="reader-contents" data-testid="reader-contents">
             {c.units.map((u) => (
-              <li key={u.id} data-unit={u.id} className={u.read_at ? "is-read" : u.passed_over ? "is-passed" : ""}>
+              <li key={u.id} data-unit={u.id} className={`reader-contents-item${u.read_at ? " is-read" : u.passed_over ? " is-passed" : ""}`}>
                 <Link className="entry reader-entry" to={`/read/${u.id}`}>
                   <span className="reader-entry-main">
                     <span className="reader-entry-title">{u.title}</span>
@@ -55,9 +64,36 @@ export function ContentsPage() {
                     <Badge>text only</Badge>
                   ) : null}
                 </Link>
+                {!c.experiment &&
+                  (u.read_at ? (
+                    <MarkButton
+                      bookId={c.book_id}
+                      request={{ kind: "unread", body: { unit_ids: [u.id] } }}
+                      label="Mark unread"
+                      title={`Mark “${u.title}” unread?`}
+                      className="btn btn-small btn-ghost reader-mark"
+                      testid="unit-mark-unread"
+                      onDone={onMarked}
+                    />
+                  ) : (
+                    <MarkButton
+                      bookId={c.book_id}
+                      request={{ kind: "read", body: { through_unit_id: u.id } }}
+                      label="Read up to here"
+                      title="Mark read up to here?"
+                      className="btn btn-small btn-ghost reader-mark"
+                      testid="unit-read-up-to"
+                      onDone={onMarked}
+                    />
+                  ))}
               </li>
             ))}
           </ol>
+          {marked && (
+            <div className="note note-ok" role="status" data-testid="mark-done">
+              {marked}
+            </div>
+          )}
           {next && (
             <div className="actions">
               <Link className="btn btn-primary btn-large" to={`/read/${next.id}`}>

@@ -21,6 +21,7 @@ const KIND_LABEL: Record<Job["kind"], string> = {
   cards_import: "Bringing cards over from Anki",
   experiment: "Preparing the experiment's chapters",
   render: "Reading aloud on Colab",
+  mark_read: "Marking chapters read",
 };
 
 /** "chapter 3, Truth Tables", or the title alone for a chapter without a number. */
@@ -54,6 +55,11 @@ function doing(job: Job, chapters?: ChapterSummary[]): string {
       return "Bringing decks, cards and their history over from Anki";
     case "render":
       return "Writing what each section says aloud, before Colab reads it";
+    case "mark_read": {
+      const named = (chapters ?? []).filter((c) => job.chapter_ids.includes(c.id));
+      const what = job.chapter_ids.length === 1 && named.length === 1 ? chapterName(named[0]) : plural(job.chapter_ids.length, "chapter");
+      return `Preparing the text of ${what}, then marking it read`;
+    }
     default:
       return "Working";
   }
@@ -80,6 +86,7 @@ const STAGE_WORDS: [RegExp, string][] = [
   [/^writing cards/, "Writing the cards"],
   [/^checking calculation/, "Checking the calculation and choice cards"],
   [/^bringing cards over/, "Bringing the cards over"],
+  [/^marking read/, "Preparing the text and marking it read"],
 ];
 
 /** The current stage in plain words, or null when there is nothing useful to say. */
