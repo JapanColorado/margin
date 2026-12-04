@@ -192,7 +192,7 @@ function BookRow({ book: b, onChanged }: { book: TodayBook; onChanged: () => voi
         ) : (
           <span className="muted">
             Nothing ready to read
-            <Hint text="What comes next needs a concept you have not learned yet, or its chapter is not prepared. The book's map shows its chapters; any chapter prepared can be read from there." />
+            <Hint text="What comes next needs a concept you have not learned yet, or its chapter is not prepared. The book's page lists its chapters; any chapter prepared can be read from there." />
           </span>
         )}
         {prep.note && <span className="field-hint"> {prep.note}</span>}

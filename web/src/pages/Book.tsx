@@ -320,7 +320,7 @@ function ChaptersSection({ ctx }: { ctx: BookCtx }) {
         <p data-testid="book-no-chapters">This book's file does not mark its chapters. Finding them takes one short model call; after that it can be read a section at a time.</p>
         {!s.building("structure") && (
           <button className="btn btn-primary" disabled={busy} onClick={() => void build({ kind: "structure" })} data-testid="find-chapters">
-            Find the chapters
+            Find its chapters
           </button>
         )}
       </BookSection>
