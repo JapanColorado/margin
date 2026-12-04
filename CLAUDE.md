@@ -196,7 +196,9 @@ These are rules of the product, enforced in the API and asserted in tests. Do no
 - Push messages carry only `{kind, n, book_id}`.
 - Chats get no more than the page shows: a card's or problem's answer only once the page says it
   is answered and its attempt is recorded; no unseen-test or placement question (403); no base
-  session holds the blocks a stop keeps back, which reach a chat only after that stop is answered.
+  session holds the blocks a stop keeps back, which reach a chat only after that stop is answered,
+  nor a Study section ahead still plain text and unopened (its stops are not written yet). A
+  Read-only book's chapters hold nothing back.
 
 ### Testing seams
 

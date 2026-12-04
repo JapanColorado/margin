@@ -452,3 +452,67 @@ def test_migration_keeps_the_rows_and_backfills_modes_once(tmp_path):
     d.update("books", 2, mode="study")
     d2 = DB(path)
     assert d2.val("SELECT mode FROM books WHERE id = 2") == "study" and d2.val("SELECT mode FROM books WHERE id = 3") == "read"
+
+
+# ---------------------------------------------------------------------- chats (Phase 6)
+
+
+def _paras(unit) -> list[str]:
+    from margin.util import jload
+
+    return [b["md"] for b in jload(unit["blocks"], []) if b["type"] == "para" and len(b["md"]) > 40]
+
+
+def _predict_stop(db, chapter_id: int):
+    """One of the chapter's stops made a predict stop holding back a paragraph of its unit (with
+    the small units here the scripted layout writes none). Returns (stop, unit, the held text)."""
+    from margin.util import jload
+
+    for s in db.all("SELECT s.* FROM reader_stops s JOIN reader_units u ON u.id = s.unit_id WHERE u.chapter_id = ? AND s.item_id IS NOT NULL ORDER BY s.id", [chapter_id]):
+        unit = db.one("SELECT * FROM reader_units WHERE id = ?", [s["unit_id"]])
+        target = next((b for b in jload(unit["blocks"], []) if b["i"] >= 1 and b["type"] == "para" and len(b["md"].strip()) > 20), None)
+        if target is not None:
+            db.run("UPDATE reader_stops SET kind = 'predict', after_block = ?, reveal_to = ? WHERE id = ?", [target["i"] - 1, target["i"], s["id"]])
+            return db.one("SELECT * FROM reader_stops WHERE id = ?", [s["id"]]), unit, [target["md"]]
+    raise AssertionError("no stop in a unit with a paragraph to hold back")
+
+
+def test_a_chat_base_leaves_out_sections_ahead_whose_stops_are_not_written(graph_book):
+    """A Study chapter prepared just ahead: a section still plain text that has not been opened
+    is left out of its chat base (its stops, and so what they hold back, are not known yet); the
+    section being read is in it, and so is one laid out, with its held-back passages marked."""
+    from margin import chat
+
+    client, db, book_id, ch1, ch2, script = graph_book
+    client.get(f"/api/chapters/{ch1}/reader")
+    units = units_of(db, ch1)
+    assert len(units) >= 2 and all(u["status"] == "text" for u in units)
+    assert chat.chapter_text(db, ch1) is None, "nothing opened: the book's base serves"
+    client.get(f"/api/reader/units/{units[0]['id']}")
+    prompt, chapter_id = chat.base_prompt(db, book_id, ch1)
+    assert chapter_id == ch1 and chat.NOT_YET in prompt
+    opened = db.one("SELECT * FROM reader_units WHERE id = ?", [units[0]["id"]])
+    assert all(p in prompt for p in _paras(opened))
+    ahead_paras = [p for u in units[1:] for p in _paras(db.one("SELECT * FROM reader_units WHERE id = ?", [u["id"]]))]
+    assert ahead_paras and not any(p in prompt for p in ahead_paras)
+    # Chapter 2 was laid out by its chapter job: every section is in, held-back passages marked.
+    _stop, _unit, held = _predict_stop(db, ch2)
+    full, _ = chat.base_prompt(db, book_id, ch2)
+    assert chat.NOT_YET not in full and chat.HELD_BACK in full and not any(h in full for h in held)
+
+
+def test_a_read_only_chapter_holds_nothing_back_from_a_chat(graph_book):
+    """A Read-only book is read without stops: its chat base has the whole text, even where a
+    stop written while it was a Study book would hold a passage back, and no figure is refused."""
+    from margin import chat
+
+    client, db, book_id, ch1, ch2, script = graph_book
+    _stop, unit, held = _predict_stop(db, ch2)
+    assert held and chat.hidden_now(db, unit["id"])
+    client.put(f"/api/books/{book_id}/mode", json={"mode": "read"})
+    prompt, _ = chat.base_prompt(db, book_id, ch2)
+    assert chat.HELD_BACK not in prompt and chat.NOT_YET not in prompt and all(h.strip() in prompt for h in held)
+    assert chat.hidden_now(db, unit["id"]) == set() and chat.unlocked_blocks(db, ch2) == []
+    # An unopened chapter of a Read-only book is shared whole too.
+    client.get(f"/api/chapters/{ch1}/reader")
+    assert chat.NOT_YET not in (chat.chapter_text(db, ch1) or "")

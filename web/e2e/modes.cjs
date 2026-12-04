@@ -53,6 +53,21 @@ const { open } = require("./lib.cjs");
     check("unit: no stops", (await count('[data-testid="reader-stop"]')) === 0);
     check("unit: no note about questions to come", (await count('[data-testid="reader-plain"]')) === 0);
     check("unit: no questions counted", !/question/.test(await text(".reader-head")));
+    // The chat and notes tools work on a section without stops: a selection offers both.
+    await page.evaluate(() => {
+      const el = [...document.querySelectorAll(".reader-flow [data-i]")].find((x) => !x.querySelector("h1, h2, h3, h4") && x.textContent.length > 40);
+      el.scrollIntoView({ block: "center" });
+      const node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+      const r = document.createRange();
+      r.setStart(node, 0);
+      r.setEnd(node, Math.min(30, node.textContent.length));
+      window.getSelection().removeAllRanges();
+      window.getSelection().addRange(r);
+    });
+    await page.waitForSelector('[data-testid="selection-popup"]');
+    check("unit: a selection offers a chat and a note", (await count('[data-testid="sel-ask"]')) === 1 && (await count('[data-testid="sel-note"]')) === 1);
+    await page.evaluate(() => window.getSelection().removeAllRanges());
+    await page.waitForSelector('[data-testid="selection-popup"]', { state: "detached" });
     await shot("modes-03-read-only-unit");
     await page.click('[data-testid="reader-end"] button');
     await page.waitForSelector('[data-testid="reader-next"]');

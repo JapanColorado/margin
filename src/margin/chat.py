@@ -23,6 +23,11 @@ What the model may know is what the learner can see (CLAUDE.md's server-enforced
   one. Once a block is unlocked (its question has an attempt), it is sent in the next turn of every
   chat on that chapter, once per session (`messages.context.unlocked` records what each session
   holds). A faded problem's working lives in its stop, never in the book's blocks, so no base has it.
+- **Sections ahead not laid out yet.** In a Study book the questions are written a section or two
+  ahead of the reading (learner/ahead.py), so which passages a section's stops will hold back is
+  not known until then. A section still plain text that has not been opened or read is left out of
+  the base (NOT_YET); it enters a later base once it is laid out (its held-back passages marked)
+  or opened. A Read-only book's chapters hold nothing back: their bases have the whole text.
 - **Practice questions.** A message sent beside a card or problem carries only what practice shows
   of it until the page says it has been answered *and* an attempt for it is recorded; then its
   answer, explanation or solution and the learner's answer. Unseen-test (sealed) items and placement
@@ -115,6 +120,7 @@ DEFAULT_MESSAGE = "Explain this."
 MAX_BASE_CHARS = 450_000  # about 150k tokens of technical text: room is left for the chat itself
 MODEL_ALIASES = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5"}  # Study Reader's chats name these
 HELD_BACK = "[[held back: a passage the reader unlocks by answering a question placed before it; do not guess what it says]]"
+NOT_YET = "[[a section the reader has not reached yet: not shared; do not guess what it says]]"
 KEEP_FINISHED_S = 120  # a finished reply stays followable this long
 
 
@@ -151,8 +157,13 @@ def chapter_of_page(d: DB, book_id: int | None, page0: int | None) -> int | None
 
 def held_back(d: DB, chapter_id: int) -> dict[tuple[int, int], int]:
     """Every block of the chapter a stop keeps back until it is answered (a predict stop's): (unit
-    id, block i) -> the stop's item id. All of them, answered or not (a base leaves them all out)."""
+    id, block i) -> the stop's item id. All of them, answered or not (a base leaves them all out).
+    None in a Read-only book's chapter, which is read without stops (api/reader.py's unit_view)."""
+    from .learner import ahead
+
     out: dict[tuple[int, int], int] = {}
+    if ahead.plain_chapter(d, chapter_id):
+        return out
     rows = d.all(
         "SELECT s.unit_id, s.after_block, s.reveal_to, s.item_id FROM reader_stops s JOIN reader_units u ON u.id = s.unit_id "
         "WHERE u.chapter_id = ? AND s.reveal_to IS NOT NULL AND s.item_id IS NOT NULL",
@@ -195,7 +206,9 @@ def _block_text(b: dict) -> str:
 def chapter_text(d: DB, chapter_id: int) -> str | None:
     """The chapter as the learner reads it, from its Reader units (written on the spot if there are
     none, without a model), with [[page N]] markers in a PDF, each held-back passage replaced by a
-    mark. None if the chapter has no text."""
+    mark, and (in a Study book) each section ahead whose stops are not written yet, unopened and
+    unread, replaced by another. None if the chapter has no text."""
+    from .learner import ahead
     from .pipeline import reader
 
     try:
@@ -206,10 +219,17 @@ def chapter_text(d: DB, chapter_id: int) -> str | None:
         return None
     paged = d.val("SELECT b.format FROM chapters c JOIN books b ON b.id = c.book_id WHERE c.id = ?", [chapter_id]) == "pdf"
     held = held_back(d, chapter_id)
+    plain = ahead.plain_chapter(d, chapter_id)
     parts: list[str] = []
     page = None
-    for u in d.all("SELECT id, title, blocks FROM reader_units WHERE chapter_id = ? ORDER BY ord", [chapter_id]):
+    shared = 0
+    for u in d.all("SELECT id, title, blocks, status, read_at, opened_at FROM reader_units WHERE chapter_id = ? ORDER BY ord", [chapter_id]):
         parts.append(f"\n<section title=\"{u['title']}\">")
+        if not plain and u["status"] != "ready" and u["read_at"] is None and u["opened_at"] is None:
+            # Ahead of the reading, its stops not written yet: what they will hold back is unknown.
+            parts += [NOT_YET, "</section>"]
+            continue
+        shared += 1
         in_held = False
         for b in jload(u["blocks"], []):
             if paged and b.get("page") is not None and b.get("page") != page:
@@ -225,6 +245,8 @@ def chapter_text(d: DB, chapter_id: int) -> str | None:
             if t:
                 parts.append(t)
         parts.append("</section>")
+    if not shared:
+        return None  # nothing of the chapter can be shared yet: the book's base serves
     text = "\n\n".join(parts).strip()
     if len(text) > MAX_BASE_CHARS:
         text = text[:MAX_BASE_CHARS] + "\n\n[[the rest of the chapter is too long to share]]"
