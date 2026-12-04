@@ -143,6 +143,7 @@ function buildBook(s: MockStarter): Book {
     format: "pdf",
     mode: "study",
     resume: { chapter_id: chapters[0]?.id ?? null, unit_id: null },
+    last_read_at: null,
     n_pages: s.n_pages,
     created_at: iso(),
     chapters,
