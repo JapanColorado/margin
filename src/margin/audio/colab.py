@@ -616,6 +616,10 @@ class Watcher:
         run = self.state["runs"][key]["run"]
         book = self.state["books"][key]
         req = _read_json(self.base / "requests" / f"{key}.json") or {}
+        if not req:  # the book was deleted meanwhile: nothing of it to fetch
+            del self.state["runs"][key]
+            self.state["books"].pop(key, None)
+            return
         units = {u["key"]: u for u in req.get("units", [])}
         folder = self.audio / str(book["book_id"])
         folder.mkdir(parents=True, exist_ok=True)

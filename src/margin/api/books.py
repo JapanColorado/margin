@@ -96,7 +96,22 @@ async def delete_book(book_id: int, request: Request) -> dict:
         os.unlink(b["source_path"])
     except OSError:
         pass
+    _drop_audio(book_id)
     return {"ok": True}
+
+
+def _drop_audio(book_id: int) -> None:
+    """A deleted book's read-aloud audio, and its place in the Colab queue (the watcher drops a
+    run whose request is gone, and releases the VM when nothing else is queued)."""
+    import shutil
+
+    from ..audio import colab
+    from ..config import get_settings
+
+    home = get_settings().home
+    shutil.rmtree(colab.audio_dir(home) / str(book_id), ignore_errors=True)
+    for name in (f"{book_id}.json", f"{book_id}.done"):
+        (colab.colab_dir(home) / "requests" / name).unlink(missing_ok=True)
 
 
 class ResetBody(BaseModel):

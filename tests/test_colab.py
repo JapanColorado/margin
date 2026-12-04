@@ -255,3 +255,33 @@ def test_render_api(fake, epub_path):
         r = client.post("/api/audio/render/stop")
         assert r.status_code == 200 and (colab.colab_dir(s.home) / "stop").exists()
         assert client.get("/api/audio/files/1/../../margin.db").status_code == 404
+
+
+def test_deleting_a_book_drops_its_audio_and_its_place_in_the_queue(fake, epub_path):
+    from fastapi.testclient import TestClient
+
+    from margin.api.app import create_app
+
+    s, db, root, started = fake
+    book_id = book_with_units(db, epub_path)
+    sign_in(s)
+    queue_book(db, book_id)
+    base, folder = colab.colab_dir(s.home), colab.audio_dir(s.home) / str(book_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "0123456789abcdef0123.opus").write_bytes(b"ogg")
+    (base / "requests" / f"{book_id}.done").write_text("old")
+    assert colab.pending(base)
+    with TestClient(create_app()) as client:
+        assert client.delete(f"/api/books/{book_id}").json() == {"ok": True}
+    assert not folder.exists()
+    assert not (base / "requests" / f"{book_id}.json").exists() and not (base / "requests" / f"{book_id}.done").exists()
+    assert colab.pending(base) == []
+
+    # A watcher that had the book on its VM drops the run instead of fetching into a folder
+    # nobody owns.
+    w = watcher(s, db)
+    key = str(book_id)
+    w.state["runs"][key] = {"id": "x", "run": "r1", "total": 1}
+    w.state["books"][key] = {"book_id": book_id, "title": "gone", "copied": 0, "id": "x"}
+    w._collect("margin-tts-abc", key, {"units": ["0123456789abcdef0123"], "status": {"run": "r1", "done": True}})
+    assert key not in w.state["runs"] and key not in w.state["books"] and not folder.exists()
