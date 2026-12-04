@@ -13,6 +13,7 @@ const BASE = process.env.BASE || "http://127.0.0.1:4173";
 const VIEW = process.env.VIEW === "phone" ? "phone" : "desktop";
 const SCHEME = process.env.SCHEME === "dark" ? "dark" : "light";
 const OUT = path.join(__dirname, "shots");
+const SCRIPT = path.basename((require.main && require.main.filename) || "e2e", ".cjs");
 fs.mkdirSync(OUT, { recursive: true });
 
 // opts.init     functions or strings added with addInitScript (they run before the app, on
@@ -106,7 +107,8 @@ async function open(opts = {}) {
     } catch (e) {
       fails.push(name);
       console.log("FAIL [" + name + "] - " + e.message.split("\n")[0]);
-      await page.screenshot({ path: path.join(OUT, "fail-" + name.replace(/\W+/g, "-") + suffix + ".png"), fullPage: true }).catch(() => {});
+      // Named after the script too: scripts run side by side (run.cjs) and steps share names.
+      await page.screenshot({ path: path.join(OUT, `fail-${SCRIPT}-` + name.replace(/\W+/g, "-") + suffix + ".png"), fullPage: true }).catch(() => {});
     }
   };
 
