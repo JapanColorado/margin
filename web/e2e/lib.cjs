@@ -124,11 +124,12 @@ async function open(opts = {}) {
 }
 
 // The numeric answer box is a MathLive field (calc/AnswerField.tsx), not an <input>: set what it
-// holds as typing would (plain answers such as 0.25, 1/4 or 25% read the same as LaTeX), with the
-// focus left in it as typing leaves it (so Enter checks the answer), and read it back. On a phone
-// MathLive's keyboard comes up with the focus; it is put away again, as if its return key had been
-// used, so that it does not cover what the script taps next. `target` is a selector (its first
-// match) or a locator.
+// holds as typing would (plain answers such as 0.25, 1/4 or 25% read the same as LaTeX), and read
+// it back. On a desktop the focus is left in it as typing leaves it, so Enter checks the answer. On
+// a phone the script goes on as a thumb does after typing, by tapping the page: the focus on the
+// page and MathLive's keyboard down, so that it does not cover what the script taps next;
+// Enter, and 1, 2 or 3 for how sure, reach the page's own key handlers from there. `target` is a
+// selector (its first match) or a locator.
 async function fillAnswer(page, target, text) {
   const field = typeof target === "string" ? page.locator(target).first() : target;
   await field.evaluate(async (el, t) => {
@@ -136,18 +137,36 @@ async function fillAnswer(page, target, text) {
     el.value = t;
     el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
     if (el.disabled) return;
-    // MathLive takes the focus 60 ms after focus(), a popover that has just closed may hand it back
-    // to its button, and on a touch screen MathLive brings its keyboard up 300 ms after any focus
-    // change. Settle by the clock (frames are slow on a busy machine): the field holds the focus
-    // with the keyboard down for longer than MathLive's timers run, re-focusing it and putting
-    // the keyboard away whenever either changes.
+    // Settle by the clock (frames are slow on a busy machine), for longer than MathLive's timers
+    // run, undoing whatever changes in the meantime.
+    const touch = window.matchMedia("(pointer: coarse)").matches;
     const kb = window.mathVirtualKeyboard;
-    const quiet = window.matchMedia("(pointer: coarse)").matches ? 500 : 100;
     const start = performance.now();
     let since = start;
-    while (performance.now() - since < quiet && performance.now() - start < 8000) {
-      if (document.activeElement !== el) {
-        el.focus();
+    if (!touch) {
+      // MathLive takes the focus 60 ms after focus(), and a popover that has just closed may hand
+      // it back to its button: the field holds it for 100 ms.
+      while (performance.now() - since < 100 && performance.now() - start < 8000) {
+        if (document.activeElement !== el) {
+          el.focus();
+          since = performance.now();
+        }
+        await frame();
+      }
+      return;
+    }
+    // On a touch screen "focus in the field, keyboard down" never holds: MathLive brings its
+    // keyboard up 300 ms after any focus change while a field has the focus, and putting it away
+    // makes the field take the focus again, which brings it back up 300 ms later. Left in that
+    // cycle, a blur from the page's own Enter does not stick (the next turn of it puts the focus
+    // back) and the keys after it are typed into the field. The state that holds is the focus out
+    // of the field with the keyboard down, for longer than MathLive's 300 ms timers; and as after
+    // a tap on the page, the focus is on nothing else either (a popover's button that took it back
+    // would take the Enter meant for the answer).
+    while (performance.now() - since < 500 && performance.now() - start < 8000) {
+      const active = document.activeElement;
+      if (active && active !== document.body) {
+        active.blur();
         since = performance.now();
       } else if (kb && kb.visible) {
         kb.hide();
