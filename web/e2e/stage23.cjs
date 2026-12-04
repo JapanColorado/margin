@@ -66,7 +66,7 @@ const { open } = require("./lib.cjs");
     await page.click('[data-testid="nav-settings"]');
     await page.waitForSelector('[data-testid="settings-card"]');
     const tabs = await page.locator('[data-testid="settings-tabs"] a').allTextContents();
-    check("nav at 360px: the cog reaches Settings and its tabs", /\/settings$/.test(page.url()) && tabs.join("|") === "General|Claude|Studying|Practice|Books|System", tabs.join("|"));
+    check("nav at 360px: the cog reaches Settings and its tabs", /\/settings$/.test(page.url()) && tabs.join("|") === "General|Claude|Studying|Practice|Read aloud|Books|System", tabs.join("|"));
     await page.goto(BASE + "/map");
     await page.waitForFunction(() => /\/books\/\d+\/graph$/.test(location.pathname) || document.querySelector("[data-pick-book]"), null, { timeout: 8000 });
     check("map: the bare /map goes to a book's concept map, or asks which book", true);
