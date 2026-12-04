@@ -200,6 +200,10 @@ def cli_env(base: Path) -> dict:
     """The CLI's environment: everything it writes under `base` (module docstring)."""
     home = base / "home"
     (home / ".config" / "colab-cli").mkdir(parents=True, exist_ok=True)
+    try:
+        base.chmod(0o700)  # the Google sign-in is kept in here: its owner's alone
+    except OSError:
+        pass
     settings = home / ".config" / "colab-cli" / "settings.json"
     if not settings.exists():
         settings.write_text(json.dumps({"enable_update_check": False}))  # no daily look at PyPI

@@ -466,6 +466,7 @@ def colab_sign_in() -> None:
         raise typer.Exit(1)
     subprocess.run([exe, "--config", str(base / "sessions.json"), "sessions"], env=colab.cli_env(base), cwd=str(base), check=False)
     if colab.signed_in(base):
+        colab.keyring_file(base).chmod(0o600)
         (base / "failed").unlink(missing_ok=True)
         typer.echo("Margin is signed in to Colab. Render on Colab works now.")
     else:
