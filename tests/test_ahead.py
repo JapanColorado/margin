@@ -367,6 +367,59 @@ def test_plain_chapter_is_the_per_chapter_switch(graph_book):
     assert ahead.plain_chapter(db, ch1) and ahead.plain_chapter(db, ch2)
 
 
+# ---------------------------------------------------------------------- when a book was last read
+
+
+async def test_last_read_at_is_the_latest_reading_note_or_chat_on_the_text(plain_book):
+    """The Library lists books by `last_read_at`: a section opened or finished, a note, a message in
+    a chat on the book's text. A chat beside a card in Practice is not reading the book."""
+    from datetime import timedelta
+
+    from margin import util
+
+    from .cards_util import quiz_cards
+
+    client, db, book_id, script = plain_book
+    db.update("books", book_id, mode="read")
+    other = db.insert("books", title="Another", format="pdf", source_path="/b.pdf", sha256="h-other", n_pages=1, created_at=util.now_iso())
+    listed = {b["id"]: b for b in client.get("/api/books").json()}
+    assert listed[book_id]["last_read_at"] is None and listed[other]["last_read_at"] is None, "never opened"
+
+    ch1 = db.val("SELECT id FROM chapters WHERE book_id = ? ORDER BY ord LIMIT 1", [book_id])
+    first = client.get(f"/api/chapters/{ch1}/reader").json()
+    if first["job_id"]:
+        assert (await done(client, first["job_id"]))["status"] == "done"
+    unit = client.get(f"/api/chapters/{ch1}/reader").json()["units"][0]["id"]
+    assert client.get(f"/api/books/{book_id}").json()["last_read_at"] is None, "listing a chapter's sections is not reading it"
+    client.get(f"/api/reader/units/{unit}")
+    opened = util.now_iso()
+    assert client.get(f"/api/books/{book_id}").json()["last_read_at"] == opened
+
+    util.shift_clock(timedelta(hours=2))
+    client.post(f"/api/reader/units/{unit}/done", json={"seconds": 30})
+    assert client.get(f"/api/books/{book_id}").json()["last_read_at"] == util.now_iso(), "finishing a section"
+
+    util.shift_clock(timedelta(days=1))
+    noted = util.now_iso()
+    db.insert("notes", book_id=book_id, body="a note", created_at=noted, updated_at=noted)
+    assert client.get(f"/api/books/{book_id}").json()["last_read_at"] == noted
+
+    util.shift_clock(timedelta(days=2))
+    card = quiz_cards(db, book_id)[0]
+    beside_card = db.insert("chats", book_id=book_id, card_id=card, title="On a card", created_at=util.now_iso(), updated_at=util.now_iso())
+    db.insert("messages", chat_id=beside_card, role="user", text="Why?", created_at=util.now_iso())
+    assert client.get(f"/api/books/{book_id}").json()["last_read_at"] == noted, "a chat beside a card in Practice is not reading"
+
+    util.shift_clock(timedelta(days=1))
+    on_text = db.insert("chats", book_id=book_id, chapter_id=ch1, title="On the text", created_at=util.now_iso(), updated_at=util.now_iso())
+    asked = util.now_iso()
+    db.insert("messages", chat_id=on_text, role="user", text="What does this mean?", created_at=asked)
+    util.shift_clock(timedelta(minutes=5))
+    db.insert("messages", chat_id=on_text, role="assistant", text="It means…", created_at=util.now_iso())
+    assert client.get(f"/api/books/{book_id}").json()["last_read_at"] == asked, "the learner's message, not the reply"
+    assert {b["id"]: b["last_read_at"] for b in client.get("/api/books").json()} == {book_id: asked, other: None}
+
+
 # ---------------------------------------------------------------------- More practice
 
 

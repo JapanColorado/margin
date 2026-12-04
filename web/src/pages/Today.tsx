@@ -4,7 +4,7 @@
 // section to read, or why there is none, what waits in Practice for it, and ▶ to practise it); the
 // decks, each with its ▶; and offline practice once, for the scope Practice's picker remembers
 // (offline/OfflinePanel.tsx). Without a connection: the questions kept for it. A book's plan and
-// preparing ahead are on its own page (components/BookStanding.tsx, on the concept map); the coming
+// preparing ahead are on its own page (pages/Book.tsx, with components/BookStanding.tsx); the coming
 // week and the practice calendar on Stats; unseen tests and the placement quiz are reached from the
 // book. A missed day is planned around; a streak freeze covers one by itself.
 import { useEffect, useRef, useState } from "react";
@@ -155,7 +155,7 @@ function BookRow({ book: b, onChanged }: { book: TodayBook; onChanged: () => voi
   const remember = () => rememberBook(b.book_id);
   return (
     <div className="book-row" data-book-id={b.book_id}>
-      <Link className="book-row-title" to={`/books/${b.book_id}/graph`} onClick={remember} title={b.title}>
+      <Link className="book-row-title" to={`/books/${b.book_id}`} onClick={remember} title={b.title}>
         {b.title}
       </Link>
       <span className="book-row-next" data-testid="book-next">
@@ -192,7 +192,7 @@ function BookRow({ book: b, onChanged }: { book: TodayBook; onChanged: () => voi
         ) : (
           <span className="muted">
             Nothing ready to read
-            <Hint text="What comes next needs a concept you have not learned yet, or its chapter is not prepared. The book's map shows its chapters; any chapter prepared can be read from there." />
+            <Hint text="What comes next needs a concept you have not learned yet, or its chapter is not prepared. The book's page lists its chapters; any chapter prepared can be read from there." />
           </span>
         )}
         {prep.note && <span className="field-hint"> {prep.note}</span>}
@@ -360,11 +360,11 @@ export function ReaderRedirect() {
       ) : (
         <>
           <p className="muted" data-testid="reader-empty">
-            What comes next needs a concept you have not learned yet, or its chapter is not prepared. A book's map shows its chapters; any chapter prepared can be read from there.
+            What comes next needs a concept you have not learned yet, or its chapter is not prepared. A book's page lists its chapters; any chapter prepared can be read from there.
           </p>
           <div className="entries">
             {books.map((b) => (
-              <Link key={b.book_id} to={`/books/${b.book_id}/graph`} className="entry">
+              <Link key={b.book_id} to={`/books/${b.book_id}`} className="entry">
                 <span className="entry-title">{b.title}</span>
                 <span className="entry-text">
                   {b.concepts.learned} of {b.concepts.total} concepts learned

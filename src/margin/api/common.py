@@ -269,6 +269,9 @@ def book_view(d: DB, b) -> dict:
         "mode": b["mode"],
         # Where reading picks up: the unit opened last, else the chapter to start in (learner/ahead.py).
         "resume": {"chapter_id": pos["chapter_id"] if pos else ahead.resume_chapter(d, b["id"]), "unit_id": pos["id"] if pos else None},
+        # When it was last read (a section opened or finished, a note, a chat on its text); None:
+        # never opened. The Library lists the book read last first (learner/ahead.py).
+        "last_read_at": ahead.last_read_at(d, b["id"]),
         "n_pages": b["n_pages"],
         "created_at": b["created_at"],
         "chapters": [chapter_summary(d, c, sc) for c in chapters],

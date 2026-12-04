@@ -77,7 +77,7 @@ export function DiagnosticPage() {
   const head = (
     <>
       <div className="crumbs">
-        <Link to="/">Library</Link> / {b?.title ?? "Book"}
+        <Link to="/">Library</Link> / <Link to={`/books/${bookId}`}>{b?.title ?? "Book"}</Link>
       </div>
       <div className="page-head">
         <div>
@@ -198,7 +198,7 @@ export function DiagnosticPage() {
             </>
           ) : (
             <p className="muted">
-              Its concepts have to be mapped first. <Link to="/">Open the Library</Link> to map them.
+              Its concepts have to be mapped first: <Link to={`/books/${bookId}`}>the book's page</Link> maps them.
             </p>
           )}
         </div>

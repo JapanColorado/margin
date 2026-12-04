@@ -41,7 +41,7 @@ const { open } = require("./lib.cjs");
     check(
       "today: a book's line opens its next section, its page and its practice",
       /^\/read\/\d+$/.test(await page.getAttribute(`${book1} [data-testid="book-read"]`, "href")) &&
-        (await page.getAttribute(`${book1} .book-row-title`, "href")) === "/books/1/graph" &&
+        (await page.getAttribute(`${book1} .book-row-title`, "href")) === "/books/1" &&
         (await page.getAttribute(`${book1} [data-testid="book-play"]`, "href")) === "/practice?book=1",
     );
     check("today: what waits for the book", /\d+ waiting · \d+ new/.test(await text(`${book1} [data-testid="book-waiting"]`)), await text(`${book1} [data-testid="book-waiting"]`));

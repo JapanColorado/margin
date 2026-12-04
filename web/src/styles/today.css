@@ -62,26 +62,13 @@
   grid-area: play;
 }
 
-/* ---------- a book's page: the plan and preparing ahead, under the map's toolbar ---------- */
+/* ---------- a book's page: the plan and preparing ahead (components/BookStanding.tsx) ---------- */
 
-.book-standing {
-  padding: 4px 16px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-}
 .standing-row {
   display: grid;
-  grid-template-columns: 8.5em minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
-  gap: 4px 14px;
-  padding: 6px 0;
-}
-.standing-row + .standing-row {
-  border-top: 1px solid var(--border);
-}
-.standing-row h3 {
-  margin: 2px 0 0;
-  font-size: 0.95rem;
+  gap: 6px 14px;
 }
 .standing-body > p {
   margin: 0;
@@ -221,14 +208,7 @@
     white-space: normal;
   }
   .standing-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .standing-row .standing-body {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-  .book-standing {
-    padding: 2px 12px;
+    grid-template-columns: minmax(0, 1fr);
   }
   .days-pick button {
     min-width: 40px;

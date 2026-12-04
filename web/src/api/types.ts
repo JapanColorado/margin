@@ -206,6 +206,8 @@ export interface Book {
   source_url: string | null;
   /** Where reading picks up: the unit opened last, else the chapter to start in. */
   resume: { chapter_id: number | null; unit_id: number | null };
+  /** When it was last read (a unit opened or finished, a note, a chat on its text); null: never opened. The Library's order. */
+  last_read_at: string | null;
   n_pages: number;
   created_at: string;
   chapters: ChapterSummary[];

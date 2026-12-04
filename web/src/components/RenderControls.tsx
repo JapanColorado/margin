@@ -1,4 +1,4 @@
-// Render on Colab, on a book's page (ReadOnlyBook, or the map's Options): the book's read-aloud
+// Render on Colab, in the Read aloud section of a book's page (pages/Book.tsx): the book's read-aloud
 // audio made on a Colab GPU with the voice and speed in Settings → Read aloud, with its progress
 // and Stop rendering (which releases the GPU). It cannot start until Colab is signed in (once, from
 // a terminal on the server: Settings → Read aloud says how), nor with the server's disk nearly
@@ -23,7 +23,7 @@ export function cannotRender(c: ColabView | undefined): { state: "no_cli" | "nee
   return null;
 }
 
-export function RenderControls({ bookId, compact = false }: { bookId: number; compact?: boolean }) {
+export function RenderControls({ bookId }: { bookId: number }) {
   const status = useAsync(() => api.renderStatus(bookId), [bookId]);
   const colab = useAsync(() => api.colabStatus(), [bookId]);
   const [busy, setBusy] = useState(false);
@@ -67,13 +67,8 @@ export function RenderControls({ bookId, compact = false }: { bookId: number; co
   const all = st.units > 0 && st.units_with_audio >= st.units;
   const state = blocked && !active ? blocked.state : st.state;
   return (
-    <div className={compact ? "render-controls is-compact" : "card card-flat render-controls"} data-testid="render-controls" data-state={state}>
+    <div className="render-controls" data-testid="render-controls" data-state={state}>
       <div className="render-what">
-        {!compact && (
-          <div className="stat-label">
-            <Term k="read_aloud">Read aloud</Term>
-          </div>
-        )}
         <p className="small" style={{ margin: 0 }} data-testid="render-status">
           {active ? (
             st.message ?? "Rendering…"

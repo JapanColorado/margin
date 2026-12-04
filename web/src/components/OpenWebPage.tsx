@@ -24,7 +24,7 @@ export function OpenWebPage({ onOpened }: { onOpened?: () => void }) {
       const r = await api.openWebPage(url.trim());
       onOpened?.();
       setAsking(false);
-      navigate(`/books/${r.book.id}/graph`);
+      navigate(`/books/${r.book.id}`);
     } catch (err) {
       setError(errText(err));
     } finally {

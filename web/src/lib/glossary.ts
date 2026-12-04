@@ -36,7 +36,7 @@ export const GLOSSARY = {
     name: "prepared",
     group: "Material",
     short: "A section is prepared once the questions between its paragraphs and the practice problems on its concepts have been written and checked. Margin prepares a section or two ahead of where you are reading.",
-    more: "Preparing runs by itself in the background, within a daily budget, as you open sections; Prepare now on a book's page starts it straight away. A section you reach before it is prepared opens as plain text, and its questions appear when they are ready. A chapter's unseen tests, the exercises at its end and its placement questions are written once, when you first open one of its sections. A whole chapter can still be prepared at once from the Library.",
+    more: "Preparing runs by itself in the background, within a daily budget, as you open sections; Prepare now on a book's page starts it straight away. A section you reach before it is prepared opens as plain text, and its questions appear when they are ready. A chapter's unseen tests, the exercises at its end and its placement questions are written once, when you first open one of its sections. A whole chapter can still be prepared at once from the book's page.",
   },
   study_mode: {
     name: "study",

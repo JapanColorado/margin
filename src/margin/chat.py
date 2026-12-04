@@ -11,19 +11,21 @@ API key, billed to its Console organization), carrying the whole conversation:
   (`system_blocks`).
 - **Bases are kept** (`chat_base_texts`, each text stored once by its hash). A chat keeps the base
   it started with, byte for byte (`chats.base_id`), whatever is read or answered since, so its
-  prefix stays cached. New chats on a chapter share its latest base, so they read it from the
-  cache too. A new base is written only when a chat starts from a section the latest lacks that the
-  learner has reached since (reading moved past it), or when the latest has gone unused for over an
-  hour (its cache has expired): each new base text is a fresh cache write (`chat_base`).
+  prefix stays cached. New chats on a chapter share its latest base while it is warm, even when
+  reading has moved past it, so they read it from the cache too. A new base is written only when
+  there is none, the latest has gone unused for over an hour (its cache has expired), or what was
+  reached since is more than half its chapter text (BASE_REWRITE_SHARE): each new base text is a
+  fresh one-hour cache write (`chat_base`).
 - **The transcript** follows, from the messages table (`conversation`): each user message with
   what went with it when it was sent (kept in `messages.context.sent`, so it is sent again byte for
   byte and the cache holds), each reply as text, a stopped reply as far as it got. A second
   breakpoint on the newest message caches the conversation turn to turn. Regenerate and edit send
   the transcript cut before the reply; an imported chat simply continues.
-- **Text reached later** goes with a turn, never into a base: a section the chat is continued
-  from (the Reader's open section, a passage's) that its base lacks, as the learner sees it
-  (`messages.context.sections`), and passages unlocked since (below). Each is sent once per
-  conversation and kept in `context.sent`.
+- **Text reached later** goes with a turn, never into a base, as the learner sees it
+  (`messages.context.sections`): with a chat's first message every section reached that its base
+  lacks, in reading order (what a fresh base would have held); with a later one the section it is
+  continued from (the Reader's open section, a passage's) if its base lacks it; and passages
+  unlocked since (below). Each is sent once per conversation and kept in `context.sent`.
 - Nothing of Claude Code's is used: no sessions, no forks, no base sessions. `chat_bases` and the
   session columns (`chats.session_id`, `messages.session_id` / `session_uuid`) stay in the schema,
   unused, as databases are never rewritten.
@@ -134,6 +136,7 @@ MODEL_ALIASES = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haik
 HELD_BACK = "[[held back: a passage the reader unlocks by answering a question placed before it; do not guess what it says]]"
 NOT_REACHED = "[[a section the reader has not reached yet: not shared; do not guess what it says]]"
 BASE_IDLE_S = 3600  # a base unused this long has left the cache: the next new chat on its chapter gets a fresh one
+BASE_REWRITE_SHARE = 0.5  # a new chat gets a fresh base when what was reached since the latest is more than this share of its chapter text (characters)
 KEEP_FINISHED_S = 120  # a finished reply stays followable this long
 CHAT_MAX_TOKENS = 32_000  # Opus 5.5 always thinks, and its thinking counts against this; replies are short
 TITLE_MAX_TOKENS = 2_000
@@ -413,21 +416,47 @@ def sections_from(d: DB, chat, m: dict) -> list[int]:
     return [r["id"] for r in d.all(f"SELECT id FROM reader_units WHERE chapter_id = ? AND id IN ({marks}) ORDER BY ord", [chat["chapter_id"], *ids])]
 
 
-def chat_base(d: DB, chat, at: list[int]) -> Any | None:
+def reached_since(d: DB, chapter_id: int, base) -> list[int]:
+    """The sections of the chapter the learner has reached that a base lacks, in reading order."""
+    from .learner import ahead
+
+    held = set(jload(base["units"], []))
+    plain = ahead.plain_chapter(d, chapter_id)
+    rows = d.all("SELECT id, status, read_at, opened_at FROM reader_units WHERE chapter_id = ? ORDER BY ord", [chapter_id])
+    return [u["id"] for u in rows if u["id"] not in held and reached(u, plain)]
+
+
+def _chapter_chars(text: str) -> int:
+    """The size of a base's chapter text (0: the book's base)."""
+    a, b = text.find("<chapter>\n"), text.rfind("\n</chapter>")
+    return b - a - len("<chapter>\n") if 0 <= a < b else 0
+
+
+def _outgrown(d: DB, chapter_id: int | None, base) -> bool:
+    """What the learner has reached since a base was written is more than BASE_REWRITE_SHARE of its
+    chapter text: a fresh base is cheaper than sending it with each new chat's first message."""
+    if chapter_id is None:
+        return False
+    extra = sum(len(section_text(d, u)) for u in reached_since(d, chapter_id, base))
+    return extra > BASE_REWRITE_SHARE * _chapter_chars(base["text"])
+
+
+def chat_base(d: DB, chat) -> Any | None:
     """The base a chat's turns send (None: a chat with no book). A chat keeps the base it started
-    with, byte for byte. Its first turn takes the chapter's latest base, unless that lacks a section
-    the chat comes from (`at`) which the learner has reached since (reading moved past it), or has
-    gone unused for over an hour (its cache has expired): then a new one is written."""
+    with, byte for byte. Its first turn takes the chapter's latest base while that is warm (used
+    within BASE_IDLE_S), even when reading has moved past it: what the learner has reached since
+    goes with that first message instead (`reached_since`). A new base is written only when there
+    is none, the latest has gone unused for over an hour (its cache has expired), or what was
+    reached since is more than BASE_REWRITE_SHARE of its chapter text."""
     if chat["book_id"] is None:
         return None
     row = d.one("SELECT * FROM chat_base_texts WHERE id = ?", [chat["base_id"]]) if chat["base_id"] is not None else None
     if row is None:
         row = latest_base(d, chat["book_id"], chat["chapter_id"])
-        held = set(jload(row["units"], [])) if row is not None else set()
         if (
             row is None
             or now() - datetime.fromisoformat(row["used_at"]) > timedelta(seconds=BASE_IDLE_S)
-            or any(u not in held and unit_reached(d, u) for u in at)
+            or _outgrown(d, chat["chapter_id"], row)
         ):
             row = make_base(d, chat["book_id"], chat["chapter_id"])
         d.run("UPDATE chats SET base_id = ? WHERE id = ?", [row["id"], chat["id"]])
@@ -1029,21 +1058,25 @@ class ChatService:
         for m in history:
             if m["role"] == "user" and "sent" not in m["_context"] and (m["_context"].get("question") or "unlocked" in m["_context"]):
                 self._freeze(d, m)
-        at = sections_from(d, chat, user)
-        base = await asyncio.to_thread(chat_base, d, chat, at)
-        # What goes with this message, kept with it: sections it comes from that the chat's base
-        # lacks (reached since it was written), held-back passages unlocked since the conversation
-        # last had them, and the practice question as it stands now.
+        # The chat's first message (or its first since it got a base): every section reached that
+        # its base lacks goes with it, so it sees what a fresh base would hold. Later ones: the
+        # section the message comes from, if its base lacks it.
+        first = chat["base_id"] is None or not any(m["role"] == "user" for m in history)
+        base = await asyncio.to_thread(chat_base, d, chat)
+        # What goes with this message, kept with it: sections reached that the chat's base lacks,
+        # held-back passages unlocked since the conversation last had them, and the practice
+        # question as it stands now.
         ctx = {k: v for k, v in user["_context"].items() if k not in ("replayed",)}
         sent: list[str] = []
         unlocked: list[str] = []
         sections: list[int] = []
         if chat["chapter_id"] is not None and base is not None:
             have = set(jload(base["units"], [])) | {u for m in history if m["role"] == "user" for u in m["_context"].get("sections") or []}
-            sections = [u for u in at if u not in have and unit_reached(d, u)]
+            wanted = reached_since(d, chat["chapter_id"], base) if first else [u for u in sections_from(d, chat, user) if unit_reached(d, u)]
+            sections = [u for u in wanted if u not in have]
             if sections:
                 sent.append(
-                    "Sections of the chapter I have reached since this chat began, as I read them:\n<sections>\n"
+                    "Sections of the chapter I have reached that the text you have lacks, as I read them:\n<sections>\n"
                     + "\n\n".join(section_text(d, u) for u in sections) + "\n</sections>"
                 )
             given = {k for m in history if m["role"] == "user" for k in m["_context"].get("unlocked") or []}

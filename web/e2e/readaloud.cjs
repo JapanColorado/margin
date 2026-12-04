@@ -66,6 +66,9 @@ const FAKE_SPEECH = () => {
 
   await step("library: open web page", async () => {
     await page.goto(BASE + "/");
+    // Open web page… sits with Add book's drop zone.
+    await page.waitForSelector('[data-testid="add-book"]');
+    await page.click('[data-testid="add-book"]');
     await page.waitForSelector('[data-testid="open-web-page"]');
     await page.click('[data-testid="open-web-page"]');
     await page.waitForSelector('[data-testid="web-page-form"]');
@@ -76,17 +79,39 @@ const FAKE_SPEECH = () => {
     await shot("readaloud-01-open-refused");
     await page.fill('[data-testid="web-page-url"]', "lesswrong.com/posts/zorb1/on-zorblatts-and-their-teapots?commentId=x");
     await page.click('[data-testid="web-page-open"]');
-    await page.waitForSelector('[data-testid="read-only-book"]');
-    webBook = Number(/\/books\/(\d+)\//.exec(page.url())[1]);
-    check("open: the post is a Read-only book", /Read only/.test(await text('[data-testid="read-only-book"] .page-head')));
-    check("open: where it came from", /lesswrong\.com/.test(await text('[data-testid="web-book-source"]')));
-    check("open: Fetch a fresh copy", (await count('[data-testid="refetch"]')) === 1);
-    check("open: Render on Colab", (await count('[data-testid="render-start"]')) === 1);
+    await page.waitForSelector('[data-testid="book-page"][data-mode="read"]');
+    webBook = Number(/\/books\/(\d+)$/.exec(page.url())[1]);
+    check("open: the post is a Read-only book, on its page", /Read only/.test(await text('[data-testid="book-mode-line"]')));
+    const meta = await text('[data-testid="book-meta"]');
+    check("open: the header says web page and its site, no page count", /Web page · lesswrong\.com/.test(meta) && !/\d+ (pages?|sections?)/.test(meta), meta);
+    check("open: where it came from", /lesswrong\.com/.test(await text('[data-testid="book-web"] [data-testid="web-book-source"]')));
+    check("open: Fetch a fresh copy", (await count('[data-testid="book-web"] [data-testid="refetch"]')) === 1);
+    check("open: Render on Colab", (await count('[data-testid="book-read-aloud"] [data-testid="render-start"]')) === 1);
     await shot("readaloud-02-web-book");
+    // In the Library: its row says which site it came from.
+    await go("/");
+    await page.waitForSelector(`.lib-row[data-book-id="${webBook}"]`);
+    const where = await text(`.lib-row[data-book-id="${webBook}"] [data-testid="book-where"]`);
+    check("library: the web book's row names its site", /From lesswrong\.com · not started/.test(where), where);
+    await go(`/books/${webBook}`);
+    await page.waitForSelector(`[data-testid="book-page"][data-book-id="${webBook}"] [data-testid="book-continue"]`);
+  });
+
+  await step("a Study book's page: Read aloud, no Web page", async () => {
+    await go("/books/1");
+    await page.waitForSelector('[data-testid="book-page"][data-mode="study"]');
+    await page.waitForSelector('[data-testid="book-read-aloud"] [data-testid="render-controls"]');
+    check("study book: Read aloud on its page", /Render on Colab/.test(await text('[data-testid="book-read-aloud"]')));
+    check("study book: no Web page block", (await count('[data-testid="book-web"]')) === 0);
+    check("study book: the header keeps its format", /PDF · \d+ pages/.test(await text('[data-testid="book-meta"]')), await text('[data-testid="book-meta"]'));
+    await page.locator('[data-testid="book-read-aloud"]').scrollIntoViewIfNeeded();
+    await shot("readaloud-02b-study-book");
+    await go(`/books/${webBook}`);
+    await page.waitForSelector(`[data-testid="book-page"][data-book-id="${webBook}"] [data-testid="book-continue"]`);
   });
 
   await step("web book: a section in the Reader", async () => {
-    await page.click('[data-testid="read-only-continue"]');
+    await page.click(`[data-testid="book-page"][data-book-id="${webBook}"] [data-testid="book-continue"]`);
     await page.waitForSelector('[data-testid="reader-contents"]');
     const sections = await page.$$eval('[data-testid="reader-contents"] li', (els) => els.map((e) => e.textContent));
     check("contents: the post's sections, then its comments", sections.length === 3 && /Comments/.test(sections[2]), sections.join(" | "));
@@ -99,7 +124,7 @@ const FAKE_SPEECH = () => {
   });
 
   await step("web book: fetch a fresh copy", async () => {
-    await go(`/books/${webBook}/graph`);
+    await go(`/books/${webBook}`);
     await page.waitForSelector('[data-testid="refetch"]');
     await page.click('[data-testid="refetch"]');
     await page.waitForSelector('[data-testid="refetch-confirm"]');
@@ -166,7 +191,7 @@ const FAKE_SPEECH = () => {
   });
 
   await step("render on colab: narrating to done", async () => {
-    await go(`/books/${webBook}/graph`);
+    await go(`/books/${webBook}`);
     await page.waitForSelector('[data-testid="render-start"]');
     await page.click('[data-testid="render-start"]');
     await page.waitForSelector('[data-testid="render-controls"][data-state="narrating"], [data-testid="render-controls"][data-state="queued"]');
@@ -183,7 +208,7 @@ const FAKE_SPEECH = () => {
     await mockAudio("unrender", webBook);
     await mockAudio("forget", webBook);
     await go("/");
-    await go(`/books/${webBook}/graph`);
+    await go(`/books/${webBook}`);
     await page.waitForSelector('[data-testid="render-start"]');
     await page.click('[data-testid="render-start"]');
     await page.waitForSelector('[data-testid="render-stop"]');
@@ -197,7 +222,7 @@ const FAKE_SPEECH = () => {
     await shot("readaloud-09-failed");
     await mockAudio("setColab", { signed_in: false });
     await go("/");
-    await go(`/books/${webBook}/graph`);
+    await go(`/books/${webBook}`);
     await page.waitForSelector('[data-testid="render-controls"][data-state="needs_sign_in"]');
     check("sign-in: no button, a way to the steps", (await count('[data-testid="render-start"]')) === 0 && (await count('[data-testid="render-sign-in"]')) === 1);
     await shot("readaloud-10-needs-sign-in");
@@ -208,7 +233,7 @@ const FAKE_SPEECH = () => {
     await shot("readaloud-11-settings-sign-in");
     await mockAudio("setColab", { signed_in: true, free_gb: 0.8 });
     await go("/");
-    await go(`/books/${webBook}/graph`);
+    await go(`/books/${webBook}`);
     await page.waitForSelector('[data-testid="render-controls"][data-state="low_disk"]');
     check("low disk: refused, said why", /0\.8 GB/.test(await text('[data-testid="render-status"]')) && (await count('[data-testid="render-start"]')) === 0);
     await shot("readaloud-12-low-disk");

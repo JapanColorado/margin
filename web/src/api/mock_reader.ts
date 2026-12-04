@@ -15,7 +15,7 @@
 // unit whose questions a prepare job is writing says so (`writing`); More practice at a section's
 // end starts a job of kind "more" (mockReader.moreForUnit).
 import type { Api, Book, ItemView, ReaderAnswerBody, ReaderAnswerKey, ReaderContents, ReaderResult, ReaderTextBlock, ReaderUnit } from "./types";
-import { books, delay, fail, graphs, items, jobs, newId, preparing, READ_ONLY_BOOK, recordLearner, startJob, tickJobs } from "./mock";
+import { books, delay, fail, graphs, iso, items, jobs, newId, preparing, READ_ONLY_BOOK, recordLearner, startJob, tickJobs } from "./mock";
 import { askable, FullStop, FullUnit, gradeReaderAnswer, questionsOf, ReaderAnswerError, viewOf } from "../reader/engine";
 
 export const READER_CHAPTER = 6;
@@ -575,7 +575,7 @@ export const mockReader: ReaderApi = {
     const u = unitOf(unitId);
     // Opening a unit makes it the book's reading position (learner/ahead.py on the server).
     const book = books.find((b) => b.id === u.full.base.book_id);
-    if (book) book.resume = { chapter_id: u.full.base.chapter_id, unit_id: unitId };
+    if (book) Object.assign(book, { resume: { chapter_id: u.full.base.chapter_id, unit_id: unitId }, last_read_at: iso() });
     return delay(view(u));
   },
 
@@ -602,6 +602,8 @@ export const mockReader: ReaderApi = {
   readerDone: (unitId) => {
     markUnitRead(unitId);
     const u = unitOf(unitId);
+    const book = books.find((b) => b.id === u.full.base.book_id);
+    if (book) book.last_read_at = iso();
     preparing.maybe(u.full.base.book_id);
     return delay(view(u));
   },

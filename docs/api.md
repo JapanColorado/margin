@@ -175,6 +175,11 @@ interface Book {
   resume: { chapter_id: number | null; unit_id: number | null };
       // where reading picks up: the unit opened last (its chapter), else the chapter holding the
       // page an imported book was left at, else the first chapter (unit_id null)
+  last_read_at: string | null;
+      // when the book was last read: the latest of a unit opened or finished in the Reader, a
+      // note written on it, and a message sent in a chat on its text (not one started beside a
+      // card or problem); notes and chats imported from Study Reader keep their own times. null:
+      // never opened. The Library lists books by it, the one read last first
   n_pages: number; created_at: string;
   chapters: ChapterSummary[];
   graph: { status: BuildStatus; n_nodes: number; n_edges: number; };
@@ -1383,11 +1388,13 @@ API key, in either auth mode. Each request carries the reply instructions and th
 chapter's text from its Reader units, with page markers and every passage a predict stop holds
 back left out, and the book's contents with each chapter's concepts; for a chat with no chapter
 the book's contents only; for one with no book nothing), cached for an hour, then the chat's
-transcript from the database. A chat keeps its base byte for byte; new chats on a chapter share
-its latest base, and a new one is written only when a chat starts from a section the latest
-lacks that the learner has since reached, or the latest has gone unused for over an hour. What
-went with a message (passages, the practice question, newly unlocked passages, a section reached
-since the base was written) is stored with it and sent again unchanged in later turns. Regenerate and edit send the transcript cut before the reply.
+transcript from the database. A chat keeps its base byte for byte; a new chat takes the
+chapter's latest base while it is warm (used within the hour), even when reading has moved past
+it, and its first message carries every section reached since that the base lacks. A new base is
+written only when there is none, the latest has gone unused for over an hour, or what was reached
+since is more than half its chapter text. What went with a message (passages, the practice
+question, newly unlocked passages, sections reached since the base was written) is stored with
+it and sent again unchanged in later turns. Regenerate and edit send the transcript cut before the reply.
 Chats imported from Study Reader continue the same way.
 
 The rules of the rest of the API hold:
@@ -1402,8 +1409,9 @@ The rules of the rest of the API hold:
   the stop is answered they are sent with the next message of each chat on the chapter. A figure
   inside a held-back passage cannot be asked about (`403`).
 - **Sections not reached stay out.** In a Study book a section still plain text that has not been
-  opened or read is in no base (its stops are not written yet). Once reached, it goes with the
-  next message sent from it (`unit_id`, or a passage in it), as the learner sees it, once per chat.
+  opened or read is in no base (its stops are not written yet). Once reached, it goes as the
+  learner sees it, once per chat: with a new chat's first message, or in a chat that has begun
+  with the next message sent from it (`unit_id`, or a passage in it).
   A Read-only book's chapters hold nothing back.
 
 A reply runs on the server whatever the connection does. `POST .../messages`, `.../regenerate` and

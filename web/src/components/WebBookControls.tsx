@@ -1,24 +1,16 @@
-// A web book's own controls, on its page (ReadOnlyBook, or the map's Options for one switched to
-// Study): where it came from, and Fetch a fresh copy, which reads the page again in place. The book
+// A web book's own controls, in the Web page section of its page (pages/Book.tsx): where it came
+// from, and Fetch a fresh copy, which reads the page again in place. The book
 // keeps its id, chats, notes, cards and reading position; the report says what came and which
 // passages and notes could not be found in the new text (they stay in their chat or note,
 // highlighted nowhere). Nothing for a book made from a file.
 import { useState } from "react";
 import { api, Book, RefetchReport } from "../api";
 import { errText, plural } from "../lib/format";
+import { webHost as host } from "./bookState";
 import { ErrorNote, Modal } from "./controls";
-import { Term } from "./help";
 import "../styles/readaloud.css";
 
-const host = (url: string) => {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return url;
-  }
-};
-
-export function WebBookControls({ book, onChanged, compact = false }: { book: Book; onChanged: (book: Book) => void; compact?: boolean }) {
+export function WebBookControls({ book, onChanged }: { book: Book; onChanged: (book: Book) => void }) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,13 +36,8 @@ export function WebBookControls({ book, onChanged, compact = false }: { book: Bo
     setError(null);
   };
   return (
-    <div className={compact ? "web-book-controls is-compact" : "card card-flat web-book-controls"} data-testid="web-book-controls">
+    <div className="web-book-controls" data-testid="web-book-controls">
       <div>
-        {!compact && (
-          <div className="stat-label">
-            <Term k="web_book">Web page</Term>
-          </div>
-        )}
         <p className="small" style={{ margin: 0 }}>
           From{" "}
           <a href={book.source_url} target="_blank" rel="noreferrer noopener" data-testid="web-book-source">

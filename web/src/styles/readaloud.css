@@ -181,11 +181,6 @@ html.reading-aloud .page {
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
-  margin-top: 14px;
-}
-.web-book-controls.is-compact,
-.render-controls.is-compact {
-  margin: 8px 0 0;
 }
 .render-what {
   flex: 1;

@@ -57,7 +57,7 @@ export function TestsPage() {
         <ul>
           <li>You take each test once, in one sitting, without notes.</li>
           <li>You see only your score, not the answers, so the questions stay unseen and can keep measuring.</li>
-          <li>Most open a set number of days after you finish studying a chapter. The wait is deliberate: it shows what you still know later, not what is fresh in your mind.</li>
+          <li>Most open a set number of days after you finish reading a chapter. The wait is deliberate: it shows what you still know later, not what is fresh in your mind.</li>
         </ul>
       </ScreenIntro>
       {sorted.length === 0 ? (
@@ -100,7 +100,7 @@ export function TestsPage() {
                             : t.status === "locked"
                               ? t.available_at
                                 ? `opens ${fmtDate(t.available_at)}${until ? ` (${until})` : ""}`
-                                : "a set time after you finish studying the chapter"
+                                : "a set time after you finish reading the chapter"
                               : ""}
                         </span>
                       </td>
@@ -265,7 +265,7 @@ export function TestTakePage() {
               <p className="muted">
                 {test.available_at
                   ? `This test opens ${fmtDate(test.available_at)}${until ? ` (${until})` : ""}. The wait is deliberate: it measures what you still know later, not what is fresh.`
-                  : "This test opens a set number of days after you mark the chapter's study complete."}
+                  : "This test opens a set number of days after you mark the chapter's reading complete."}
               </p>
               <div className="actions">
                 <button className="btn" disabled={busy} onClick={() => setConfirmEarly(true)}>

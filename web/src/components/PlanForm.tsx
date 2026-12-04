@@ -167,8 +167,8 @@ export function PlanForm({
             Save plan
           </button>
           {backLink && (
-            <Link className="btn" to={`/books/${bookId}/graph`}>
-              Back to the book's map
+            <Link className="btn" to={`/books/${bookId}`}>
+              Back to the book
             </Link>
           )}
         </div>

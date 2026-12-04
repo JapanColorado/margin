@@ -122,7 +122,7 @@ function makeWebBook(url: string): Book {
   otherText.set(id, post ? postText : articleText(title));
   const book: Book = {
     id, title, author: post ? "A. Writer" : null, format: "web", mode: "read", source_url: post ? POST_URL : url,
-    resume: { chapter_id: chapterId, unit_id: null }, n_pages: post ? 2 : 1, created_at: iso(), chapters: [chapter(chapterId, title)],
+    resume: { chapter_id: chapterId, unit_id: null }, last_read_at: null, n_pages: post ? 2 : 1, created_at: iso(), chapters: [chapter(chapterId, title)],
     graph: { status: "none", n_nodes: 0, n_edges: 0 },
     diagnostic_bank: { status: "none", n_items: 0, n_nodes_covered: 0, n_nodes_total: 0, taken: false, topup_chapter_ids: [] },
     n_concepts_studied: 0,
