@@ -205,6 +205,7 @@ class SendBody(BaseModel):
     text: str = ""
     passages: list[PassageIn] = []
     question: QuestionIn | None = None
+    unit_id: int | None = None  # the section the Reader has open: a chat continued from one its base lacks gets it with the message
 
 
 class EditBody(SendBody):
@@ -223,6 +224,14 @@ def _question(d, q: QuestionIn | None) -> dict | None:
     if q.card_id is not None:
         return {"card_id": q.card_id, "answered": q.answered} | ({"version": q.version} if q.version else {})
     return {"item_id": q.item_id, "answered": q.answered}
+
+
+def _context(d, question: dict | None, unit_id: int | None) -> str:
+    """What a user message keeps beside its text: the practice question, the section it came from."""
+    ctx: dict = {"question": question} if question else {}
+    if unit_id is not None and d.one("SELECT 1 FROM reader_units WHERE id = ?", [unit_id]) is not None:
+        ctx["at"] = unit_id
+    return jdump(ctx)
 
 
 def _check_passages(d, passages: list[PassageIn]) -> None:
@@ -282,7 +291,7 @@ async def send(chat_id: int, body: SendBody) -> StreamingResponse:
     question = _question(d, body.question)
     _check_passages(d, body.passages)
     first = d.val("SELECT COUNT(*) FROM messages WHERE chat_id = ?", [chat_id], 0) == 0
-    mid = d.insert("messages", chat_id=chat_id, role="user", text=text, context=jdump({"question": question} if question else {}), created_at=now_iso())
+    mid = d.insert("messages", chat_id=chat_id, role="user", text=text, context=_context(d, question, body.unit_id), created_at=now_iso())
     _add_passages(d, mid, body.passages)
     cols: dict = {"updated_at": now_iso()}
     if first and chat["title"] == NEW_TITLE:  # named after the first message, then by the titler after the first reply
@@ -336,7 +345,8 @@ async def edit(chat_id: int, message_id: int, body: EditBody) -> StreamingRespon
     m = need(d.one("SELECT * FROM messages WHERE id = ? AND chat_id = ?", [message_id, chat_id]), "message")
     if m["role"] != "user":
         raise HTTPException(422, "Only your own messages can be edited.")
-    question = _question(d, body.question) if body.question is not None else (jload(m["context"], {}) or {}).get("question")
+    before = jload(m["context"], {}) or {}
+    question = _question(d, body.question) if body.question is not None else before.get("question")
     _check_passages(d, body.passages)
     for pid in body.remove_passages:
         d.run("DELETE FROM passages WHERE id = ? AND message_id = ?", [pid, message_id])
@@ -345,7 +355,7 @@ async def edit(chat_id: int, message_id: int, body: EditBody) -> StreamingRespon
     if not text:
         raise HTTPException(422, "Write a message, or keep a passage to ask about.")
     d.run("DELETE FROM messages WHERE chat_id = ? AND id > ?", [chat_id, message_id])
-    d.run("UPDATE messages SET text = ?, context = ? WHERE id = ?", [text, jdump({"question": question} if question else {}), message_id])
+    d.run("UPDATE messages SET text = ?, context = ? WHERE id = ?", [text, _context(d, question, body.unit_id if body.unit_id is not None else before.get("at")), message_id])
     _add_passages(d, message_id, body.passages)
     d.update("chats", chat_id, updated_at=now_iso())
     return _start(d, chat_id, message_id)

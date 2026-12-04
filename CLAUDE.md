@@ -173,15 +173,20 @@ cards for Practice, `reading.py` choosing what to read next) → `api/` (FastAPI
 - **Chats and notes (`chat.py`, `api/chat.py`, `notes.py`, `web/src/chat/`)**: design.md 2.10.
   A reply is one streamed Messages API request through `llm.ChatAPI.stream` (Opus 5.5, medium
   effort, refusal fallbacks), in its own small lane (`CHAT_LANE`, apart from builds), metered as
-  one `llm_calls` row priced from its usage (`pricing.py`). The instructions and the chapter's
-  base (`base_text`, held-back blocks left out) are a cached prefix shared by every chat on the
-  chapter; the transcript from `messages` follows, and what went with each message is stored
-  (`context.sent`) and resent byte for byte so the cache holds. Regenerate and edit resend a cut
-  transcript; Stop cancels the stream and keeps the partial reply. `[chat] monthly_usd` is
-  checked before each request (`check_limit`); API errors become plain messages saved in the
-  chat (`llm._api_failure`). `chat_bases` and the session columns are unused leftovers. Replies
-  run as server tasks (`ChatService`) and reach the page as server-sent events. Keep the chat
-  no-leak rules (below) in `chat.py`'s `chapter_text`, `question_context` and `check_question`.
+  one `llm_calls` row priced from its usage (`pricing.py`). The instructions and the chat's
+  base (held-back blocks and sections not reached left out) are a cached prefix. A chat keeps
+  its base byte for byte (`chats.base_id`, `chat_base_texts`, each text stored once); new chats
+  on a chapter share its latest, and a new one is written only when a chat starts from a section
+  the latest lacks that has since been reached, or the latest has gone unused for an hour
+  (`chat_base`). Text reached later goes with a turn, once (`context.sections`, unlocked
+  passages), never into a base. The transcript from `messages` follows, and what went with each
+  message is stored (`context.sent`) and resent byte for byte so the cache holds. Regenerate and
+  edit resend a cut transcript; Stop cancels the stream and keeps the partial reply. `[chat]
+  monthly_usd` is checked before each request (`check_limit`); API errors become plain messages
+  saved in the chat (`llm._api_failure`). `chat_bases` and the session columns are unused
+  leftovers. Replies run as server tasks (`ChatService`) and reach the page as server-sent
+  events. Keep the chat no-leak rules (below) in `chat.py`'s `chapter_part`, `section_text`,
+  `question_context` and `check_question`.
 - **`db.py`**: one short-lived SQLite connection per operation (WAL), safe from the event loop,
   job tasks and threads. Schema is `schema.sql` (`CREATE TABLE IF NOT EXISTS`); a column added to
   an existing table must also be listed in `DB._ADDED_COLUMNS`, since databases are migrated in
@@ -217,9 +222,9 @@ These are rules of the product, enforced in the API and asserted in tests. Do no
   is answered and its attempt is recorded (and of a card, the version the page showed, never the
   next one written after the answer); no unseen-test or placement question (403); no base holds
   the blocks a stop keeps back, which reach a chat only after that stop is answered, nor a Study
-  section ahead still plain text and unreached (its stops are not written yet); a base holds only
-  what the learner could read, and a chat keeps its base byte for byte. A Read-only book's
-  chapters hold nothing back.
+  section ahead still plain text and unreached (its stops are not written yet), which reaches a
+  chat only once reached, as the learner sees it; a base holds only what the learner could read,
+  and a chat keeps its base byte for byte. A Read-only book's chapters hold nothing back.
 
 ### Testing seams
 

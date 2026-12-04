@@ -42,6 +42,7 @@ class DB:
         ("messages", "session_id", "TEXT"),  # unused since then: a reply's session
         ("messages", "session_uuid", "TEXT"),  # unused since then: a reply's last transcript entry
         ("messages", "context", "TEXT"),  # a user message: JSON, what went with it beside its text (chat.py)
+        ("chats", "base_id", "INTEGER REFERENCES chat_base_texts(id) ON DELETE SET NULL"),  # the base its turns send (chat.py)
     ]
 
     def _migrate(self, con: sqlite3.Connection) -> None:

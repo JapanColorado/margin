@@ -7,13 +7,23 @@ API key, billed to its Console organization), carrying the whole conversation:
   base: the chapter's reflowed text from its Reader units, with page markers, and the book's
   contents with each chapter's concepts (the concept map in brief). A chat with no chapter (a book
   without units, a card whose page is not known) gets the book's base: its contents and concept map
-  only. A chat with no book has none. The base ends in a one-hour cache breakpoint, so every chat on
-  a chapter reads the same cached prefix (`system_blocks`).
+  only. A chat with no book has none. The base ends in a one-hour cache breakpoint
+  (`system_blocks`).
+- **Bases are kept** (`chat_base_texts`, each text stored once by its hash). A chat keeps the base
+  it started with, byte for byte (`chats.base_id`), whatever is read or answered since, so its
+  prefix stays cached. New chats on a chapter share its latest base, so they read it from the
+  cache too. A new base is written only when a chat starts from a section the latest lacks that the
+  learner has reached since (reading moved past it), or when the latest has gone unused for over an
+  hour (its cache has expired): each new base text is a fresh cache write (`chat_base`).
 - **The transcript** follows, from the messages table (`conversation`): each user message with
   what went with it when it was sent (kept in `messages.context.sent`, so it is sent again byte for
   byte and the cache holds), each reply as text, a stopped reply as far as it got. A second
   breakpoint on the newest message caches the conversation turn to turn. Regenerate and edit send
   the transcript cut before the reply; an imported chat simply continues.
+- **Text reached later** goes with a turn, never into a base: a section the chat is continued
+  from (the Reader's open section, a passage's) that its base lacks, as the learner sees it
+  (`messages.context.sections`), and passages unlocked since (below). Each is sent once per
+  conversation and kept in `context.sent`.
 - Nothing of Claude Code's is used: no sessions, no forks, no base sessions. `chat_bases` and the
   session columns (`chats.session_id`, `messages.session_id` / `session_uuid`) stay in the schema,
   unused, as databases are never rewritten.
@@ -52,14 +62,14 @@ import functools
 import logging
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, AsyncIterator
 
 from .config import get_settings
 from .db import DB, get_db
 from .llm import ChatAPIError, ChatReply, LLMError, NoAPIKey, chat_api
-from .util import jdump, jload, now_iso
+from .util import jdump, jload, now, now_iso, sha
 
 log = logging.getLogger("margin.chat")
 
@@ -123,6 +133,7 @@ MAX_BASE_CHARS = 450_000  # about 150k tokens of technical text: room is left fo
 MODEL_ALIASES = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5"}  # Study Reader's chats name these
 HELD_BACK = "[[held back: a passage the reader unlocks by answering a question placed before it; do not guess what it says]]"
 NOT_REACHED = "[[a section the reader has not reached yet: not shared; do not guess what it says]]"
+BASE_IDLE_S = 3600  # a base unused this long has left the cache: the next new chat on its chapter gets a fresh one
 KEEP_FINISHED_S = 120  # a finished reply stays followable this long
 CHAT_MAX_TOKENS = 32_000  # Opus 5.5 always thinks, and its thinking counts against this; replies are short
 TITLE_MAX_TOKENS = 2_000
@@ -214,54 +225,89 @@ def _block_text(b: dict) -> str:
     return md
 
 
-def chapter_text(d: DB, chapter_id: int) -> str | None:
+def reached(u, plain: bool) -> bool:
+    """A section (Reader unit) the learner could read now, so its text may be shared: laid out
+    (its held-back passages known and marked), opened or read, or in a Read-only book's chapter."""
+    return plain or u["status"] == "ready" or u["read_at"] is not None or u["opened_at"] is not None
+
+
+def _section(u, held: dict, paged: bool, page: int | None = None) -> tuple[list[str], int | None]:
+    """One section as the learner reads it, each held-back passage replaced by a mark: its parts,
+    and the last page marked."""
+    parts = [f"\n<section title=\"{u['title']}\">"]
+    in_held = False
+    for b in jload(u["blocks"], []):
+        if paged and b.get("page") is not None and b.get("page") != page:
+            page = b["page"]
+            parts.append(f"[[page {page}]]")
+        if (u["id"], b.get("i")) in held:
+            if not in_held:
+                parts.append(HELD_BACK)
+            in_held = True
+            continue
+        in_held = False
+        t = _block_text(b)
+        if t:
+            parts.append(t)
+    parts.append("</section>")
+    return parts, page
+
+
+def _paged(d: DB, chapter_id: int) -> bool:
+    return d.val("SELECT b.format FROM chapters c JOIN books b ON b.id = c.book_id WHERE c.id = ?", [chapter_id]) == "pdf"
+
+
+def chapter_part(d: DB, chapter_id: int) -> tuple[str | None, list[int]]:
     """The chapter as the learner reads it, from its Reader units (written on the spot if there are
     none, without a model), with [[page N]] markers in a PDF, each held-back passage replaced by a
-    mark, and (in a Study book) each section ahead whose stops are not written yet, unopened and
-    unread, replaced by another. None if the chapter has no text."""
+    mark, and (in a Study book) each section not reached yet (still plain text, unopened and
+    unread: its stops, and so what they will hold back, are not written yet) replaced by another.
+    Also the units whose text it holds. (None, []) if nothing of it can be shared."""
     from .learner import ahead
     from .pipeline import reader
 
     try:
         if not reader.ensure_units(d, chapter_id):
-            return None
+            return None, []
     except Exception:  # an unreadable chapter: the book's base serves instead
         log.exception("chapter %s: no units for its chat base", chapter_id)
-        return None
-    paged = d.val("SELECT b.format FROM chapters c JOIN books b ON b.id = c.book_id WHERE c.id = ?", [chapter_id]) == "pdf"
+        return None, []
+    paged = _paged(d, chapter_id)
     held = held_back(d, chapter_id)
     plain = ahead.plain_chapter(d, chapter_id)
-    parts: list[str] = []
-    page = None
-    shared = 0
+    text, units, page = "", [], None
     for u in d.all("SELECT id, title, blocks, status, read_at, opened_at FROM reader_units WHERE chapter_id = ? ORDER BY ord", [chapter_id]):
-        parts.append(f"\n<section title=\"{u['title']}\">")
-        if not plain and u["status"] != "ready" and u["read_at"] is None and u["opened_at"] is None:
-            # Ahead of the reading, its stops not written yet: what they will hold back is unknown.
-            parts += [NOT_REACHED, "</section>"]
-            continue
-        shared += 1
-        in_held = False
-        for b in jload(u["blocks"], []):
-            if paged and b.get("page") is not None and b.get("page") != page:
-                page = b["page"]
-                parts.append(f"[[page {page}]]")
-            if (u["id"], b.get("i")) in held:
-                if not in_held:
-                    parts.append(HELD_BACK)
-                in_held = True
-                continue
-            in_held = False
-            t = _block_text(b)
-            if t:
-                parts.append(t)
-        parts.append("</section>")
-    if not shared:
-        return None  # nothing of the chapter can be shared yet: the book's base serves
-    text = "\n\n".join(parts).strip()
-    if len(text) > MAX_BASE_CHARS:
-        text = text[:MAX_BASE_CHARS] + "\n\n[[the rest of the chapter is too long to share]]"
-    return text or None
+        if reached(u, plain):
+            parts, page = _section(u, held, paged, page)
+        else:
+            parts = [f"\n<section title=\"{u['title']}\">", NOT_REACHED, "</section>"]
+        piece = "\n\n".join(parts)
+        whole = f"{text}\n\n{piece}" if text else piece
+        if len(whole.strip()) > MAX_BASE_CHARS:
+            if not text:  # the first section alone is too long: as much of it as fits
+                text = whole.strip()[:MAX_BASE_CHARS]
+                units.append(u["id"])
+            text += "\n\n[[the rest of the chapter is too long to share]]"
+            break
+        text = whole
+        if reached(u, plain):
+            units.append(u["id"])
+    if not units:
+        return None, []  # nothing of the chapter can be shared yet: the book's base serves
+    return text.strip(), units
+
+
+def chapter_text(d: DB, chapter_id: int) -> str | None:
+    """The chapter as a base holds it (chapter_part), or None."""
+    return chapter_part(d, chapter_id)[0]
+
+
+def section_text(d: DB, unit_id: int) -> str:
+    """A section the chat's base lacks, as the learner sees it, held-back passages still marked
+    (unlocked ones go with a turn on their own, `unlocked_blocks`)."""
+    u = d.one("SELECT id, chapter_id, title, blocks FROM reader_units WHERE id = ?", [unit_id])
+    parts, _page = _section(u, held_back(d, u["chapter_id"]), _paged(d, u["chapter_id"]))
+    return "\n\n".join(parts).strip()
 
 
 def book_map(d: DB, book_id: int, chapter_id: int | None) -> str:
@@ -283,38 +329,118 @@ def book_map(d: DB, book_id: int, chapter_id: int | None) -> str:
     return "\n".join(lines)
 
 
-def base_text(d: DB, book_id: int, chapter_id: int | None) -> tuple[str, int | None]:
-    """The chat's base, the second block of its system prompt, and the chapter it holds (None: the
-    book's base). The same for every chat on the chapter, whatever has been answered since."""
+def _base(d: DB, book_id: int, chapter_id: int | None) -> tuple[str, int | None, list[int]]:
+    """A base as it would be written now: its text, the chapter it holds (None: the book's base),
+    and the sections (units) whose text it holds."""
     book = d.one("SELECT title, author FROM books WHERE id = ?", [book_id])
     title = f"\"{book['title']}\"" + (f" by {book['author']}" if book["author"] else "")
-    text = chapter_text(d, chapter_id) if chapter_id is not None else None
+    text, units = chapter_part(d, chapter_id) if chapter_id is not None else (None, [])
     m = book_map(d, book_id, chapter_id if text else None)
     if text:
         ch = d.one("SELECT number, title, page_start, page_end FROM chapters WHERE id = ?", [chapter_id])
         label = (f"chapter {ch['number']}, " if ch["number"] is not None else "") + f"\"{ch['title']}\" (pages {ch['page_start']}–{ch['page_end']})"
+        ahead_note = (
+            " Sections the reader has not reached yet are left out, marked; one they reach later is sent to you then."
+            if NOT_REACHED in text else ""
+        )  # fmt: skip
         return (
             f"The reader is studying the book {title}, and this chat is about one of its chapters: {label}. Here is "
             "that chapter as they read it in the app. Page boundaries are marked as [[page N]]. A few passages are held "
             "back until the reader answers a question placed before them: their places are marked, and each is sent to "
-            "you once they have read it.\n\n"
+            f"you once they have read it.{ahead_note}\n\n"
             f"<chapter>\n{text}\n</chapter>\n\n"
             "The book's contents, with the concepts of each chapter (the app's concept map), in brief:\n"
             f"<book_map>\n{m}\n</book_map>"
-        ), chapter_id
+        ), chapter_id, units
     return (
         f"The reader is studying the book {title}. Its text is not shared with you: the reader quotes the passages "
         "they ask about. Here are its contents, with the concepts of each chapter (the app's concept map), in brief:\n"
         f"<book_map>\n{m}\n</book_map>"
-    ), None
+    ), None, []
 
 
-def system_blocks(d: DB, chat) -> list[dict]:
-    """The system prompt: the instructions, then the base (if the chat is about a book), the last
-    block carrying the one-hour cache breakpoint. Nothing in it varies by chat or by turn."""
+def base_text(d: DB, book_id: int, chapter_id: int | None) -> tuple[str, int | None]:
+    """A base as a new one would be written now, and the chapter it holds (None: the book's base).
+    Answering a question never changes it."""
+    text, held, _units = _base(d, book_id, chapter_id)
+    return text, held
+
+
+# ---------------------------------------------------------------------- which base a chat has
+
+
+def latest_base(d: DB, book_id: int, chapter_id: int | None) -> Any | None:
+    """The base new chats on the chapter (or the book, chapter None) share."""
+    return d.one("SELECT * FROM chat_base_texts WHERE book_id = ? AND chapter_id IS ? ORDER BY latest_at DESC, id DESC LIMIT 1", [book_id, chapter_id])
+
+
+def make_base(d: DB, book_id: int, chapter_id: int | None) -> Any:
+    """Write the chapter's base as it can be shared now, stored once (by the hash of its book,
+    chapter and text), and make it the chapter's latest. Older bases no chat holds are dropped."""
+    text, _held, units = _base(d, book_id, chapter_id)
+    key = sha("chat-base", book_id, chapter_id, text)
+    t = now_iso()
+    with d.tx() as con:
+        con.execute(
+            "INSERT INTO chat_base_texts (key, book_id, chapter_id, text, units, created_at, latest_at, used_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT (key) DO UPDATE SET latest_at = excluded.latest_at, used_at = excluded.used_at",
+            [key, book_id, chapter_id, text, jdump(units), t, t, t],
+        )
+        row = con.execute("SELECT * FROM chat_base_texts WHERE key = ?", [key]).fetchone()
+        con.execute(
+            "DELETE FROM chat_base_texts WHERE book_id = ? AND chapter_id IS ? AND id != ? AND id NOT IN (SELECT base_id FROM chats WHERE base_id IS NOT NULL)",
+            [book_id, chapter_id, row["id"]],
+        )
+    return row
+
+
+def unit_reached(d: DB, unit_id: int) -> bool:
+    from .learner import ahead
+
+    u = d.one("SELECT id, chapter_id, status, read_at, opened_at FROM reader_units WHERE id = ?", [unit_id])
+    return u is not None and reached(u, ahead.plain_chapter(d, u["chapter_id"]))
+
+
+def sections_from(d: DB, chat, m: dict) -> list[int]:
+    """The sections of the chat's chapter a message comes from, in reading order: the one the
+    Reader had open when it was sent (`context.at`), and those its passages are in."""
+    if chat["chapter_id"] is None:
+        return []
+    ids = sorted({int(x) for x in [m["_context"].get("at"), *(p.get("unit_id") for p in m["passages"])] if x is not None})
+    if not ids:
+        return []
+    marks = ",".join("?" for _ in ids)
+    return [r["id"] for r in d.all(f"SELECT id FROM reader_units WHERE chapter_id = ? AND id IN ({marks}) ORDER BY ord", [chat["chapter_id"], *ids])]
+
+
+def chat_base(d: DB, chat, at: list[int]) -> Any | None:
+    """The base a chat's turns send (None: a chat with no book). A chat keeps the base it started
+    with, byte for byte. Its first turn takes the chapter's latest base, unless that lacks a section
+    the chat comes from (`at`) which the learner has reached since (reading moved past it), or has
+    gone unused for over an hour (its cache has expired): then a new one is written."""
+    if chat["book_id"] is None:
+        return None
+    row = d.one("SELECT * FROM chat_base_texts WHERE id = ?", [chat["base_id"]]) if chat["base_id"] is not None else None
+    if row is None:
+        row = latest_base(d, chat["book_id"], chat["chapter_id"])
+        held = set(jload(row["units"], [])) if row is not None else set()
+        if (
+            row is None
+            or now() - datetime.fromisoformat(row["used_at"]) > timedelta(seconds=BASE_IDLE_S)
+            or any(u not in held and unit_reached(d, u) for u in at)
+        ):
+            row = make_base(d, chat["book_id"], chat["chapter_id"])
+        d.run("UPDATE chats SET base_id = ? WHERE id = ?", [row["id"], chat["id"]])
+    d.run("UPDATE chat_base_texts SET used_at = ? WHERE id = ?", [now_iso(), row["id"]])
+    return row
+
+
+def system_blocks(base: str | None) -> list[dict]:
+    """The system prompt: the instructions, then the chat's base (if it is about a book), the
+    last block carrying the one-hour cache breakpoint. Nothing in it varies by turn."""
     blocks = [{"type": "text", "text": SYSTEM_PROMPT}]
-    if chat["book_id"] is not None:
-        blocks.append({"type": "text", "text": base_text(d, chat["book_id"], chat["chapter_id"])[0]})
+    if base is not None:
+        blocks.append({"type": "text", "text": base})
     blocks[-1]["cache_control"] = dict(BASE_CACHE)
     return blocks
 
@@ -886,12 +1012,23 @@ class ChatService:
         for m in history:
             if m["role"] == "user" and "sent" not in m["_context"] and (m["_context"].get("question") or "unlocked" in m["_context"]):
                 self._freeze(d, m)
-        # What goes with this message, kept with it: held-back passages unlocked since the
-        # conversation last had them, and the practice question as it stands now.
+        at = sections_from(d, chat, user)
+        base = await asyncio.to_thread(chat_base, d, chat, at)
+        # What goes with this message, kept with it: sections it comes from that the chat's base
+        # lacks (reached since it was written), held-back passages unlocked since the conversation
+        # last had them, and the practice question as it stands now.
         ctx = {k: v for k, v in user["_context"].items() if k not in ("replayed",)}
         sent: list[str] = []
         unlocked: list[str] = []
-        if chat["chapter_id"] is not None and chat["book_id"] is not None:
+        sections: list[int] = []
+        if chat["chapter_id"] is not None and base is not None:
+            have = set(jload(base["units"], [])) | {u for m in history if m["role"] == "user" for u in m["_context"].get("sections") or []}
+            sections = [u for u in at if u not in have and unit_reached(d, u)]
+            if sections:
+                sent.append(
+                    "Sections of the chapter I have reached since this chat began, as I read them:\n<sections>\n"
+                    + "\n\n".join(section_text(d, u) for u in sections) + "\n</sections>"
+                )
             given = {k for m in history if m["role"] == "user" for k in m["_context"].get("unlocked") or []}
             fresh = [(k, t) for k, t in unlocked_blocks(d, chat["chapter_id"]) if k not in given]
             if fresh:
@@ -902,11 +1039,11 @@ class ChatService:
                 unlocked = [k for k, _t in fresh]
         if ctx.get("question"):
             sent.append(question_context(d, ctx["question"]))
-        ctx.update(sent=sent, unlocked=unlocked)
+        ctx.update(sent=sent, unlocked=unlocked, sections=sections)
         d.run("UPDATE messages SET context = ? WHERE id = ?", [jdump(ctx), user_id])
         user["_context"] = ctx
 
-        system = await asyncio.to_thread(system_blocks, d, chat)
+        system = system_blocks(base["text"] if base is not None else None)
         turns = await asyncio.to_thread(conversation, d, [*history, user])
         return await api.stream(
             role="chat", model=resolve_model(chat["model"]), effort=s.effort.get("chat"), system=system, messages=turns, max_tokens=CHAT_MAX_TOKENS,

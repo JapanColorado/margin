@@ -2388,6 +2388,8 @@ export interface ChatSendBody {
   text: string;
   passages?: ChatPassageIn[];
   question?: ChatQuestion | null;
+  /** The section the Reader has open: one the chat's base lacks goes with the message. */
+  unit_id?: number;
 }
 
 export interface ChatEditBody extends ChatSendBody {

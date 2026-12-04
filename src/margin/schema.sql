@@ -775,6 +775,21 @@ CREATE TABLE IF NOT EXISTS chat_bases (
   chars INTEGER NOT NULL DEFAULT 0,  -- the size of what it holds
   created_at TEXT NOT NULL
 );
+-- A chat's base: the chapter (or the book) as it could be shared when the base was written, sent
+-- byte for byte with every turn of each chat that has it (chats.base_id), so its cached prefix
+-- holds. Stored once by its hash; new chats on a chapter share its latest (chat.py).
+CREATE TABLE IF NOT EXISTS chat_base_texts (
+  id INTEGER PRIMARY KEY,
+  key TEXT NOT NULL UNIQUE,          -- hash of the book, the chapter and the text
+  book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+  chapter_id INTEGER REFERENCES chapters(id) ON DELETE CASCADE,  -- NULL: the book's base (no chapter)
+  text TEXT NOT NULL,                -- what is sent
+  units TEXT NOT NULL DEFAULT '[]',  -- JSON: the sections (Reader units) whose text it holds
+  created_at TEXT NOT NULL,
+  latest_at TEXT NOT NULL,           -- when it last became the chapter's latest base
+  used_at TEXT NOT NULL              -- when a turn last sent it: its cache lasts an hour from then
+);
+CREATE INDEX IF NOT EXISTS chat_base_texts_slot ON chat_base_texts(book_id, chapter_id, latest_at);
 CREATE INDEX IF NOT EXISTS chat_bases_chapter ON chat_bases(book_id, chapter_id);
 
 -- Books another app knew, and what became of each in Margin's library (the import from Study

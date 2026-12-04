@@ -293,7 +293,7 @@ function ChatView({ place, chatId, throwaway }: { place: ChatPlace; chatId: numb
       }
     }
     const passages = s.draft.map(({ label: _l, image_url: _i, ...p }) => p);
-    const body = { text, passages, question: questionBody() };
+    const body = { text, passages, question: questionBody(), ...(place.unitId ? { unit_id: place.unitId } : {}) };
     const sent = { input, draft: s.draft };
     setInput("");
     clearDraft();

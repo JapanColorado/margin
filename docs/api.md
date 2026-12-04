@@ -1379,10 +1379,12 @@ How a message reaches Claude: on the Messages API (`llm.ChatAPI`, the `anthropic
 API key, in either auth mode. Each request carries the reply instructions and the chat's base (a
 chapter's text from its Reader units, with page markers and every passage a predict stop holds
 back left out, and the book's contents with each chapter's concepts; for a chat with no chapter
-the book's contents only; for one with no book nothing), cached for an hour and shared by every
-chat on the chapter, then the chat's transcript from the database. What went with a message
-(passages, the practice question, newly unlocked passages) is stored with it and sent again
-unchanged in later turns. Regenerate and edit send the transcript cut before the reply.
+the book's contents only; for one with no book nothing), cached for an hour, then the chat's
+transcript from the database. A chat keeps its base byte for byte; new chats on a chapter share
+its latest base, and a new one is written only when a chat starts from a section the latest
+lacks that the learner has since reached, or the latest has gone unused for over an hour. What
+went with a message (passages, the practice question, newly unlocked passages, a section reached
+since the base was written) is stored with it and sent again unchanged in later turns. Regenerate and edit send the transcript cut before the reply.
 Chats imported from Study Reader continue the same way.
 
 The rules of the rest of the API hold:
@@ -1396,6 +1398,10 @@ The rules of the rest of the API hold:
 - **Held-back passages stay held back.** No base holds the blocks a predict stop keeps back; once
   the stop is answered they are sent with the next message of each chat on the chapter. A figure
   inside a held-back passage cannot be asked about (`403`).
+- **Sections not reached stay out.** In a Study book a section still plain text that has not been
+  opened or read is in no base (its stops are not written yet). Once reached, it goes with the
+  next message sent from it (`unit_id`, or a passage in it), as the learner sees it, once per chat.
+  A Read-only book's chapters hold nothing back.
 
 A reply runs on the server whatever the connection does. `POST .../messages`, `.../regenerate` and
 `.../edit` answer with **server-sent events** (`text/event-stream`), each `data:` line one
@@ -1483,11 +1489,11 @@ interface Note {
 | GET | `/api/chats/{id}` | – | `ChatDetail` |
 | PATCH | `/api/chats/{id}` | `{ title?, throwaway?, model? }` | `ChatDetail`. `throwaway: false` keeps a throwaway chat (and names it); a title set by hand is never replaced |
 | DELETE | `/api/chats/{id}` | – | `{ deleted: true }`: the chat and its messages (stopping a reply on its way) |
-| POST | `/api/chats/{id}/messages` | `{ text, passages?: ChatPassageIn[], question?: ChatQuestion }` | event stream. Empty `text` with a passage asks "Explain this."; 422 for neither, or a passage too short; 403 for a sealed question or a held-back figure; 409 while a reply is on its way. With no API key, or the month's limit reached, the message is kept and the reply is an `error` at once (reason `key` or `limit`), with no request made |
+| POST | `/api/chats/{id}/messages` | `{ text, passages?: ChatPassageIn[], question?: ChatQuestion, unit_id?: number }` | event stream. `unit_id`: the section the Reader has open; one the chat's base lacks that the learner has reached goes with the message, once (as does a passage's section). Empty `text` with a passage asks "Explain this."; 422 for neither, or a passage too short; 403 for a sealed question or a held-back figure; 409 while a reply is on its way. With no API key, or the month's limit reached, the message is kept and the reply is an `error` at once (reason `key` or `limit`), with no request made |
 | GET | `/api/chats/{id}/stream` | – | event stream of the reply on its way (only `end` if none) |
 | POST | `/api/chats/{id}/stop` | – | `{ stopped }`: the request is cancelled and what arrived is kept as a reply marked `stopped`; it stays in the transcript, and the next message says it was stopped |
 | POST | `/api/chats/{id}/messages/{message_id}/regenerate` | – | event stream: the reply (or error) asked for again; it and every message after it are replaced. 422 for a message of the learner's |
-| POST | `/api/chats/{id}/messages/{message_id}/edit` | `{ text, passages?, question?, remove_passages?: number[] }` | event stream: the learner's message changed and asked again; the messages after it are replaced |
+| POST | `/api/chats/{id}/messages/{message_id}/edit` | `{ text, passages?, question?, unit_id?, remove_passages?: number[] }` | event stream: the learner's message changed and asked again; the messages after it are replaced |
 | GET | `/api/reader/units/{unit_id}/marks` | – | `{ unit_id, passages: ChatMark[], notes: Note[] }`: what to highlight in a unit |
 | GET | `/api/books/{book_id}/notes` | – | `{ book_id, title, notes: Note[] (reading order), unplaced: Note[] (by page) }` |
 | GET | `/api/books/{book_id}/notes/export` | – | the notes as a Markdown file (`text/markdown`, an attachment named "<title> notes.md") |
