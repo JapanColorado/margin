@@ -1,9 +1,9 @@
 """Which chapters the placement quiz may cover, and which of them are still to be placed.
 
 A chapter never gets placement items, never appears in a placement quiz and is never offered
-one when it is front or back matter, a unit of the self-experiment (draft or registered), or
-built as textbook only (the experiment's baseline arm): a pre-test on an experimental unit
-would contaminate the experiment.
+one when it is front or back matter, or a chapter of a self-experiment that is drafted or
+running (either arm): a pre-test on it would contaminate the experiment. Once an experiment is
+withdrawn its chapters are ordinary again.
 
 `BookScope` gathers what the book and chapter views need in a few queries, so listing a book
 does not repeat them per chapter.
@@ -24,8 +24,10 @@ ACTIVE_JOB_SQL = "('queued', 'running', 'paused')"
 
 
 def experiment_chapter_ids(db: DB, book_id: int) -> set[int]:
-    rows = db.all("SELECT u.chapter_id FROM experiment_units u JOIN chapters c ON c.id = u.chapter_id WHERE c.book_id = ?", [book_id])
-    return {r["chapter_id"] for r in rows}
+    """Chapters of the book's draft or registered experiment."""
+    from ..experiment import live_chapter_ids
+
+    return live_chapter_ids(db, book_id)
 
 
 def excluded_reason(chapter, experiment_ids: set[int]) -> str | None:
@@ -34,15 +36,13 @@ def excluded_reason(chapter, experiment_ids: set[int]) -> str | None:
         return "matter"
     if chapter["id"] in experiment_ids:
         return "experiment"
-    if chapter["condition"] == "baseline":
-        return "textbook_only"
     return None
 
 
 def excluded_chapters(db: DB, book_id: int) -> dict[int, str]:
     exp = experiment_chapter_ids(db, book_id)
     out = {}
-    for c in db.all("SELECT id, title, condition FROM chapters WHERE book_id = ?", [book_id]):
+    for c in db.all("SELECT id, title FROM chapters WHERE book_id = ?", [book_id]):
         reason = excluded_reason(c, exp)
         if reason:
             out[c["id"]] = reason
@@ -55,12 +55,12 @@ def eligible_chapter_ids(db: DB, book_id: int) -> list[int]:
     return [r["id"] for r in db.all("SELECT id FROM chapters WHERE book_id = ? ORDER BY ord", [book_id]) if r["id"] not in excluded]
 
 
-def active_chapter_jobs(db: DB, book_id: int) -> list[tuple[int, list[int], bool]]:
-    """(job id, chapter ids, baseline) for every chapter job queued, running or paused."""
+def active_chapter_jobs(db: DB, book_id: int) -> list[tuple[int, list[int]]]:
+    """(job id, chapter ids) for every chapter job queued, running or paused."""
     out = []
     for j in db.all(f"SELECT id, params FROM jobs WHERE book_id = ? AND kind = 'chapter' AND status IN {ACTIVE_JOB_SQL} ORDER BY id", [book_id]):
         p = jload(j["params"], {})
-        out.append((j["id"], [int(c) for c in p.get("chapter_ids") or []], bool(p.get("baseline"))))
+        out.append((j["id"], [int(c) for c in p.get("chapter_ids") or []]))
     return out
 
 
@@ -108,7 +108,7 @@ def studied_chapter_ids(db: DB, book_id: int) -> set[int]:
 @dataclass
 class BookScope:
     book_id: int
-    excluded: dict[int, str] = field(default_factory=dict)  # chapter id -> "matter" | "experiment" | "textbook_only"
+    excluded: dict[int, str] = field(default_factory=dict)  # chapter id -> "matter" | "experiment"
     covered_nodes: dict[int, int] = field(default_factory=dict)  # chapter id -> concepts with a verified placement item
     covered: set[int] = field(default_factory=set)  # chapters placed by a finished quiz
     taken: bool = False
@@ -116,10 +116,13 @@ class BookScope:
     writing: set[int] = field(default_factory=set)  # eligible chapters whose placement items a running job may still write
     bank_job: bool = False
     topup: list[int] = field(default_factory=list)  # see topup_chapter_ids
+    arms: dict[int, str] = field(default_factory=dict)  # chapter id -> its arm in a running experiment (experiment.arms)
 
 
 def book_scope(db: DB, book_id: int) -> BookScope:
-    sc = BookScope(book_id=book_id, excluded=excluded_chapters(db, book_id))
+    from ..experiment import arms
+
+    sc = BookScope(book_id=book_id, excluded=excluded_chapters(db, book_id), arms=arms(db, book_id))
     for r in db.all(
         """SELECT n.chapter_id, COUNT(DISTINCT n.id) AS k FROM items i JOIN nodes n ON n.id = i.node_id
            WHERE i.book_id = ? AND i.role = 'diagnostic' AND i.status = 'verified' AND n.status = 'active' GROUP BY n.chapter_id""",
@@ -129,10 +132,9 @@ def book_scope(db: DB, book_id: int) -> BookScope:
     sc.taken = db.val("SELECT COUNT(*) FROM diagnostic_runs WHERE book_id = ? AND status = 'finished'", [book_id], 0) > 0
     sc.covered = covered_chapter_ids(db, book_id) if sc.taken else set()
     sc.bank_job = job_active(db, book_id, "diagnostic_bank")
-    for _jid, ids, baseline in active_chapter_jobs(db, book_id):
+    for _jid, ids in active_chapter_jobs(db, book_id):
         sc.queued |= set(ids)
-        if not baseline:
-            sc.writing |= {c for c in ids if c not in sc.excluded}
+        sc.writing |= {c for c in ids if c not in sc.excluded}
     sc.topup = topup_chapter_ids(db, book_id, sc)
     return sc
 

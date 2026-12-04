@@ -128,18 +128,21 @@ def export_bundle(book_id: int, db: DB | None = None) -> dict:
     if book is None:
         raise StarterError(f"no book {book_id}")
 
+    from .experiment import arms
+
     chapters = []
     kept_ready: set[int] = set()
+    reading_only = {c for c, a in arms(db, book_id).items() if a == "baseline"}
     for c in db.all("SELECT * FROM chapters WHERE book_id = ? ORDER BY ord", [book_id]):
-        # A chapter built for the textbook-only arm of somebody's experiment has a sealed test
-        # and no study material. For a new learner it is simply a chapter not built yet.
-        ready = c["stage0_status"] == "ready" and c["condition"] == "margin"
+        # A chapter a running experiment reads without questions has its unseen tests and no
+        # study material. For a new learner it is simply a chapter not built yet.
+        ready = c["stage0_status"] == "ready" and c["id"] not in reading_only
         if ready:
             kept_ready.add(c["id"])
         chapters.append(
             {
                 "id": c["id"], "number": c["number"], "ord": c["ord"], "title": c["title"], "page_start": c["page_start"], "page_end": c["page_end"],
-                "stage0_status": "ready" if ready else "none", "condition": "margin" if ready else None,
+                "stage0_status": "ready" if ready else "none", "condition": None,  # chapters.condition is unused (experiment.py)
                 "graph_status": "ready" if c["graph_status"] == "ready" else "none",
             }
         )

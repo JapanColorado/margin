@@ -160,11 +160,11 @@ async def test_chapter_build_verifies_repairs_and_seals(env, pdf_path):
     s, db, script = env
     book_id, _ = add_book(pdf_path)
     ch = db.one("SELECT * FROM chapters WHERE book_id = ? AND number = 2", [book_id])
-    job = create_job(db, "chapter", book_id, chapter_ids=[ch["id"]], baseline=False)
+    job = create_job(db, "chapter", book_id, chapter_ids=[ch["id"]])
     await run_job(job)
 
     ch = db.one("SELECT * FROM chapters WHERE id = ?", [ch["id"]])
-    assert ch["stage0_status"] == "ready" and ch["condition"] == "margin"
+    assert ch["stage0_status"] == "ready" and ch["condition"] is None  # chapters.condition is unused
 
     # Text was cleaned locally (transcribe = none): running head and page number are gone.
     text = "\n".join(r["text"] for r in db.all("SELECT text FROM chunks WHERE chapter_id = ? ORDER BY ord", [ch["id"]]))
@@ -218,7 +218,7 @@ async def test_chapter_build_verifies_repairs_and_seals(env, pdf_path):
 
     # Running the job again does nothing new: every step is idempotent.
     n_calls = len(script.calls)
-    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch["id"]], baseline=False))
+    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch["id"]]))
     assert len(script.calls) == n_calls
 
 
@@ -238,7 +238,7 @@ async def test_wrong_item_that_cannot_be_repaired_is_rejected(env, pdf_path):
     try:
         book_id, _ = add_book(pdf_path)
         ch = db.one("SELECT * FROM chapters WHERE book_id = ? AND number = 1", [book_id])
-        await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch["id"]], baseline=False))
+        await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch["id"]]))
     finally:
         conftest.Scripted.__call__ = real
     rejected = db.all("SELECT * FROM items WHERE status = 'rejected' AND role != 'reader'")  # (the scripted solver also trips on one reader question in this chapter)
@@ -247,23 +247,6 @@ async def test_wrong_item_that_cannot_be_repaired_is_rejected(env, pdf_path):
     assert [c["name"] for c in failed] == ["independent_solver"] and "got 0.25" in failed[0]["detail"]
     # The rest of that concept still shipped.
     assert db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND status = 'verified' AND role = 'variant'", [rejected[0]["node_id"]]) == 2
-
-
-async def test_baseline_build_makes_only_the_sealed_test(env, pdf_path):
-    _, db, script = env
-    book_id, _ = add_book(pdf_path)
-    ch = db.one("SELECT * FROM chapters WHERE book_id = ? AND number = 1", [book_id])
-    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch["id"]], baseline=True))
-    ch = db.one("SELECT * FROM chapters WHERE id = ?", [ch["id"]])
-    assert ch["condition"] == "baseline" and ch["stage0_status"] == "ready"
-    assert db.val("SELECT COUNT(*) FROM items WHERE chapter_id = ? AND role = 'variant'", [ch["id"]]) == 0
-    assert db.val("SELECT COUNT(*) FROM sealed_tests WHERE chapter_id = ?", [ch["id"]]) == 1
-    assert ("smith", "concept") not in script.calls
-    # The textbook-only arm gets no placement questions, not even from the quiz's own job.
-    assert ("smith", "diagnostic") not in script.calls
-    await run_job(create_job(db, "diagnostic_bank", book_id))
-    assert ("smith", "diagnostic") not in script.calls
-    assert db.val("SELECT COUNT(*) FROM items WHERE chapter_id = ? AND role IN ('diagnostic', 'sealed_check')", [ch["id"]]) == 0
 
 
 async def test_experiment_chapters_never_get_placement_questions(env, pdf_path):
@@ -278,8 +261,9 @@ async def test_experiment_chapters_never_get_placement_questions(env, pdf_path):
     book_id, _ = add_book(pdf_path)
     ch1, ch2 = (db.val("SELECT id FROM chapters WHERE book_id = ? AND number = ?", [book_id, k]) for k in (1, 2))
     ex.create(db, book_id, "Pilot", [[ch1, ch2]])  # a draft is enough
-    # Built for study (as registration builds the Margin arm): study material, no placement items.
-    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch1], baseline=False))
+    # Built for study by a chapter job run directly (the API refuses one on a drafted chapter):
+    # study material, no placement items.
+    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch1]))
     assert db.one("SELECT stage0_status FROM chapters WHERE id = ?", [ch1])["stage0_status"] == "ready"
     assert ("smith", "concept") in script.calls and ("smith", "diagnostic") not in script.calls
     await run_job(create_job(db, "graph", book_id, chapter_ids=[]))

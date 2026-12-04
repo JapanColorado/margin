@@ -157,9 +157,7 @@ def start_run(db: DB, book_id: int, time_budget_min: float | None, max_items: in
                 raise DiagnosticError(f"Chapter {cid} is not in this book.", 400)
             why = excluded.get(cid)
             if why == "experiment":
-                raise DiagnosticError(f"{_chapter_name(ch)} is part of your experiment, so it is never in the placement quiz.")
-            if why == "textbook_only":
-                raise DiagnosticError(f"{_chapter_name(ch)} is studied from the textbook only, so it is never in the placement quiz.")
+                raise DiagnosticError(f"{_chapter_name(ch)} is part of your experiment, so it is not in the placement quiz while the experiment runs.")
             if why == "matter":
                 raise DiagnosticError(f"{_chapter_name(ch)} is not a chapter to study, so it has no placement questions.")
             scoped.append(cid)

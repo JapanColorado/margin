@@ -32,6 +32,8 @@ build_app = typer.Typer(no_args_is_help=True, help="Run a build in the foregroun
 app.add_typer(build_app, name="build")
 starter_app = typer.Typer(no_args_is_help=True, help="Starter textbooks: openly licensed books whose builds ship with the repository.")
 app.add_typer(starter_app, name="starter")
+experiment_app = typer.Typer(no_args_is_help=True, help="Self-experiments: list them, or withdraw one (the rest is done in the app).")
+app.add_typer(experiment_app, name="experiment")
 
 
 def _setup() -> None:
@@ -123,6 +125,9 @@ def add(
 
 
 def _print_book(db, book_id: int) -> None:
+    from .experiment import arms
+
+    arm = arms(db, book_id)
     b = db.one("SELECT * FROM books WHERE id = ?", [book_id])
     typer.echo(f"book {b['id']}: {b['title']}" + (f" by {b['author']}" if b["author"] else "") + f" ({b['format']}, {b['n_pages']} pages)")
     for c in db.all("SELECT * FROM chapters WHERE book_id = ? ORDER BY ord", [book_id]):
@@ -130,7 +135,9 @@ def _print_book(db, book_id: int) -> None:
         n = db.val("SELECT COUNT(*) FROM nodes WHERE chapter_id = ? AND status = 'active'", [c["id"]], 0)
         flags = []
         if c["stage0_status"] != "none":
-            flags.append(f"stage0={c['stage0_status']}" + (f"/{c['condition']}" if c["condition"] else ""))
+            flags.append(f"stage0={c['stage0_status']}")
+        if c["id"] in arm:
+            flags.append(f"experiment: {'with Margin' if arm[c['id']] == 'margin' else 'reading only'}")
         if n:
             flags.append(f"{n} concepts")
         typer.echo(f"  {ref:>4}  p.{c['page_start']}-{c['page_end']:<4} {c['title']}" + (f"   [{', '.join(flags)}]" if flags else ""))
@@ -153,7 +160,6 @@ def books() -> None:
 def build_chapter(
     book_id: int,
     chapters: list[str] = typer.Argument(..., help="Chapter numbers, or #N for the Nth entry of an unnumbered chapter."),
-    baseline: bool = typer.Option(False, help="Build only the sealed test: the textbook-only arm of the self-experiment."),
 ) -> None:
     """Prepare chapters: concepts, the reading laid out with its questions, practice problems and
     a tempting wrong answer per concept, and a sealed test. Safe to run again on a prepared chapter:
@@ -164,7 +170,7 @@ def build_chapter(
 
     db = get_db()
     ids = [_chapter_id(db, book_id, c) for c in chapters]
-    _run_job(create_job(db, "chapter", book_id, chapter_ids=ids, baseline=baseline))
+    _run_job(create_job(db, "chapter", book_id, chapter_ids=ids))
 
 
 @build_app.command("graph")
@@ -187,6 +193,47 @@ def build_diagnostic(book_id: int) -> None:
     from .jobs import create_job
 
     _run_job(create_job(get_db(), "diagnostic_bank", book_id))
+
+
+@experiment_app.command("list")
+def experiment_list() -> None:
+    """Every self-experiment, newest first."""
+    from . import experiment as ex
+    from .db import get_db
+
+    db = get_db()
+    rows = db.all("SELECT * FROM experiments ORDER BY id DESC")
+    if not rows:
+        typer.echo("No experiments. Draft one from a book's page in the app.")
+    for r in rows:
+        e = ex.brief(db, r)
+        when = {"registered": e["registered_at"], "withdrawn": e["withdrawn_at"]}.get(e["status"]) or e["created_at"]
+        typer.echo(f"experiment {e['id']}: {e['name']} ({e['book_title']}, {e['n_pairs']} pair(s)) {e['status']} {(when or '')[:10]}")
+
+
+@experiment_app.command("withdraw")
+def experiment_withdraw(experiment_id: int) -> None:
+    """Withdraw a registered experiment. It is kept as the record (its text, hash, seed, and the
+    tests taken by then, which stop counting); of its tests not taken, each chapter keeps the one
+    an ordinary chapter has and the rest are deleted; its chapters become ordinary chapters again.
+    Safe to run again."""
+    from . import experiment as ex
+    from .db import get_db
+
+    db = get_db()
+    for j in db.all("SELECT id FROM jobs WHERE kind = 'experiment' AND status IN ('queued', 'running', 'paused') AND json_extract(params, '$.experiment_id') = ?", [experiment_id]):
+        typer.echo(f"job {j['id']} is still preparing this experiment: cancel it in the app (Jobs) first, then run this again.")
+        raise typer.Exit(1)
+    try:
+        out = ex.withdraw(db, experiment_id)
+    except (LookupError, ValueError) as e:
+        typer.echo(str(e))
+        raise typer.Exit(1) from None
+    kept = ", ".join(f"chapter {k['chapter_id']} {k['label']}" for k in out["tests_kept"]) or "none"
+    typer.echo(f"experiment {experiment_id} ({out['name']}): withdrawn {out['withdrawn_at']}")
+    typer.echo(f"  chapters made ordinary again: {len(out['chapters'])}")
+    typer.echo(f"  unseen tests deleted: {out['tests_deleted']}; kept as ordinary tests: {kept}")
+    typer.echo(f"  results kept as the record: {out['results_kept']}")
 
 
 @starter_app.command("list")

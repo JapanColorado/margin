@@ -1,4 +1,4 @@
-"""Sealed tests and the experiment report."""
+"""Sealed tests, and the self-experiment (experiment.py)."""
 
 from __future__ import annotations
 
@@ -102,52 +102,7 @@ def submit_test(test_id: int, body: SubmitBody) -> dict:
     return {"score": score, "n_correct": n_correct, "n_items": n, "per_item": per_item}
 
 
-# ---------------------------------------------------------------- experiment report
-
-
-@router.get("/experiments")
-def experiments() -> dict:
-    d = db()
-    units = []
-    for c in d.all("SELECT c.*, b.title AS book_title FROM chapters c JOIN books b ON b.id = c.book_id WHERE c.condition IS NOT NULL AND c.stage0_status = 'ready' ORDER BY c.book_id, c.ord"):
-        n_concepts = d.val("SELECT COUNT(*) FROM nodes WHERE chapter_id = ? AND status = 'active'", [c["id"]], 0)
-        secs = c["study_seconds"] or 0.0
-        tests = d.all("SELECT * FROM sealed_tests WHERE chapter_id = ? AND kind = 'chapter' ORDER BY delay_days", [c["id"]])
-        taken = [t for t in tests if t["taken_at"]]
-        latest = taken[-1]["score"] if taken else None  # the longest delay taken so far
-        units.append(
-            {
-                "chapter_id": c["id"],
-                "title": c["title"],
-                "book_title": c["book_title"],
-                "condition": c["condition"],
-                "study_seconds": round(secs, 1),
-                "n_concepts": n_concepts,
-                "minutes_per_concept": round(secs / 60 / n_concepts, 2) if secs > 0 and n_concepts else None,
-                "tests": [{"label": t["label"], "score": t["score"], "taken_at": t["taken_at"]} for t in tests],
-                "efficiency": round(latest / (secs / 3600), 4) if latest is not None and secs > 0 else None,
-            }
-        )
-
-    def mean_eff(cond: str) -> tuple[float | None, int]:
-        vals = [u["efficiency"] for u in units if u["condition"] == cond and u["efficiency"] is not None]
-        return (sum(vals) / len(vals) if vals else None), len(vals)
-
-    ce, cn = mean_eff("margin")
-    be, bn = mean_eff("baseline")
-    speedup = round(ce / be, 2) if ce and be else None
-    if speedup is None:
-        note = "Efficiency = sealed-test score per hour of study. A speed-up appears once at least one Margin chapter and one baseline chapter each have logged study time and a taken sealed test."
-    else:
-        note = (
-            f"Based on {cn} Margin and {bn} baseline chapter(s). Efficiency = sealed score per study hour, using each chapter's "
-            "longest-delay test taken so far. "
-            + ("With a single pair this is a pilot reading, not an estimate: chapter difficulty alone can swing it." if min(cn, bn) < 3 else "Still few units: read the ratio with a wide margin.")
-        )
-    return {"units": units, "summary": {"margin_efficiency": ce, "baseline_efficiency": be, "speedup": speedup, "note": note}}
-
-
-# ---------------------------------------------------------------- the self-experiment proper
+# ---------------------------------------------------------------- the self-experiment (experiment.py)
 
 
 class ExperimentBody(BaseModel):
@@ -159,14 +114,25 @@ def _exp(d, experiment_id: int):
     return need(d.one("SELECT * FROM experiments WHERE id = ?", [experiment_id]), "experiment")
 
 
-@router.get("/books/{book_id}/experiment")
-def book_experiment(book_id: int) -> dict | None:
-    """The book's current experiment (the newest), or null."""
+@router.get("/experiments")
+def list_experiments() -> list[dict]:
+    """Every experiment, of every book, newest first: one line each (experiment.brief)."""
     from .. import experiment as ex
 
     d = db()
-    row = d.one("SELECT * FROM experiments WHERE book_id = ? ORDER BY id DESC LIMIT 1", [book_id])
-    return ex.view(d, row) if row else None
+    return [ex.brief(d, e) for e in d.all("SELECT * FROM experiments ORDER BY id DESC")]
+
+
+@router.get("/books/{book_id}/experiment")
+def book_experiment(book_id: int) -> dict:
+    """The book's experiment page: {book_id, book_title, mode, current: its draft or running
+    experiment or null, past: those withdrawn, chapters: [{id, number, title, problem}] (problem:
+    why a chapter cannot join one, or null)}."""
+    from .. import experiment as ex
+
+    d = db()
+    need(d.one("SELECT id FROM books WHERE id = ?", [book_id]), "book")
+    return ex.book_view(d, book_id)
 
 
 @router.post("/books/{book_id}/experiment")
@@ -175,10 +141,10 @@ def create_experiment(book_id: int, body: ExperimentBody) -> dict:
 
     d = db()
     need(d.one("SELECT id FROM books WHERE id = ?", [book_id]), "book")
-    if d.one("SELECT 1 FROM experiments WHERE book_id = ? AND status = 'draft'", [book_id]):
-        raise HTTPException(409, "This book already has a draft experiment.")
     try:
         eid = ex.create(d, book_id, body.name, body.pairs)
+    except RuntimeError as e:
+        raise HTTPException(409, str(e)) from None
     except ValueError as e:
         raise HTTPException(422, str(e)) from None
     return ex.view(d, _exp(d, eid))
@@ -218,31 +184,45 @@ def delete_experiment(experiment_id: int) -> dict:
     d = db()
     exp = _exp(d, experiment_id)
     if exp["status"] != "draft":
-        raise HTTPException(409, "A registered experiment cannot be deleted: its record is the point.")
+        raise HTTPException(409, "A registered experiment cannot be deleted: its record is the point. Withdraw it instead.")
     d.run("DELETE FROM experiments WHERE id = ?", [experiment_id])
     return {"ok": True}
 
 
 @router.post("/experiments/{experiment_id}/register")
 async def register_experiment(experiment_id: int, request: Request) -> dict:
-    """Freeze the pre-registration, randomise each pair, and build every unit with sealed
-    forms at +1, +7 and +28 days."""
+    """Freeze the pre-registration, randomise each pair, and start the job that prepares what
+    the chapters need, the same for both arms: text, concepts, sections, and unseen tests at
+    +1, +7 and +28 days (pipeline/build.py::run_experiment_job)."""
     from .. import experiment as ex
     from ..jobs import create_job
 
     d = db()
     exp = _exp(d, experiment_id)
     try:
-        assigned = ex.register(d, experiment_id)
+        ex.register(d, experiment_id)
     except ValueError as e:
         raise HTTPException(409, str(e)) from None
-    jobs = []
-    for cond, ids in assigned.items():
-        if ids:
-            jid = create_job(d, "chapter", exp["book_id"], chapter_ids=ids, baseline=cond == "baseline", sealed_delays=ex.DELAYS)
-            request.app.state.runner.start(jid)
-            jobs.append(jid)
-    return {**ex.view(d, _exp(d, experiment_id)), "job_ids": jobs}
+    jid = create_job(d, "experiment", exp["book_id"], experiment_id=experiment_id)
+    request.app.state.runner.start(jid)
+    return {**ex.view(d, _exp(d, experiment_id)), "job_ids": [jid]}
+
+
+@router.post("/experiments/{experiment_id}/withdraw")
+def withdraw_experiment(experiment_id: int, request: Request) -> dict:
+    """Withdraw a registered experiment (experiment.withdraw): it stays as the record, its tests
+    not taken are deleted but for each chapter's ordinary one, and its chapters are ordinary
+    again. Idempotent. A job still preparing it stops."""
+    from .. import experiment as ex
+
+    d = db()
+    exp = _exp(d, experiment_id)
+    if exp["status"] == "draft":
+        raise HTTPException(409, "A draft is not withdrawn: delete it instead.")
+    for j in d.all("SELECT id FROM jobs WHERE kind = 'experiment' AND status IN ('queued', 'running', 'paused') AND json_extract(params, '$.experiment_id') = ?", [experiment_id]):
+        request.app.state.runner.cancel(j["id"])
+    ex.withdraw(d, experiment_id)
+    return ex.view(d, _exp(d, experiment_id))
 
 
 @router.get("/experiments/{experiment_id}")

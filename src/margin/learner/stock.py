@@ -17,12 +17,13 @@ MAX_FAILED_TRIES = 4  # rejected attempts at a concept's apprentice episode (or 
 def needs(db: DB, book_id: int, when: datetime | None = None, start: int | None = None) -> dict[str, list[int]]:
     """What the prepare job should write: the material the next sections need (learner/ahead.py:
     "text", "units", "pools", "chapter"), and "review", fresh problems and recall prompts for
-    concepts already met that come due with too few unseen problems left. A Read-only book needs
-    nothing but text."""
+    concepts already met that come due with too few unseen problems left. A plain chapter (all
+    of a Read-only book's, an experiment's reading-only ones) needs nothing but text."""
     from . import ahead
 
     out = ahead.needs(db, book_id, start)
-    out["review"] = [] if ahead.read_only(db, book_id) else sch.stock_needs(db, book_id, when or _now())["review"]
+    pools = set(out["pools"])
+    out["review"] = [n for n in sch.stock_needs(db, book_id, when or _now())["review"] if n not in pools]  # a pool brings its review stock
     return out
 
 

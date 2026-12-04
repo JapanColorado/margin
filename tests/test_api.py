@@ -12,16 +12,19 @@ from margin.jobs import create_job
 from margin.pipeline.build import run_job
 from margin.util import iso_in
 
+from .conftest import reading_only
+
 
 @pytest.fixture
 async def built(env, pdf_path):
-    """A book with chapter 2 built for study, chapter 1 as baseline, the graph and the diagnostic bank."""
+    """A book with chapter 2 built for study, chapter 1 read without questions for a running
+    experiment, the graph and the diagnostic bank."""
     _, db, script = env
     book_id, _ = add_book(pdf_path)
     ch1 = db.one("SELECT id FROM chapters WHERE book_id = ? AND number = 1", [book_id])["id"]
     ch2 = db.one("SELECT id FROM chapters WHERE book_id = ? AND number = 2", [book_id])["id"]
-    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch2], baseline=False))
-    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch1], baseline=True))
+    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch2]))
+    await reading_only(db, book_id, ch1)
     await run_job(create_job(db, "graph", book_id, chapter_ids=[]))
     await run_job(create_job(db, "diagnostic_bank", book_id))
     from margin.api.app import create_app
@@ -35,13 +38,13 @@ def test_health_and_library(built):
     h = client.get("/api/health").json()
     assert h["auth_mode"] == "subscription" and {c["name"] for c in h["checks"]} >= {"node", "sandbox", "auth"}
     books = client.get("/api/books").json()
-    # Chapter 1 is textbook only, so it has no placement questions: the bank covers chapter 2's three concepts.
+    # Chapter 1 is in a running experiment, so it has no placement questions: the bank covers chapter 2's three concepts.
     assert len(books) == 1 and books[0]["graph"]["status"] == "ready" and books[0]["diagnostic_bank"]["n_nodes_covered"] == 3
     by_id = {c["id"]: c for c in books[0]["chapters"]}
     # Nine practice variants, and the one end-of-chapter exercise not held out for the unseen test.
     assert by_id[ch2]["stage0"] == {"status": "ready", "n_concepts": 3, "n_items": 10, "n_rejected": 0}
     assert by_id[ch1]["condition"] == "baseline"
-    assert by_id[ch1]["placement"]["status"] == "excluded" and by_id[ch1]["placement"]["excluded_reason"] == "textbook_only"
+    assert by_id[ch1]["placement"]["status"] == "excluded" and by_id[ch1]["placement"]["excluded_reason"] == "experiment"
     assert by_id[ch2]["placement"] == {"status": "ready", "excluded_reason": None, "n_nodes_covered": 3, "topup": False}
     bank = books[0]["diagnostic_bank"]
     assert bank["n_nodes_total"] == 3 and bank["taken"] is False and bank["topup_chapter_ids"] == [] and books[0]["n_concepts_studied"] == 0
@@ -130,20 +133,19 @@ def test_sealed_items_never_leak_and_tests_grade_leniently(built):
     assert body["n_items"] == len(items) and body["n_correct"] == len(items) - 2 and set(body) == {"score", "n_correct", "n_items", "per_item"}
     assert client.post(f"/api/sealed-tests/{t['id']}/start", json={"force": True}).status_code == 409  # sealed items are used once
 
-    # Baseline chapter: timer, completion, test; then the experiment report compares the two arms.
-    assert client.post(f"/api/chapters/{ch1}/timer", json={"action": "start"}).json()["running_since"]
-    db.run("UPDATE chapters SET timer_started_at = ? WHERE id = ?", [iso_in(-1 / 24), ch1])  # pretend an hour passed
-    stopped = client.post(f"/api/chapters/{ch1}/timer", json={"action": "stop"}).json()
-    assert 3590 < stopped["total_seconds"] < 3620 and stopped["running_since"] is None
+    # The experiment's reading-only chapter: an hour in the Reader is its study time, then
+    # completion and its +1-day test, which the experiment's report counts.
+    unit = db.val("SELECT id FROM reader_units WHERE chapter_id = ? ORDER BY ord LIMIT 1", [ch1])
+    assert client.post(f"/api/reader/units/{unit}/done", json={"seconds": 3600}).json()["plain"]
     client.post(f"/api/chapters/{ch1}/study-complete")
     bt = next(x for x in client.get("/api/sealed-tests").json() if x["chapter_id"] == ch1)
+    assert bt["label"] == "+1d" and bt["condition"] == "baseline" and bt["experiment_id"]
     bs = client.post(f"/api/sealed-tests/{bt['id']}/start", json={"force": True}).json()
     client.post(f"/api/sealed-tests/{bt['id']}/submit", json={"session_id": bs["session_id"], "seconds": 60, "answers": []})
-    db.run("UPDATE chapters SET study_seconds = 1800 WHERE id = ?", [ch2])
-    rep = client.get("/api/experiments").json()
-    units = {u["chapter_id"]: u for u in rep["units"]}
-    assert units[ch2]["condition"] == "margin" and units[ch2]["efficiency"] == pytest.approx(body["score"] / 0.5, rel=1e-3)
-    assert units[ch1]["efficiency"] == 0 and rep["summary"]["speedup"] is None and "pilot" not in rep["summary"]["note"]
+    rep = client.get(f"/api/experiments/{bt['experiment_id']}").json()
+    unit = rep["units"][0]
+    assert unit["chapter_id"] == ch1 and unit["study_seconds"] == 3600 and unit["tests"][0]["score"] == 0
+    assert [e["id"] for e in client.get("/api/experiments").json()] == [rep["id"]]
 
 
 def test_graph_editing_keeps_the_graph_acyclic_and_logs_edits(built):
@@ -332,7 +334,7 @@ async def test_a_chapter_prepared_after_the_quiz_gets_a_top_up(env, pdf_path):
     book_id, _ = add_book(pdf_path)
     ch1 = db.val("SELECT id FROM chapters WHERE book_id = ? AND number = 1", [book_id])
     ch2 = db.val("SELECT id FROM chapters WHERE book_id = ? AND number = 2", [book_id])
-    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch1], baseline=False))
+    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch1]))
     from margin.api.app import create_app
 
     with TestClient(create_app()) as client:
@@ -353,7 +355,7 @@ async def test_a_chapter_prepared_after_the_quiz_gets_a_top_up(env, pdf_path):
         assert next(c for c in book["chapters"] if c["id"] == ch1)["placement"]["status"] == "taken"
 
         # Chapter 2 is prepared later: it comes with placement questions and is offered a top-up.
-        job = create_job(db, "chapter", book_id, chapter_ids=[ch2], baseline=False)
+        job = create_job(db, "chapter", book_id, chapter_ids=[ch2])
         assert client.get(f"/api/books/{book_id}").json()["diagnostic_bank"]["topup_chapter_ids"] == []  # not while it is being prepared
         await run_job(job)
         db.update("jobs", job, status="done")  # what the job runner records
@@ -392,7 +394,7 @@ async def test_a_queued_chapter_says_so_and_is_not_queued_twice(env, pdf_path):
     _, db, _ = env
     book_id, _ = add_book(pdf_path)
     ch1 = db.val("SELECT id FROM chapters WHERE book_id = ? AND number = 1", [book_id])
-    job = create_job(db, "chapter", book_id, chapter_ids=[ch1], baseline=False)
+    job = create_job(db, "chapter", book_id, chapter_ids=[ch1])
     db.update("jobs", job, status="paused")  # waiting (a usage limit, say): not started again here
     from margin.api.app import create_app
 

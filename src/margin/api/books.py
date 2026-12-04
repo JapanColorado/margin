@@ -151,7 +151,6 @@ async def set_mode(book_id: int, body: ModeBody, request: Request) -> dict:
 class BuildBody(BaseModel):
     kind: str
     chapter_ids: list[int] | None = None
-    baseline: bool = False
 
 
 @router.post("/books/{book_id}/build")
@@ -177,11 +176,20 @@ async def build(book_id: int, body: BuildBody, request: Request) -> dict:
     if body.kind == "chapter":
         if not ids:
             raise HTTPException(400, "chapter_ids is required for a chapter build")
-        # A chapter already waiting or being prepared is not queued a second time.
+        # A chapter of a drafted experiment must stay untouched until it is registered, and one
+        # an experiment gives to reading only is never given questions while it runs.
+        from .. import experiment as ex
         from ..diagnostic.scope import active_chapter_jobs
 
+        drafted = {r["chapter_id"] for r in d.all("SELECT u.chapter_id FROM experiment_units u JOIN experiments e ON e.id = u.experiment_id WHERE e.book_id = ? AND e.status = 'draft'", [book_id])}
+        arms = ex.arms(d, book_id)
+        for cid in ids:
+            if cid in drafted:
+                raise HTTPException(409, "This chapter is in your drafted experiment: it is prepared when the experiment is registered.")
+            if arms.get(cid) == "baseline":
+                raise HTTPException(409, "This chapter is read without questions for your experiment, so it is not prepared with them while the experiment runs.")
         active = active_chapter_jobs(d, book_id)
-        in_job = {c: jid for jid, chs, _b in active for c in chs}
+        in_job = {c: jid for jid, chs in active for c in chs}
         fresh = [c for c in dict.fromkeys(ids) if c not in in_job]
         if not fresh:
             job_id = in_job[ids[0]]
@@ -189,7 +197,7 @@ async def build(book_id: int, body: BuildBody, request: Request) -> dict:
             if d.val("SELECT status FROM jobs WHERE id = ?", [job_id]) == "queued" and not r.is_tracked(job_id):
                 r.start(job_id)  # left queued by a process that is gone
             return {"job_id": job_id}
-        job_id = create_job(d, "chapter", book_id, chapter_ids=fresh, baseline=body.baseline)
+        job_id = create_job(d, "chapter", book_id, chapter_ids=fresh)
     elif body.kind == "graph":
         job_id = create_job(d, "graph", book_id, chapter_ids=ids)
     else:
@@ -199,7 +207,7 @@ async def build(book_id: int, body: BuildBody, request: Request) -> dict:
         marks = ",".join("?" for _ in eligible) or "NULL"
         if d.val(f"SELECT COUNT(*) FROM nodes WHERE status = 'active' AND chapter_id IN ({marks})", eligible, 0) == 0:
             if d.val("SELECT COUNT(*) FROM nodes WHERE book_id = ? AND status = 'active'", [book_id], 0):
-                raise HTTPException(409, "Every chapter with concepts is part of your experiment or studied from the textbook only, so none of them gets placement questions.")
+                raise HTTPException(409, "Every chapter with concepts is part of your experiment, so none of them gets placement questions.")
             raise HTTPException(409, "This book has no concepts to write placement questions for yet. Map its concepts or prepare a chapter first.")
         job_id = create_job(d, "diagnostic_bank", book_id)
     runner(request).start(job_id)

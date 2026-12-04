@@ -586,10 +586,32 @@ async def graph_book(env, pdf_path):
     book_id, _ = add_book(pdf_path)
     ch1 = db.one("SELECT id FROM chapters WHERE book_id = ? AND number = 1", [book_id])["id"]
     ch2 = db.one("SELECT id FROM chapters WHERE book_id = ? AND number = 2", [book_id])["id"]
-    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch2], baseline=False))
+    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch2]))
     await run_job(create_job(db, "graph", book_id, chapter_ids=[]))
     from margin.api.app import create_app
 
     with TestClient(create_app()) as client:
         yield client, db, book_id, ch1, ch2, script
     util.shift_clock(None)
+
+
+async def reading_only(db, book_id: int, chapter_id: int) -> int:
+    """Make a chapter the reading-only arm of a running self-experiment, as registration would
+    (its text, concepts, sections and unseen tests at +1, +7 and +28 days), with a shortcut: the
+    experiment holds this one chapter, unpaired. Returns the experiment's id."""
+    from margin import experiment as ex
+    from margin.jobs import create_job
+    from margin.pipeline.build import run_job
+    from margin.util import now_iso
+
+    eid = db.insert(
+        "experiments", book_id=book_id, name="Fixture", status="registered", prereg_md="# Fixture", prereg_sha="x", registered_at=now_iso(), seed=1, created_at=now_iso()
+    )
+    db.insert("experiment_units", experiment_id=eid, chapter_id=chapter_id, pair_no=1, condition="baseline")
+    target = ex.FORM_TARGET
+    ex.FORM_TARGET = 1  # no extra rounds of far-transfer questions: each is checked in the sandbox
+    try:
+        await run_job(create_job(db, "experiment", book_id, experiment_id=eid))
+    finally:
+        ex.FORM_TARGET = target
+    return eid

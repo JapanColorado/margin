@@ -289,12 +289,19 @@ def test_placed_at_known_is_skipped_and_replays_the_same(book):
     assert lm.get_state(d, n["c"]).learned
 
 
-def test_baseline_chapters_are_left_to_the_textbook(book):
+def test_reading_only_chapters_are_not_taught(book):
+    """A running experiment's reading-only chapter (experiment.py) is read without stops or
+    practice: the scheduler leaves its concepts alone, and those after them wait until it is done."""
     d, bid = book["db"], book["book_id"]
-    d.update("chapters", book["chapters"][0], condition="baseline")
+    eid = d.insert("experiments", book_id=bid, name="E", status="registered", seed=1, created_at=now_iso(), registered_at=now_iso())
+    d.insert("experiment_units", experiment_id=eid, chapter_id=book["chapters"][0], pair_no=1, condition="baseline")
+    d.insert("experiment_units", experiment_id=eid, chapter_id=book["chapters"][1], pair_no=1, condition="margin")
     assert scheduler.candidates(d, bid, day(0)) == [], "d waits for chapter one, which the app must not teach"
     d.update("chapters", book["chapters"][0], study_completed_at=now_iso())
     assert kinds(scheduler.candidates(d, bid, day(0)), book) == {"d": ("learn", False)}
+    # Withdrawn, the chapter is taught like any other.
+    d.update("experiments", eid, status="withdrawn", withdrawn_at=now_iso())
+    assert "a" in kinds(scheduler.candidates(d, bid, day(0)), book)
 
 
 def test_a_review_is_a_fresh_surface_until_stock_runs_out(book):

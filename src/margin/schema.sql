@@ -32,11 +32,11 @@ CREATE TABLE IF NOT EXISTS chapters (
   title TEXT NOT NULL,
   page_start INTEGER NOT NULL,
   page_end INTEGER NOT NULL,
-  condition TEXT,                    -- margin | baseline | NULL
+  condition TEXT,                    -- unused since December 2026 (once margin | baseline): a chapter's arm is its experiment's (experiment_units.condition)
   stage0_status TEXT NOT NULL DEFAULT 'none',
   graph_status TEXT NOT NULL DEFAULT 'none',
   study_seconds REAL NOT NULL DEFAULT 0,
-  timer_started_at TEXT,
+  timer_started_at TEXT,             -- unused since December 2026 (the textbook-only arm's timer)
   study_completed_at TEXT
 );
 
@@ -437,12 +437,13 @@ CREATE TABLE IF NOT EXISTS experiments (
   id INTEGER PRIMARY KEY,
   book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'draft', -- draft | registered | finished
+  status TEXT NOT NULL DEFAULT 'draft', -- draft | registered | withdrawn (experiment.py)
   prereg_md TEXT NOT NULL DEFAULT '',
   prereg_sha TEXT,
   registered_at TEXT,
   seed INTEGER NOT NULL,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  withdrawn_at TEXT                  -- when it was withdrawn: its rows stay as the record
 );
 
 CREATE TABLE IF NOT EXISTS experiment_units (
@@ -450,7 +451,9 @@ CREATE TABLE IF NOT EXISTS experiment_units (
   experiment_id INTEGER NOT NULL REFERENCES experiments(id) ON DELETE CASCADE,
   chapter_id INTEGER NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
   pair_no INTEGER NOT NULL,
-  condition TEXT,                    -- NULL until the experiment is registered (randomised then)
+  condition TEXT,                    -- margin | baseline; NULL until the experiment is registered (randomised then)
+  study_seconds REAL,                -- the chapter's study time when the experiment was withdrawn (NULL while it runs)
+  completed_at TEXT,                 -- and its study completion then
   UNIQUE (experiment_id, chapter_id)
 );
 

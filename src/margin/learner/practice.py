@@ -299,8 +299,12 @@ def scopes(db: DB, when: datetime | None = None) -> dict:
     for ch in chapters:
         by_book.setdefault(ch["book_id"], []).append(ch)
     node_chapter = {r["id"]: r["chapter_id"] for r in db.all("SELECT id, chapter_id FROM nodes")}
-    # A Read-only book's chapters are offered for their cards only: its concepts are not practised.
-    with_nodes = {r["chapter_id"] for r in db.all("SELECT DISTINCT n.chapter_id FROM nodes n JOIN books b ON b.id = n.book_id WHERE n.status = 'active' AND b.mode != 'read'")}
+    # A plain chapter (a Read-only book's, an experiment's reading-only one) is offered for its
+    # cards only: its concepts are not practised.
+    from .ahead import plain_chapters
+
+    plain: set[int] = set().union(*(plain_chapters(db, r["id"]) for r in db.all("SELECT id FROM books")))
+    with_nodes = {r["chapter_id"] for r in db.all("SELECT DISTINCT chapter_id FROM nodes WHERE status = 'active'")} - plain
 
     def chapter_of(book_id: int | None, page: int | None) -> int | None:
         if book_id is None or page is None:

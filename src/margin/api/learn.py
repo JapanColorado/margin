@@ -258,8 +258,11 @@ def more_job(d, *, node_id: int | None = None, unit_id: int | None = None) -> in
 def _start_more(request: Request, d, book_id: int, node_ids: list[int], **ref) -> dict:
     from ..learner import ahead
 
-    if ahead.read_only(d, book_id):
-        raise HTTPException(409, "This book is Read only: it has no practice problems. Switch it to Study on its page first.")
+    plain = ahead.plain_chapters(d, book_id)
+    if plain and any(d.val("SELECT chapter_id FROM nodes WHERE id = ?", [n]) in plain for n in node_ids):
+        if ahead.read_only(d, book_id):
+            raise HTTPException(409, "This book is Read only: it has no practice problems. Switch it to Study on its page first.")
+        raise HTTPException(409, "This chapter is read without questions for your experiment: it has no practice problems while the experiment runs.")
     if not node_ids:
         raise HTTPException(409, "This section introduces no concepts, so there is nothing to practise from it.")
     running = more_job(d, **ref)
@@ -331,7 +334,7 @@ def _next_plain(d, book_id: int) -> dict | None:
 
 
 def _today_book(d, b, when) -> dict:
-    from ..learner import ahead, stock
+    from ..learner import stock
 
     book_id = b["id"]
     plain = b["mode"] == "read"
@@ -345,7 +348,7 @@ def _today_book(d, b, when) -> dict:
     counts["answered_today"] += practice.cards_answered_today(d, mix, when.timestamp())
     if plain:
         read = _next_plain(d, book_id)
-        needs = {**ahead.needs(d, book_id), "review": []}
+        needs = stock.needs(d, book_id, when)
     else:
         cands = scheduler.candidates(d, book_id, when, path, g, states)
         read = _next_reading(d, book_id, g, states, cands, path)

@@ -204,12 +204,13 @@ def chapter_summary(d: DB, c, sc=None) -> dict:
         "matter": is_front_or_back_matter(c["title"]),  # cover, contents, index ...: not a unit of study
         "page_start": c["page_start"],
         "page_end": c["page_end"],
-        "condition": c["condition"],
+        # Its arm in a running self-experiment (experiment.py): margin | baseline | null.
+        "condition": sc.arms.get(c["id"]),
         "stage0": {"status": status, "n_concepts": n_concepts if c["stage0_status"] != "none" else 0, "n_items": n_items, "n_rejected": n_rej},
         "graph": {"status": c["graph_status"], "n_nodes": n_concepts},
-        "study": {"total_seconds": round(c["study_seconds"] or 0, 1), "completed_at": c["study_completed_at"], "running_since": c["timer_started_at"]},
-        # Is this chapter in the placement quiz? "excluded": never (experiment, textbook only,
-        # front or back matter); "none": no placement questions yet; "ready": questions not yet
+        "study": {"total_seconds": round(c["study_seconds"] or 0, 1), "completed_at": c["study_completed_at"]},
+        # Is this chapter in the placement quiz? "excluded": never (front or back matter), or not
+        # while a self-experiment it is in is drafted or running; "none": no placement questions yet; "ready": questions not yet
         # in a finished quiz; "taken": placed by a finished quiz. `topup`: offer a short quiz on
         # this chapter alone (the book's quiz was taken before it had placement questions).
         "placement": {"status": pstatus, "excluded_reason": excluded, "n_nodes_covered": covered, "topup": c["id"] in sc.topup},
@@ -356,8 +357,11 @@ def node_detail(d: DB, node_id: int) -> dict:
 def sealed_test_view(d: DB, t) -> dict:
     from ..util import now, parse_iso
 
+    from ..experiment import test_arm
+
     book = d.one("SELECT title FROM books WHERE id = ?", [t["book_id"]])
-    ch = d.one("SELECT title, condition FROM chapters WHERE id = ?", [t["chapter_id"]]) if t["chapter_id"] else None
+    ch = d.one("SELECT title FROM chapters WHERE id = ?", [t["chapter_id"]]) if t["chapter_id"] else None
+    experiment_id, arm = test_arm(d, t)
     if t["taken_at"]:
         status = "taken"
     elif t["available_at"] and parse_iso(t["available_at"]) <= now():
@@ -371,7 +375,10 @@ def sealed_test_view(d: DB, t) -> dict:
         "book_title": book["title"] if book else "",
         "chapter_id": t["chapter_id"],
         "chapter_title": ch["title"] if ch else None,
-        "condition": ch["condition"] if ch else None,
+        # The self-experiment it belongs to (running, or withdrawn after it was taken), and its
+        # chapter's arm there: margin | baseline. Both null for an ordinary test.
+        "experiment_id": experiment_id,
+        "condition": arm,
         "label": t["label"],
         "n_items": len(jload(t["item_ids"], [])),
         "available_at": t["available_at"],

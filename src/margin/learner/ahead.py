@@ -16,13 +16,17 @@ before its questions were written:
 
 Everything is decided from what is missing, never from a chapter's number or how it was built:
 a chapter prepared in full long ago has nothing missing, and one with units but no practice
-pool gets its pools as reading approaches it.
+pool gets its pools as reading approaches it. A concept already read whose practice was never
+written (its section was read before it was laid out, or in a reading-only chapter of an
+experiment since withdrawn) gets its pool too.
 
-A **Read only** book (`books.mode = 'read'`) gets none of the authoring: its units are cut
-without a model and shown without stops. Its only model calls are transcribing pages whose text
+A **plain** chapter gets none of the authoring: its units are shown without stops, and nothing
+is written for it but its text. Every chapter of a **Read only** book (`books.mode = 'read'`) is
+plain, its units cut without a model; its only model calls are transcribing pages whose text
 layer cannot be trusted (`limits.transcribe`) and finding chapters in a PDF without bookmarks.
-`plain_chapter` is the one question asked per chapter, so a single chapter can be read that way
-too (for instance a chapter read without stops or practice for an experiment).
+The self-experiment (experiment.py) decides per chapter: a running experiment's reading-only
+chapters are plain in a Study book, and its Margin chapters are not plain in a Read-only one.
+`plain_chapter` is the one question asked per chapter, `plain_chapters` the same for a book.
 """
 
 from __future__ import annotations
@@ -50,9 +54,24 @@ def read_only(db: DB, book_id: int) -> bool:
 
 
 def plain_chapter(db: DB, chapter_id: int) -> bool:
-    """This chapter is read without stops, and nothing is written for it but its text: its book
-    is Read only."""
-    return db.val("SELECT b.mode FROM chapters c JOIN books b ON b.id = c.book_id WHERE c.id = ?", [chapter_id], "study") == "read"
+    """This chapter is read without stops, its concepts are not practised, and nothing is written
+    for it but its text: its book is Read only (unless a running experiment gives the chapter to
+    Margin), or a running experiment gives it to reading only."""
+    from ..experiment import arm
+
+    mode = db.val("SELECT b.mode FROM chapters c JOIN books b ON b.id = c.book_id WHERE c.id = ?", [chapter_id], "study")
+    a = arm(db, chapter_id)
+    return a != "margin" if mode == "read" else a == "baseline"
+
+
+def plain_chapters(db: DB, book_id: int) -> set[int]:
+    """The book's plain chapters (see plain_chapter)."""
+    from ..experiment import arms
+
+    a = arms(db, book_id)
+    if read_only(db, book_id):
+        return {r["id"] for r in db.all("SELECT id FROM chapters WHERE book_id = ?", [book_id])} - {c for c, x in a.items() if x == "margin"}
+    return {c for c, x in a.items() if x == "baseline"}
 
 
 # ---------------------------------------------------------------------- the reading position
@@ -226,18 +245,41 @@ def next_plain(db: DB, book_id: int) -> Any | None:
 
 def pools_missing(db: DB, unit_ids: list[int]) -> list[int]:
     """Concepts introduced in these units that have never had practice written (no variant at all,
-    verified or not: a concept whose problems were all turned down is not tried again here)."""
+    verified or not: a concept whose problems were all turned down is not tried again here).
+    Units of plain chapters have none to write."""
     if not unit_ids:
         return []
     marks = ",".join("?" * len(unit_ids))
     rows = db.all(
-        f"""SELECT a.node_id FROM reader_anchors a JOIN nodes n ON n.id = a.node_id JOIN reader_units u ON u.id = a.unit_id
+        f"""SELECT a.node_id, u.book_id, u.chapter_id FROM reader_anchors a JOIN nodes n ON n.id = a.node_id JOIN reader_units u ON u.id = a.unit_id
             WHERE a.unit_id IN ({marks}) AND n.status = 'active'
               AND NOT EXISTS (SELECT 1 FROM items i WHERE i.node_id = n.id AND i.role = 'variant')
             ORDER BY u.chapter_id, u.ord, a.after_block, n.ord""",
         unit_ids,
     )
-    return list(dict.fromkeys(r["node_id"] for r in rows))
+    plain: set[int] = set().union(*(plain_chapters(db, b) for b in {r["book_id"] for r in rows}))
+    return list(dict.fromkeys(r["node_id"] for r in rows if r["chapter_id"] not in plain))
+
+
+def met_without_pool(db: DB, book_id: int) -> list[int]:
+    """Concepts already read (or otherwise studied) whose practice has never been written: a
+    section read before its questions were, or a reading-only chapter of an experiment since
+    withdrawn. Plain chapters left out."""
+    plain = plain_chapters(db, book_id)
+    rows = db.all(
+        """SELECT n.id, n.chapter_id FROM nodes n JOIN chapters c ON c.id = n.chapter_id
+           WHERE n.book_id = ? AND n.status = 'active' AND n.studied_at IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM items i WHERE i.node_id = n.id AND i.role = 'variant')
+           ORDER BY c.ord, n.ord, n.id""",
+        [book_id],
+    )
+    return [r["id"] for r in rows if r["chapter_id"] not in plain]
+
+
+def pools_needed(db: DB, book_id: int, unit_ids: list[int]) -> list[int]:
+    """The concepts whose practice pools the prepare job writes: those the next units introduce,
+    then those already read without one."""
+    return list(dict.fromkeys([*pools_missing(db, unit_ids), *met_without_pool(db, book_id)]))
 
 
 def chapter_material_missing(db: DB, chapter_id: int) -> bool:
@@ -266,17 +308,32 @@ def opened_chapters(db: DB, book_id: int) -> list[int]:
     return [r["chapter_id"] for r in rows]
 
 
+def study_units(db: DB, book_id: int, unit_ids: list[int]) -> list[int]:
+    """These units, less those of plain chapters (nothing is laid out or written for them)."""
+    if not unit_ids:
+        return []
+    plain = plain_chapters(db, book_id)
+    if not plain:
+        return list(unit_ids)
+    marks = ",".join("?" * len(unit_ids))
+    of = {r["id"]: r["chapter_id"] for r in db.all(f"SELECT id, chapter_id FROM reader_units WHERE id IN ({marks})", unit_ids)}
+    return [u for u in unit_ids if of.get(u) not in plain]
+
+
 def needs(db: DB, book_id: int, start: int | None = None) -> dict[str, list[int]]:
     """What the prepare job should write ahead of the reading: {"text": chapter ids, "units": unit
-    ids to lay out, "pools": node ids, "chapter": chapter ids}. A Read-only book only ever needs
-    text."""
+    ids to lay out, "pools": node ids, "chapter": chapter ids}. Plain chapters (all of a Read-only
+    book's, an experiment's reading-only ones) only ever need text."""
     t = targets(db, book_id, start)
-    if read_only(db, book_id):
-        return {"text": t.text, "units": [], "pools": [], "chapter": []}
-    marks = ",".join("?" * len(t.units)) or "NULL"
-    laid = {r["id"] for r in db.all(f"SELECT id FROM reader_units WHERE id IN ({marks}) AND status = 'ready'", t.units)}
-    chapters = [c for c in opened_chapters(db, book_id) if not is_front_or_back_matter(db.val("SELECT title FROM chapters WHERE id = ?", [c], "")) and chapter_material_missing(db, c)]
-    return {"text": t.text, "units": [u for u in t.units if u not in laid], "pools": pools_missing(db, t.units), "chapter": chapters}
+    units = study_units(db, book_id, t.units)
+    plain = plain_chapters(db, book_id)
+    marks = ",".join("?" * len(units)) or "NULL"
+    laid = {r["id"] for r in db.all(f"SELECT id FROM reader_units WHERE id IN ({marks}) AND status = 'ready'", units)}
+    chapters = [
+        c for c in opened_chapters(db, book_id)
+        if c not in plain and not is_front_or_back_matter(db.val("SELECT title FROM chapters WHERE id = ?", [c], "")) and chapter_material_missing(db, c)
+    ]  # fmt: skip
+    return {"text": t.text, "units": [u for u in units if u not in laid], "pools": pools_needed(db, book_id, units), "chapter": chapters}
 
 
 def anything_needed(db: DB, book_id: int, start: int | None = None) -> bool:

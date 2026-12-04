@@ -1,4 +1,4 @@
-"""Answering practice questions, the chapter page, reporting an item, and the baseline timer.
+"""Answering practice questions, the chapter page, reporting an item, and marking a chapter's study complete.
 
 The hard rule lives here, server-side: no exact value, explanation or solution is returned
 until the learner has committed an attempt on that item.
@@ -278,28 +278,7 @@ def report(item_id: int, body: ReportBody) -> dict:
     return {"ok": True}
 
 
-# ---------------------------------------------------------------- baseline timer + completion
-
-
-class TimerBody(BaseModel):
-    action: str
-
-
-@router.post("/chapters/{chapter_id}/timer")
-def timer(chapter_id: int, body: TimerBody) -> dict:
-    d = db()
-    c = need(d.one("SELECT * FROM chapters WHERE id = ?", [chapter_id]), "chapter")
-    if body.action == "start":
-        if c["timer_started_at"] is None:
-            d.update("chapters", chapter_id, timer_started_at=now_iso())
-    elif body.action == "stop":
-        if c["timer_started_at"] is not None:
-            elapsed = max(0.0, (now() - parse_iso(c["timer_started_at"])).total_seconds())
-            d.run("UPDATE chapters SET study_seconds = study_seconds + ?, timer_started_at = NULL WHERE id = ?", [elapsed, chapter_id])
-    else:
-        raise HTTPException(400, "action must be start or stop")
-    c = d.one("SELECT * FROM chapters WHERE id = ?", [chapter_id])
-    return {"total_seconds": round(c["study_seconds"] or 0, 1), "running_since": c["timer_started_at"]}
+# ---------------------------------------------------------------- completion
 
 
 @router.post("/chapters/{chapter_id}/study-complete")
@@ -307,8 +286,6 @@ def study_complete(chapter_id: int) -> dict:
     """Stamp the end of study and start the clock on the sealed tests."""
     d = db()
     c = need(d.one("SELECT * FROM chapters WHERE id = ?", [chapter_id]), "chapter")
-    if c["timer_started_at"] is not None:
-        timer(chapter_id, TimerBody(action="stop"))
     if c["study_completed_at"] is None:
         done = now()
         d.update("chapters", chapter_id, study_completed_at=done.isoformat(timespec="seconds"))

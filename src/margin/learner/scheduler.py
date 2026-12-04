@@ -51,14 +51,13 @@ class Graph:
     parents: dict[int, list[tuple[int, float]]]
     children: dict[int, list[int]]
     related: dict[int, set[int]]  # contrasts_with / confused_with, both directions
-    excluded: set[int]  # nodes of chapters studied from the textbook only (the baseline arm)
+    excluded: set[int]  # nodes of plain chapters (learner/ahead.plain_chapters): a Read-only book's, an experiment's reading-only arm
     chapters: dict[int, Any] = field(default_factory=dict)
 
 
 def load_graph(db: DB, book_id: int) -> Graph:
     rows = db.all(
-        """SELECT n.*, c.ord AS ch_ord, c.number AS ch_number, c.title AS ch_title, c.condition AS ch_condition,
-                  c.study_completed_at AS ch_completed
+        """SELECT n.*, c.ord AS ch_ord, c.number AS ch_number, c.title AS ch_title, c.study_completed_at AS ch_completed
            FROM nodes n JOIN chapters c ON c.id = n.chapter_id
            WHERE n.book_id = ? AND n.status = 'active' ORDER BY c.ord, n.ord, n.id""",
         [book_id],
@@ -76,11 +75,14 @@ def load_graph(db: DB, book_id: int) -> Graph:
         elif e["type"] in ("contrasts_with", "confused_with"):
             related[e["src"]].add(e["dst"])
             related[e["dst"]].add(e["src"])
-    # Left out of teaching and scheduling: chapters studied from the textbook only (the baseline
-    # arm), and every concept of a Read-only book (its map and practice are kept, unused, until it
-    # is switched back to Study).
-    read_only = db.val("SELECT mode FROM books WHERE id = ?", [book_id]) == "read"
-    excluded = {i for i, n in nodes.items() if read_only or n["ch_condition"] == "baseline"}
+    # Left out of teaching and scheduling: the concepts of plain chapters, read without stops or
+    # practice. That is every chapter of a Read-only book (its map and practice are kept, unused,
+    # until it is switched back to Study) except those a running experiment gives to Margin, and
+    # the chapters a running experiment gives to reading only (experiment.py).
+    from .ahead import plain_chapters
+
+    plain = plain_chapters(db, book_id)
+    excluded = {i for i, n in nodes.items() if n["chapter_id"] in plain}
     chapters = {c["id"]: c for c in db.all("SELECT * FROM chapters WHERE book_id = ?", [book_id])}
     return Graph(nodes, [r["id"] for r in rows], parents, children, related, excluded, chapters)
 
@@ -177,7 +179,7 @@ class Candidate:
 
 
 def _learned(g: Graph, states: dict[int, lm.State_], nid: int) -> bool:
-    if nid in g.excluded:  # a textbook-only chapter counts once the learner says it is done
+    if nid in g.excluded:  # a plain chapter's concept counts once the learner says the chapter is done
         return bool(g.nodes[nid]["ch_completed"]) or states[nid].learned
     return states[nid].learned
 
