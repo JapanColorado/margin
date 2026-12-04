@@ -202,10 +202,15 @@ export interface Book {
   id: number;
   title: string;
   author: string | null;
-  format: "pdf" | "epub";
+  /** web: a page fetched from its address (Phase 9), Read only by default; Fetch a fresh copy reads it again. */
+  format: "pdf" | "epub" | "web";
   mode: BookMode;
+  /** A web book's address (null for a file). */
+  source_url: string | null;
   /** Where reading picks up: the unit opened last, else the chapter to start in. */
   resume: { chapter_id: number | null; unit_id: number | null };
+  /** When it was last read (a unit opened or finished, a note, a chat on its text); null: never opened. The Library's order. */
+  last_read_at: string | null;
   n_pages: number;
   created_at: string;
   chapters: ChapterSummary[];
@@ -290,7 +295,8 @@ export interface OnboardingBody {
 export type Verdict = "hit" | "near" | "miss";
 
 /** more: More practice, one extra round of problems for a section's or a concept's concepts. experiment: what a registered self-experiment's chapters need. */
-export type JobKind = "chapter" | "graph" | "diagnostic_bank" | "structure" | "prepare" | "more" | "apprentice" | "mission" | "cards_draft" | "cards_import" | "experiment";
+/** render: a book's sections narrated, then sent to Colab to be read aloud (RenderStatus follows it). */
+export type JobKind = "chapter" | "graph" | "diagnostic_bank" | "structure" | "prepare" | "more" | "apprentice" | "mission" | "cards_draft" | "cards_import" | "experiment" | "render";
 
 export interface Job {
   id: number;
@@ -2519,4 +2525,129 @@ export interface Api {
   createNote(body: NoteCreate): Promise<Note>;
   patchNote(id: number, body: { body: string }): Promise<Note>;
   deleteNote(id: number): Promise<{ deleted: boolean }>;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Web books and read-aloud (docs/api.md, "Web books" and "Read aloud"; Phase 9).
+// ---------------------------------------------------------------------------------------------
+
+export interface WebOpenResult {
+  book: Book;
+  /** The address had been opened before: this is that book, unchanged. */
+  existed: boolean;
+}
+
+/** What Fetch a fresh copy did: the book keeps its id; passages and notes were found again by their quoted text. */
+export interface RefetchReport {
+  book_id: number;
+  title: string;
+  url: string;
+  chapters: number;
+  units: number;
+  images: number;
+  /** Passages (asked about in chats) and notes found again in the new text. */
+  placed: number;
+  /** Those whose text is no longer on the page: kept with their quote, shown in their chat or note but highlighted nowhere. */
+  unplaced: { table: "passages" | "notes"; id: number; quote: string }[];
+  /** Sections kept (with their reading marks), and of those, how many changed. */
+  kept_units: number;
+  changed_units: number;
+  /** Chapters no longer on the page (their chats moved to the nearest chapter). */
+  dropped_chapters: string[];
+  /** Where reading picks up, when a PDF snapshot was turned into a web book. */
+  position: string | null;
+  /** It was a PDF snapshot of the page (brought over from Study Reader). */
+  converted: boolean;
+}
+
+/** One sentence read aloud: where it is in the unit (block `block`, md offsets start..end), what is said, and each word's place. */
+export interface NarrationSentence {
+  block: number;
+  start: number;
+  end: number;
+  /** What is said ("" when held back). */
+  text: string;
+  /** Seconds of quiet after it, at the rendered speed. */
+  pause: number;
+  /** [a, b, s, e]: text[a:b] says block md[s:e]. Empty for a sentence the narrator wrote (a table, dense maths): highlighted whole. */
+  words: [number, number, number, number][];
+  /** In a passage a question still holds back: not read, and skipped. */
+  held: boolean;
+}
+
+/** When each sentence and word is heard in one of a unit's two audio files (seconds; `words` index the sentence's words). */
+export interface AudioTimes {
+  seconds: number;
+  sentences: { start: number; end: number; words: [number, number, number][] }[];
+}
+
+export interface UnitAudio {
+  voice: string;
+  /** The speed it was rendered at: play at (speed wanted / this). */
+  speed: number;
+  src: string;
+  /** The same with its silences cut short (Skip silence). */
+  src_skip: string;
+  plain: AudioTimes;
+  skip: AudioTimes;
+}
+
+export interface UnitNarration {
+  unit_id: number;
+  /** Changes when the unit's text does. */
+  key: string;
+  sentences: NarrationSentence[];
+  /** Blocks (tables, dense maths) the narrator put into words. */
+  model_blocks: number;
+  /** null: not rendered; the browser's own voice reads it. */
+  audio: UnitAudio | null;
+}
+
+export type RenderState = "none" | "narrating" | "queued" | "starting" | "installing" | "rendering" | "done" | "stopped" | "failed" | "needs_sign_in";
+
+/** A book's Render on Colab. */
+export interface RenderStatus {
+  book_id: number;
+  state: RenderState;
+  message: string | null;
+  units: number;
+  units_with_audio: number;
+  /** This render: sections done of those sent. */
+  rendered: number;
+  total: number;
+  job_id: number | null;
+  gpu: string;
+}
+
+/** Whether audio can be rendered on Colab now (Settings → Read aloud, a book's page). */
+export interface ColabView {
+  /** The colab command is installed on the server. */
+  cli: boolean;
+  signed_in: boolean;
+  /** How to sign in, step by step (a terminal on the server). */
+  sign_in_steps: string[];
+  free_gb: number;
+  /** Rendering is refused below this. */
+  min_free_gb: number;
+  /** What the renderer is doing: starting, installing, rendering, done, stopped, failed, needs_sign_in (null: never ran). */
+  phase: string | null;
+  message: string | null;
+  failed: string | null;
+  running: boolean;
+  gpu: string;
+}
+
+export interface Api {
+  /** Fetch a web page into the library (Read only). */
+  openWebPage(url: string): Promise<WebOpenResult>;
+  /** Fetch a web book's page again, in place. */
+  refetchBook(bookId: number): Promise<{ report: RefetchReport; book: Book }>;
+  /** What a unit says aloud, and its audio if rendered (narrated now if needed). */
+  unitNarration(unitId: number): Promise<UnitNarration>;
+  colabStatus(): Promise<ColabView>;
+  renderStatus(bookId: number): Promise<RenderStatus>;
+  /** Render on Colab; refused (409, in words) when Colab is not signed in, the command is missing or the disk is nearly full. */
+  renderBook(bookId: number): Promise<RenderStatus>;
+  /** Stop rendering: the queue is dropped and the GPU released. */
+  stopRendering(): Promise<ColabView>;
 }

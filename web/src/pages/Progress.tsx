@@ -35,7 +35,7 @@ export function ProgressPage() {
   return (
     <div className="progress">
       <div className="crumbs">
-        <Link to="/">Library</Link> / <Link to={`/books/${bookId}/graph`}>{book.data?.title ?? "…"}</Link>
+        <Link to="/">Library</Link> / <Link to={`/books/${bookId}`}>{book.data?.title ?? "…"}</Link>
       </div>
       <div className="page-head">
         <div>
@@ -561,7 +561,7 @@ function BiasBar({ value }: { value: number | null }) {
 function ExperimentsTab({ bookId }: { bookId: number }) {
   return (
     <div data-testid="experiments-tab">
-      <BookExperiment bookId={bookId} variant="card" />
+      <BookExperiment bookId={bookId} />
     </div>
   );
 }

@@ -81,6 +81,11 @@ function waitFor(url, tries = 60) {
       // The Reader: a chapter's sections, a section on its own page.
       ["reader.cjs", "light", "phone"],
       ["reader.cjs", "dark", "desktop"],
+      // The Library as a short list (twelve books on about one screen) and the book's page, each kind, at both sizes in both schemes.
+      ["library.cjs", "light", "desktop"],
+      ["library.cjs", "dark", "phone"],
+      ["library.cjs", "light", "phone"],
+      ["library.cjs", "dark", "desktop"],
       // Book modes: a Read-only book, the switch both ways, More practice at a section's end and on a concept.
       ["modes.cjs", "light", "phone"],
       ["modes.cjs", "dark", "desktop"],
@@ -102,6 +107,10 @@ function waitFor(url, tries = 60) {
       // Migrate from Anki: the upload in pieces, picking decks, the report.
       ["anki.cjs", "light", "desktop"],
       ["anki.cjs", "dark", "phone"],
+      // Web books and read-aloud: Open web page…, Fetch a fresh copy, the read-aloud bar with rendered
+      // audio and with the device's voice, Render on Colab in every state, Settings → Read aloud.
+      ["readaloud.cjs", "light", "phone"],
+      ["readaloud.cjs", "dark", "desktop"],
     ];
     // `npm run e2e -- practice` runs only the scripts whose name contains "practice";
     // `-- questions,drafts` those whose name contains either.

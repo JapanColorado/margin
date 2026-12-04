@@ -18,8 +18,8 @@ transcript, after a cached prefix of the instructions and the chapter. They are 
 cached by hash, metered like every other call, and held to the monthly limit `[chat] monthly_usd`.
 
 Calls wait in one of three lanes, so that what the learner waits for never queues behind a build:
-builds and background work share `limits.concurrency` processes; grading and the apprentice have
-their own three (INTERACTIVE_ROLES); chats have their own CHAT_LANE requests.
+builds and background work share `limits.concurrency` processes; grading, the apprentice and the
+read-aloud narrator have their own three (INTERACTIVE_ROLES); chats have their own CHAT_LANE requests.
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ from .util import fix_strings, now, now_iso, sha
 log = logging.getLogger("margin.llm")
 
 
-INTERACTIVE_ROLES = {"grader", "examiner", "apprentice"}  # answered while the learner waits
+INTERACTIVE_ROLES = {"grader", "examiner", "apprentice", "narrator"}  # answered while the learner waits (or listens)
 
 
 class LLMError(RuntimeError):

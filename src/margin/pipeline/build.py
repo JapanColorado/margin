@@ -1216,5 +1216,9 @@ async def run_job(job_id: int, db: DB | None = None, llm: LLM | None = None, set
         from ..cards import anki
 
         await anki.run_job(db, int(params["import_id"]), b.ctx)
+    elif job["kind"] == "render":  # Render on Colab: narrate, then queue for the watcher (audio/render.py)
+        from ..audio import render
+
+        await render.run_render_job(db, job["book_id"], b.ctx, b.llm, b.s)
     else:
         raise ValueError(f"unknown job kind {job['kind']!r}")

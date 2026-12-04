@@ -1,0 +1,680 @@
+// /books/:id — a book's own page (the Library's rows, Today's book titles and the crumbs of its
+// map, plan, Progress and placement quiz lead here). Every control for the book is in view, in
+// sections from top to bottom: the header (title, format, the mode and its switch, the main
+// actions), then for a Study book: setting up (the trail and the next step, while it is set up),
+// jobs, chapters (one table: status, numbers, Open and Prepare), the concept map, the placement
+// quiz, the plan and preparing ahead; for a Read-only book: jobs and its chapters. Then, for
+// either: the self-experiment, a web book's page (Fetch a fresh copy) and Read aloud (Render on Colab).
+// Delete this book ends both. The concept map itself is /books/:id/graph.
+//
+// A section is a component that takes the page's `BookCtx` and renders a <BookSection> (or
+// nothing); adding one is a line in BookPage's list.
+import { ReactNode, useEffect, useRef, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { api, Book, BuildRequest, ChapterSummary, TodayBook } from "../api";
+import { ModeBadge, ModeSwitch } from "../components/BookMode";
+import { BookExperimentControls } from "../components/BookExperiment";
+import { MaterialCard, PlanLine } from "../components/BookStanding";
+import { bookState, BookState, chapterLabel, chapterState, inExperiment, readingLink, STATE_NAME, STATE_TONE, webHost } from "../components/bookState";
+import { Badge, ErrorNote, Modal, Spinner } from "../components/controls";
+import { ScreenIntro, Term } from "../components/help";
+import { chapterName, isActive, JobCard } from "../components/JobCard";
+import { RenderControls } from "../components/RenderControls";
+import { WebBookControls } from "../components/WebBookControls";
+import { rememberBook } from "../lib/book";
+import { errText, fmtDuration, plural } from "../lib/format";
+import { useAsync, useInterval } from "../lib/hooks";
+import "../styles/library.css";
+
+/** What every section of the page is given. */
+export interface BookCtx {
+  book: Book;
+  s: BookState;
+  /** The book's entry on Today (its plan and preparing ahead): null for a Read-only book, or one with no text to read yet. */
+  today: TodayBook | null;
+  /** A build is being asked for. */
+  busy: boolean;
+  build: (body: BuildRequest) => Promise<void>;
+  /** Read the book, its jobs and its entry on Today again. */
+  reload: () => void;
+}
+
+export function BookPage() {
+  const bookId = Number(useParams().id);
+  const book = useAsync(() => api.book(bookId), [bookId]);
+  const jobs = useAsync(() => api.jobs(), [bookId]);
+  const today = useAsync(() => api.today().catch(() => null), [bookId]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => rememberBook(bookId), [bookId]);
+
+  const reload = () => {
+    book.reload();
+    jobs.reload();
+    today.reload();
+  };
+  // Poll quickly while one of the book's jobs is in flight, slowly otherwise (one may be started
+  // from the CLI or by reading); read the book again when one settles or starts.
+  const active = (jobs.data ?? []).filter((j) => j.book_id === bookId && isActive(j)).length;
+  useInterval(() => jobs.reload(), active > 0 ? 2000 : 10_000);
+  const prevActive = useRef(0);
+  useEffect(() => {
+    if (active !== prevActive.current) {
+      book.reload();
+      if (active < prevActive.current) today.reload();
+    }
+    prevActive.current = active;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active]);
+
+  const build = async (body: BuildRequest) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.build(bookId, body);
+      book.reload();
+      jobs.reload();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (book.loading && !book.data) return <Spinner label="Loading the book…" />;
+  if (book.error || !book.data) return <ErrorNote error={book.error ?? "Book not found"} onRetry={book.reload} />;
+  const b = book.data;
+  const entry = b.mode === "study" ? (today.data?.books.find((x) => x.book_id === b.id) ?? null) : null;
+  const ctx: BookCtx = { book: b, s: bookState(b, jobs.data ?? []), today: entry, busy, build, reload };
+
+  return (
+    <div className="book-page" data-testid="book-page" data-book-id={b.id} data-mode={b.mode}>
+      <BookHead ctx={ctx} />
+      {b.mode === "study" ? (
+        <ScreenIntro id="book" title="A book's page" help="prepared">
+          <p>
+            Everything about this book in one place: where it stands, its chapters with what each holds, its <Term k="map" />, the <Term k="placement" />, your{" "}
+            <Term k="plan" /> and what is being <Term k="prepared">prepared</Term> ahead of your reading. The map itself opens from Map.
+          </p>
+        </ScreenIntro>
+      ) : (
+        <ScreenIntro id="read-only-book" title="A book you read">
+          <p>
+            This book is <Term k="read_only">read only</Term>: its text in the Reader, a section at a time, with your notes, chats and <Term k="card">cards</Term>. It has no
+            concept map and no questions between its paragraphs. To study it instead, switch it to Study above.
+          </p>
+        </ScreenIntro>
+      )}
+      {error && <ErrorNote error={error} />}
+      {/* The sections, top to bottom: each takes `ctx` and shows itself only when it applies. */}
+      <SetupSection ctx={ctx} />
+      <JobsSection ctx={ctx} />
+      <ChaptersSection ctx={ctx} />
+      <MapSection ctx={ctx} />
+      <PlacementSection ctx={ctx} />
+      <PlanSection ctx={ctx} />
+      <PreparingSection ctx={ctx} />
+      <ExperimentSection ctx={ctx} />
+      <WebPageSection ctx={ctx} />
+      <ReadAloudSection ctx={ctx} />
+      <DeleteSection ctx={ctx} />
+    </div>
+  );
+}
+
+/** A titled block of the book's page. */
+export function BookSection({ title, testid, aside, children }: { title: ReactNode; testid: string; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="card book-section" data-testid={testid}>
+      <div className="book-section-head">
+        <h2>{title}</h2>
+        {aside}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+// ---------- the header ----------
+
+function BookHead({ ctx }: { ctx: BookCtx }) {
+  const { book: b, s } = ctx;
+  return (
+    <>
+      <div className="crumbs">
+        <Link to="/">Library</Link> / {b.title}
+      </div>
+      <div className="book-head">
+        <div className="book-head-main">
+          <h1>{b.title}</h1>
+          <p className="muted book-meta" data-testid="book-meta">
+            {b.author ? `${b.author} · ` : ""}
+            {b.format === "web" && b.source_url ? (
+              <>
+                Web page ·{" "}
+                <a href={b.source_url} target="_blank" rel="noreferrer noopener" data-testid="book-source">
+                  {webHost(b.source_url)}
+                </a>
+              </>
+            ) : (
+              <>
+                {b.format.toUpperCase()} · {plural(b.n_pages, b.format === "pdf" ? "page" : "section")}
+              </>
+            )}
+            {b.chapters.length > 0 ? ` · ${plural(s.main.length, "chapter")}` : ""}
+          </p>
+          <div className="book-mode-line" data-testid="book-mode-line">
+            <ModeBadge mode={b.mode} />
+            <ModeSwitch book={b} onChanged={() => ctx.reload()} />
+          </div>
+        </div>
+        <MainActions ctx={ctx} />
+      </div>
+    </>
+  );
+}
+
+/** Study today (or the next step of a book being set up), Continue reading, Map and Progress. */
+function MainActions({ ctx }: { ctx: BookCtx }) {
+  const { book: b, s, busy, build } = ctx;
+  const reading = readingLink(b);
+  if (b.mode === "read") {
+    return (
+      <div className="book-head-actions" data-testid="book-next" data-next="read">
+        {b.chapters.length > 0 && reading && (
+          <Link className="btn btn-primary" to={reading} data-testid="book-continue">
+            {s.started ? "Continue reading" : "Open"}
+          </Link>
+        )}
+      </div>
+    );
+  }
+  const next = s.next;
+  return (
+    <div className="book-head-actions" data-testid="book-next" data-next={next.kind}>
+      {next.kind === "map" ? (
+        <button className="btn btn-primary" disabled={busy} onClick={() => void build({ kind: "graph" })}>
+          {b.graph.status === "error" ? "Try mapping again" : "Map its concepts"}
+        </button>
+      ) : next.kind === "prepare" ? (
+        <button className="btn btn-primary" disabled={busy} onClick={() => void build({ kind: "chapter", chapter_ids: [next.chapter.id] })}>
+          {next.chapter.stage0.status === "error" ? `Prepare ${chapterLabel(next.chapter)} again` : `Prepare ${chapterLabel(next.chapter)}`}
+        </button>
+      ) : next.kind === "quiz" ? (
+        <>
+          <Link className="btn btn-primary" to={`/books/${b.id}/diagnostic`}>
+            Take the placement quiz
+          </Link>
+          <Link className="btn" to={`/books/${b.id}/today`}>
+            Skip and start studying
+          </Link>
+        </>
+      ) : next.kind === "study" ? (
+        <>
+          <Link className="btn btn-primary" to={`/books/${b.id}/today`}>
+            Study today
+          </Link>
+          {reading && (
+            <Link className="btn" to={reading} data-testid="book-continue">
+              {s.started ? "Continue reading" : "Start reading"}
+            </Link>
+          )}
+        </>
+      ) : null}
+      {b.graph.n_nodes > 0 && (
+        <Link className="btn" to={`/books/${b.id}/graph`} data-testid="book-open-map">
+          Map
+        </Link>
+      )}
+      <Link className="btn" to={`/books/${b.id}/progress`}>
+        Progress
+      </Link>
+    </div>
+  );
+}
+
+// ---------- setting up ----------
+
+type Step = "added" | "mapped" | "chapter" | "placement" | "studying";
+type StepState = "done" | "partial" | "todo";
+
+/** Where a book being set up stands, as a trail of steps. */
+function Trail({ steps }: { steps: { key: Step; label: string; state: StepState; note?: string }[] }) {
+  return (
+    <ol className="book-trail" data-testid="book-trail" aria-label="Where this book stands">
+      {steps.map((st) => (
+        <li key={st.key} data-step={st.key} data-state={st.state}>
+          <span className="book-trail-mark" aria-hidden="true">
+            {st.state === "done" ? "✓" : st.state === "partial" ? "½" : ""}
+          </span>
+          <span>
+            {st.label}
+            {st.note && <span className="muted"> ({st.note})</span>}
+            <span className="sr-only">{st.state === "done" ? ", done" : st.state === "partial" ? ", partly done" : ", not yet"}</span>
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+const COSTLY = "It uses model time and runs in the background, so you can leave it running.";
+
+/** A Study book being set up: the trail, and what its next step does. */
+function SetupSection({ ctx }: { ctx: BookCtx }) {
+  const { book: b, s } = ctx;
+  if (!s.settingUp) return null;
+  const steps: { key: Step; label: string; state: StepState; note?: string }[] = [
+    { key: "added", label: "Added", state: "done" },
+    { key: "mapped", label: s.partlyMapped ? "Concepts partly mapped" : "Concepts mapped", state: s.mapped ? "done" : s.partlyMapped ? "partial" : "todo" },
+    { key: "chapter", label: "First chapter ready", state: s.ready.length > 0 ? "done" : "todo" },
+    { key: "placement", label: "Placement quiz", state: b.diagnostic_bank.taken ? "done" : "todo", note: "optional" },
+    { key: "studying", label: "Reading", state: s.studied ? "done" : "todo" },
+  ];
+  const next = s.next;
+  return (
+    <BookSection title="Setting up" testid="book-setup">
+      <Trail steps={steps} />
+      <div className="book-next-note" data-testid="book-next-note">
+        {next.kind === "job" ? (
+          <p className="muted small">
+            {s.building("structure") ? "Margin is finding where each chapter starts and ends." : s.building("graph") ? "Margin is reading the book and mapping its concepts." : "Margin is preparing the first chapter."}{" "}
+            {COSTLY}
+          </p>
+        ) : next.kind === "map" ? (
+          <p className="muted small">Next: Margin reads the whole book and maps its concepts and how they build on each other. {COSTLY}</p>
+        ) : next.kind === "prepare" ? (
+          <p className="muted small">
+            Next: preparing {chapterName(next.chapter)} writes and checks its questions, with its placement questions. {COSTLY}
+          </p>
+        ) : next.kind === "quiz" ? (
+          <p className="muted small">
+            Next, and optional: a short quiz on what you already know in the {s.ready.length === 1 ? "chapter" : "chapters"} ready so far, so you are not taught it again. It uses no model
+            time. <Term k="placement">What is it?</Term>
+          </p>
+        ) : null}
+      </div>
+    </BookSection>
+  );
+}
+
+// ---------- jobs ----------
+
+/** The book's jobs in flight. Preparing ahead shows its own job in its section. */
+function JobsSection({ ctx }: { ctx: BookCtx }) {
+  const shown = ctx.s.active.filter((j) => !(ctx.today && j.kind === "prepare"));
+  if (!shown.length) return null;
+  return (
+    <BookSection title={<Term k="job">Working in the background</Term>} testid="book-jobs">
+      <div className="book-jobs">
+        {shown.map((j) => (
+          <JobCard key={j.id} job={j} chapters={ctx.book.chapters} onChanged={ctx.reload} />
+        ))}
+      </div>
+    </BookSection>
+  );
+}
+
+// ---------- chapters ----------
+
+/** Is a chapter in the placement quiz, in plain words. */
+function placementWords(c: ChapterSummary): string {
+  const p = c.placement;
+  if (!p || c.matter) return "–";
+  if (p.status === "excluded") return p.excluded_reason === "experiment" ? "not in it (experiment)" : "–";
+  if (p.status === "taken") return "taken";
+  if (p.status === "ready") return "in it";
+  return c.stage0.status === "ready" ? "no questions yet" : "once prepared";
+}
+
+/** One table of the book's chapters: where each stands, what it holds, and Open or Prepare. */
+function ChaptersSection({ ctx }: { ctx: BookCtx }) {
+  const { book: b, s, busy, build } = ctx;
+  const [showAll, setShowAll] = useState(false);
+  if (b.chapters.length === 0) {
+    return (
+      <BookSection title="Chapters" testid="book-chapters">
+        <p data-testid="book-no-chapters">This book's file does not mark its chapters. Finding them takes one short model call; after that it can be read a section at a time.</p>
+        {!s.building("structure") && (
+          <button className="btn btn-primary" disabled={busy} onClick={() => void build({ kind: "structure" })} data-testid="find-chapters">
+            Find its chapters
+          </button>
+        )}
+      </BookSection>
+    );
+  }
+  // Covers, contents pages and indexes are never listed (unless something was built for them);
+  // appendices and other unnumbered sections are shown on request.
+  const sections = b.chapters.filter((c) => !c.matter || c.stage0.status !== "none");
+  const numbered = sections.filter((c) => c.number !== null);
+  const main = numbered.length > 0 ? numbered : sections;
+  const extras = sections.length - main.length;
+  const chapters = showAll ? sections : main;
+  const study = b.mode === "study";
+  const paged = b.format !== "web"; // a web page's "pages" are its parts: no use to the reader
+  const readingId = s.started ? b.resume.chapter_id : null;
+  return (
+    <BookSection title="Chapters" testid="book-chapters">
+      <div className="table-scroll">
+        <table className={`stack book-chapters${study ? "" : " book-chapters-read"}`}>
+          <thead>
+            <tr>
+              <th>Chapter</th>
+              {paged && <th>Pages</th>}
+              {study && (
+                <>
+                  <th>Status</th>
+                  <th className="num">Concepts</th>
+                  <th className="num">Questions</th>
+                  <th>
+                    <Term k="placement">Placement quiz</Term>
+                  </th>
+                  <th className="num">Time</th>
+                </>
+              )}
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {chapters.map((c) =>
+              study ? (
+                <StudyRow key={c.id} chapter={c} reading={c.id === readingId} paged={paged} busy={busy} onBuild={() => void build({ kind: "chapter", chapter_ids: [c.id] })} />
+              ) : (
+                <tr key={c.id} data-chapter-id={c.id} data-chapter={c.id}>
+                  <td className="stack-head">
+                    <ChapterTitle chapter={c} to={`/chapters/${c.id}/read`} reading={c.id === readingId} />
+                  </td>
+                  {paged && (
+                    <td className="muted nowrap chapter-fact" data-label="Pages">
+                      {c.page_start}–{c.page_end}
+                    </td>
+                  )}
+                  <td className="chapter-action">
+                    <div className="table-actions">
+                      <Link className="btn btn-small" to={`/chapters/${c.id}/read`}>
+                        Open
+                      </Link>
+                    </div>
+                  </td>
+                </tr>
+              ),
+            )}
+          </tbody>
+        </table>
+      </div>
+      {extras > 0 && (
+        <button className="btn btn-ghost btn-small" style={{ marginTop: 8 }} onClick={() => setShowAll((x) => !x)} data-testid="show-appendices">
+          {showAll ? "Hide the appendices" : `Show the ${extras === 1 ? "appendix" : `${extras} appendices and other sections`}`}
+        </button>
+      )}
+      {study && <p className="muted small book-section-note">Questions are counted once checked; those the checker turned down never reach you and are counted apart.</p>}
+    </BookSection>
+  );
+}
+
+function ChapterTitle({ chapter: c, to, reading }: { chapter: ChapterSummary; to: string | null; reading: boolean }) {
+  return (
+    <span className="chapter-title">
+      {c.number !== null && <span className="muted">{c.number}.&nbsp;</span>}
+      {to ? <Link to={to}>{c.title}</Link> : c.title}
+      {reading && (
+        <>
+          {" "}
+          <Badge tone="info">reading</Badge>
+        </>
+      )}
+    </span>
+  );
+}
+
+function StudyRow({ chapter: c, reading, paged, busy, onBuild }: { chapter: ChapterSummary; reading: boolean; paged: boolean; busy: boolean; onBuild: () => void }) {
+  const state = chapterState(c);
+  const ready = c.stage0.status === "ready";
+  const s = c.stage0;
+  const concepts = ready ? s.n_concepts : c.graph.n_nodes;
+  return (
+    <tr data-chapter-id={c.id} data-chapter-state={state}>
+      <td className="stack-head">
+        <ChapterTitle chapter={c} to={ready ? `/chapters/${c.id}` : null} reading={reading} />
+      </td>
+      {paged && (
+        <td className="muted nowrap chapter-fact" data-label="Pages">
+          {c.page_start}–{c.page_end}
+        </td>
+      )}
+      <td data-label="Status" className="chapter-status">
+        <Badge tone={STATE_TONE[state]}>{STATE_NAME[state]}</Badge>
+        {c.condition === "baseline" && (
+          <Badge>
+            <Term k="reading_only" />
+          </Badge>
+        )}
+      </td>
+      <td className={`num chapter-fact${concepts > 0 ? "" : " stack-hide"}`} data-label="Concepts">
+        {concepts > 0 ? concepts : "–"}
+      </td>
+      <td className={`num chapter-fact${ready ? "" : " stack-hide"}`} data-label="Questions">
+        {ready ? s.n_items : "–"}
+        {ready && s.n_rejected > 0 && <span className="muted small chapter-rejected"> ({s.n_rejected} turned down)</span>}
+      </td>
+      <td className={`chapter-fact${c.matter || placementWords(c) === "–" ? " stack-hide" : ""}`} data-label="Placement quiz" data-testid="chapter-placement">
+        {placementWords(c)}
+      </td>
+      <td className={`num muted nowrap chapter-fact${c.study.total_seconds > 0 ? "" : " stack-hide"}`} data-label="Time">
+        {c.study.total_seconds > 0 ? fmtDuration(c.study.total_seconds) : "–"}
+      </td>
+      <td className="chapter-action">
+        <div className="table-actions">
+          {ready ? (
+            <Link className="btn btn-small" to={`/chapters/${c.id}`}>
+              Open
+            </Link>
+          ) : (state === "none" || state === "error") && !inExperiment(c) ? (
+            <button className="btn btn-small" disabled={busy} onClick={onBuild}>
+              {state === "error" ? "Try again" : "Prepare"}
+            </button>
+          ) : null}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+// ---------- the concept map ----------
+
+function MapSection({ ctx }: { ctx: BookCtx }) {
+  const { book: b, s, busy, build } = ctx;
+  if (b.mode !== "study") return null;
+  const drawing = s.building("graph");
+  return (
+    <BookSection title={<Term k="map">Concept map</Term>} testid="book-map">
+      <div className="book-control">
+        <p className="small" data-testid="map-state">
+          {drawing ? (
+            <span className="muted">Being drawn now.</span>
+          ) : s.mapped ? (
+            <>
+              {plural(b.graph.n_nodes, "concept")} · {plural(b.graph.n_edges, "link")}
+            </>
+          ) : s.partlyMapped ? (
+            <>
+              Partly mapped: {plural(b.graph.n_nodes, "concept")} from the chapters prepared so far. Only those chapters are on the map.
+            </>
+          ) : (
+            <span className="muted">{b.graph.status === "error" ? "Mapping failed. You can try again." : "Not drawn yet: Margin reads the book and maps its concepts first."}</span>
+          )}
+        </p>
+        <span className="book-control-actions">
+          {b.graph.n_nodes > 0 && (
+            <Link className="btn btn-small" to={`/books/${b.id}/graph`}>
+              Open the map
+            </Link>
+          )}
+          {!drawing && (
+            <button className="btn btn-small" disabled={busy} onClick={() => void build({ kind: "graph" })} data-testid="map-build">
+              {s.mapped ? "Map the book again" : s.partlyMapped ? "Map the rest of the book" : b.graph.status === "error" ? "Try mapping again" : "Map its concepts"}
+            </button>
+          )}
+        </span>
+      </div>
+    </BookSection>
+  );
+}
+
+// ---------- the placement quiz ----------
+
+function PlacementSection({ ctx }: { ctx: BookCtx }) {
+  const { book: b, busy, build } = ctx;
+  if (b.mode !== "study") return null;
+  const bank = b.diagnostic_bank;
+  const hasQuestions = bank.n_items > 0;
+  const rest = bank.n_nodes_total > 0 && bank.n_nodes_covered < bank.n_nodes_total && bank.status !== "building";
+  const topups = (bank.topup_chapter_ids ?? []).map((id) => b.chapters.find((c) => c.id === id)).filter((c): c is ChapterSummary => !!c);
+  return (
+    <BookSection title={<Term k="placement">Placement quiz</Term>} testid="book-placement">
+      <div className="book-control">
+        <p className="small" data-testid="placement-state">
+          {bank.n_nodes_total > 0 ? (
+            <>
+              {bank.n_nodes_covered} of {plural(bank.n_nodes_total, "concept")} have placement questions
+              {bank.taken ? " · taken" : ""}
+            </>
+          ) : (
+            <span className="muted">No concepts yet: map the book or prepare a chapter first.</span>
+          )}
+          {bank.status === "building" && <span className="muted"> · questions being written now</span>}
+          {bank.status === "error" && <span className="is-bad"> · writing them failed last time</span>}
+        </p>
+        <div className="row">
+          {hasQuestions && (
+            <Link className="btn btn-small" to={`/books/${b.id}/diagnostic`}>
+              {bank.taken ? "Take it again" : "Take it"}
+            </Link>
+          )}
+          {rest && (
+            <button className="btn btn-small" disabled={busy} onClick={() => void build({ kind: "diagnostic_bank" })} data-testid="placement-write">
+              {bank.status === "error" ? "Try again" : hasQuestions ? "Write questions for the rest" : "Prepare the quiz"}
+            </button>
+          )}
+        </div>
+      </div>
+      {rest && (
+        <p className="muted small book-section-note">
+          Placement questions come with each chapter you prepare. Writing them for the rest covers concepts in chapters that are mapped but not prepared; it uses model time and runs in the
+          background.
+        </p>
+      )}
+      {topups.map((c) => (
+        <p className="book-suggest" data-testid="placement-topup" key={c.id}>
+          {chapterLabel(c)} is ready. <Link to={`/books/${b.id}/diagnostic?chapters=${c.id}`}>Check what you already know in it</Link>, so you are not taught it again.
+        </p>
+      ))}
+    </BookSection>
+  );
+}
+
+// ---------- the plan and preparing ahead (components/BookStanding.tsx) ----------
+
+/** Before a book has concepts (none mapped, no chapter prepared) there is nothing to plan or prepare ahead. */
+const nothingToPlan = (ctx: BookCtx) => ctx.book.graph.n_nodes === 0 && ctx.s.ready.length === 0;
+
+function PlanSection({ ctx }: { ctx: BookCtx }) {
+  if (nothingToPlan(ctx) || !ctx.today) return null;
+  return (
+    <BookSection title={<Term k="plan">Plan</Term>} testid="book-plan">
+      <PlanLine book={ctx.today} />
+    </BookSection>
+  );
+}
+
+function PreparingSection({ ctx }: { ctx: BookCtx }) {
+  if (nothingToPlan(ctx) || !ctx.today) return null;
+  return (
+    <BookSection title="Preparing ahead" testid="book-preparing">
+      <MaterialCard key={ctx.today.book_id} book={ctx.today} onChanged={ctx.reload} />
+    </BookSection>
+  );
+}
+
+// ---------- the experiment ----------
+
+/** The self-experiment (pages/Experiment.tsx), on any book with chapters: where it stands, the
+ * way in to set one up or open it, Withdraw behind its confirmation, and the withdrawn ones. */
+function ExperimentSection({ ctx }: { ctx: BookCtx }) {
+  const { book: b } = ctx;
+  if (b.chapters.length === 0) return null;
+  return (
+    <BookSection title={<Term k="experiment">Self-experiment</Term>} testid="book-experiment">
+      <BookExperimentControls bookId={b.id} onChanged={ctx.reload} />
+    </BookSection>
+  );
+}
+
+// ---------- a web page, and reading aloud ----------
+
+/** A web book: where it came from, and Fetch a fresh copy with its report. */
+function WebPageSection({ ctx }: { ctx: BookCtx }) {
+  const { book: b } = ctx;
+  if (b.format !== "web" || !b.source_url) return null;
+  return (
+    <BookSection title={<Term k="web_book">Web page</Term>} testid="book-web">
+      <WebBookControls book={b} onChanged={() => ctx.reload()} />
+    </BookSection>
+  );
+}
+
+/** Read aloud: Render on Colab, its progress and Stop rendering, or what blocks it. */
+function ReadAloudSection({ ctx }: { ctx: BookCtx }) {
+  if (ctx.book.chapters.length === 0) return null;
+  return (
+    <BookSection title={<Term k="read_aloud">Read aloud</Term>} testid="book-read-aloud">
+      <RenderControls bookId={ctx.book.id} />
+    </BookSection>
+  );
+}
+
+// ---------- delete ----------
+
+function DeleteSection({ ctx }: { ctx: BookCtx }) {
+  const { book: b } = ctx;
+  const navigate = useNavigate();
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const remove = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.deleteBook(b.id);
+      navigate("/", { replace: true });
+    } catch (e) {
+      setError(errText(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="book-delete" data-testid="book-delete">
+      <button className="btn btn-ghost btn-small btn-danger" onClick={() => setAsking(true)}>
+        Delete this book
+      </button>
+      {asking && (
+        <Modal title={`Delete “${b.title}”?`} onClose={() => setAsking(false)}>
+          <p>
+            {b.mode === "study"
+              ? "This removes the book, its questions, the concept map, your notes and chats on it and all your study records for it. Its cards stay, without their book. It cannot be undone."
+              : "This removes the book, with your notes and chats on it. Its cards stay, without their book. It cannot be undone."}
+          </p>
+          {error && <ErrorNote error={error} />}
+          <div className="actions actions-end">
+            <button className="btn" onClick={() => setAsking(false)}>
+              Keep it
+            </button>
+            <button className="btn btn-danger" disabled={busy} onClick={() => void remove()} data-testid="delete-confirm">
+              Delete book
+            </button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}

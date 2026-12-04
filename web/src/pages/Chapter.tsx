@@ -39,7 +39,7 @@ export function ChapterPage() {
   return (
     <div className="page-narrow" style={{ margin: "0 auto" }}>
       <div className="crumbs">
-        <Link to="/">Library</Link> / {c.book_title}
+        <Link to="/">Library</Link> / <Link to={`/books/${c.book_id}`}>{c.book_title}</Link>
       </div>
       <div className="page-head">
         <div>
@@ -54,7 +54,7 @@ export function ChapterPage() {
                   <Term k="reading_only" />
                 </Badge>
               )}
-              {c.study.completed_at && <span>study completed {fmtDate(c.study.completed_at)}</span>}
+              {c.study.completed_at && <span>reading completed {fmtDate(c.study.completed_at)}</span>}
             </p>
           )}
         </div>
@@ -66,7 +66,7 @@ export function ChapterPage() {
           with <Term k="spot_mistake">the apprentice</Term>, or tried in a <Term k="apply">mission</Term>; one you have not opens the section that introduces it.
         </p>
         <p>
-          When you feel ready to be tested, mark its study complete. Its <Term k="unseen_test">unseen tests</Term> open some days later and show how much stayed with you.
+          When you feel ready to be tested, mark its reading complete. Its <Term k="unseen_test">unseen tests</Term> open some days later and show how much stayed with you.
         </p>
       </ScreenIntro>
 
@@ -291,13 +291,13 @@ function CompletePanel({ chapter: c, busy, run }: { chapter: ChapterDetail; busy
   if (c.study.completed_at) return null;
   return (
     <div className="card card-flat">
-      <h3>Finished studying this chapter?</h3>
+      <h3>Finished reading this chapter?</h3>
       <p className="muted">
         Mark it complete when you feel ready to be tested. That stops the chapter’s study clock, and its <Term k="unseen_test">unseen tests</Term> open after a delay.
         <Hint text="Use the same rule for every chapter, whether you read it with Margin or reading only, so the experiment compares like with like." label="Why it matters for the experiment" />
       </p>
       <button className="btn" disabled={busy} onClick={() => run(() => api.studyComplete(c.id))}>
-        Mark study complete
+        Mark reading complete
       </button>
     </div>
   );
@@ -334,7 +334,7 @@ function SealedTests({ tests, completed }: { tests: SealedTestSummary[]; complet
                 ) : (
                   <span className="muted">
                     <Badge>{TEST_STATUS.locked}</Badge>{" "}
-                    {t.available_at ? `opens ${fmtDate(t.available_at)} (${fmtUntil(t.available_at, now) || "now"})` : completed ? "" : "opens after study is marked complete"}
+                    {t.available_at ? `opens ${fmtDate(t.available_at)} (${fmtUntil(t.available_at, now) || "now"})` : completed ? "" : "opens after reading is marked complete"}
                   </span>
                 )}
               </td>

@@ -20,6 +20,7 @@ const KIND_LABEL: Record<Job["kind"], string> = {
   cards_draft: "Writing cards with Claude",
   cards_import: "Bringing cards over from Anki",
   experiment: "Preparing the experiment's chapters",
+  render: "Reading aloud on Colab",
 };
 
 /** "chapter 3, Truth Tables", or the title alone for a chapter without a number. */
@@ -51,6 +52,8 @@ function doing(job: Job, chapters?: ChapterSummary[]): string {
       return "Writing a draft of cards, and checking the calculation and choice cards";
     case "cards_import":
       return "Bringing decks, cards and their history over from Anki";
+    case "render":
+      return "Writing what each section says aloud, before Colab reads it";
     default:
       return "Working";
   }
@@ -66,6 +69,7 @@ const STAGE_WORDS: [RegExp, string][] = [
   [/^writing placement/, "Writing the placement questions"],
   [/^linking chapters/, "Linking the chapters"],
   [/^finding chapters/, "Finding the chapters"],
+  [/^narrating/, "Writing what each section says aloud"],
   [/^fresh review material/, "Writing fresh review questions"],
   [/^laying out the reading/, "Writing the questions between the paragraphs"],
   [/^practice for the next concepts/, "Writing and checking practice problems"],

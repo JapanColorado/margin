@@ -36,7 +36,7 @@ export const GLOSSARY = {
     name: "prepared",
     group: "Material",
     short: "A section is prepared once the questions between its paragraphs and the practice problems on its concepts have been written and checked. Margin prepares a section or two ahead of where you are reading.",
-    more: "Preparing runs by itself in the background, within a daily budget, as you open sections; Prepare now on a book's page starts it straight away. A section you reach before it is prepared opens as plain text, and its questions appear when they are ready. A chapter's unseen tests, the exercises at its end and its placement questions are written once, when you first open one of its sections. A whole chapter can still be prepared at once from the Library.",
+    more: "Preparing runs by itself in the background, within a daily budget, as you open sections; Prepare now on a book's page starts it straight away. A section you reach before it is prepared opens as plain text, and its questions appear when they are ready. A chapter's unseen tests, the exercises at its end and its placement questions are written once, when you first open one of its sections. A whole chapter can still be prepared at once from the book's page.",
   },
   study_mode: {
     name: "study",
@@ -46,8 +46,14 @@ export const GLOSSARY = {
   read_only: {
     name: "read only",
     group: "Material",
-    short: "A book you only read: its text in the Reader, with your notes, chats and cards, but no concept map, no questions between paragraphs and no practice problems. Nothing is written for it by a model.",
-    more: "The only model calls for a Read-only book are finding its chapters when the file has no bookmarks, and transcribing pages whose text cannot be read reliably. A book's page switches it to Study at any time; preparing then starts from the section you are reading.",
+    short: "A book you only read: its text in the Reader, with your notes, chats and cards, but no concept map, no questions between paragraphs and no practice problems. Margin writes none of its material.",
+    more: "A model is used for a Read-only book only where its text needs one: finding its chapters when the file has no bookmarks, transcribing pages whose text cannot be read reliably, and putting a table or a dense formula into words when it is read aloud. A book's page switches it to Study at any time; preparing then starts from the section you are reading.",
+  },
+  web_book: {
+    name: "web page",
+    group: "Material",
+    short: "A page from the web kept as a book: an article, a forum post with its best comments, a whole sequence of posts, or a wiki page. It is read only at first, like any book you only read.",
+    more: "Margin fetches the page once and keeps its text and images, so it reads the same tomorrow. LessWrong, the Alignment Forum and the EA Forum are read through their own interface, formulas included; other sites by finding the article in the page. Fetch a fresh copy reads the page again: your notes and the passages your chats asked about are found again in the new text, and any whose words are gone stay in their chat or note, highlighted nowhere.",
   },
   more_practice: {
     name: "more practice",
@@ -144,6 +150,23 @@ export const GLOSSARY = {
     group: "Reading and practice",
     short: "New material is the next section of your book, in the author's own words. Questions sit between the paragraphs, and the text goes on once you answer.",
     more: "Margin writes none of the text. It folds away passages the section can do without, asks a question on what you have just read, asks for a guess just before the book gives a result, and sets problems in the steps of the book's worked examples, with less done for you each time.",
+  },
+  read_aloud: {
+    name: "read aloud",
+    group: "Reading and practice",
+    short: "The Reader reads the section to you, highlighting each sentence and word as it is said, and turns to the next section by itself. It works with the screen off.",
+    more: "The best voice is Kokoro's, rendered ahead of time on a Colab GPU (Render on Colab, on a book's page). A section not rendered yet is read by this device's own voice instead. Formulas are read by rules, as a person would say them; a table or a dense formula is put into words by a small model first.",
+  },
+  skip_silence: {
+    name: "skip silence",
+    group: "Reading and practice",
+    short: "Reading aloud with the long pauses inside sentences cut short, so it goes faster without speaking faster. The pause between sentences stays.",
+  },
+  render: {
+    name: "render on Colab",
+    group: "Behind the scenes",
+    short: "Makes a book's read-aloud audio on a Google Colab GPU, with the voice and speed in Settings. It runs by itself; Stop rendering releases the GPU at once, and the GPU is released when the book is done.",
+    more: "Each section is sent once and kept on your Margin server, so it plays offline from there and is never rendered twice. Colab is free within limits that Google sets: a long book can take an hour or more. Margin needs signing in to Colab once, from a terminal on the server (Settings, Read aloud, says how).",
   },
   predict: {
     name: "predict first",

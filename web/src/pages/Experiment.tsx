@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, BookExperiments, Experiment, ExperimentUnitView, Job, SealedTestSummary } from "../api";
+import { WithdrawModal } from "../components/BookExperiment";
 import { Badge, ErrorNote, Modal, Spinner, Stat } from "../components/controls";
 import { Hint, MoreDetails, ScreenIntro, Term } from "../components/help";
 import { BuildBadge, isActive, JobCard } from "../components/JobCard";
@@ -51,7 +52,7 @@ export function BookExperimentPage() {
   return (
     <div className="page-narrow experiment" style={{ margin: "0 auto" }}>
       <div className="crumbs">
-        <Link to="/">Library</Link> / <Link to={`/books/${bookId}/graph`}>{d?.book_title ?? "…"}</Link>
+        <Link to="/">Library</Link> / <Link to={`/books/${bookId}`}>{d?.book_title ?? "…"}</Link>
       </div>
       <div className="page-head">
         <div>
@@ -117,7 +118,7 @@ export function ExperimentRecordPage() {
         {e && (
           <>
             {" "}
-            / <Link to={`/books/${e.book_id}/graph`}>{e.book_title}</Link> / <Link to={`/books/${e.book_id}/experiment`}>Self-experiment</Link>
+            / <Link to={`/books/${e.book_id}`}>{e.book_title}</Link> / <Link to={`/books/${e.book_id}/experiment`}>Self-experiment</Link>
           </>
         )}
       </div>
@@ -712,76 +713,6 @@ function Report({ exp, mode, jobIds, onReload, onWithdrawn }: { exp: Experiment;
       )}
       {confirm && <WithdrawModal exp={exp} mode={mode} preparing={building} onClose={() => setConfirm(false)} onDone={onWithdrawn} />}
     </div>
-  );
-}
-
-/** The confirmation before withdrawing, saying exactly what happens. */
-function WithdrawModal({ exp, mode, preparing, onClose, onDone }: { exp: Experiment; mode: "study" | "read"; preparing: boolean; onClose: () => void; onDone: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const tests = exp.units.flatMap((u) => u.tests);
-  const taken = tests.filter((t) => t.status === "taken").length;
-  const waiting = tests.length - taken;
-  const reading = exp.units.filter((u) => u.condition === "baseline").length;
-  const go = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.withdrawExperiment(exp.id);
-      onClose();
-      onDone();
-    } catch (e) {
-      setError(errText(e));
-      setBusy(false);
-    }
-  };
-  return (
-    <Modal title="Withdraw this experiment?" onClose={() => !busy && onClose()}>
-      <div data-testid="withdraw-confirm">
-        <p>
-          <b>This cannot be undone.</b> What happens:
-        </p>
-        <ol className="confirm-steps">
-          <li>
-            <b>It stops, and is kept as the record:</b> its text, hash and seed, the assignment, the study time of each chapter, and the {plural(taken, "unseen test")} taken so far. From now on they count toward nothing.
-          </li>
-          <li>
-            <b>Unseen tests not taken yet are deleted</b> ({waiting} now), except one for each chapter, as every ordinary chapter has. That one keeps all their questions.
-          </li>
-          {mode === "read" ? (
-            <li>
-              <b>Every chapter goes back to being read only</b>, like the rest of this book: the chapters with Margin lose their questions and practice. Switch the book to Study to keep them.
-            </li>
-          ) : (
-            <li>
-              <b>
-                The {plural(reading, "reading-only chapter")} {reading === 1 ? "becomes an ordinary chapter" : "become ordinary chapters"}
-              </b>
-              : their questions between the paragraphs come back, practice on them is written just ahead of your reading, and they are scheduled with the rest.
-            </li>
-          )}
-          {preparing && (
-            <li>
-              <b>Preparing its chapters stops.</b> What is ready is kept; the rest is prepared like any other chapter, when you come to it.
-            </li>
-          )}
-        </ol>
-        <p className="muted small">Nothing you have read, answered or practised is lost.</p>
-        {error && (
-          <div className="field-error" role="alert">
-            {error}
-          </div>
-        )}
-        <div className="actions actions-end">
-          <button className="btn btn-primary" disabled={busy} onClick={onClose}>
-            Keep it running
-          </button>
-          <button className="btn btn-danger" disabled={busy} onClick={() => void go()} data-testid="withdraw-go">
-            {busy ? "Withdrawing…" : "Withdraw it"}
-          </button>
-        </div>
-      </div>
-    </Modal>
   );
 }
 

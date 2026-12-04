@@ -21,6 +21,13 @@ class Bridge(private val handler: Handler) {
         fun notificationsState(): Map<String, Any?>
         fun notificationsTest()
         fun openSettings()
+
+        // Reading aloud (ReadAloud.kt, Speech.kt).
+        fun mediaState(state: MediaState)
+        fun mediaStop()
+        fun ttsCheck()
+        fun ttsSpeak(id: String, text: String, rate: Float)
+        fun ttsStop()
     }
 
     private var reply: JavaScriptReplyProxy? = null
@@ -50,6 +57,11 @@ class Bridge(private val handler: Handler) {
             "notifications.state" -> send("notifications.state", handler.notificationsState())
             "notifications.test" -> handler.notificationsTest()
             "open-settings" -> handler.openSettings()
+            "media.state" -> handler.mediaState(mediaState { m.opt(it) })
+            "media.stop" -> handler.mediaStop()
+            "tts.check" -> handler.ttsCheck()
+            "tts.speak" -> handler.ttsSpeak(m.optString("id"), m.optString("text"), speechRate((m.opt("rate") as? Number)?.toDouble()))
+            "tts.stop" -> handler.ttsStop()
             else -> Log.i("MarginBridge", "unknown message ${m.optString("type")}")
         }
     }

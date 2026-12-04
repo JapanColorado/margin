@@ -64,7 +64,7 @@ const { open, fillAnswer } = require("./lib.cjs");
     await shot("practice-00-today");
     // The book's title opens its page, which has the plan's finish date.
     await page.click(`${book1} .book-row-title`);
-    await page.waitForURL(/\/books\/1\/graph$/);
+    await page.waitForURL(/\/books\/1$/);
     await page.waitForSelector('[data-testid="plan-card"]');
     check("book page: the plan's finish date", /reach your goal on/.test(await text('[data-testid="plan-card"]')), await text('[data-testid="plan-card"]'));
     await page.locator('.nav a:has-text("Today")').click(); // in the app: a reload would reset the mock

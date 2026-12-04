@@ -11,6 +11,7 @@ import { useAsync, useInterval } from "../lib/hooks";
 import { api, type ReaderUnit } from "../api";
 import { ReaderTools } from "../chat/ReaderTools";
 import { UnitView } from "./UnitView";
+import { ReadAloud } from "./ReadAloud";
 
 export function ReaderPage() {
   const unitId = Number(useParams().unitId);
@@ -63,6 +64,7 @@ function ReaderUnitScreen({ unitId }: { unitId: number }) {
         </div>
       )}
       <ReaderTools unit={unit} />
+      <ReadAloud unit={unit} />
       <UnitView
         unit={unit}
         onUnit={setUnit}

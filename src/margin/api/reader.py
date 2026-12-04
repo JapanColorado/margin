@@ -190,6 +190,8 @@ async def chapter_reader(chapter_id: int, request: Request) -> dict:
             log.warning("could not start the prepare job: %s", e)
     plain = ahead.plain_chapter(d, chapter_id)
     states = lm.states_for_book(d, ch["book_id"])
+    # A web book's "pages" are its parts (ingest/webbook.py), not pages anyone could look up.
+    web_book = d.val("SELECT format FROM books WHERE id = ?", [ch["book_id"]]) == "web"
     units = []
     for u in d.all("SELECT * FROM reader_units WHERE chapter_id = ? ORDER BY ord", [chapter_id]):
         nodes = [r["node_id"] for r in d.all("SELECT a.node_id FROM reader_anchors a JOIN nodes n ON n.id = a.node_id WHERE a.unit_id = ? AND n.status = 'active' ORDER BY a.after_block", [u["id"]])]
@@ -198,6 +200,8 @@ async def chapter_reader(chapter_id: int, request: Request) -> dict:
         if plain:
             summary = {**summary, "n_stops": 0, "est_minutes": reader.unit_minutes(u["n_words"], 0)}
             nodes, known = [], False
+        if web_book:
+            summary = {**summary, "page_start": None, "page_end": None}
         units.append({**summary, "node_ids": nodes, "passed_over": known and u["read_at"] is None})
     return {"chapter_id": chapter_id, "book_id": ch["book_id"], "title": ch["title"], "plain": plain, "job_id": job_id, "units": units}
 
@@ -226,6 +230,8 @@ def unit_figure(unit_id: int, block: int) -> Response:
     d = db()
     u = need(d.one("SELECT u.blocks, b.source_path, b.format FROM reader_units u JOIN books b ON b.id = u.book_id WHERE u.id = ?", [unit_id]), "unit")
     b = next((x for x in jload(u["blocks"], []) if x["i"] == block and x.get("figure")), None)
+    if b is not None and u["format"] == "web" and b["figure"].get("file"):
+        return web_image(u["source_path"], b["figure"]["file"])
     if b is None or u["format"] != "pdf":
         raise HTTPException(404, "no figure there")
     if not Path(u["source_path"]).exists():
@@ -235,6 +241,23 @@ def unit_figure(unit_id: int, block: int) -> Response:
     except IndexError:
         raise HTTPException(404, "no such page") from None
     return Response(png, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
+
+
+WEB_IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp", "svg": "image/svg+xml", "avif": "image/avif"}
+
+
+def web_image(folder: str, name: str) -> Response:
+    """A web book's image, from its folder. Served with a policy that runs nothing in it (an SVG
+    opened on its own could otherwise run a script on this origin)."""
+    from fastapi.responses import FileResponse
+
+    ext = name.rsplit(".", 1)[-1]
+    path = Path(folder) / name
+    if ext not in WEB_IMAGE_TYPES or "/" in name or not path.is_file():
+        raise HTTPException(404, "no such image")
+    return FileResponse(
+        path, media_type=WEB_IMAGE_TYPES[ext], headers={"Cache-Control": "max-age=86400", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox"}
+    )
 
 
 class ReaderAnswer(BaseModel):

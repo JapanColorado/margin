@@ -94,4 +94,42 @@ class LogicTest {
         assertNull(jwtExpiry("not-a-jwt"))
         assertNull(jwtExpiry("a.!!!.c"))
     }
+
+    @Test
+    fun mediaStateFromThePage() {
+        // As JSONObject.opt gives them: Integer, Long or Double for numbers.
+        val m = mapOf<String, Any?>(
+            "playing" to true, "title" to " 6.1 Conditional probability ", "subtitle" to "Odds & Ends",
+            "position_ms" to 61_500, "duration_ms" to 300_000L, "rate" to 1.77, "can_next" to true, "can_previous" to false,
+        )
+        assertEquals(MediaState(true, "6.1 Conditional probability", "Odds & Ends", 61_500L, 300_000L, 1.77f, canNext = true, canPrevious = false), mediaState { m[it] })
+        // Missing or ill-typed: not playing, a title, no timeline, normal rate.
+        val bad = mapOf<String, Any?>("playing" to "yes", "position_ms" to "12", "duration_ms" to -5, "rate" to 0, "title" to 3)
+        assertEquals(MediaState(false, "Reading aloud", "", 0L, 0L, 1f, canNext = false, canPrevious = false), mediaState { bad[it] })
+        // A position past the end is the end; with no duration (speech) it stands.
+        assertEquals(1_000L, mediaState { mapOf("position_ms" to 5_000, "duration_ms" to 1_000)[it] }.positionMs)
+        assertEquals(5_000L, mediaState { mapOf("position_ms" to 5_000.4)[it] }.positionMs)
+        assertEquals(1f, mediaState { mapOf("rate" to Double.NaN)[it] }.rate, 0f)
+    }
+
+    @Test
+    fun mediaButtonsShowWhereThereIsSomewhereToGo() {
+        val s = MediaState(true, "t", "b", 0, 0, 1f, canNext = true, canPrevious = true)
+        assertEquals(listOf(MediaButton.PREVIOUS, MediaButton.PAUSE, MediaButton.NEXT), mediaButtons(s))
+        assertEquals(listOf(MediaButton.PLAY, MediaButton.NEXT), mediaButtons(s.copy(playing = false, canPrevious = false)))
+        assertEquals(listOf(MediaButton.PAUSE), mediaButtons(s.copy(canNext = false, canPrevious = false)))
+        assertEquals(listOf("previous", "play", "pause", "next"), MediaButton.entries.map { it.command })
+    }
+
+    @Test
+    fun speechRateAndLanguage() {
+        assertEquals(1f, speechRate(null), 0f)
+        assertEquals(2.3f, speechRate(2.3), 0.0001f)
+        assertEquals(4f, speechRate(9.0), 0f)
+        assertEquals(0.25f, speechRate(0.1), 0f)
+        assertEquals(1f, speechRate(-2.0), 0f)
+        assertEquals(1f, speechRate(Double.NaN), 0f)
+        assertEquals(java.util.Locale.UK, speechLanguage(java.util.Locale.UK))
+        assertEquals(java.util.Locale.US, speechLanguage(java.util.Locale.GERMANY))
+    }
 }

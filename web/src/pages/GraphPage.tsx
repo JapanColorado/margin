@@ -1,19 +1,16 @@
-// The concept map, which is the book's own page (Today's book titles open it). A book has hundreds of
-// concepts, so the page never draws them all: it opens on one tile per chapter, with the book's plan
-// and preparing ahead above them (components/BookStanding.tsx), and a chapter opens to its own
-// concepts. A Read-only book has no map: its page is components/BookMode.tsx's ReadOnlyBook, and
-// the Options menu here switches a Study book to Read only. The side panel says what is selected in plain words, with where you stand on it; the
+// The concept map of a Study book (/books/:id/graph; the book's own page is /books/:id). A book has
+// hundreds of concepts, so the page never draws them all: it opens on one tile per chapter, and a
+// chapter opens to its own concepts. A Read-only book has no map: its address goes to the book's
+// page. The side panel says what is selected in plain words, with where you stand on it; the
 // tools for correcting the map are folded away.
 //
 // The address holds the place: ?chapter=<id> (a chapter is open), &node=<id> (a concept is
 // selected), ?check=1 (the link check).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { api, EdgeType, Graph, GraphEdge, GraphNode, LearnerView, MasteryState, NodeDetail, NodeKind, ReviewNext, ReviewStats, ReviewVerdict, Weather } from "../api";
 import { Badge, Citations, ErrorNote, MarkUnknownButton, Meter, Modal, Spinner, Stat, UnmarkUnknownButton } from "../components/controls";
 import { ChapterInfo, chaptersOf, GraphCanvas, GraphColorMode, GraphView, RECALL_ORDER, recallOf, STATUS_ORDER } from "../components/GraphCanvas";
-import { BookStanding } from "../components/BookStanding";
-import { ModeBadge, ModeSwitch, ReadOnlyBook } from "../components/BookMode";
 import { MorePractice } from "../components/MorePractice";
 import { Hint, MoreDetails, ScreenIntro, Term } from "../components/help";
 import { rememberBook } from "../lib/book";
@@ -139,7 +136,7 @@ export function GraphPage() {
     return g.nodes.filter((n) => n.name.toLowerCase().includes(q));
   }, [search, g]);
 
-  if (book.data?.mode === "read") return <ReadOnlyBook book={book.data} onChanged={book.reload} />;
+  if (book.data?.mode === "read") return <Navigate to={`/books/${bookId}`} replace />;
   if (graph.loading && !g) return <div style={{ padding: 22 }}><Spinner label="Loading the concept map…" /></div>;
   if (graph.error || !g) return <div style={{ padding: 22 }}><ErrorNote error={graph.error} onRetry={graph.reload} /></div>;
 
@@ -152,10 +149,10 @@ export function GraphPage() {
     <div className="graph-toolbar">
       <div className="graph-toolbar-row">
         <h1 title={book.data?.title}>
-          <Link to="/" className="muted" style={{ fontWeight: 400 }}>
-            Library /
+          <Link to={`/books/${bookId}`} className="muted" style={{ fontWeight: 400 }} data-testid="map-back">
+            {book.data?.title ?? "The book"} /
           </Link>{" "}
-          {book.data?.title ?? "Concept map"}
+          Concept map
         </h1>
         <span style={{ flex: 1 }} />
         <Link className="btn btn-small" to={`/books/${bookId}/today`}>
@@ -251,18 +248,7 @@ export function GraphPage() {
               )}
               <button className="btn btn-small" onClick={() => go({ check: true })}>
                 Check the links
-              </button>{" "}
-              <Link className="btn btn-small" to={`/books/${bookId}/experiment`} data-testid="graph-experiment">
-                Self-experiment
-              </Link>
-              {book.data && (
-                <>
-                  <div className="block-label">
-                    This book: <ModeBadge mode={book.data.mode} />
-                  </div>
-                  <ModeSwitch book={book.data} onChanged={() => book.reload()} />
-                </>
-              )}
+              </button>
             </div>
           </details>
         </div>
@@ -283,8 +269,6 @@ export function GraphPage() {
     <div className="graph-layout">
       <div className="graph-main">
         {toolbar}
-        {/* The book's own page: its plan and preparing ahead, above the chapters (not inside one). */}
-        {!open && <BookStanding bookId={bookId} />}
         <div className="graph-canvas">
           {g.nodes.length === 0 ? (
             <div className="empty" style={{ margin: 30 }}>
@@ -294,7 +278,7 @@ export function GraphPage() {
                   : <Link to={`/chapters/${book.data.resume.chapter_id}/read`}>start reading</Link>
                 </>
               )}
-              . Or, in the <Link to="/">Library</Link>, map the whole book at once.
+              . Or map the whole book at once from <Link to={`/books/${bookId}`}>its page</Link>.
             </div>
           ) : (
             <GraphCanvas

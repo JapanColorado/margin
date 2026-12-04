@@ -9,6 +9,7 @@ import "./styles/help.css";
 import { SignInGate } from "./components/SignInGate";
 import { TokenGate } from "./components/TokenGate";
 import { loadSettings } from "./lib/settings";
+import { BookPage } from "./pages/Book";
 import { ChapterPage } from "./pages/Chapter";
 import { DiagnosticPage } from "./pages/Diagnostic";
 import { BookExperimentPage, ExperimentRecordPage } from "./pages/Experiment";
@@ -23,6 +24,7 @@ import { SettingsBooksPage } from "./pages/SettingsBooks";
 import { SettingsClaudePage } from "./pages/SettingsClaude";
 import { SettingsStudyingPage } from "./pages/SettingsStudying";
 import { SettingsPracticePage } from "./pages/SettingsPractice";
+import { SettingsReadAloudPage } from "./pages/SettingsReadAloud";
 import { SettingsSystemPage } from "./pages/SettingsSystem";
 import { TestsPage, TestTakePage } from "./pages/Tests";
 import { BookRedirect, ReaderRedirect, TodayPage } from "./pages/Today";
@@ -38,11 +40,11 @@ import { ReaderPage } from "./reader/ReaderPage";
 // The knowledge map pulls in cytoscape + dagre; load it only when the map is opened.
 const GraphPage = lazy(() => import("./pages/GraphPage").then((m) => ({ default: m.GraphPage })));
 
-// These patterns keep the nav entries lit on every screen that belongs to them. A book's map,
-// chapters and placement quiz belong to the Library; its Progress, the experiments and unseen
+// These patterns keep the nav entries lit on every screen that belongs to them. A book's page, its
+// map, chapters and placement quiz belong to the Library; its Progress, the experiments and unseen
 // tests to Stats (they are reached from there and from the book).
 const TODAY = /^\/(today$|books\/\d+\/plan$)/;
-const LIBRARY = /^\/($|map$|books\/\d+\/(graph|diagnostic)|chapters\/\d+$|concepts\/)/;
+const LIBRARY = /^\/($|map$|books\/\d+($|\/(graph|diagnostic))|chapters\/\d+$|concepts\/)/;
 const READER = /^\/(reader$|read\/|chapters\/\d+\/read$)/;
 const PRACTICE = /^\/practice(\/offline)?$/;
 const QUESTIONS = /^\/questions(\/|$)/;
@@ -155,6 +157,7 @@ export function App() {
           <Route path="/stats" element={<StatsPage />} />
           <Route path="/progress" element={<BookRedirect to="progress" />} />
           <Route path="/map" element={<BookRedirect to="graph" />} />
+          <Route path="/books/:id" element={<BookPage />} />
           <Route path="/books/:id/today" element={<Navigate to="/today" replace />} />
           <Route path="/books/:id/plan" element={<PlanPage />} />
           <Route path="/books/:id/progress" element={<ProgressPage />} />
@@ -183,6 +186,7 @@ export function App() {
           <Route path="/settings/claude" element={<SettingsClaudePage />} />
           <Route path="/settings/studying" element={<SettingsStudyingPage />} />
           <Route path="/settings/practice" element={<SettingsPracticePage />} />
+          <Route path="/settings/read-aloud" element={<SettingsReadAloudPage />} />
           <Route path="/settings/books" element={<SettingsBooksPage />} />
           <Route path="/settings/system" element={<SettingsSystemPage />} />
           {/* The old address of the General tab, kept for links and bookmarks. */}

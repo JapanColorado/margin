@@ -43,6 +43,7 @@ class DB:
         ("messages", "session_uuid", "TEXT"),  # unused since then: a reply's last transcript entry
         ("messages", "context", "TEXT"),  # a user message: JSON, what went with it beside its text (chat.py)
         ("chats", "base_id", "INTEGER REFERENCES chat_base_texts(id) ON DELETE SET NULL"),  # the base its turns send (chat.py)
+        ("books", "source_url", "TEXT"),  # a web book's address (ingest/webbook.py)
         # Withdrawing an experiment (experiment.py): what each unit stood at, kept as the record
         ("experiments", "withdrawn_at", "TEXT"),
         ("experiment_units", "study_seconds", "REAL"),

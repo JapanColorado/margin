@@ -15,7 +15,7 @@
 // unit whose questions a prepare job is writing says so (`writing`); More practice at a section's
 // end starts a job of kind "more" (mockReader.moreForUnit).
 import type { Api, Book, ItemView, ReaderAnswerBody, ReaderAnswerKey, ReaderContents, ReaderResult, ReaderTextBlock, ReaderUnit } from "./types";
-import { books, delay, fail, graphs, items, jobs, newId, preparing, READ_ONLY_BOOK, recordLearner, startJob, tickJobs } from "./mock";
+import { books, delay, fail, graphs, iso, items, jobs, newId, preparing, READ_ONLY_BOOK, recordLearner, startJob, tickJobs } from "./mock";
 import { askable, FullStop, FullUnit, gradeReaderAnswer, questionsOf, ReaderAnswerError, viewOf } from "../reader/engine";
 
 export const READER_CHAPTER = 6;
@@ -61,7 +61,7 @@ function choice(id: number, nodeId: number, question_md: string, options_md: str
   return { item_id: id, node_id: nodeId, role: READER_ROLE, kind: "choice", title: null, setup_md: "", question_md, answer: null, options_md, free: null, calculator: "none" };
 }
 
-type BlockIn = Partial<ReaderTextBlock> & Pick<ReaderTextBlock, "type" | "md">;
+export type BlockIn = Partial<ReaderTextBlock> & Pick<ReaderTextBlock, "type" | "md">;
 const blocksOf = (page: number, list: (BlockIn & { p?: number })[]): ReaderTextBlock[] =>
   list.map((b, i) => ({ i, page: b.p ?? b.page ?? page, level: b.level ?? null, role: b.role ?? "body", label: b.label ?? null, image: b.image ?? false, type: b.type, md: b.md }));
 
@@ -397,6 +397,12 @@ function chapterUnits(chapterId: number): MockUnit[] {
     generated.set(chapterId, out);
     return out;
   }
+  const make = otherText.get(book.id);
+  if (make) {
+    const out = otherUnits(ch.id, where, make, ch.page_start);
+    generated.set(chapterId, out);
+    return out;
+  }
   const nodes = (graphs[book.id]?.nodes ?? []).filter((n) => n.chapter_id === ch.id);
   const out = nodes.map((n, k) => {
     const title = `${ch.number !== null ? `${ch.number}.` : ""}${k + 1} ${n.name}`;
@@ -427,6 +433,31 @@ function chapterUnits(chapterId: number): MockUnit[] {
   }
   generated.set(chapterId, out);
   return out;
+}
+
+// ----- books whose text another fixture module supplies -----
+
+/** Sections of a book made elsewhere in the fixtures (mock_audio.ts: the web books), by chapter: [title, blocks] each. */
+export const otherText = new Map<number, (chapterId: number) => { title: string; blocks: BlockIn[] }[]>();
+
+function otherUnits(chapterId: number, where: Where, make: (chapterId: number) => { title: string; blocks: BlockIn[] }[], page: number): MockUnit[] {
+  // A web page has no page numbers.
+  return make(chapterId).map((x, k) => unit(chapterId * 100 + k + 1, k + 1, x.title, "text", blocksOf(page, x.blocks).map((b) => ({ ...b, page: null })), [], [], false, where));
+}
+
+/** A book's text changed (Fetch a fresh copy): its sections are made again, keeping their ids and reading marks. */
+export function textChanged(bookId: number): void {
+  const book = books.find((b) => b.id === bookId);
+  const make = otherText.get(bookId);
+  if (!book || !make) return;
+  for (const ch of book.chapters) {
+    const old = generated.get(ch.id);
+    if (!old) continue;
+    const where: Where = { chapter_id: ch.id, book_id: book.id, chapter_title: ch.title, paged: false };
+    const fresh = otherUnits(ch.id, where, make, ch.page_start);
+    for (const u of fresh) u.read_at = old.find((o) => o.full.base.id === u.full.base.id)?.read_at ?? null;
+    generated.set(ch.id, fresh);
+  }
 }
 
 // ---------- state ----------
@@ -544,7 +575,7 @@ export const mockReader: ReaderApi = {
     const u = unitOf(unitId);
     // Opening a unit makes it the book's reading position (learner/ahead.py on the server).
     const book = books.find((b) => b.id === u.full.base.book_id);
-    if (book) book.resume = { chapter_id: u.full.base.chapter_id, unit_id: unitId };
+    if (book) Object.assign(book, { resume: { chapter_id: u.full.base.chapter_id, unit_id: unitId }, last_read_at: iso() });
     return delay(view(u));
   },
 
@@ -571,6 +602,8 @@ export const mockReader: ReaderApi = {
   readerDone: (unitId) => {
     markUnitRead(unitId);
     const u = unitOf(unitId);
+    const book = books.find((b) => b.id === u.full.base.book_id);
+    if (book) book.last_read_at = iso();
     preparing.maybe(u.full.base.book_id);
     return delay(view(u));
   },

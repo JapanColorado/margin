@@ -14,12 +14,12 @@ const STEPS: { title: string; text: string; where?: { to: string; label: string 
   },
   {
     title: "Prepare a chapter",
-    text: "Press Prepare on a chapter. Margin writes the questions set between its paragraphs, practice problems for each concept and placement questions. Every answer is worked out two independent ways before you see it, and the question is thrown away unless both agree. It takes a few minutes per chapter, uses model time and runs in the background. As you read on, Margin also writes material for the next few concepts by itself, within a daily budget.",
+    text: "Open the book from the Library and press Prepare on a chapter. Margin writes the questions set between its paragraphs, practice problems for each concept and placement questions. Every answer is worked out two independent ways before you see it, and the question is thrown away unless both agree. It takes a few minutes per chapter, uses model time and runs in the background. As you read on, Margin also writes material for the next few concepts by itself, within a daily budget.",
     where: { to: "/", label: "Library" },
   },
   {
     title: "Say what you already know (optional)",
-    text: "A short placement quiz finds the concepts you already have, so that reading starts where you actually are. A book offers it once its first chapter is ready, and a short top-up for each chapter you prepare later.",
+    text: "A short placement quiz finds the concepts you already have, so that reading starts where you actually are. A book's page offers it once its first chapter is ready, and a short top-up for each chapter you prepare later.",
     where: { to: "/", label: "Library" },
   },
   {
@@ -41,12 +41,12 @@ const STEPS: { title: string; text: string; where?: { to: string; label: string 
 
 const SCREENS: { to: string; name: string; text: string }[] = [
   { to: "/today", name: "Today", text: "Continue reading, or start practice. What is waiting from your books and your cards, your streak and daily goal, your decks, the coming week and the practice calendar." },
-  { to: "/", name: "Library", text: "Your books and their chapters. Add a book, prepare a chapter; each book's concept map and placement quiz." },
+  { to: "/", name: "Library", text: "Your books, the one you read last first, each with where you are and one main button. Add a book here; open one for its page: its chapters (prepare one, open one), its concept map, placement quiz, plan and mode." },
   { to: "/reader", name: "Reader", text: "The next section of the book you were reading, in the author's own words, with questions between its paragraphs." },
   { to: "/practice", name: "Practice", text: "One question at a time: concept problems and cards together. Pick decks, books, chapters or sections, or practise everything; a quick session is five questions or five minutes." },
   { to: "/stats", name: "Stats", text: "How your cards are doing (answers, retention, what comes due), your rewards, and the way to each book's Progress page and the unseen tests." },
   { to: "/progress", name: "Progress", text: "From Stats or a book: how much you have learned, what you are about to forget, and how well you judge your own answers. Unseen tests and the experiments are here too." },
-  { to: "/map", name: "Map", text: "From a book in the Library: the concept map, every concept in the book, chapter by chapter, and what each one builds on." },
+  { to: "/map", name: "Map", text: "From a book's page: the concept map, every concept in the book, chapter by chapter, and what each one builds on." },
   { to: "/tests", name: "Unseen tests", text: "Tests on questions you have never practised. Taken once, score only." },
   { to: "/settings", name: "Settings", text: "The cog in the top bar: theme, notifications, time zone and your interests (for the missions)." },
   { to: "/settings/claude", name: "Claude", text: "In Settings. Your Claude plan or an API key, the key chats use and what they may spend a month, what preparing may spend, which model does which job, and usage so far." },

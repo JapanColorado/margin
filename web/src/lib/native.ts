@@ -6,7 +6,14 @@
 //
 // Messages are JSON strings both ways, `{type, ...}`:
 //   page → app   notifications.state · notifications.test · open-settings
+//                media.state {playing, title, subtitle, position_ms, duration_ms, rate, can_next, can_previous}
+//                  (reading aloud: the app holds a media session, its notification and lock-screen
+//                  controls, and keeps playing with the screen off) · media.stop (reading aloud closed)
+//                tts.check · tts.speak {id, text, rate} · tts.stop (the device's own voice: a WebView
+//                has no speechSynthesis)
 //   app → page   notifications.state {enabled, permission}
+//                media.command {action: play | pause | next | previous | stop | seek, position_ms?}
+//                tts.ready {ok, voices} · tts.event {id, kind: start | range | done | error, start?, end?}
 
 export interface NativeMessage {
   type: string;

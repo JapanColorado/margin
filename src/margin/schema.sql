@@ -4,15 +4,17 @@ CREATE TABLE IF NOT EXISTS books (
   id INTEGER PRIMARY KEY,
   title TEXT NOT NULL,
   author TEXT,
-  format TEXT NOT NULL,              -- pdf | epub
-  source_path TEXT NOT NULL,
+  format TEXT NOT NULL,              -- pdf | epub | web (a page fetched from its address: ingest/webbook.py)
+  source_path TEXT NOT NULL,         -- the library copy; a web book's folder of images
   sha256 TEXT NOT NULL UNIQUE,
   n_pages INTEGER NOT NULL,          -- PDF pages, or EPUB spine documents
   created_at TEXT NOT NULL,
-  mode TEXT NOT NULL DEFAULT 'study' -- study (concept map, stops, generated practice) | read (Reader, chats, notes, cards; no authoring)
+  mode TEXT NOT NULL DEFAULT 'study', -- study (concept map, stops, generated practice) | read (Reader, chats, notes, cards; no authoring)
+  source_url TEXT                    -- a web book's address (Fetch a fresh copy fetches it again)
 );
 
--- One row per PDF page (page_no is 1-based) or EPUB spine document.
+-- One row per PDF page (page_no is 1-based), EPUB spine document, or part of a web book (a post's
+-- text, its comments, a tab of a wiki page; source web | web-comments).
 CREATE TABLE IF NOT EXISTS pages (
   id INTEGER PRIMARY KEY,
   book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
@@ -813,3 +815,38 @@ CREATE TABLE IF NOT EXISTS book_imports (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS book_imports_book ON book_imports(book_id);
+
+-- Read-aloud (audio/, docs/margin-plan.md 5.6). What a Reader unit says aloud, written when it is
+-- first wanted (reading aloud, a little ahead, or a book sent to render) and kept under the hash of
+-- the unit's blocks and the rules' version, so a unit whose text changed is narrated again.
+-- sentences: JSON [{block, start, end, text, pause, words: [[a, b, s, e]]}]: the block's `i`, the
+-- sentence's place in that block's Markdown, what is said, the pause after it (seconds), and for
+-- each source word the stretch of `text` that says it (a, b) and where it is in the Markdown (s, e).
+-- A block put into words by the narrator (a model: tables, dense formulas) has no words.
+CREATE TABLE IF NOT EXISTS narrations (
+  id INTEGER PRIMARY KEY,
+  unit_id INTEGER NOT NULL REFERENCES reader_units(id) ON DELETE CASCADE,
+  key TEXT NOT NULL,
+  sentences TEXT NOT NULL,
+  model_blocks INTEGER NOT NULL DEFAULT 0, -- blocks the narrator put into words
+  created_at TEXT NOT NULL,
+  UNIQUE (unit_id, key)
+);
+
+-- A unit's audio rendered on Colab (audio/colab.py), in $MARGIN_HOME/audio/<book_id>/: <key>.opus,
+-- <key>-s.opus (the same with its silences shortened, for Skip silence) and <key>.json (when each
+-- sentence and word is said in each). key: of the narration, the voice and the speed rendered at.
+CREATE TABLE IF NOT EXISTS audio_parts (
+  id INTEGER PRIMARY KEY,
+  unit_id INTEGER NOT NULL REFERENCES reader_units(id) ON DELETE CASCADE,
+  book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+  key TEXT NOT NULL UNIQUE,
+  narration_key TEXT NOT NULL,
+  voice TEXT NOT NULL,
+  speed REAL NOT NULL,               -- what Kokoro spoke at (at most 1.3); playback speeds it up
+  seconds REAL NOT NULL,
+  seconds_skip REAL NOT NULL,
+  bytes INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS audio_parts_unit ON audio_parts(unit_id);

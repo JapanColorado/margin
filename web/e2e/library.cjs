@@ -1,0 +1,181 @@
+// The Library as a short list and the book's page, against the MOCK build (see run.cjs).
+//
+// The Library: one row per book, the book read last first and books never opened last (newest
+// added first); each row with its title, mode, one line on where the owner is, a running job in a
+// word, and one main button; a tap anywhere else on the row opens the book's page; Add book opens
+// the drop zone. With twelve books (`?mocklibrary=full`, as the owner's library is) it fits about
+// one desktop screen. The book's page: a Study book's every section (setting up, jobs, chapters in
+// one table, the concept map, the placement quiz, the plan, preparing ahead, the experiment,
+// Delete), a Read-only book's (Continue reading, its chapters with Open, Find the chapters when it
+// has none), no "Manage this book" fold anywhere; the map's back link to the book.
+//
+//   VIEW=phone|desktop  SCHEME=light|dark
+//
+// The mock is in memory: a full page load starts it afresh (but keeps the localStorage flags).
+const { open } = require("./lib.cjs");
+
+(async () => {
+  const t = await open();
+  const { page, BASE, VIEW, check, text, count, shot, step } = t;
+  const phone = VIEW === "phone";
+  const row = (id) => `.lib-row[data-book-id="${id}"]`;
+  const order = () => page.evaluate(() => [...document.querySelectorAll(".lib-row")].map((r) => Number(r.dataset.bookId)));
+  // A client-side move keeps the mock's state (a full load would reset it).
+  const go = (url) =>
+    page.evaluate((u) => {
+      history.pushState({}, "", u);
+      dispatchEvent(new PopStateEvent("popstate"));
+    }, url);
+  const dismissIntros = () => page.evaluate(() => localStorage.setItem("margin.intro.*all", "1"));
+
+  await step("library: twelve books on about one screen", async () => {
+    // The flag is read when the mock loads: wait for it before loading again.
+    await page.goto(BASE + "/?mocklibrary=full");
+    await page.waitForSelector(row(29));
+    await dismissIntros();
+    await page.goto(BASE + "/");
+    await page.waitForSelector(row(29));
+    check("twelve rows", (await count(".lib-row")) === 12, String(await count(".lib-row")));
+    const ids = await order();
+    // Read last first: Odds & Ends (2 h ago), Map and Territory (2 days and an hour), Rivers (2 days
+    // and 3 hours), Making Beliefs Pay Rent (3 days), How to Actually Change Your Mind (9 days), ...;
+    // then the books never opened, the one added last first.
+    check("order: the book read last first", ids.slice(0, 8).join(",") === "1,21,3,23,22,24,26,28", ids.join(","));
+    const never = ids.slice(-4);
+    check("order: books never opened last, newest added first", never[0] === 29 && never[1] === 2 && never.slice(2).sort().join(",") === "25,27", ids.join(","));
+    check("Study: where reading is, how much is prepared", /^Chapter 6 of 12 · 4 prepared · read (today|yesterday)$/.test(await text(`${row(1)} [data-testid="book-where"] .muted`)), await text(`${row(1)} [data-testid="book-where"]`));
+    check("Read only: where reading is, when it was read", /^Chapter 2 of 26 · read [23] days ago$/.test(await text(`${row(21)} [data-testid="book-where"] .muted`)), await text(`${row(21)} [data-testid="book-where"]`));
+    check("a web page read before: when", /^Read [34] days ago$/.test(await text(`${row(23)} [data-testid="book-where"] .muted`)), await text(`${row(23)} [data-testid="book-where"]`));
+    check("a web page never opened: its site, Not started", /^From lesswrong\.com · not started/.test(await text(`${row(25)} [data-testid="book-where"] .muted`)), await text(`${row(25)} [data-testid="book-where"]`));
+    check("a new book: how far it is set up, and its next step as the button", /^New/.test(await text(`${row(2)} [data-testid="book-where"] .muted`)) && /Prepare Chapter 1/.test(await text(`${row(2)} [data-testid="book-next"]`)), await text(row(2)));
+    check("a running job in a word", /Finding chapters/.test(await text(`${row(29)} [data-testid="book-job"]`)) && (await count(`${row(29)} [data-testid="book-next"] .btn`)) === 0, await text(row(29)));
+    check("each row's mode", (await page.getAttribute(`${row(1)} [data-testid="book-mode"]`, "data-mode")) === "study" && (await page.getAttribute(`${row(21)} [data-testid="book-mode"]`, "data-mode")) === "read");
+    const buttons = await page.evaluate(() => [...document.querySelectorAll(".lib-row")].map((r) => r.querySelectorAll('[data-testid="book-next"] .btn').length));
+    check("at most one button a row", buttons.every((n) => n <= 1), buttons.join(","));
+    check("one filled button, on the book read last", (await count(".lib-row .btn-primary")) === 1 && (await count(`${row(1)} .btn-primary`)) === 1);
+    check("the main buttons", /Study today/.test(await text(`${row(1)} [data-testid="book-next"]`)) && /Continue reading/.test(await text(`${row(21)} [data-testid="book-next"]`)) && /^Open$/.test(await text(`${row(25)} [data-testid="book-next"]`)));
+    check("no chapter tables, trails or folds in the list", (await count("[data-testid='book-list'] :is(table, details, [data-testid='book-trail'])")) === 0);
+    // Measured without the jobs and failures above the list, which come and go.
+    const fit = await page.evaluate(() => {
+      const list = document.querySelector('[data-testid="book-list"]').getBoundingClientRect();
+      const jobs = document.querySelector('[data-testid="library-jobs"]');
+      return { bottom: Math.round(list.bottom + scrollY - (jobs ? jobs.getBoundingClientRect().height + 20 : 0)), screen: innerHeight };
+    });
+    if (!phone) check("desktop: twelve books need little or no scrolling", fit.bottom <= fit.screen, `the list ends at ${fit.bottom}px, the window is ${fit.screen}px`);
+    else check("phone: a row is compact", (await page.evaluate(() => Math.max(...[...document.querySelectorAll(".lib-row")].map((r) => r.getBoundingClientRect().height)))) < 110);
+    await shot("library-01-twelve-books", true);
+  });
+
+  await step("library: a row opens the book's page, its button does its own thing", async () => {
+    // A tap on the row away from its title and button: its bottom left corner.
+    await page.evaluate((sel) => document.querySelector(sel).scrollIntoView({ block: "center" }), row(21));
+    const box = await page.locator(row(21)).boundingBox();
+    await page.mouse.click(box.x + 6, box.y + box.height - 6);
+    await page.waitForSelector('[data-testid="book-page"][data-book-id="21"]');
+    check("the book's page", (await text("h1")) === "Map and Territory");
+    await page.goBack();
+    await page.waitForSelector(row(21));
+    await page.click(`${row(21)} [data-testid="book-next"] a`);
+    await page.waitForURL(/\/chapters\/2101\/read$/);
+    check("Continue reading goes where reading stopped", true);
+  });
+
+  await step("read-only book without chapters: they are being found", async () => {
+    await page.goto(BASE + "/books/29");
+    await page.waitForSelector('[data-testid="book-page"]');
+    check("the job, in plain words", (await count('[data-testid="book-jobs"] .job')) === 1 && /Finding the chapters/.test(await text('[data-testid="book-jobs"]')));
+    check("no Find the chapters while it runs", (await count('[data-testid="find-chapters"]')) === 0 && /does not mark its chapters/.test(await text('[data-testid="book-chapters"]')));
+    await shot("library-02-finding-chapters");
+  });
+
+  await step("library: the usual three books, Add book, a new book's next step and its job", async () => {
+    await page.goto(BASE + "/?mocklibrary=0");
+    await page.waitForSelector(row(3));
+    check("three books, read last first, never opened last", (await order()).join(",") === "1,3,2", (await order()).join(","));
+    check("adding takes a button, not the page", (await count('input[type="file"]')) === 0 && (await count('[data-testid="add-book"]')) === 1);
+    await page.click('[data-testid="add-book"]');
+    await page.waitForSelector('[data-testid="library-add"] .dropzone');
+    check("the drop zone and the starters", (await count('[data-testid="library-add"] [data-testid="choose-starter"]')) === 1);
+    await shot("library-03-add-book", false);
+    await page.setInputFiles("input[type=file]", { name: "Waves and Optics.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 mock") });
+    await page.waitForSelector('.lib-row:has-text("Waves and Optics")');
+    const id = await page.getAttribute('.lib-row:has-text("Waves and Optics")', "data-book-id");
+    check("the new book: never opened, newest added, before the older one never opened", (await order()).join(",") === `1,3,${id},2`, (await order()).join(","));
+    check("its next step: map its concepts", /Map its concepts/.test(await text(`${row(id)} [data-testid="book-next"]`)) && /not mapped yet/.test(await text(`${row(id)} [data-testid="book-where"]`)));
+    await page.click(`${row(id)} [data-testid="book-next"] button`);
+    await page.waitForSelector(`${row(id)} [data-testid="book-job"]`, { timeout: 8000 });
+    check("mapping: the job's word, no button", /Mapping|Waiting/.test(await text(`${row(id)} [data-testid="book-job"]`)) && (await count(`${row(id)} [data-testid="book-next"] .btn`)) === 0);
+    await shot("library-04-three-books-and-a-new-one");
+    await page.click(`${row(id)} [data-testid="book-open"]`);
+    await page.waitForSelector(`[data-testid="book-page"][data-book-id="${id}"]`);
+    check("new book: setting up, with the trail", (await count('[data-testid="book-setup"] [data-testid="book-trail"]')) === 1 && (await count('[data-testid="book-jobs"] .job')) === 1);
+    await shot("library-05-new-book-page");
+  });
+
+  await step("book page: a Study book, every control in view", async () => {
+    await go("/books/1");
+    await page.waitForSelector('[data-testid="book-page"][data-book-id="1"] [data-testid="book-plan"]');
+    check("set up already: no trail", (await count('[data-testid="book-setup"]')) === 0);
+    for (const s of ["book-chapters", "book-map", "book-placement", "book-plan", "book-preparing", "book-experiment", "book-delete"]) check(`section ${s}`, (await count(`[data-testid="${s}"]`)) === 1);
+    check("no fold", (await count("main details")) === 0 && (await count('main summary:has-text("Manage this book")')) === 0);
+    check("header: the mode and its switch", (await page.getAttribute('[data-testid="book-mode-line"] [data-testid="book-mode"]', "data-mode")) === "study" && /Switch to Read only/.test(await text('[data-testid="mode-switch"]')));
+    check("header: the next step, Map and Progress", /Study today/.test(await text('[data-testid="book-next"] .btn-primary')) && (await count('[data-testid="book-next"] a:has-text("Map")')) >= 1 && (await count('[data-testid="book-next"] a:has-text("Progress")')) === 1);
+    check("one chapter table", (await count('[data-testid="book-chapters"] table')) === 1);
+    const head = await page.evaluate(() => [...document.querySelectorAll('[data-testid="book-chapters"] th')].map((th) => th.textContent.trim()));
+    check("its columns", head.join("|") === "Chapter|Pages|Status|Concepts|Questions|Placement quiz|Time|", head.join("|"));
+    check("the chapter being read is marked", (await count('[data-testid="book-chapters"] tr[data-chapter-id="6"] .badge:has-text("reading")')) === 1);
+    check("a chapter not prepared has Prepare", (await count('[data-testid="book-chapters"] tr[data-chapter-id="3"] button:has-text("Prepare")')) === 1);
+    check("a failed one has Try again", (await count('[data-testid="book-chapters"] tr[data-chapter-id="4"] button:has-text("Try again")')) === 1);
+    check("a ready one has Open", (await count('[data-testid="book-chapters"] tr[data-chapter-id="1"] a:has-text("Open")')) === 1);
+    check("rejected questions counted apart", /1 turned down/.test(await text('[data-testid="book-chapters"] tr[data-chapter-id="1"]')));
+    check("map: counts and Map again", /concepts · \d+ links/.test(await text('[data-testid="map-state"]')) && /Map the book again/.test(await text('[data-testid="map-build"]')));
+    check("placement: its state and Take it", /of \d+ concepts have placement questions/.test(await text('[data-testid="placement-state"]')) && (await count('[data-testid="book-placement"] a:has-text("Take it")')) === 1);
+    check("plan and preparing ahead", /reach your goal|finish/.test(await text('[data-testid="plan-card"]')) && (await count('[data-testid="material-card"]')) === 1);
+    check("the self-experiment in its own block, with the way in", /None running/.test(await text('[data-testid="book-experiment"]')) && (await count('[data-testid="book-experiment"] a[href="/books/1/experiment"]')) === 1);
+    await shot("library-06-study-book");
+  });
+
+  await step("book page: Prepare from the chapter table", async () => {
+    await page.click('[data-testid="book-chapters"] tr[data-chapter-id="3"] button:has-text("Prepare")');
+    await page.waitForSelector('[data-testid="book-chapters"] tr[data-chapter-id="3"]:not([data-chapter-state="none"])', { timeout: 8000 });
+    await page.waitForSelector('[data-testid="book-jobs"] .job', { timeout: 8000 });
+    check("the job on the page", /Truth Tables/.test(await text('[data-testid="book-jobs"]')), await text('[data-testid="book-jobs"]'));
+  });
+
+  await step("book page: a Read-only book", async () => {
+    await go("/books/3");
+    await page.waitForSelector('[data-testid="book-page"][data-book-id="3"]');
+    check("Continue reading", (await count('[data-testid="book-continue"]')) === 1 && /Continue reading/.test(await text('[data-testid="book-continue"]')));
+    check("its chapters, each with Open", (await count('[data-testid="book-chapters"] tr[data-chapter-id]')) === 3 && (await count('[data-testid="book-chapters"] tr[data-chapter-id] a:has-text("Open")')) === 3);
+    check("only what applies", (await count('[data-testid="book-map"], [data-testid="book-placement"], [data-testid="book-plan"], [data-testid="book-preparing"], [data-testid="book-setup"]')) === 0);
+    check("a Read-only book can have a self-experiment too", (await count('[data-testid="book-experiment"] a[href="/books/3/experiment"]')) === 1);
+    check("the switch to Study and Delete", /Switch to Study/.test(await text('[data-testid="mode-switch"]')) && (await count('[data-testid="book-delete"] button')) === 1);
+    await shot("library-07-read-only-book");
+  });
+
+  await step("the map: its back link goes to the book, no mode switch in Options", async () => {
+    await go("/books/1/graph");
+    await page.waitForSelector('[data-testid="graph-options"]');
+    await page.click('[data-testid="graph-options"] summary');
+    check("no mode switch on the map", (await count('[data-testid="graph-options"] [data-testid="mode-switch"]')) === 0);
+    await page.click('[data-testid="graph-options"] summary');
+    await page.click('[data-testid="map-back"]');
+    await page.waitForSelector('[data-testid="book-page"][data-book-id="1"]');
+    check("back on the book's page", true);
+    await go("/books/3/graph");
+    await page.waitForSelector('[data-testid="book-page"][data-book-id="3"]');
+    check("a Read-only book's map address opens its page", new URL(page.url()).pathname === "/books/3");
+  });
+
+  await step("delete: from the book's page, back to the Library", async () => {
+    await go("/books/2");
+    await page.waitForSelector('[data-testid="book-page"][data-book-id="2"]');
+    await page.click('[data-testid="book-delete"] button');
+    await page.waitForSelector(".modal");
+    await page.click('[data-testid="delete-confirm"]');
+    await page.waitForSelector('[data-testid="book-list"]');
+    check("gone from the Library", (await count(row(2))) === 0 && new URL(page.url()).pathname === "/");
+  });
+
+  await t.finish("library");
+})();

@@ -34,6 +34,10 @@ starter_app = typer.Typer(no_args_is_help=True, help="Starter textbooks: openly 
 app.add_typer(starter_app, name="starter")
 experiment_app = typer.Typer(no_args_is_help=True, help="Self-experiments: list them, or withdraw one (the rest is done in the app).")
 app.add_typer(experiment_app, name="experiment")
+web_app = typer.Typer(no_args_is_help=True, help="Web books: pages fetched from their address (LessWrong and friends through their API, others through readability).")
+app.add_typer(web_app, name="web")
+colab_app = typer.Typer(no_args_is_help=True, help="Rendering read-aloud audio on a Colab GPU (audio/colab.py).")
+app.add_typer(colab_app, name="colab")
 
 
 def _setup() -> None:
@@ -450,6 +454,95 @@ def import_study_reader(
         typer.echo(f"full report: {report}")
     if not out.ok:
         raise typer.Exit(2)
+
+
+@web_app.command("open")
+def web_open(url: str = typer.Argument(..., help="The page's address.")) -> None:
+    """Fetch a page into the library as a web book (Read only)."""
+    from .db import get_db
+    from .ingest import web, webbook
+
+    try:
+        book_id, existed = webbook.open_page(url)
+    except web.WebError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from None
+    b = get_db().one("SELECT title FROM books WHERE id = ?", [book_id])
+    typer.echo(f"book {book_id}: {b['title']}" + (" (already in the library)" if existed else ""))
+
+
+@web_app.command("refresh")
+def web_refresh(
+    imported: bool = typer.Option(False, "--imported", help="The web pages imported from Study Reader (book_imports with an address)."),
+    book: list[int] = typer.Option(None, "--book", help="A web book to fetch again (repeatable)."),
+) -> None:
+    """Fetch web books again in place (Fetch a fresh copy), reporting per book what came and what
+    was not found again. --imported turns the PDF snapshots imported from Study Reader into web
+    books, keeping their chats, passages, notes, cards and reading position; a page already a web
+    book is left alone, so running it again changes nothing. No model is called."""
+    from .ingest import web, webbook
+
+    if not imported and not book:
+        raise typer.BadParameter("say which: --imported, or --book ID")
+    if imported:
+        reps = webbook.refresh_imported(log=typer.echo)
+        typer.echo(f"{len(reps)} book(s) fetched")
+    for book_id in book or []:
+        try:
+            for line in webbook.refetch(book_id).lines():
+                typer.echo(line)
+        except web.WebError as e:
+            typer.echo(f"book {book_id}: {e}", err=True)
+
+
+@colab_app.command("sign-in")
+def colab_sign_in() -> None:
+    """Sign the colab command in to Google, once (run in a terminal: on the server, `docker exec
+    -it margin-web margin colab sign-in`). It prints an address to open in a browser; paste back the
+    code Google shows. The sign-in is kept in $MARGIN_HOME/colab/, never in git or the image."""
+    import subprocess
+
+    from .audio import colab
+    from .config import get_settings
+
+    base = colab.colab_dir(get_settings().home)
+    base.mkdir(parents=True, exist_ok=True)
+    exe = colab.colab_exe()
+    if exe is None:
+        typer.echo(colab.NO_CLI, err=True)
+        raise typer.Exit(1)
+    subprocess.run([exe, "--config", str(base / "sessions.json"), "sessions"], env=colab.cli_env(base), cwd=str(base), check=False)
+    if colab.signed_in(base):
+        colab.keyring_file(base).chmod(0o600)
+        (base / "failed").unlink(missing_ok=True)
+        typer.echo("Margin is signed in to Colab. Render on Colab works now.")
+    else:
+        typer.echo("Not signed in yet: run this again and paste the code Google shows.", err=True)
+        raise typer.Exit(1)
+
+
+@colab_app.command("status")
+def colab_status() -> None:
+    """Whether rendering can run, and what the watcher is doing."""
+    from .audio import render
+
+    v = render.colab_view()
+    typer.echo(f"colab command: {'installed' if v['cli'] else 'missing'}; signed in: {'yes' if v['signed_in'] else 'no'}; free disk: {v['free_gb']} GB")
+    typer.echo(f"watcher: {'running' if v['running'] else 'idle'}; {v['phase'] or 'nothing yet'}: {v['message'] or ''}")
+    if v["failed"]:
+        typer.echo(f"last failure: {v['failed']}")
+
+
+@colab_app.command("stop")
+def colab_stop() -> None:
+    """Stop rendering and release the Colab GPU (runs the watcher here until it has)."""
+    from .audio import colab
+    from .config import get_settings
+
+    base, audio = colab.colab_dir(get_settings().home), colab.audio_dir(get_settings().home)
+    colab.request_stop(base)
+    colab.run_watcher(base, audio)
+    typer.echo(colab.read_state(base).get("message") or "stopped")
 
 
 @app.command()

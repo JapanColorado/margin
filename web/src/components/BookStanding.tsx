@@ -1,9 +1,10 @@
-// A book's plan and its material, shown on the book's own page (the concept map, book view): the
-// plan's finish date and pace with Edit plan, and preparing ahead (the job while it runs, Prepare
-// now, the daily budget). Material is written just ahead of the reading (learner/ahead.py): the next
-// sections' questions and their concepts' practice. A Read-only book has neither card. Both used to sit under each book on Today; since 3 December 2026 Today has
-// one line per book, and `usePrepare` is what that line shares with the card here. The figures come
-// from GET /api/today, the book's own entry.
+// A Study book's plan and its material, two sections of the book's own page (pages/Book.tsx): the
+// plan's finish date and pace with Edit plan, and preparing ahead (what is still needed, the job
+// while it runs, Prepare now, the daily budget). Material is written just ahead of the reading
+// (learner/ahead.py): the next sections' questions and their concepts' practice. A Read-only book
+// has neither. Both used to sit under each book on Today, then above the concept map's chapter
+// tiles; since 4 December 2026 they are on the book's page, and `usePrepare` is what Today's line
+// for a book shares with the section here. The figures are the book's entry in GET /api/today.
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, TodayBook } from "../api";
@@ -58,29 +59,11 @@ export function usePrepare(b: TodayBook, onSettled: () => void, watch = true) {
   return { job: job.data ?? null, reloadJob: job.reload, running, busy, error, note, prepare };
 }
 
-/** The plan, its finish date and its pace; Today and the book's page both had it, now the page. */
-export function BookStanding({ bookId }: { bookId: number }) {
-  const today = useAsync(() => api.today().catch(() => null), [bookId]);
-  const b = today.data?.books.find((x) => x.book_id === bookId);
-  // A book whose text is not prepared for reading yet has neither: the Library is where it starts.
-  // A Read-only book has no plan and nothing written for it.
-  if (!b || b.mode === "read") return null;
-  const needed = stillToWrite(b);
-  return (
-    <div className="book-standing" data-testid="book-standing">
-      <PlanLine book={b} />
-      {(needed > 0 || b.stock.job_id !== null) && <MaterialCard key={b.book_id} book={b} onChanged={today.reload} />}
-    </div>
-  );
-}
-
-function PlanLine({ book: b }: { book: TodayBook }) {
+/** The plan: its finish date and pace, with Edit plan (Set a plan while it is the default). */
+export function PlanLine({ book: b }: { book: TodayBook }) {
   const p = b.plan;
   return (
     <div className="standing-row" data-testid="plan-card">
-      <h3>
-        <Term k="plan">Plan</Term>
-      </h3>
       <div className="standing-body">
         <PlanForecastLine forecast={p.forecast} examDate={p.exam_date} />
         <p className="muted small" data-testid="plan-details">
@@ -105,13 +88,12 @@ function stillNeeded(b: TodayBook): string {
 }
 
 /** Preparing ahead: what is still needed, the job while it runs, Prepare now and the daily budget. */
-function MaterialCard({ book: b, onChanged }: { book: TodayBook; onChanged: () => void }) {
+export function MaterialCard({ book: b, onChanged }: { book: TodayBook; onChanged: () => void }) {
   const prep = usePrepare(b, onChanged);
   const blocked = blockedOnPreparing(b);
   const needed = stillToWrite(b);
   return (
     <div className="standing-row" data-testid="material-card">
-      <h3>Preparing ahead</h3>
       <div className="standing-body">
         {blocked ? (
           <p>
@@ -119,7 +101,9 @@ function MaterialCard({ book: b, onChanged }: { book: TodayBook; onChanged: () =
           </p>
         ) : needed > 0 ? (
           <p>Still needed: {stillNeeded(b)}.</p>
-        ) : null}
+        ) : (
+          <p>Nothing is waiting to be written: the questions for your next sections are ready.</p>
+        )}
         {prep.job && <JobCard job={prep.job} onChanged={prep.reloadJob} />}
         {prep.note && <div className="field-hint">{prep.note}</div>}
         {prep.error && <div className="field-error">{prep.error}</div>}

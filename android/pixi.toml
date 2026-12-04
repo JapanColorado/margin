@@ -1,6 +1,6 @@
 [workspace]
 name = "margin-android"
-description = "Margin for Android: a WebView shell around the Margin server's web UI, with notifications, speech input and book sharing"
+description = "Margin for Android: a WebView shell around the Margin server's web UI, with notifications, speech input, book sharing and reading aloud with the screen off"
 channels = ["conda-forge"]
 platforms = ["linux-64"]
 

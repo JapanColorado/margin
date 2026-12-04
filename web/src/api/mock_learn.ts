@@ -606,7 +606,7 @@ const ROLE_DEFAULTS: [string, string, string][] = [
   ["smith", "claude-sonnet-5-5", "high"], ["solver", "claude-opus-5-5", "medium"], ["grader", "claude-haiku-5-5", "low"],
   ["examiner", "claude-sonnet-5-5", "medium"], ["apprentice", "claude-sonnet-5-5", "low"], ["varier", "claude-sonnet-5-5", "medium"],
   ["maker", "claude-sonnet-5-5", "medium"],
-  ["chat", "claude-opus-5-5", "medium"], ["titler", "claude-haiku-5-5", "low"],
+  ["chat", "claude-opus-5-5", "medium"], ["titler", "claude-haiku-5-5", "low"], ["narrator", "claude-haiku-5-5", "low"],
 ];
 const config: ConfigView = {
   path: "~/.local/share/margin/config.toml",
@@ -637,6 +637,10 @@ const config: ConfigView = {
     "cards.variants": f(true, "bool"),
     "rewards.enabled": f(true, "bool"),
     "rewards.daily_goal": f(20, "int", 1, 500),
+    "read_aloud.voice": f("af_heart", "enum", null, null, ["af_heart", "af_bella", "af_nicole", "af_sarah", "am_michael", "am_fenrir", "am_puck", "bf_emma", "bf_isabella", "bm_george", "bm_fable"]),
+    "read_aloud.speed": f(2.3, "float", 0.5, 3),
+    "read_aloud.skip_silence": f(true, "bool"),
+    "read_aloud.gpu": f("T4", "enum", null, null, ["T4", "L4", "G4", "A100"]),
   },
   roles: ROLE_DEFAULTS.map(([role, model, effort]) => ({ role, model, effort, default_model: model, default_effort: effort, model_locked: null, effort_locked: null })),
   models: MODELS,

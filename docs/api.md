@@ -162,16 +162,24 @@ interface ChapterPlacement {                   // is this chapter in the placeme
   topup: boolean;                              // offer a short quiz over this chapter (see topup_chapter_ids)
 }
 interface Book {
-  id: number; title: string; author: string | null; format: "pdf" | "epub";
+  id: number; title: string; author: string | null; format: "pdf" | "epub" | "web";
+      // web: a page fetched from its address ("Web books and read-aloud" below)
+  source_url: string | null;                   // a web book's address
   mode: "study" | "read";
       // study: concept map, stops between the paragraphs, practice written just ahead of the
       // reading. read (Read only): the Reader, chats, notes and cards; units shown without
-      // stops; no layout or authoring calls (only chapter detection for a PDF without bookmarks
-      // and transcribing pages whose text layer cannot be trusted). Textbooks start as study,
-      // books imported from Study Reader as read
+      // stops; no layout or authoring calls (only chapter detection for a PDF without bookmarks,
+      // transcribing pages whose text layer cannot be trusted, and the narrator putting a table
+      // or dense formula into words when it is read aloud). Textbooks start as study; books
+      // imported from Study Reader and web books as read
   resume: { chapter_id: number | null; unit_id: number | null };
       // where reading picks up: the unit opened last (its chapter), else the chapter holding the
       // page an imported book was left at, else the first chapter (unit_id null)
+  last_read_at: string | null;
+      // when the book was last read: the latest of a unit opened or finished in the Reader, a
+      // note written on it, and a message sent in a chat on its text (not one started beside a
+      // card or problem); notes and chats imported from Study Reader keep their own times. null:
+      // never opened. The Library lists books by it, the one read last first
   n_pages: number; created_at: string;
   chapters: ChapterSummary[];
   graph: { status: BuildStatus; n_nodes: number; n_edges: number; };
@@ -193,7 +201,7 @@ interface Book {
   n_concepts_studied: number;                  // concepts with study evidence (not placement or unseen tests)
 }
 interface Job {
-  id: number; kind: "chapter" | "graph" | "diagnostic_bank" | "structure" | "prepare" | "more" | "apprentice" | "mission";
+  id: number; kind: "chapter" | "graph" | "diagnostic_bank" | "structure" | "prepare" | "more" | "apprentice" | "mission" | "cards_draft" | "cards_import" | "experiment" | "render";
                                                // "apprentice" / "mission": one written for a concept on first open;
                                                // "more": More practice for a concept or a section's concepts
   book_id: number; chapter_ids: number[];
@@ -855,7 +863,7 @@ folded (`plain: true`), whatever was laid out while it was a Study book.
 |---|---|---|---|
 | GET | `/api/chapters/{chapter_id}/reader` | – | `ReaderContents` (writes the units on first use; no model call). A chapter whose text has not been prepared yet (no chunks) starts a prepare job for it, ignoring the budget (`job_id`); open it again when that is done |
 | GET | `/api/reader/units/{unit_id}` | – | `ReaderUnit` — and records the unit as the book's reading position, starting a prepare job when the next units' material is missing (see above) |
-| GET | `/api/reader/units/{unit_id}/figures/{block}` | – | PNG: the book's own drawing for a figure block with `image: true`, cut from its PDF page (404 otherwise) |
+| GET | `/api/reader/units/{unit_id}/figures/{block}` | – | PNG: the book's own drawing for a figure block with `image: true`, cut from its PDF page; for a web book the image kept with it, as fetched (PNG, JPEG, GIF, WebP, SVG or AVIF, served with a sandboxing CSP) (404 otherwise) |
 | POST | `/api/reader/items/{item_id}/answer` | `ReaderAnswerBody` | `{ result: ReaderResult; learner: LearnerNote \| null; unit: ReaderUnit \| null }` (404 unless the item is a reader question) |
 | POST | `/api/reader/units/{unit_id}/done` | `{ seconds }` | `ReaderUnit` — marks it read and credits the time to its concepts; may start a background `prepare` job (within the day's budget) when the coming material is missing |
 
@@ -1390,11 +1398,13 @@ API key, in either auth mode. Each request carries the reply instructions and th
 chapter's text from its Reader units, with page markers and every passage a predict stop holds
 back left out, and the book's contents with each chapter's concepts; for a chat with no chapter
 the book's contents only; for one with no book nothing), cached for an hour, then the chat's
-transcript from the database. A chat keeps its base byte for byte; new chats on a chapter share
-its latest base, and a new one is written only when a chat starts from a section the latest
-lacks that the learner has since reached, or the latest has gone unused for over an hour. What
-went with a message (passages, the practice question, newly unlocked passages, a section reached
-since the base was written) is stored with it and sent again unchanged in later turns. Regenerate and edit send the transcript cut before the reply.
+transcript from the database. A chat keeps its base byte for byte; a new chat takes the
+chapter's latest base while it is warm (used within the hour), even when reading has moved past
+it, and its first message carries every section reached since that the base lacks. A new base is
+written only when there is none, the latest has gone unused for over an hour, or what was reached
+since is more than half its chapter text. What went with a message (passages, the practice
+question, newly unlocked passages, sections reached since the base was written) is stored with
+it and sent again unchanged in later turns. Regenerate and edit send the transcript cut before the reply.
 Chats imported from Study Reader continue the same way.
 
 The rules of the rest of the API hold:
@@ -1409,8 +1419,9 @@ The rules of the rest of the API hold:
   the stop is answered they are sent with the next message of each chat on the chapter. A figure
   inside a held-back passage cannot be asked about (`403`).
 - **Sections not reached stay out.** In a Study book a section still plain text that has not been
-  opened or read is in no base (its stops are not written yet). Once reached, it goes with the
-  next message sent from it (`unit_id`, or a passage in it), as the learner sees it, once per chat.
+  opened or read is in no base (its stops are not written yet). Once reached, it goes as the
+  learner sees it, once per chat: with a new chat's first message, or in a chat that has begun
+  with the next message sent from it (`unit_id`, or a passage in it).
   A Read-only book's chapters hold nothing back.
 
 A reply runs on the server whatever the connection does. `POST .../messages`, `.../regenerate` and
@@ -1686,3 +1697,110 @@ interface AnkiImport {
 | POST | `/api/anki/imports/{id}/start` | `{decks: number[], history?: true, fsrs?: false, parent?: ""}` | `AnkiImport` (status `importing`, with `job`); 422 no deck picked, 409 not ready |
 | GET | `/api/anki/imports/{id}` | | `AnkiImport` (an import whose job stopped shows as `error`) |
 | DELETE | `/api/anki/imports/{id}` | | `{deleted: true}` (its cards stay); 409 while importing |
+
+## Web books and read-aloud
+
+**Web books** (`ingest/web.py`, `ingest/webbook.py`). A page fetched from its address is a book of
+format `web`, Read only to start with. LessWrong, the Alignment Forum and the EA Forum (and
+GreaterWrong) are read through their GraphQL API: a post is one chapter, cut into units at its own
+headings, with its 30 best comments (each with the comments it answers) as a last unit, `Comments`; a sequence
+is one book with an introduction, a chapter for each titled part with a description, and a chapter
+per post (its units from its own headings, its comments last); a wiki page (`/w/`, `/tag/`, `/topics/`) is one
+chapter, or `Name: Main` and one per tab. Other sites go through readability. MathJax becomes
+`$…$`, images are kept with the book (`books/web/<sha>/`) and served by the figures route.
+Comments are read, not mapped: they are not in the chunks a concept map is made from (a chat on
+the chapter sees them, as the reader does).
+Every fetch goes through `ingest/fetch.py`'s guard: http and https only; no user name or password;
+a host that resolves to a loopback, private, link-local, shared (100.64/10), multicast or reserved
+address (a Docker network included) is refused, checked again on every redirect (at most 5), and
+the connection is made to the address checked (so DNS cannot change in between); 30 s timeouts;
+8 MB a page, 32 MB a forum answer, 10 MB an image, and an image only with an image content type.
+
+**Fetch a fresh copy** reads the page again in place: the book keeps its id; units keep their ids
+and reading marks where their title matches; passages and notes are found again by their quoted
+text (`anchors.place`), and one whose words are gone keeps its quote and context with no unit or
+offsets (unplaced: shown in its chat or note, highlighted nowhere); chats of a chapter no longer on
+the page move to the nearest one; old chat bases are left to their chats.
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| POST | `/api/books/web` | `{ url }` | `{ book: Book; existed: boolean }` — the same address again (forum queries such as `?commentId=` ignored) is the book made before; 400 with the reason when it is refused or not an article |
+| POST | `/api/books/{book_id}/refetch` | – | `{ report: RefetchReport; book: Book }` (400 for a book not made from a web page) |
+
+```ts
+interface RefetchReport {
+  book_id: number; title: string; url: string;
+  chapters: number; units: number; images: number;
+  placed: number;                              // passages and notes found again
+  unplaced: { table: "passages" | "notes"; id: number; quote: string }[];
+  kept_units: number; changed_units: number;   // units kept (ids, reading marks), of which changed
+  dropped_chapters: string[];                  // no longer on the page
+  position: string | null;                     // where reading picks up (a PDF snapshot converted)
+  converted: boolean;                          // was a PDF snapshot imported from Study Reader
+}
+```
+
+**Read aloud** (`audio/`). A unit's **narration** is what is said, sentence by sentence, made on
+demand (when it is read aloud, the next unit a little ahead, or when a book is sent to render) and
+kept in `narrations` under a key of its blocks, so a changed unit is narrated again. Sentences are
+made by rules (`audio/speech.py`, from Study Reader); only a table or dense maths goes to the
+`narrator` role (Haiku 5.5, low effort), whose words are highlighted as the whole block. Figures,
+folded filler, footnotes and code are not read. Audio is rendered on a Colab GPU with Kokoro
+(**Render on Colab**): each unit twice (as it is, and with Skip silence), Opus, at up to 1.3× (the
+player plays it faster, pitch kept), with the time of every sentence and word, into
+`$MARGIN_HOME/audio/<book>/` and `audio_parts`. Rendering is refused without the `colab` command,
+without its Google sign-in (`margin colab sign-in` in the container: design.md 3), or with less
+than 2 GB of disk free.
+
+| Method | Path | Body | Returns |
+|---|---|---|---|
+| GET | `/api/reader/units/{unit_id}/narration` | – | `UnitNarration` (narrated now if it has none for its current text) |
+| GET | `/api/audio/files/{book_id}/{name}` | – | `audio/ogg`: `<key>.opus` or `<key>-s.opus` (Skip silence); cached for good (a key never changes its file) |
+| GET | `/api/audio/colab` | – | `ColabView` |
+| GET | `/api/books/{book_id}/render` | – | `RenderStatus` |
+| POST | `/api/books/{book_id}/render` | – | `RenderStatus` — narrates the book's units (a `render` job), then queues those with no audio at the voice in Settings and starts the renderer; 409 (the reason in words) without the command, the sign-in or the disk |
+| POST | `/api/audio/render/stop` | – | `ColabView` — Stop rendering: render jobs cancelled, the queue dropped and the Colab VM released (audio already here stays) |
+
+```ts
+interface UnitNarration {
+  unit_id: number; key: string;                // key changes with the unit's text
+  sentences: NarrationSentence[];
+  model_blocks: number;                        // blocks the narrator put into words
+  audio: UnitAudio | null;                     // null: not rendered (the device's voice reads it)
+}
+interface NarrationSentence {
+  block: number; start: number; end: number;   // where it is: block i, md[start:end]
+  text: string;                                // what is said ("" when held)
+  pause: number;                               // seconds of quiet after it, at the rendered speed
+  words: [number, number, number, number][];   // [a, b, s, e]: text[a:b] says md[s:e]; [] for the narrator's
+  held: boolean;                               // in a passage a predict stop still holds back: skipped
+}
+interface UnitAudio {
+  voice: string; speed: number;                // rendered speed: play at (wanted / speed)
+  src: string; src_skip: string;               // the two files
+  plain: AudioTimes; skip: AudioTimes;         // their timings
+}
+interface AudioTimes {
+  seconds: number;
+  sentences: { start: number; end: number; words: [number, number, number][] }[];
+      // per sentence (as in `sentences`): start and end, and [t0, t1, k] for word k of its `words`
+}
+type RenderState = "none" | "narrating" | "queued" | "starting" | "installing" | "rendering"
+  | "done" | "stopped" | "failed" | "needs_sign_in";
+interface RenderStatus {
+  book_id: number; state: RenderState; message: string | null;
+  units: number; units_with_audio: number;     // at the voice in Settings
+  rendered: number; total: number;             // this render
+  job_id: number | null; gpu: string;
+}
+interface ColabView {
+  cli: boolean; signed_in: boolean; sign_in_steps: string[];
+  free_gb: number; min_free_gb: number;
+  phase: string | null; message: string | null; failed: string | null;
+  running: boolean; gpu: string;
+}
+```
+
+Settings → Read aloud edits `[read_aloud]` in config.toml through `PUT /api/config`:
+`read_aloud.voice` (Kokoro's voices; `af_heart`), `read_aloud.speed` (0.5–3; 2.3),
+`read_aloud.skip_silence` (true) and `read_aloud.gpu` (T4, L4, G4, A100; T4).

@@ -4,7 +4,7 @@
 // experiment while its chapters are prepared, a reading-only chapter, withdrawal behind its
 // confirmation, the withdrawn record, and the states the mock can start in:
 //   localStorage["margin.mock.experiment"] = "draft" | "registered" | "partial" | "complete" | "withdrawn"
-// Then the ways in: Stats (with its book picker), a Read-only book, the Library.
+// Then the ways in: Stats (with its book picker), a Read-only book, a book's page (with Withdraw).
 // Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see
 // lib.cjs) or any browser console error.
 //
@@ -137,8 +137,8 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector('[data-testid="chapter-reading-only"]');
     check("its chapter page says what reading only means", /questions and practice are off/.test(await text('[data-testid="chapter-reading-only"]')) && /Its questions are off/.test(await text('[data-testid="chapter-read"]')) && (await count('[data-testid="concept-list"]')) === 0);
     await shot("experiment-7-reading-only-chapter");
-    await clickText("Mark study complete");
-    await page.waitForSelector("text=study completed");
+    await clickText("Mark reading complete");
+    await page.waitForSelector("text=reading completed");
     await page.goBack();
     await page.waitForSelector(`[data-unit="${baseline.id}"] .test-chip`);
     const chips = await text(`[data-unit="${baseline.id}"] .unit-tests`);
@@ -271,15 +271,24 @@ const { open } = require("./lib.cjs");
     check("every chapter of an unprepared book can join", n >= 20 && (await options(1, 0)).length === n + 1, `${n}`);
   });
 
-  await step("each book's page leads to its experiment", async () => {
-    await fixture("registered", "/books/3/graph");
-    await page.waitForSelector('[data-testid="read-only-book"] [data-testid="book-experiment"]');
-    await page.waitForFunction(() => /None running/.test(document.querySelector('[data-testid="book-experiment-state"]')?.textContent || ""));
-    check("a Read-only book's page", (await count('[data-testid="book-experiment"] a[href="/books/3/experiment"]')) === 1);
-    await page.goto(BASE + "/");
-    await page.click('[data-book-id="1"] [data-testid="manage-book"] summary');
-    await page.waitForFunction(() => /running since/.test(document.querySelector('[data-book-id="1"] [data-testid="book-experiment-state"]')?.textContent || ""));
-    check("the Library's Manage this book: where it stands, and the way in", /Open it/.test(await text('[data-book-id="1"] [data-testid="book-experiment"]')));
+  await step("a book's page: where its experiment stands, Withdraw, the withdrawn record", async () => {
+    await fixture(null, "/books/3");
+    await page.waitForSelector('[data-testid="book-experiment"] [data-testid="book-experiment-controls"]');
+    check("a Read-only book's page offers one", /None running/.test(await text('[data-testid="book-experiment-state"]')) && (await count('[data-testid="book-experiment"] a[href="/books/3/experiment"]')) === 1);
+    await fixture("registered", "/books/1");
+    await page.waitForSelector('[data-testid="book-experiment-controls"][data-status="registered"]');
+    check("a running one: in a line, with Open it and Withdraw", /running since .*3 pairs, 0 of 18 unseen tests taken/.test(await text('[data-testid="book-experiment-state"]')) && /Open it/.test(await text('[data-testid="book-experiment"]')) && (await count('[data-testid="book-experiment-withdraw"]')) === 1, await text('[data-testid="book-experiment-state"]'));
+    await page.locator('[data-testid="book-experiment"]').scrollIntoViewIfNeeded();
+    await shot("experiment-14-book-page");
+    await page.click('[data-testid="book-experiment-withdraw"]');
+    await page.waitForSelector('[data-testid="withdraw-confirm"]');
+    check("the same confirmation as on the experiment's page", /cannot be undone/.test(await text('[data-testid="withdraw-confirm"]')) && /The 3 reading-only chapters become ordinary chapters/.test(await text('[data-testid="withdraw-confirm"]')));
+    await page.click('[data-testid="withdraw-go"]');
+    await page.waitForSelector('[data-testid="book-experiment-controls"][data-status="none"]');
+    check("withdrawn: none running, and the record listed", (await count('[data-testid="book-experiments-past"] li')) === 1 && /kept as the record/.test(await text('[data-testid="book-experiments-past"]')));
+    check("its chapters are ordinary on the page: no reading-only badge", (await count('[data-testid="book-chapters"] .badge:has-text("reading only")')) === 0);
+    await page.click('[data-testid="book-experiments-past"] a');
+    await page.waitForSelector('[data-testid="experiment-withdrawn"]');
     await page.evaluate(() => localStorage.removeItem("margin.mock.experiment"));
   });
 

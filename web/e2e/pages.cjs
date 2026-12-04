@@ -31,18 +31,26 @@ require("fs").mkdirSync(OUT, { recursive: true });
 
   await step("library", async () => {
     await page.goto(BASE + "/");
-    await page.waitForSelector("[data-book-id='1']");
+    await page.waitForSelector(".lib-row[data-book-id='1']");
     await shot("library");
-    // start a chapter build and watch the job progress
-    await page.locator("[data-book-id='1'] tr[data-chapter-id]", { hasText: "Truth Tables" }).locator("button", { hasText: /^Prepare$/ }).click();
+  });
+
+  await step("book page", async () => {
+    await page.click(".lib-row[data-book-id='1'] [data-testid='book-open']");
+    await page.waitForSelector("[data-testid='book-page'][data-book-id='1']");
+    await shot("book");
+    // start a chapter build from the chapter table and watch the job progress
+    await page.locator("[data-testid='book-chapters'] tr[data-chapter-id]", { hasText: "Truth Tables" }).locator("button", { hasText: /^Prepare$/ }).click();
     await page.waitForSelector('.job[data-job-status="running"]', { timeout: 8000 });
     await page.waitForTimeout(2500);
-    await shot("library-job-running");
-    await page.waitForSelector("[data-book-id='1'] tr[data-chapter-state='ready']:has-text('Truth Tables')", { timeout: 20000 });
+    await shot("book-job-running");
+    await page.waitForSelector("[data-testid='book-chapters'] tr[data-chapter-state='ready']:has-text('Truth Tables')", { timeout: 20000 });
     console.log("    job finished and chapter row flipped to ready");
   });
 
   await step("upload", async () => {
+    await page.click('.nav a:has-text("Library")');
+    await page.click('[data-testid="add-book"]');
     await page.setInputFiles("input[type=file]", { name: "My Economics Text.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 mock") });
     await page.waitForSelector("text=Added “My Economics Text”");
   });

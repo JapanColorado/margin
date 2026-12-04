@@ -1,7 +1,7 @@
 // Smoke test of the Stage 2-3 screens other than Today's doors and Practice (practice.cjs),
 // against the MOCK build (see run.cjs): navigation, Today with a line for every book, a book's page
-// with its plan and preparing ahead, a brand-new book (material has to be prepared, from Today and
-// from its page), the plan editor, Progress (three tabs, with
+// with its plan and preparing ahead (and the map without them), a brand-new book (material has to
+// be prepared, from Today and from its page), the plan editor, Progress (three tabs, with
 // data and empty), settings with the interests field, the knowledge map's memory colouring, and
 // an apprentice exchange left in the middle.
 // Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see
@@ -30,7 +30,7 @@ const { open } = require("./lib.cjs");
   // ---------------------------------------------------------------- navigation
   await step("navigation", async () => {
     await page.goto(BASE + "/");
-    await page.waitForSelector("[data-book-id='1']");
+    await page.waitForSelector(".lib-row[data-book-id='1']");
     const links = await page.locator(".nav a").allTextContents();
     check("nav: six destinations in the bar", links.join("|") === "Today|Library|Reader|Practice|Questions|Stats", links.join("|"));
     check("nav: the theme switch, Settings and About end the bar", (await count('.topbar [data-testid="theme-toggle"]')) === 1 && (await count('.topbar a[data-testid="nav-settings"][href="/settings"]')) === 1 && (await text('.topbar a.nav-help[href="/help"]')).trim() === "About");
@@ -41,8 +41,8 @@ const { open } = require("./lib.cjs");
     await page.click('[data-testid="theme-toggle"]');
     await page.evaluate(() => window.localStorage.removeItem("margin-theme"));
     await page.reload();
-    await page.waitForSelector("[data-book-id='1']");
-    check("library: each book links to Today and Progress", (await count("[data-book-id='1'] a:has-text('Today')")) === 1 && (await count("[data-book-id='1'] a:has-text('Progress')")) === 1);
+    await page.waitForSelector(".lib-row[data-book-id='1']");
+    check("library: each book's row opens its page", (await page.getAttribute(".lib-row[data-book-id='1'] [data-testid='book-open']", "href")) === "/books/1");
     // A 360px screen: the top bar keeps the name, the theme, Settings and About on one row; the
     // six destinations are one row in the bar at the bottom; nothing scrolls sideways.
     const size = page.viewportSize();
@@ -66,7 +66,7 @@ const { open } = require("./lib.cjs");
     await page.click('[data-testid="nav-settings"]');
     await page.waitForSelector('[data-testid="settings-card"]');
     const tabs = await page.locator('[data-testid="settings-tabs"] a').allTextContents();
-    check("nav at 360px: the cog reaches Settings and its tabs", /\/settings$/.test(page.url()) && tabs.join("|") === "General|Claude|Studying|Practice|Books|System", tabs.join("|"));
+    check("nav at 360px: the cog reaches Settings and its tabs", /\/settings$/.test(page.url()) && tabs.join("|") === "General|Claude|Studying|Practice|Read aloud|Books|System", tabs.join("|"));
     await page.goto(BASE + "/map");
     await page.waitForFunction(() => /\/books\/\d+\/graph$/.test(location.pathname) || document.querySelector("[data-pick-book]"), null, { timeout: 8000 });
     check("map: the bare /map goes to a book's concept map, or asks which book", true);
@@ -83,10 +83,10 @@ const { open } = require("./lib.cjs");
     check("today: one line per book, each with its title", (await count('[data-testid="today-books"] .book-row')) === 3 && (await count(".book-row-title")) === 3); // with the Read-only book (3)
     await shot("today-books");
     await page.click('.book-row[data-book-id="1"] .book-row-title');
-    await page.waitForURL(/\/books\/1\/graph/);
-    check("nav: Library is lit on a book's map", (await page.getAttribute('.nav a:has-text("Library")', "class")) === "active");
-    // The book's page: its plan and what is being prepared, above the chapters.
-    await page.waitForSelector('[data-testid="book-standing"] [data-testid="material-card"]');
+    await page.waitForURL(/\/books\/1$/);
+    check("nav: Library is lit on a book's page", (await page.getAttribute('.nav a:has-text("Library")', "class")) === "active");
+    // The book's page: its plan and what is being prepared.
+    await page.waitForSelector('[data-testid="book-preparing"] [data-testid="material-card"]');
     check("book page: the plan's finish date and pace", /reach your goal on/.test(await text('[data-testid="plan-card"]')) && /45 min a day, 5 days a week/.test(await text('[data-testid="plan-details"]')), await text('[data-testid="plan-card"]'));
     check(
       "book page: preparing ahead, with what is still needed, Prepare now and the budget",
@@ -94,9 +94,10 @@ const { open } = require("./lib.cjs");
       await text('[data-testid="material-card"]'),
     );
     await shot("book-page");
-    await page.click('[data-testid="chapter-list"] [data-chapter]');
-    await page.waitForSelector('[data-testid="chapter-panel"]');
-    check("book page: a chapter opened shows the map alone", (await count('[data-testid="book-standing"]')) === 0);
+    await page.click('[data-testid="book-open-map"]');
+    await page.waitForSelector('[data-testid="chapter-list"]');
+    check("map: the map alone, the plan and preparing ahead on the book's page", (await count('[data-testid="plan-card"], [data-testid="material-card"]')) === 0);
+    check("nav: Library is lit on a book's map", (await page.getAttribute('.nav a:has-text("Library")', "class")) === "active");
     // Progress is no longer in the bar: the bare /progress knows the book, and Stats links each one.
     await page.evaluate(() => {
       history.pushState({}, "", "/progress");
@@ -180,8 +181,8 @@ const { open } = require("./lib.cjs");
     await page.click("text=The whole book");
     await clickText("Save plan");
     await page.waitForFunction(() => /the whole book/.test(document.querySelector('[data-testid="plan-result"]')?.textContent || ""));
-    await page.click(`a:has-text("Back to the book's map")`);
-    await page.waitForURL(/\/books\/1\/graph$/);
+    await page.click(`a:has-text("Back to the book")`);
+    await page.waitForURL(/\/books\/1$/);
     await page.waitForSelector('[data-testid="plan-details"]');
     check("book page: reflects the saved plan", /10 min a day, 1 day a week/.test(await text('[data-testid="plan-details"]')), await text('[data-testid="plan-details"]'));
   });
@@ -298,7 +299,7 @@ const { open } = require("./lib.cjs");
     check("today: its Practice is there, with nothing waiting", /nothing waiting/.test(await text(`${book2} [data-testid="book-waiting"]`)) && (await count(`${book2} [data-testid="book-play"]`)) === 1);
     // Its page says why at more length, with the same Prepare now.
     await page.click(`${book2} .book-row-title`);
-    await page.waitForURL(/\/books\/2\/graph$/);
+    await page.waitForURL(/\/books\/2$/);
     await page.waitForSelector('[data-testid="material-card"]');
     check("book page: nothing new to read until the questions are prepared", /nothing new to read/.test(await text('[data-testid="material-card"]')) && /btn-primary/.test(await page.getAttribute('[data-testid="prepare-now"]', "class")), await text('[data-testid="material-card"]'));
     await shot("book-page-waiting");
@@ -335,7 +336,7 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector('[data-verdict="wrong_step"]');
     // leave in the middle of the exchange, and come back
     await nav("Library");
-    await page.waitForSelector("[data-book-id='1']");
+    await page.waitForSelector(".lib-row[data-book-id='1']");
     await page.goBack();
     await page.waitForSelector('[data-testid="apprentice"]');
     check("apprentice: conversation rebuilt after leaving", (await count('[data-verdict="wrong_step"]')) === 1 && (await count(".bubble-me")) === 1 && /2 turns left/.test(await text(".block-head")), await text(".block-head"));

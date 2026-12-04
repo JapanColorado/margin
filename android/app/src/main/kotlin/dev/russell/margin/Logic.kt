@@ -2,6 +2,7 @@ package dev.russell.margin
 
 import java.net.URI
 import java.util.Base64
+import java.util.Locale
 
 // The app's decisions that need no Android: unit-tested on the JVM (src/test).
 
@@ -124,3 +125,56 @@ fun jwtExpiry(token: String): Long? = try {
 } catch (_: Exception) {
     null
 }
+
+// ---- reading aloud (ReadAloud.kt, Speech.kt)
+
+/** What the page's read-aloud player says it is doing (`media.state`): times in the audio's own milliseconds. */
+data class MediaState(
+    val playing: Boolean,
+    val title: String,
+    val subtitle: String,
+    val positionMs: Long,
+    val durationMs: Long,
+    val rate: Float,
+    val canNext: Boolean,
+    val canPrevious: Boolean,
+)
+
+/**
+ * A `media.state` message as a MediaState, its fields read through `field` (JSONObject.opt in
+ * the Bridge). A missing or ill-typed field takes a harmless value: not playing, no duration (no
+ * seek bar), normal rate, no next or previous.
+ */
+fun mediaState(field: (String) -> Any?): MediaState {
+    fun num(k: String) = (field(k) as? Number)?.toDouble()?.takeIf { it.isFinite() }
+    fun str(k: String) = (field(k) as? String)?.trim().orEmpty()
+    fun bool(k: String) = field(k) as? Boolean ?: false
+    val duration = (num("duration_ms")?.toLong() ?: 0L).coerceAtLeast(0L)
+    val position = (num("position_ms")?.toLong() ?: 0L).coerceAtLeast(0L).let { if (duration > 0) it.coerceAtMost(duration) else it }
+    return MediaState(
+        playing = bool("playing"),
+        title = str("title").ifEmpty { "Reading aloud" },
+        subtitle = str("subtitle"),
+        positionMs = position,
+        durationMs = duration,
+        rate = num("rate")?.takeIf { it > 0 }?.toFloat() ?: 1f,
+        canNext = bool("can_next"),
+        canPrevious = bool("can_previous"),
+    )
+}
+
+/** A button on the read-aloud notification, and the `media.command` action it sends. */
+enum class MediaButton(val command: String) { PREVIOUS("previous"), PLAY("play"), PAUSE("pause"), NEXT("next") }
+
+/** The notification's buttons in order (all of them shown when it is folded): previous and next only where there is a section to go to. */
+fun mediaButtons(s: MediaState): List<MediaButton> = buildList {
+    if (s.canPrevious) add(MediaButton.PREVIOUS)
+    add(if (s.playing) MediaButton.PAUSE else MediaButton.PLAY)
+    if (s.canNext) add(MediaButton.NEXT)
+}
+
+/** TextToSpeech's rate for the page's (1.0 normal), kept within what engines say clearly. */
+fun speechRate(rate: Double?): Float = (rate?.takeIf { it.isFinite() && it > 0 } ?: 1.0).coerceIn(0.25, 4.0).toFloat()
+
+/** The speech fallback's language: the phone's when it is English (what Margin reads aloud is English), else US English. */
+fun speechLanguage(phone: Locale): Locale = if (phone.language == "en") phone else Locale.US
