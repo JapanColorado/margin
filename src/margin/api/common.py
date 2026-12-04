@@ -264,6 +264,7 @@ def book_view(d: DB, b) -> dict:
         "title": b["title"],
         "author": b["author"],
         "format": b["format"],
+        "source_url": b["source_url"],  # a web book's address
         # study: concept map, stops and generated practice; read: the Reader, chats, notes and cards only.
         "mode": b["mode"],
         # Where reading picks up: the unit opened last, else the chapter to start in (learner/ahead.py).

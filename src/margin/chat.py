@@ -666,9 +666,26 @@ def figure_part(d: DB, unit_id: int, block: int, *, check: bool = True) -> tuple
     png = None
     if b.get("figure") and u["format"] == "pdf" and Path(u["source_path"]).exists():
         png = _clip_png(u["source_path"], int(b["figure"]["page"]), tuple(float(x) for x in b["figure"]["clip"]))
+    elif b.get("figure", {}).get("file") and u["format"] == "web":
+        png = _web_png(Path(u["source_path"]) / b["figure"]["file"])
     desc = str(b.get("md") or "").strip()
     text = f"{label}{where}" + (" (its picture follows)" if png else "") + (f". The book's text gives it as: {desc}" if desc else "")
     return text, png
+
+
+def _web_png(path: Path) -> bytes | None:
+    """A web book's image as a PNG for the model (None if it is not one the model reads)."""
+    if not path.is_file() or path.suffix.lower() in (".svg", ".avif"):
+        return None
+    try:
+        import pymupdf
+
+        pix = pymupdf.Pixmap(str(path))
+        if pix.alpha or pix.n > 3:
+            pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
+        return pix.tobytes("png")
+    except Exception:  # noqa: BLE001 - an image pymupdf cannot read goes as its description
+        return None
 
 
 def _text(t: str) -> dict:

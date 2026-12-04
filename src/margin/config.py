@@ -36,6 +36,7 @@ DEFAULT_MODELS = {
     # plan is Opus; the plan's capacity sums (docs/margin-plan.md 6.4) assume Opus 5.5 too.
     "chat": "claude-opus-5-5",  # the chat beside the Reader and Practice (a chat may pick its own)
     "titler": "claude-haiku-5-5",  # a chat's title, from its first exchange
+    "narrator": "claude-haiku-5-5",  # read-aloud: a table or dense formula put into words (audio/narrate.py)
 }
 
 DEFAULT_EFFORT = {
@@ -51,7 +52,16 @@ DEFAULT_EFFORT = {
     "maker": "medium",
     "chat": "medium",
     "titler": "low",
+    "narrator": "low",
 }
+
+# Read-aloud (audio/): Kokoro's voices on Colab (audio/colab.py), as Study Reader offered them.
+KOKORO_VOICES = {
+    "af_heart": "Heart (US)", "af_bella": "Bella (US)", "af_nicole": "Nicole (US)", "af_sarah": "Sarah (US)",
+    "am_michael": "Michael (US)", "am_fenrir": "Fenrir (US)", "am_puck": "Puck (US)", "bf_emma": "Emma (UK)",
+    "bf_isabella": "Isabella (UK)", "bm_george": "George (UK)", "bm_fable": "Fable (UK)",
+}  # fmt: skip
+COLAB_GPUS = ("T4", "L4", "G4", "A100")
 
 DEFAULT_CONFIG_TOML = """\
 # Margin configuration. Delete any line to fall back to the built-in default.
@@ -119,6 +129,12 @@ daily_goal = 20          # attempts a day
 [server]
 token = ""               # set this before exposing the server beyond 127.0.0.1 (e.g. over Tailscale)
 
+[read_aloud]
+voice = "af_heart"       # Kokoro's voice for audio rendered on Colab
+speed = 2.3              # reading speed (1 is Kokoro's own; audio is made at up to 1.3 and played faster)
+skip_silence = true      # shorten the pauses inside rendered sentences
+gpu = "T4"               # the Colab GPU rendering uses: T4, L4, G4 or A100
+
 # [models]               # override any role's model
 # smith = "claude-opus-5-5"   # if you move smith, keep solver on a different model
 # [effort]
@@ -163,6 +179,11 @@ class Settings:
     rewards_daily_goal: int = 20
     # Chats (chat.py): what they may cost a calendar month, in the learner's time zone
     chat_monthly_usd: float = 50.0
+    # Read-aloud (audio/)
+    read_voice: str = "af_heart"
+    read_speed: float = 2.3
+    read_skip_silence: bool = True
+    read_gpu: str = "T4"
 
     @property
     def db_path(self) -> Path:
@@ -235,6 +256,11 @@ def load_settings(home: Path | None = None, raw: dict | None = None) -> Settings
     s.rewards_enabled = bool(rw.get("enabled", s.rewards_enabled))
     s.rewards_daily_goal = int(rw.get("daily_goal", s.rewards_daily_goal))
     s.chat_monthly_usd = float(raw.get("chat", {}).get("monthly_usd", s.chat_monthly_usd))
+    ra = raw.get("read_aloud", {})
+    s.read_voice = str(ra.get("voice", s.read_voice))
+    s.read_speed = float(ra.get("speed", s.read_speed))
+    s.read_skip_silence = bool(ra.get("skip_silence", s.read_skip_silence))
+    s.read_gpu = str(ra.get("gpu", s.read_gpu))
 
     # Environment wins over the file.
     if os.environ.get("MARGIN_TOKEN"):
@@ -262,6 +288,8 @@ def load_settings(home: Path | None = None, raw: dict | None = None) -> Settings
         raise ValueError("cards.desired_retention must be between 0.7 and 0.99")
     if s.chat_monthly_usd < 0:
         raise ValueError("chat.monthly_usd must be 0 or more")
+    if s.read_voice not in KOKORO_VOICES or s.read_gpu not in COLAB_GPUS or not 0.5 <= s.read_speed <= 3.0:
+        raise ValueError("read_aloud: voice must be one of Kokoro's, gpu one of T4, L4, G4, A100, and speed between 0.5 and 3")
     if s.cards_new_per_day < 0 or s.rewards_daily_goal < 1:
         raise ValueError("cards.new_per_day must be 0 or more, and rewards.daily_goal 1 or more")
     return s
@@ -382,6 +410,10 @@ FIELDS: list[Field] = [
     Field("cards.variants", "cards_variants", "bool"),
     Field("rewards.enabled", "rewards_enabled", "bool"),
     Field("rewards.daily_goal", "rewards_daily_goal", "int", 1, 500),
+    Field("read_aloud.voice", "read_voice", "enum", choices=tuple(KOKORO_VOICES)),
+    Field("read_aloud.speed", "read_speed", "float", 0.5, 3.0),
+    Field("read_aloud.skip_silence", "read_skip_silence", "bool"),
+    Field("read_aloud.gpu", "read_gpu", "enum", choices=COLAB_GPUS),
 ]
 FIELD_BY_KEY = {f.key: f for f in FIELDS}
 

@@ -70,9 +70,10 @@ def block_type(md: str) -> str:
     return "para"
 
 
-def split_blocks(pages: list[tuple[int, str]]) -> list[dict]:
+def split_blocks(pages: list[tuple[int, str]], exercises: bool = True) -> list[dict]:
     """[(page_no, markdown)] of one chapter -> blocks {type, md, page, level?}, without the
-    end-of-chapter exercises (they belong to the unseen tests)."""
+    end-of-chapter exercises (they belong to the unseen tests; `exercises` False keeps them: a web
+    page's "Exercises" are part of what is read)."""
     out: list[dict] = []
     exercise_level = 0
     for ps, _pe, text in _blocks(pages):
@@ -83,7 +84,7 @@ def split_blocks(pages: list[tuple[int, str]]) -> list[dict]:
             if is_head:
                 level = len(m.group(1))
                 bare = re.sub(r"^[\d.\s]+", "", m.group(2).strip())
-                if _EXERCISE_HEAD.match(bare):
+                if exercises and _EXERCISE_HEAD.match(bare):
                     exercise_level = level
                 elif exercise_level and level < min(exercise_level, 2):
                     exercise_level = 0  # exercise sets have numbered sub-headings of their own: only a new chapter-level heading ends them
@@ -373,10 +374,13 @@ def write_units(db, chapter_id: int) -> int:
     book = db.one("SELECT * FROM books WHERE id = ?", [ch["book_id"]])
     if not fresh_chapter(db, chapter_id):
         return 0
-    blocks = split_blocks(chapter_pages(db, ch))
-    if book["format"] == "pdf":
-        attach_figures(book["source_path"], blocks)
-    units = make_units(blocks, ch["title"])
+    if book["format"] == "web":
+        units = web_units(db, ch)
+    else:
+        blocks = split_blocks(chapter_pages(db, ch))
+        if book["format"] == "pdf":
+            attach_figures(book["source_path"], blocks)
+        units = make_units(blocks, ch["title"])
     with db.tx() as con:
         con.execute("DELETE FROM reader_units WHERE chapter_id = ?", [chapter_id])
         ids = []
@@ -395,6 +399,37 @@ def write_units(db, chapter_id: int) -> int:
 
         passage_anchors.replace_unplaced(db, book["id"])  # passages and notes waiting for the book's text (or left by the units just replaced)
     return len(units)
+
+
+def web_blocks(pages: list[tuple[int, str]]) -> list[dict]:
+    """A web book's blocks: as any book's, with each image (ingest/web.to_markdown) a figure whose
+    picture is a file in the book's folder."""
+    from ..ingest.web import image_block
+
+    out = split_blocks(pages, exercises=False)
+    for b in out:
+        img = image_block(b["md"]) if b["type"] == "para" else None
+        if img:
+            b.update(type="figure", md=img[0], figure={"file": img[1]})
+    return out
+
+
+def web_units(db, ch) -> list[UnitDraft]:
+    """A web book's chapter (a post, a tab of a wiki page) in units: its text cut at its headings
+    as any book's is, then its comments as a last unit of their own (ingest/web.py)."""
+    rows = db.all(
+        "SELECT page_no, markdown, source FROM pages WHERE book_id = ? AND page_no BETWEEN ? AND ? ORDER BY page_no", [ch["book_id"], ch["page_start"], ch["page_end"]]
+    )
+    body = [(r["page_no"], r["markdown"] or "") for r in rows if r["source"] != "web-comments"]
+    units = make_units(web_blocks(body), ch["title"]) if body else []
+    for r in rows:
+        if r["source"] == "web-comments":
+            blocks = web_blocks([(r["page_no"], r["markdown"] or "")])
+            for i, b in enumerate(blocks):
+                b["i"] = i
+            if blocks:
+                units.append(UnitDraft("Comments", blocks))
+    return units
 
 
 def fresh_chapter(db, chapter_id: int) -> bool:

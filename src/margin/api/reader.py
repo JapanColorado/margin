@@ -226,6 +226,8 @@ def unit_figure(unit_id: int, block: int) -> Response:
     d = db()
     u = need(d.one("SELECT u.blocks, b.source_path, b.format FROM reader_units u JOIN books b ON b.id = u.book_id WHERE u.id = ?", [unit_id]), "unit")
     b = next((x for x in jload(u["blocks"], []) if x["i"] == block and x.get("figure")), None)
+    if b is not None and u["format"] == "web" and b["figure"].get("file"):
+        return web_image(u["source_path"], b["figure"]["file"])
     if b is None or u["format"] != "pdf":
         raise HTTPException(404, "no figure there")
     if not Path(u["source_path"]).exists():
@@ -235,6 +237,23 @@ def unit_figure(unit_id: int, block: int) -> Response:
     except IndexError:
         raise HTTPException(404, "no such page") from None
     return Response(png, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
+
+
+WEB_IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp", "svg": "image/svg+xml", "avif": "image/avif"}
+
+
+def web_image(folder: str, name: str) -> Response:
+    """A web book's image, from its folder. Served with a policy that runs nothing in it (an SVG
+    opened on its own could otherwise run a script on this origin)."""
+    from fastapi.responses import FileResponse
+
+    ext = name.rsplit(".", 1)[-1]
+    path = Path(folder) / name
+    if ext not in WEB_IMAGE_TYPES or "/" in name or not path.is_file():
+        raise HTTPException(404, "no such image")
+    return FileResponse(
+        path, media_type=WEB_IMAGE_TYPES[ext], headers={"Cache-Control": "max-age=86400", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox"}
+    )
 
 
 class ReaderAnswer(BaseModel):

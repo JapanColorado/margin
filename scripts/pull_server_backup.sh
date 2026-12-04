@@ -1,5 +1,7 @@
 #!/bin/bash
-# Pull a consistent copy of the server's Margin home (database, books, card images, config.toml) into server-backup/ here.
+# Pull a consistent copy of the server's Margin home (database, books, card images, read-aloud audio, config.toml)
+# into server-backup/ here. Not colab/: it holds the Google sign-in of the `colab` command, which stays on the server
+# (sign in again after a restore: `margin colab sign-in`, design.md §3).
 #
 # The server holds the live data and no backup credentials; the laptop's daily restic job runs this first
 # (ExecStartPre in ~/.config/systemd/user/restic-backup@frequent.service.d/margin-pull.conf), so the copy ends
@@ -7,8 +9,8 @@
 #
 #   scripts/pull_server_backup.sh [ssh-host]     # default: $MARGIN_SERVER, else "rdwhite-vps" (~/.ssh/config)
 #
-# Restore: on the server, `docker compose stop` in ~/margin, copy server-backup/margin.db, books/, media/ and
-# config.toml into ~/margin/data/, then `docker compose start`.
+# Restore: on the server, `docker compose stop` in ~/margin, copy server-backup/margin.db, books/, media/, audio/
+# and config.toml into ~/margin/data/, then `docker compose start`.
 set -euo pipefail
 
 HOST="${1:-${MARGIN_SERVER:-rdwhite-vps}}"
@@ -24,7 +26,7 @@ for attempt in 1 2 3 4 5 6; do
 done
 
 umask 077
-mkdir -p "$DEST/books" "$DEST/media"
+mkdir -p "$DEST/books" "$DEST/media" "$DEST/audio"
 TMP="$(mktemp -d "$DEST/.incoming.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -49,8 +51,12 @@ rsync -a --delete -e "ssh -o BatchMode=yes" "$HOST:$REMOTE_DIR/data/books/" "$DE
 if "${SSH[@]}" "$HOST" "test -d $REMOTE_DIR/data/media"; then
     rsync -a --delete -e "ssh -o BatchMode=yes" "$HOST:$REMOTE_DIR/data/media/" "$DEST/media/"
 fi
+# Read-aloud audio rendered on Colab (hours of GPU time to make again); the folder appears with the first book.
+if "${SSH[@]}" "$HOST" "test -d $REMOTE_DIR/data/audio"; then
+    rsync -a --delete -e "ssh -o BatchMode=yes" "$HOST:$REMOTE_DIR/data/audio/" "$DEST/audio/"
+fi
 
 mv -f "$TMP/margin.db" "$DEST/margin.db"
 mv -f "$TMP/config.toml" "$DEST/config.toml"
 date -Is > "$DEST/pulled-at"
-echo "margin backup: margin.db ($(du -h "$DEST/margin.db" | cut -f1)), $(find "$DEST/books" -type f | wc -l) book file(s) and $(find "$DEST/media" -type f | wc -l) image(s) pulled from $HOST"
+echo "margin backup: margin.db ($(du -h "$DEST/margin.db" | cut -f1)), $(find "$DEST/books" -type f | wc -l) book file(s), $(find "$DEST/media" -type f | wc -l) image(s) and $(find "$DEST/audio" -name '*.opus' | wc -l) audio file(s) pulled from $HOST"

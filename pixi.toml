@@ -13,6 +13,7 @@ claude-agent-sdk = ">=0.2.187"
 anthropic = ">=1.17,<2"     # chats and their titles, on the Messages API (llm.py ChatAPI); 1.x sends API version 2023-06-01
 fastapi = ">=0.165.0"
 lxml = ">=6.1.3"
+readability-lxml = ">=0.9,<0.10"  # the article in a web page that is not a forum's (ingest/web.py)
 numpy = ">=2.5.5"
 pydantic = ">=2.14.4"
 python-multipart = ">=0.0.34"
@@ -29,8 +30,8 @@ hatchling = "*"            # build backend for the editable install below
 # fitting the memory model (`margin fit`): fsrs's optimiser needs these and torch (below)
 pandas = ">=2.2"
 tqdm = ">=4.66"
+httpx = ">=0.28.1"           # fetches web books (ingest/fetch.py); the tests' client too
 # tests
-httpx = ">=0.28.1"
 pytest = ">=9.2.0"
 pytest-asyncio = ">=1.5.0"
 
@@ -41,6 +42,10 @@ pywebpush = ">=2.5.0"
 # fsrs's optimiser (`margin fit`); the CPU-only build keeps the download small
 torch = { version = ">=2.6", index = "https://download.pytorch.org/whl/cpu" }
 margin = { path = ".", editable = true }
+# Read-aloud rendered on a Colab GPU (audio/colab.py): the `colab` command (Kokoro and torch run on
+# Colab, never here), and a keyring kept in a file for its Google sign-in (a server has no desktop keyring)
+google-colab-cli = ">=0.8.0, <0.9"
+keyrings-alt = ">=5.0.2, <6"
 
 [tasks]
 doctor = "margin doctor"

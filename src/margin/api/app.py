@@ -19,7 +19,9 @@ from . import books, configure, graph, learn, memory, offline, onboarding, reade
 from . import anki as anki_api
 from . import cards as cards_api
 from . import questions as questions_api
+from . import audio as audio_api
 from . import chat as chat_api
+from . import web as web_api
 
 
 def web_dist() -> Path | None:
@@ -43,6 +45,14 @@ async def lifespan(app: FastAPI):
     pusher = asyncio.create_task(stage4.push_loop())
     chat_mod.reset_service()  # replies belong to the process (and event loop) that started them
     tidy = asyncio.create_task(chat_mod.service().drop_throwaway(get_db()))
+    try:
+        from ..audio import colab
+
+        colab.resume()  # rendering on Colab carries on after a restart
+    except Exception as e:  # noqa: BLE001 - never keep the server from starting
+        import logging
+
+        logging.getLogger("margin.audio").warning("could not resume rendering: %s", e)
     yield
     pusher.cancel()
     tidy.cancel()
@@ -59,6 +69,8 @@ def create_app() -> FastAPI:
     app.include_router(anki_api.router)  # migrating from Anki (api/anki.py)
     app.include_router(cards_api.router)  # cards, decks, card practice, rewards, media (api/cards.py)
     app.include_router(chat_api.router)  # chats, the Reader's highlights, notes (api/chat.py)
+    app.include_router(web_api.router)  # web books: Open web page…, Fetch a fresh copy (api/web.py)
+    app.include_router(audio_api.router)  # read-aloud: narration, audio, Render on Colab (api/audio.py)
 
     @app.middleware("http")
     async def require_token(request, call_next):
