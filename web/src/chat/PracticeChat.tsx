@@ -20,7 +20,8 @@ function label(text: string): string {
 
 /** Tell the chat panel which question is on screen (none: offline, or nothing left). */
 export function usePracticeChat(entry: PracticeEntry | null, answered: boolean, bookId: number | null, offline: boolean): void {
-  const key = !entry || offline ? null : entry.kind === "card" ? `c${entry.card.id}` : `i${entry.item.item_id}`;
+  // A card's version is part of it: an edit (Practice's Edit) shows a new one, which the chat must name.
+  const key = !entry || offline ? null : entry.kind === "card" ? `c${entry.card.id}:${entry.card.version}` : `i${entry.item.item_id}`;
   useEffect(() => {
     if (!entry || offline) {
       setPlace(null);
