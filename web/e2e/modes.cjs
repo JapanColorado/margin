@@ -1,9 +1,9 @@
 // Book modes, generation just ahead and More practice against the MOCK build (see run.cjs): the
 // Library showing each book's mode; a Read-only book's page (no map, its chapters, where reading
 // picks up) and one of its sections read without stops; Today's line for it, with its cards
-// counted and nothing to prepare; switching a Study book to Read only (its sections lose their
-// stops) and a Read-only book to Study; More practice at a section's end and on a concept in the
-// map, from asking to ready.
+// counted and nothing to prepare; switching a Study book to Read only from its page's header (its
+// sections lose their stops) and a Read-only book to Study; More practice at a section's end and
+// on a concept in the map, from asking to ready.
 // Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see lib.cjs)
 // or any browser console error.
 //
@@ -19,31 +19,32 @@ const { open } = require("./lib.cjs");
       history.pushState({}, "", u);
       dispatchEvent(new PopStateEvent("popstate"));
     }, url);
-  const card = (id) => `.card[data-book-id="${id}"]`;
+  const card = (id) => `.lib-row[data-book-id="${id}"]`;
+  const bookPage = (mode) => `[data-testid="book-page"][data-mode="${mode}"]`;
 
   await step("library: each book shows its mode", async () => {
     await page.goto(BASE + "/");
     await page.waitForSelector(card(3));
     check("library: a Study book", (await page.getAttribute(`${card(1)} [data-testid="book-mode"]`, "data-mode")) === "study");
     check("library: the Read-only book", (await page.getAttribute(`${card(3)} [data-testid="book-mode"]`, "data-mode")) === "read" && /Read only/.test(await text(`${card(3)} [data-testid="book-mode"]`)));
-    check("library: no map or chapters to prepare for it", (await count(`${card(3)} [data-testid="book-trail"]`)) === 0 && (await count(`${card(3)} .book-chapters`)) === 0);
+    check("library: no trail or chapters on a row", (await count(`${card(3)} [data-testid="book-trail"]`)) === 0 && (await count(`${card(3)} table`)) === 0);
     check("library: it opens to read", /Open|Continue reading/.test(await text(`${card(3)} [data-testid="book-next"]`)));
     await shot("modes-01-library");
   });
 
   await step("read-only book: its page", async () => {
-    await page.click(`${card(3)} [data-testid="book-next"] a`);
-    await page.waitForSelector('[data-testid="read-only-book"]');
-    check("book: no concept map", (await count(".graph-canvas")) === 0);
-    check("book: its chapters", (await count('[data-testid="read-only-chapters"] li')) === 3);
-    check("book: reading picks up in chapter 2", (await count('[data-testid="read-only-chapters"] li[data-chapter="301"] .badge')) === 1);
+    await page.click(`${card(3)} [data-testid="book-open"]`);
+    await page.waitForSelector(bookPage("read"));
+    check("book: no concept map", (await count(".graph-canvas")) === 0 && (await count('[data-testid="book-map"]')) === 0);
+    check("book: its chapters", (await count('[data-testid="book-chapters"] tr[data-chapter-id]')) === 3);
+    check("book: reading picks up in chapter 2", (await count('[data-testid="book-chapters"] tr[data-chapter-id="301"] .badge')) === 1);
     check("book: no Prepare now", (await count('[data-testid="prepare-now"]')) === 0);
-    check("book: the switch to Study", /Switch to Study/.test(await text('[data-testid="book-mode-row"]')));
+    check("book: the switch to Study", /Switch to Study/.test(await text('[data-testid="book-mode-line"]')));
     await shot("modes-02-read-only-book");
   });
 
   await step("read-only book: a section without stops", async () => {
-    await page.click('[data-testid="read-only-continue"]');
+    await page.click('[data-testid="book-continue"]');
     await page.waitForSelector('[data-testid="reader-contents"]');
     check("contents: no 'text only' marks", (await count('[data-testid="reader-contents"] .badge')) === 0);
     await page.click('[data-testid="reader-contents"] li:first-child a');
@@ -87,16 +88,15 @@ const { open } = require("./lib.cjs");
   });
 
   await step("switch: a Study book to Read only", async () => {
-    await page.goto(BASE + "/books/1/graph");
-    await page.waitForSelector('[data-testid="graph-options"]');
-    await page.click('[data-testid="graph-options"] summary');
-    check("map: the book is studied", (await page.getAttribute('[data-testid="graph-options"] [data-testid="book-mode"]', "data-mode")) === "study");
+    await page.goto(BASE + "/books/1");
+    await page.waitForSelector(bookPage("study"));
+    check("book: it is studied", (await page.getAttribute('[data-testid="book-mode-line"] [data-testid="book-mode"]', "data-mode")) === "study");
     await page.click('[data-testid="mode-switch"]');
     await page.waitForSelector(".modal");
     await shot("modes-05-switch-ask", false);
     await page.click('[data-testid="mode-confirm"]');
-    await page.waitForSelector('[data-testid="read-only-book"]');
-    check("switched: no map now", (await count(".graph-canvas")) === 0);
+    await page.waitForSelector(bookPage("read"));
+    check("switched: no map, placement quiz or plan now", (await count('[data-testid="book-map"], [data-testid="book-placement"], [data-testid="book-plan"]')) === 0);
     await go("/read/601");
     await page.waitForSelector('[data-testid="reader-unit"]');
     check("switched: its sections have no stops", (await count('[data-testid="reader-stop"]')) === 0);
@@ -105,16 +105,15 @@ const { open } = require("./lib.cjs");
   });
 
   await step("switch: a Read-only book to Study", async () => {
-    await page.goto(BASE + "/books/3/graph");
-    await page.waitForSelector('[data-testid="read-only-book"]');
+    await page.goto(BASE + "/books/3");
+    await page.waitForSelector(bookPage("read"));
     await page.click('[data-testid="mode-switch"]');
     await page.waitForSelector(".modal");
     check("ask: says preparing starts from the section being read", /from the section you are reading/.test(await text(".modal")));
     await page.click('[data-testid="mode-confirm"]');
-    await page.waitForSelector('[data-testid="graph-options"]');
-    check("switched: the book's page is its map now", (await count('[data-testid="read-only-book"]')) === 0);
-    await page.click('[data-testid="graph-options"] summary');
-    check("switched: studied", (await page.getAttribute('[data-testid="graph-options"] [data-testid="book-mode"]', "data-mode")) === "study");
+    await page.waitForSelector(bookPage("study"));
+    check("switched: the book's page has its map, placement quiz and experiment now", (await count('[data-testid="book-map"]')) === 1 && (await count('[data-testid="book-placement"]')) === 1);
+    check("switched: studied", (await page.getAttribute('[data-testid="book-mode-line"] [data-testid="book-mode"]', "data-mode")) === "study");
     await shot("modes-07-switched-to-study");
   });
 

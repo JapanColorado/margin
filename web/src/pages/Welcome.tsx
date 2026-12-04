@@ -448,7 +448,7 @@ function StartStep({ book, aboutSaved, plan, busy, onFinish }: { book: Book; abo
               ? capitalise(chapterList(ready.map((c) => ({ number: c.number, title: c.title }))))
               : mapped
                 ? "Nothing yet. The first chapter is prepared when you ask for it on Today."
-                : "Nothing yet. Map the book’s concepts from the Library first; that uses your Claude plan."}
+                : "Nothing yet. Map the book’s concepts from its page in the Library first; that uses your Claude plan."}
           </dd>
           <dt>
             <Term k="placement">Placement quiz</Term>
@@ -458,7 +458,7 @@ function StartStep({ book, aboutSaved, plan, busy, onFinish }: { book: Book; abo
               ? book.diagnostic_bank.taken
                 ? "Taken."
                 : "Ready, and optional: take it below before you start reading, or skip it."
-              : "Not yet. Its questions are written with each chapter you prepare, and the book’s card in the Library offers the quiz once the first chapter is ready."}
+              : "Not yet. Its questions are written with each chapter you prepare, and the book’s page offers the quiz once the first chapter is ready."}
           </dd>
           <dt>Plan</dt>
           <dd>

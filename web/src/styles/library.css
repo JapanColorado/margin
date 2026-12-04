@@ -1,4 +1,4 @@
-/* The Library, a chapter's page and background-job cards. */
+/* The Library, a book's page, a chapter's page and background-job cards. */
 
 /* ---------- background jobs ---------- */
 
@@ -29,48 +29,263 @@
   align-items: center;
 }
 
-/* ---------- a book in the library ---------- */
+/* ---------- the Library: one row per book ---------- */
 
-.book-status {
-  margin: 2px 0 0;
+.library-head {
+  align-items: center;
 }
-/* Map and Progress, and under them the book's one next step, as wide as the two together. */
-.book-actions {
-  flex-shrink: 0;
+.library-add {
+  margin-bottom: 18px;
+}
+.library-books {
+  margin-top: 16px;
+}
+.book-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--surface);
+  border-radius: var(--radius-l);
+  overflow: hidden;
+}
+/* Title (author muted) over the mode and where the owner is; a job's word and the one button at
+   the right. The title's link is stretched over the row, so a tap anywhere but the button opens
+   the book's page. */
+.lib-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: "main job action";
+  align-items: center;
+  gap: 4px 14px;
+  min-height: 52px;
+  padding: 6px 16px;
+  border-top: 1px solid var(--border);
+  line-height: 1.4;
+}
+.lib-row:first-child {
+  border-top: 0;
+}
+.lib-row:hover {
+  background: var(--surface-2);
+}
+.lib-row-main {
+  grid-area: main;
+  min-width: 0;
+}
+.lib-row-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lib-row-link {
+  font-weight: 600;
+  color: var(--text);
+}
+.lib-row-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.lib-row-link:focus-visible {
+  outline: none;
+}
+.lib-row-link:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.lib-row-author {
+  font-size: 0.88rem;
+}
+.lib-row-where {
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
+  align-items: center;
   gap: 8px;
+  margin-top: 1px;
+  font-size: 0.88rem;
+  min-width: 0;
 }
-.book-links {
+.lib-row-where .badge {
+  padding: 0 7px;
+  font-size: 0.72rem;
+}
+.lib-row-where > .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lib-row-job {
+  grid-area: job;
+}
+.lib-row-action {
+  grid-area: action;
   display: flex;
-  gap: 8px;
+  justify-content: flex-end;
 }
-.book-links .btn {
-  flex: 1;
-  justify-content: center;
-  text-align: center;
+/* The button sits above the stretched link. */
+.lib-row-action .btn,
+.lib-row .field-error {
+  position: relative;
+  z-index: 1;
 }
-.book-actions > .btn {
-  justify-content: center;
-  text-align: center;
+.lib-row .field-error {
+  margin-top: 2px;
 }
+/* On a phone: the title across the row; under it where the owner is, wrapping beside the button,
+   and a running job below that. */
 @media (max-width: 640px) {
-  .book-actions {
-    width: 100%;
+  .lib-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "title title"
+      "where action"
+      "job action"
+      "error error";
+    padding: 8px 12px;
+    gap: 2px 10px;
+  }
+  .lib-row-main {
+    display: contents;
+  }
+  .lib-row-title {
+    grid-area: title;
+    white-space: normal;
+  }
+  .lib-row-where {
+    grid-area: where;
+    display: block;
+    margin-top: 0;
+  }
+  .lib-row-where .badge {
+    margin-right: 6px;
+    vertical-align: 1px;
+  }
+  .lib-row-where > .muted {
+    white-space: normal;
+  }
+  .lib-row-job {
+    justify-self: start;
+  }
+  .lib-row .field-error {
+    grid-area: error;
+  }
+  .lib-row-action:empty {
+    display: none;
   }
 }
+
+/* ---------- a book's page (pages/Book.tsx) ---------- */
+
+.book-page .crumbs {
+  margin-bottom: 4px;
+}
+.book-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 20px;
+  margin-bottom: 18px;
+}
+.book-head-main {
+  min-width: 0;
+  flex: 1 1 22em;
+}
+.book-head h1 {
+  margin: 0;
+}
+.book-meta {
+  margin: 4px 0 0;
+}
+.book-mode-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 8px;
+}
+.book-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.book-head-actions:empty {
+  display: none;
+}
+@media (max-width: 640px) {
+  .book-head-actions {
+    width: 100%;
+  }
+  .book-head-actions > .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    text-align: center;
+  }
+}
+.book-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-bottom: 8px;
+}
+.book-section-head h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.book-section > p {
+  margin: 0;
+}
+.book-section > p + p,
+.book-section > .book-control + p,
+.book-section-note {
+  margin-top: 8px;
+}
+/* A line of state with its button: "412 concepts · 980 links" … Map the book again. */
+.book-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.book-control > p {
+  margin: 0;
+}
+.book-control-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.book-control .is-bad,
+.book-section .is-bad {
+  color: var(--bad);
+}
+.book-jobs {
+  display: grid;
+  gap: 10px;
+}
 .book-suggest {
-  margin: 0 0 12px;
+  margin: 10px 0 0;
   font-size: 0.9rem;
 }
-/* Where the book stands (Added · Mapped · First chapter · Placement · Studying), then its one next step. */
+.book-experiment-pick {
+  margin-top: 8px;
+}
+.book-experiment-pick select {
+  max-width: min(100%, 28em);
+}
+.book-delete {
+  margin: 4px 0 24px;
+}
+/* Where a book being set up stands (Added · Mapped · First chapter · Placement · Reading), then its next step. */
 .book-trail {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 14px;
   list-style: none;
-  margin: 10px 0 12px;
+  margin: 2px 0 10px;
   padding: 0;
   font-size: 0.85rem;
 }
@@ -113,7 +328,6 @@
 .book-next-note {
   display: grid;
   gap: 8px;
-  margin-bottom: 14px;
 }
 .book-next-note:empty {
   display: none;
@@ -121,46 +335,74 @@
 .book-next-note > p {
   margin: 0;
 }
-.book-next-more {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.book-manage .is-bad {
-  color: var(--bad);
-}
 .job-stage {
   margin-top: 4px;
 }
+
+/* The chapters: one table (status, numbers, Open or Prepare). */
 .book-chapters td.chapter-status {
   white-space: nowrap;
 }
 .book-chapters .chapter-status .badge + .badge {
   margin-left: 6px;
 }
-.book-folds {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 24px;
-  align-items: flex-start;
+.book-chapters .chapter-title .badge {
+  vertical-align: 1px;
 }
-.book-folds > .more-details {
-  flex: 1 1 100%;
+.book-chapters td.chapter-action {
+  width: 1%;
+  white-space: nowrap;
 }
-.book-manage {
-  display: grid;
-  gap: 12px;
+.chapter-rejected {
+  white-space: nowrap;
 }
-.book-manage-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-}
-.book-manage-row .stat-label {
-  margin-bottom: 2px;
+/* On a phone a chapter is its title with its button beside it; then its status and its numbers, small, in a line that wraps. */
+@media (max-width: 640px) {
+  table.stack.book-chapters tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 14px;
+  }
+  table.stack.book-chapters td {
+    padding: 0;
+  }
+  table.stack.book-chapters td.stack-head {
+    flex: 1 1 calc(100% - 120px);
+    min-width: 0;
+  }
+  table.stack.book-chapters td.chapter-action {
+    order: 1;
+    flex: none;
+    width: auto;
+  }
+  table.stack.book-chapters td.chapter-status {
+    order: 2;
+    flex: none;
+    justify-content: flex-start;
+    gap: 6px;
+  }
+  table.stack.book-chapters td.chapter-status::before {
+    content: none;
+  }
+  table.stack.book-chapters td.chapter-fact {
+    order: 3;
+    flex: none;
+    gap: 5px;
+    font-size: 0.82rem;
+    text-align: left;
+  }
+  table.stack.book-chapters td.chapter-fact::before {
+    max-width: none;
+    font-size: 0.82rem;
+  }
+  /* A Read-only book's chapter: title and pages, its Open beside them. */
+  table.stack.book-chapters-read td.stack-head {
+    flex: 1 1 60%;
+  }
+  table.stack.book-chapters-read td.chapter-fact {
+    order: 1;
+  }
 }
 
 /* ---------- a chapter ---------- */
@@ -193,49 +435,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* On a phone each chapter is two lines: its title, then its status beside its action. */
-@media (max-width: 640px) {
-  table.stack.book-chapters tr {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    align-items: center;
-    column-gap: 12px;
-  }
-  table.stack.book-chapters td.stack-head {
-    grid-column: 1 / -1;
-  }
-  table.stack.book-chapters td.chapter-status {
-    justify-content: flex-start;
-    gap: 6px;
-  }
-  table.stack.book-chapters td.chapter-status::before {
-    content: none;
-  }
-}
-
 /* the file button and, beside it, the starter textbooks */
 .dropzone-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-/* ---------- a book's mode (components/BookMode.tsx) ---------- */
-
-.book-mode-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  margin-top: 18px;
-}
-.book-mode-row p {
-  margin: 2px 0 0;
-}
-.book-title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
 }

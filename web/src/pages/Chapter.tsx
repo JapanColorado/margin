@@ -37,7 +37,7 @@ export function ChapterPage() {
   return (
     <div className="page-narrow" style={{ margin: "0 auto" }}>
       <div className="crumbs">
-        <Link to="/">Library</Link> / {c.book_title}
+        <Link to="/">Library</Link> / <Link to={`/books/${c.book_id}`}>{c.book_title}</Link>
       </div>
       <div className="page-head">
         <div>
