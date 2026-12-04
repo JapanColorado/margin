@@ -16,7 +16,7 @@ import { mockStage4, tokenHeld, tokenRequired } from "./mock_stage4";
 import { mockOffline } from "./mock_offline";
 import { mockStarters } from "./mock_starters";
 import { mockMemory } from "./mock_memory";
-import { mockReader } from "./mock_reader";
+import { installReading, mockMarking, mockReader } from "./mock_reader";
 import { mockCards } from "./mock_cards";
 import { mockChat } from "./mock_chat";
 import { mockQuestions } from "./mock_questions";
@@ -24,7 +24,8 @@ import { mockDrafts } from "./mock_drafts";
 import { mockAnki } from "./mock_anki";
 import { mockAudio } from "./mock_audio";
 
-const online = { ...mockCore, ...mockLearn, ...mockConfig, ...mockStage3, ...mockStage4, ...mockStarters, ...mockMemory, ...mockReader, ...mockCards, ...mockChat, ...mockQuestions, ...mockDrafts, ...mockAnki, ...mockAudio, ...withPracticeBookkeeping(mockCore) };
+installReading();
+const online = { ...mockCore, ...mockLearn, ...mockConfig, ...mockStage3, ...mockStage4, ...mockStarters, ...mockMemory, ...mockReader, ...mockMarking, ...mockCards, ...mockChat, ...mockQuestions, ...mockDrafts, ...mockAnki, ...mockAudio, ...withPracticeBookkeeping(mockCore) };
 const assembled: Api = { ...online, ...mockOffline(online as unknown as Api) };
 
 // The fixtures signal an error by throwing on the spot. The HTTP client never does that: it

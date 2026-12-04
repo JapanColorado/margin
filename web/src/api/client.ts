@@ -322,6 +322,8 @@ export const httpApi: Api = {
   config: () => get("/api/config"),
   saveConfig: (body) => put("/api/config", body),
   resetBook: (bookId, body) => post(`/api/books/${bookId}/reset`, body),
+  markRead: (bookId, body) => post(`/api/books/${bookId}/mark-read`, body),
+  markUnread: (bookId, body) => post(`/api/books/${bookId}/mark-unread`, body),
 
   memory: (bookId) => get(`/api/books/${bookId}/memory`),
   calibration: (bookId) => get(`/api/calibration${q({ book_id: bookId })}`),

@@ -554,6 +554,11 @@ export const materialOf: { brief: (kind: "apprentice" | "mission", nodeId: numbe
 /** Set by mock_learn.ts: start the background prepare when the reading has used up the material. A
  * hook rather than an import, because mock_reader.ts is loaded while this module is. */
 export const preparing: { maybe: (bookId: number) => void } = { maybe: () => {} };
+/** A chapter's sections and how many are read, and where "Continue reading" goes: mock_reader.ts knows the sections. */
+export const reading: { counts: (chapterId: number) => { n_units: number; n_read: number }; resume: (b: Book) => Book["resume"] } = {
+  counts: () => ({ n_units: 0, n_read: 0 }),
+  resume: (b) => b.resume,
+};
 function wouldCycle(g: MockGraph, src: number, dst: number): boolean {
   // adding src -> dst closes a cycle if src is reachable from dst
   const seen = new Set<number>();
@@ -1116,6 +1121,8 @@ export function deriveBook(b: Book): Book {
     topup_chapter_ids: topup,
   };
   b.n_concepts_studied = b.chapters.filter((c) => st.studied.has(c.id)).reduce((k, c) => k + Math.max(1, nodesOf(b.id, c.id).filter((n) => n.studied_at !== null).length || 3), 0);
+  for (const c of b.chapters) c.reading = reading.counts(c.id);
+  b.resume = reading.resume(b);
   return b;
 }
 

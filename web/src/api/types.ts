@@ -178,6 +178,8 @@ export interface ChapterSummary {
   stage0: { status: Stage0Status; n_concepts: number; n_items: number; n_rejected: number };
   graph: { status: BuildStatus; n_nodes: number };
   study: { total_seconds: number; completed_at: string | null };
+  /** Its sections (none until its text is prepared) and how many are read, or marked read. Absent on older servers. */
+  reading?: { n_units: number; n_read: number };
   /** Is this chapter in the placement quiz? Absent on older servers. */
   placement?: ChapterPlacement;
 }
@@ -296,7 +298,8 @@ export type Verdict = "hit" | "near" | "miss";
 
 /** more: More practice, one extra round of problems for a section's or a concept's concepts. experiment: what a registered self-experiment's chapters need. */
 /** render: a book's sections narrated, then sent to Colab to be read aloud (RenderStatus follows it). */
-export type JobKind = "chapter" | "graph" | "diagnostic_bank" | "structure" | "prepare" | "more" | "apprentice" | "mission" | "cards_draft" | "cards_import" | "experiment" | "render";
+/** mark_read: chapters marked read before they had sections: their text prepared and cut, then marked (Mark read). */
+export type JobKind = "chapter" | "graph" | "diagnostic_bank" | "structure" | "prepare" | "more" | "apprentice" | "mission" | "cards_draft" | "cards_import" | "experiment" | "render" | "mark_read";
 
 export interface Job {
   id: number;
@@ -899,6 +902,66 @@ export interface BookResetResult {
   removed: Record<string, number>;
 }
 
+/** POST /api/books/{id}/mark-read: the whole book (nothing given), whole chapters, or "Read up to here" (a section and every one before it). */
+export interface MarkReadBody {
+  chapter_ids?: number[] | null;
+  through_unit_id?: number | null;
+  dry_run?: boolean;
+}
+
+export interface ChapterRef {
+  id: number;
+  number: number | null;
+  title: string;
+}
+
+/** What Mark read does (or, for a dry run, would do). */
+export interface MarkReadReport {
+  book_id: number;
+  mode: BookMode;
+  dry_run: boolean;
+  /** Sections marked read now (those with sections; read ones left as they are). */
+  sections: number;
+  already_read: number;
+  /** Chapters with no sections yet: a job (`job_id`) prepares their text, cuts it and marks it read. */
+  to_prepare: ChapterRef[];
+  /** Study: concepts that now count as studied and go into Practice (of chapters still to be mapped, not counted). */
+  concepts: number;
+  /** Study: chapters among `to_prepare` whose concepts are found first (a model call each). */
+  unmapped: ChapterRef[];
+  /** Study: whole chapters whose reading is marked complete now; their unseen tests open after `test_days`. */
+  completed: (ChapterRef & { test_days: number[] })[];
+  /** Study: practice still to be written in the background (concepts without any, chapters, rough model minutes). */
+  practice: { concepts: number; chapters: number; minutes: number };
+  /** Chapters of a running self-experiment: never marked. */
+  left_out: ChapterRef[];
+  job_id: number | null;
+  prepare_job_id: number | null;
+}
+
+/** POST /api/books/{id}/mark-unread: the whole book (nothing given), whole chapters, or these sections. */
+export interface MarkUnreadBody {
+  chapter_ids?: number[] | null;
+  unit_ids?: number[] | null;
+  dry_run?: boolean;
+}
+
+export interface MarkUnreadReport {
+  book_id: number;
+  mode: BookMode;
+  dry_run: boolean;
+  sections: number;
+  /** Study: concepts no longer studied: out of Practice. */
+  concepts_out: number;
+  /** Study: concepts that stay, because they have practice history (answers). */
+  concepts_kept: number;
+  /** Study: whole chapters no longer marked complete: their unseen tests lock again. */
+  reopened: ChapterRef[];
+  /** Study: whole chapters that stay complete because an unseen test of theirs was taken. */
+  tests_kept: ChapterRef[];
+  left_out: ChapterRef[];
+}
+
 // ---- stage 2: measures ----
 
 export interface RetentionBin {
@@ -1380,6 +1443,9 @@ export interface Api {
   config(): Promise<ConfigView>;
   saveConfig(body: ConfigBody): Promise<ConfigView>;
   resetBook(bookId: number, body: BookResetBody): Promise<BookResetResult>;
+  /** Mark read without reading here (a dry run says what it would do), and its undo. */
+  markRead(bookId: number, body: MarkReadBody): Promise<MarkReadReport>;
+  markUnread(bookId: number, body: MarkUnreadBody): Promise<MarkUnreadReport>;
 
   // Measures
   memory(bookId: number): Promise<MemoryReport>;
@@ -1470,6 +1536,8 @@ export interface ReaderContents {
   plain: boolean;
   /** No units yet: this job is preparing the chapter's text (open the contents again when it is done). */
   job_id: number | null;
+  /** A chapter of a running self-experiment: never marked read or unread. Absent on older servers. */
+  experiment?: boolean;
   units: ReaderContentsUnit[];
 }
 
