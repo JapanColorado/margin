@@ -121,7 +121,7 @@ interface ConfigBody {
 }
 ```
 
-Editable keys: `auth.mode`, `server.token` (write-only), `limits.max_job_usd`, `limits.concurrency`,
+Editable keys: `auth.mode`, `server.token` (write-only), `chat.monthly_usd`, `limits.max_job_usd`, `limits.concurrency`,
 `limits.transcribe`, `prepare.auto`, `prepare.max_usd_per_day`, `prepare.lookahead_days`,
 `review.target_retention`, `review.stock`, `calibration.levels`, `session.minutes` (the daily
 study time a new plan starts with), `diagnostic.time_budget_min`, `diagnostic.max_items`,
@@ -132,10 +132,10 @@ tomlkit: untouched lines and every comment stay as written, and a changed line k
 comment. The whole result is validated (`load_settings` on the new text) before it replaces the
 file. The settings are then reloaded and the live model client takes them up (`llm.reload_settings`):
 models, effort, limits and the auth mode apply to the next call, including calls of a job already
-running. In api_key mode the key is ANTHROPIC_API_KEY from the environment if it was set (even
-after subscription mode removed it from the process, it is remembered), else the saved key; it
-reaches the SDK through `ClaudeAgentOptions.env`, never by putting a saved key into the server's
-own environment. A changed `server.token` comes back with a new cookie, so the browser that
+running. The API key is ANTHROPIC_API_KEY from the environment if it was set (even after
+subscription mode removed it from the process, it is remembered), else the saved key. Chats use it
+in either mode, passed to the `anthropic` client; builds only in api_key mode, through
+`ClaudeAgentOptions.env`, never by putting a saved key into the server's own environment. A changed `server.token` comes back with a new cookie, so the browser that
 changed it stays signed in (a removed token deletes the cookie).
 
 ## Books and builds
@@ -1334,13 +1334,15 @@ notes on passages (`notes.py`). A chat belongs to a book (and to the chapter it 
 a card or problem it was started beside in Practice, or to nothing. Replies are written by the
 `chat` role (Settings, "Chats"); titles by `titler`. Nothing a chat writes enters practice.
 
-How a message reaches Claude: one Claude Code session per (book, chapter) is primed with the
-chapter's text from its Reader units (page markers, every passage a predict stop holds back left
-out) and the book's contents with each chapter's concepts; new chats fork from it, follow-ups
-resume the chat's own session, and regenerate and edit fork at the reply before. A chat whose
-session is gone (Claude Code prunes old transcripts; chats imported from Study Reader never had
-one) forks the base afresh with its transcript replayed. A chat with no chapter gets the book's
-contents only; one with no book, a fresh session. Reply instructions travel with every message.
+How a message reaches Claude: on the Messages API (`llm.ChatAPI`, the `anthropic` SDK) with the
+API key, in either auth mode. Each request carries the reply instructions and the chat's base (a
+chapter's text from its Reader units, with page markers and every passage a predict stop holds
+back left out, and the book's contents with each chapter's concepts; for a chat with no chapter
+the book's contents only; for one with no book nothing), cached for an hour and shared by every
+chat on the chapter, then the chat's transcript from the database. What went with a message
+(passages, the practice question, newly unlocked passages) is stored with it and sent again
+unchanged in later turns. Regenerate and edit send the transcript cut before the reply.
+Chats imported from Study Reader continue the same way.
 
 The rules of the rest of the API hold:
 
@@ -1371,7 +1373,8 @@ interface ChatPassage {                        // what a message quoted
   end_block: number | null; end_offset: number | null;   // offsets into the blocks' Markdown
   image_url: string | null;                    // image and figure
 }
-interface ChatQuestion { card_id?: number; item_id?: number; answered: boolean }   // the practice question sent with a message
+interface ChatQuestion { card_id?: number; item_id?: number; answered: boolean;   // the practice question sent with a message
+  version?: string }                           // a card: the version practice showed (its `version`)
 interface ChatMessage {
   id: number; role: "user" | "assistant" | "error"; text: string;
   stopped: boolean;                            // a reply stopped partway: text is what arrived
@@ -1390,7 +1393,7 @@ interface ChatSummary {
 }
 interface ChatDetail extends ChatSummary {
   messages: ChatMessage[];
-  reply: { text: string; status: string } | null;   // the reply on its way, so far
+  reply: { text: string } | null;              // the reply on its way, so far
 }
 interface ChatPassageIn {                      // a passage chosen in the Reader
   kind: "text" | "figure"; unit_id: number;
@@ -1399,12 +1402,27 @@ interface ChatPassageIn {                      // a passage chosen in the Reader
 }
 type ChatEvent =
   | { type: "user"; message: ChatMessage }     // the message as stored (first)
-  | { type: "status"; text: string }           // e.g. the chapter being shared; "" when done
   | { type: "delta"; text: string }
   | { type: "done" | "stopped"; message: ChatMessage }
-  | { type: "error"; message: ChatMessage; resets_at: string | null }   // the error, saved in the chat; resets_at: a usage limit
+  | { type: "error"; message: ChatMessage; reason: ChatErrorReason; resets_at: string | null }
+                                               // the error, saved in the chat; resets_at: when a limit lifts, if known
   | { type: "title"; title: string }           // after the first reply
   | { type: "end" };
+type ChatErrorReason =
+  | "key"         // no API key: chats need one (Settings, the Claude tab, or ANTHROPIC_API_KEY)
+  | "limit"       // this month's chats reached [chat] monthly_usd: refused before any request
+  | "auth"        // the API refused the key (401)
+  | "credits"     // the key's organization has no credit left (its monthly credits spent)
+  | "spend_cap"   // the organization's monthly spend limit
+  | "rate_limit"  // 429; resets_at from retry-after
+  | "overloaded"  // 529, a 5xx, or an error event in the stream
+  | "connection" | "refusal" | "permission" | "model" | "forbidden" | "failed";
+interface ChatUsage {                          // chats on the API this calendar month (the learner's time zone)
+  has_key: boolean; key_source: "env" | "stored" | null;
+  spent_usd: number; limit_usd: number;        // replies and titles; limit: [chat] monthly_usd
+  resets_at: string;                           // when the month turns (UTC)
+  over: boolean;                               // reached: new messages are refused
+}
 interface ChatMark { id: number; chat_id: number; chat_title: string; quote: string;
   start_block: number | null; start_offset: number | null; end_block: number | null; end_offset: number | null }
 interface Note {
@@ -1419,13 +1437,14 @@ interface Note {
 | Method | Path | Body | Returns |
 |---|---|---|---|
 | GET | `/api/chats` | query `book_id` \| `card_id` \| `item_id` (none: all) | `{ chats: ChatSummary[] }`: kept chats (not throwaway), newest first |
+| GET | `/api/chats/usage` | – | `ChatUsage`: whether chats have a key, and this month's spend against the limit |
 | POST | `/api/chats` | `{ book_id?, unit_id?, chapter_id?, card_id?, item_id?, title?, model?, throwaway? }` | `ChatDetail`. `unit_id` sets the book and chapter; `card_id` the card's book (and the chapter of its page); `item_id` the problem's. 403 for an unseen-test or placement question |
 | GET | `/api/chats/{id}` | – | `ChatDetail` |
 | PATCH | `/api/chats/{id}` | `{ title?, throwaway?, model? }` | `ChatDetail`. `throwaway: false` keeps a throwaway chat (and names it); a title set by hand is never replaced |
-| DELETE | `/api/chats/{id}` | – | `{ deleted: true }`: the chat, its messages and its Claude sessions (stopping a reply on its way) |
-| POST | `/api/chats/{id}/messages` | `{ text, passages?: ChatPassageIn[], question?: ChatQuestion }` | event stream. Empty `text` with a passage asks "Explain this."; 422 for neither, or a passage too short; 403 for a sealed question or a held-back figure; 409 while a reply is on its way |
+| DELETE | `/api/chats/{id}` | – | `{ deleted: true }`: the chat and its messages (stopping a reply on its way) |
+| POST | `/api/chats/{id}/messages` | `{ text, passages?: ChatPassageIn[], question?: ChatQuestion }` | event stream. Empty `text` with a passage asks "Explain this."; 422 for neither, or a passage too short; 403 for a sealed question or a held-back figure; 409 while a reply is on its way. With no API key, or the month's limit reached, the message is kept and the reply is an `error` at once (reason `key` or `limit`), with no request made |
 | GET | `/api/chats/{id}/stream` | – | event stream of the reply on its way (only `end` if none) |
-| POST | `/api/chats/{id}/stop` | – | `{ stopped }`: what arrived is kept as a reply marked `stopped`; the next message tells Claude how much was seen |
+| POST | `/api/chats/{id}/stop` | – | `{ stopped }`: the request is cancelled and what arrived is kept as a reply marked `stopped`; it stays in the transcript, and the next message says it was stopped |
 | POST | `/api/chats/{id}/messages/{message_id}/regenerate` | – | event stream: the reply (or error) asked for again; it and every message after it are replaced. 422 for a message of the learner's |
 | POST | `/api/chats/{id}/messages/{message_id}/edit` | `{ text, passages?, question?, remove_passages?: number[] }` | event stream: the learner's message changed and asked again; the messages after it are replaced |
 | GET | `/api/reader/units/{unit_id}/marks` | – | `{ unit_id, passages: ChatMark[], notes: Note[] }`: what to highlight in a unit |
@@ -1435,9 +1454,11 @@ interface Note {
 | PATCH | `/api/notes/{id}` | `{ body }` | `Note` |
 | DELETE | `/api/notes/{id}` | – | `{ deleted: true }` |
 
-Throwaway chats left behind by a server that stopped are deleted when it starts. Chat turns are
-metered in `llm_calls` (role `chat`, no response stored) at each turn's own cost, from its tokens
-at list prices (`pricing.py`; Claude Code's own total, which for a resumed session includes the
-turns before, is kept as `usage.sdk_total_usd`). A stopped turn reports no usage and is metered
-at nothing (`usage.stopped`). Chat turns are never cached, and count against no job's or
-preparation's budget.
+Throwaway chats left behind by a server that stopped are deleted when it starts. Each request
+(a reply, or a title) is one `llm_calls` row (role `chat` or `titler`, no response stored)
+priced from the usage the API reported at list prices (`pricing.py`), its `usage` JSON holding
+`api: "messages"`, the `request_id`, the stop reason, the cache writes by duration and, with a
+refusal fallback, each attempt. A stopped or failed request is priced from the usage its start
+reported, its output estimated from the text that arrived (`cut_off`, `output_estimated`). Rows
+from when chats ran on Claude Code keep its total as `usage.sdk_total_usd`. Chat requests count
+against `[chat] monthly_usd` only, not against any job's or preparation's budget.

@@ -36,9 +36,9 @@ class DB:
         ("nodes", "misconception", "TEXT"),  # JSON {why_md, value, item_id}: the concept's tempting wrong answer
         ("attempts", "client_id", "TEXT"),  # an answer given offline: the id the device gave it (api/offline.py)
         # Live chats (chat.py)
-        ("chats", "session_id", "TEXT"),  # the chat's own Claude Code session: follow-ups resume it
-        ("messages", "session_id", "TEXT"),  # a reply: the session it is in
-        ("messages", "session_uuid", "TEXT"),  # a reply: its last transcript entry (regenerate / edit fork there)
+        ("chats", "session_id", "TEXT"),  # unused since chats left Claude Code: the chat's session
+        ("messages", "session_id", "TEXT"),  # unused since then: a reply's session
+        ("messages", "session_uuid", "TEXT"),  # unused since then: a reply's last transcript entry
         ("messages", "context", "TEXT"),  # a user message: JSON, what went with it beside its text (chat.py)
     ]
 
