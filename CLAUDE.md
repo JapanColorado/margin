@@ -85,7 +85,7 @@ cards for Practice, `reading.py` choosing what to read next) → `api/` (FastAPI
   deck go through the Claude Agent SDK (Claude Code): tool-less, JSON-schema structured, cached by a hash
   of the full input, and metered into `llm_calls`. Chats and their titles go through the Messages
   API (`llm.ChatAPI`, the official `anthropic` SDK). Models are chosen by *role* (`smith`,
-  `solver`, `grader`, `examiner`, `apprentice`, `transcribe`, `maker`, `chat`, …) configured under
+  `solver`, `grader`, `examiner`, `apprentice`, `transcribe`, `maker`, `chat`, `narrator`, …) configured under
   `[models]` / `[effort]`. Auth: builds use the subscription by default (auth mode
   `subscription`, which drops `ANTHROPIC_API_KEY` from the process so Claude Code never sees
   it), or the API key in `api_key` mode; chats always use the API key (`config.api_key()`: the
@@ -187,6 +187,24 @@ cards for Practice, `reading.py` choosing what to read next) → `api/` (FastAPI
   leftovers. Replies run as server tasks (`ChatService`) and reach the page as server-sent
   events. Keep the chat no-leak rules (below) in `chat.py`'s `chapter_part`, `section_text`,
   `question_context` and `check_question`.
+- **Web books (`ingest/fetch.py`, `ingest/web.py`, `ingest/webbook.py`, `api/web.py`)**: design.md
+  2.11. A fetched page is a book of format `web` whose `pages` are its parts (source `web` /
+  `web-comments`) and whose units come from `webbook`'s own cut, not the PDF/EPUB path. **Every
+  request to an address from outside goes through `fetch.get`, `post_json` or `get_image`** (their guard refuses private,
+  loopback, link-local and Docker addresses, on every redirect, pinning the connection to the
+  checked address); never fetch with `httpx` or `urllib` directly. Tests swap `fetch.TRANSPORT`
+  (`tests/webfake.py`). Fetch a fresh copy (`webbook.refetch`) keeps unit ids by title and
+  re-anchors passages and notes with `anchors.place`; keep it re-runnable.
+- **Read-aloud (`audio/`, `api/audio.py`, `web/src/reader/readAloud.ts`)**: design.md 2.11.
+  `audio/speech.py` (Study Reader's rules) and `narrate.py` make a unit's sentences, kept in
+  `narrations` by a hash of its blocks; only tables and dense maths go to the `narrator` role.
+  `audio/colab.py` is a watcher *thread* (one per home, by an fcntl lock on `$MARGIN_HOME/colab/`),
+  not a job, driving the `colab` command (signed in with `margin colab sign-in`; its token stays in
+  `$MARGIN_HOME/colab/`, never in git, an image or the backup). Tests use `tests/fake_colab.py`
+  and a stand-in Kokoro (`tests/fake_vm/`); nothing in the suite reaches Colab. The audio and its
+  timings land in `$MARGIN_HOME/audio/<book>/` and `audio_parts`. A held passage is never left out
+  of a narration: it is marked `held` and the player skips it, so the no-leak rule holds in the
+  page, as for the text.
 - **`db.py`**: one short-lived SQLite connection per operation (WAL), safe from the event loop,
   job tasks and threads. Schema is `schema.sql` (`CREATE TABLE IF NOT EXISTS`); a column added to
   an existing table must also be listed in `DB._ADDED_COLUMNS`, since databases are migrated in
@@ -236,6 +254,10 @@ These are rules of the product, enforced in the API and asserted in tests. Do no
   can break its matching. `script.calls` records `(role, task)` for assertions;
 - the `env` fixture (isolated `MARGIN_HOME`, fresh DB via `db.set_db`), and `graph_book`
   (a mapped book with Stage 0 material and a `TestClient`);
+- web pages: `tests/webfake.py` serves pages, forum GraphQL answers and images through
+  `fetch.TRANSPORT` (no network), with DNS answers set per host for the guard;
+- Colab: `tests/fake_colab.py`, a stand-in `colab` command that runs the "VM" in a folder with
+  a stand-in Kokoro (`tests/fake_vm/`);
 - chats: `tests/test_chat.py`'s `FakeAPI`, the Messages API on an in-memory transport behind the
   real `anthropic` client, installed with `llm.set_chat_api(ChatAPI(make_client=fake.client))`;
 - `util.shift_clock(delta)` moves `util.now()`; spacing, memory and sealed-test delays all read

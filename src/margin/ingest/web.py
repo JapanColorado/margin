@@ -16,7 +16,7 @@ How a page is laid out as a book:
 - any other page: one chapter, the article readability finds.
 
 Every request goes through ingest/fetch.py, which refuses addresses that are not on the public
-web. Tests replace `fetch._send`.
+web. Tests answer through `fetch.TRANSPORT` (tests/webfake.py).
 """
 
 from __future__ import annotations
