@@ -86,6 +86,12 @@ function waitFor(url, tries = 60) {
       ["library.cjs", "dark", "phone"],
       ["library.cjs", "light", "phone"],
       ["library.cjs", "dark", "desktop"],
+      // Marking read and unread: a chapter from its row, one with no sections yet (a job), Read up to
+      // here and a section's Mark unread, the whole book; in a Study book and a Read-only one.
+      ["marking.cjs", "light", "phone"],
+      ["marking.cjs", "dark", "desktop"],
+      ["marking.cjs", "dark", "phone"],
+      ["marking.cjs", "light", "desktop"],
       // Book modes: a Read-only book, the switch both ways, More practice at a section's end and on a concept.
       ["modes.cjs", "light", "phone"],
       ["modes.cjs", "dark", "desktop"],
