@@ -70,10 +70,12 @@ const { open } = require("./lib.cjs");
     await page.evaluate(() => window.getSelection().removeAllRanges());
     await page.waitForSelector('[data-testid="selection-popup"]', { state: "detached" });
     await shot("modes-03-read-only-unit");
+    const first = await page.getAttribute('[data-testid="reader-unit"]', "data-unit");
+    check("unit: the button at its end is Next", (await text('[data-testid="reader-end"] button')).trim() === "Next");
     await page.click('[data-testid="reader-end"] button');
-    await page.waitForSelector('[data-testid="reader-next"]');
+    await page.waitForSelector(`[data-testid="reader-unit"]:not([data-unit="${first}"])`);
+    check("unit: Next opens the chapter's next section", /Knickpoints/.test(await text(".reader-title")), await text(".reader-title"));
     check("unit: no More practice for a book that is only read", (await count('[data-testid="more-practice"]')) === 0);
-    check("unit: nothing about concepts studied", !/concepts it introduces/.test(await text('[data-testid="reader-next"]')));
   });
 
   await step("today: the Read-only book's line", async () => {
