@@ -118,10 +118,10 @@ function buildBook(s: MockStarter): Book {
       title,
       page_start: 1 + i * per,
       page_end: (i + 1) * per,
-      condition: ready ? "margin" : null,
+      condition: null,
       stage0: ready ? { status: "ready", n_concepts: perChapter, n_items: Math.round(s.built.n_items / Math.max(1, readyNumbers.size)), n_rejected: 0 } : { status: "none", n_concepts: 0, n_items: 0, n_rejected: 0 },
       graph: isMapped ? { status: "ready", n_nodes: perChapter } : { status: "none", n_nodes: 0 },
-      study: { total_seconds: 0, completed_at: null, running_since: null },
+      study: { total_seconds: 0, completed_at: null },
     };
     if (isMapped) {
       for (let k = 0; k < perChapter; k++) {

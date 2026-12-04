@@ -32,7 +32,9 @@ export function ChapterPage() {
     }
   };
 
-  const baseline = c.condition === "baseline";
+  // Its arm in a running experiment: reading only means read in the Reader with no questions.
+  const readingOnly = c.condition === "baseline";
+  const inExperiment = c.placement?.excluded_reason === "experiment" || c.condition !== null;
 
   return (
     <div className="page-narrow" style={{ margin: "0 auto" }}>
@@ -45,11 +47,11 @@ export function ChapterPage() {
             {c.number !== null ? `${c.number}. ` : ""}
             {c.title}
           </h1>
-          {(baseline || c.study.completed_at) && (
+          {(readingOnly || c.study.completed_at) && (
             <p className="muted chapter-sub">
-              {baseline && (
+              {readingOnly && (
                 <Badge>
-                  <Term k="textbook_only" />
+                  <Term k="reading_only" />
                 </Badge>
               )}
               {c.study.completed_at && <span>study completed {fmtDate(c.study.completed_at)}</span>}
@@ -70,12 +72,12 @@ export function ChapterPage() {
 
       {error && <ErrorNote error={error} />}
 
-      {!baseline && (
+      {(c.stage0.status === "ready" || !inExperiment) && (
         <div className="card" data-testid="chapter-read">
           <div className="card-head">
             <div>
               <h2>Read the chapter</h2>
-              <div className="muted small">The book's own text, a section at a time, with questions as you go.</div>
+              <div className="muted small">{readingOnly ? "The book's own text, a section at a time. Its questions are off for your experiment." : "The book's own text, a section at a time, with questions as you go."}</div>
             </div>
             <Link className="btn btn-primary btn-large" to={`/chapters/${c.id}/read`}>
               Read the chapter
@@ -110,26 +112,31 @@ export function ChapterPage() {
               </>
             )}
           </p>
-          {(c.stage0.status === "none" || c.stage0.status === "error") && (
-            <>
+          {(c.stage0.status === "none" || c.stage0.status === "error") &&
+            (inExperiment ? (
+              <p className="small" data-testid="chapter-in-experiment">
+                It is part of your <Term k="experiment" />, which prepares what it needs. <Link to={`/books/${c.book_id}/experiment`}>Open the experiment</Link>.
+              </p>
+            ) : (
               <div className="actions">
                 <button className="btn btn-primary" disabled={busy} onClick={() => run(() => api.build(c.book_id, { kind: "chapter", chapter_ids: [c.id] }))}>
                   {c.stage0.status === "error" ? "Try again" : "Prepare this chapter"}
                 </button>
               </div>
-              <div className="block" data-testid="experiment-options">
-                <p className="muted small" style={{ marginTop: 0 }}>
-                  For the <Term k="experiment" />, you can study this chapter from the book alone instead. Margin then prepares only its unseen tests, and you time your own reading.
-                </p>
-                <button className="btn" disabled={busy} onClick={() => run(() => api.build(c.book_id, { kind: "chapter", chapter_ids: [c.id], baseline: true }))}>
-                  Prepare as textbook only
-                </button>
-              </div>
-            </>
-          )}
+            ))}
         </div>
-      ) : baseline ? (
-        <BaselinePanel chapter={c} busy={busy} run={run} />
+      ) : readingOnly ? (
+        <>
+          <div className="card" data-testid="chapter-reading-only">
+            <h2>Reading only</h2>
+            <p className="muted">
+              This chapter is <Term k="reading_only" /> in your <Term k="experiment" />. Read it in the Reader, where its questions and practice are off and your reading time is counted, as it is for the chapters with Margin. Make no cards
+              on it, and do not study it elsewhere, until its last unseen test. <Link to={`/books/${c.book_id}/experiment`}>Open the experiment</Link>.
+            </p>
+            <ChapterNumbers chapter={c} />
+          </div>
+          <CompletePanel chapter={c} busy={busy} run={run} />
+        </>
       ) : (
         <>
           <div className="card">
@@ -272,7 +279,7 @@ function ChapterNumbers({ chapter: c }: { chapter: ChapterDetail }) {
             <dt>
               <Term k="experiment">Experiment</Term>
             </dt>
-            <dd>{c.condition === "baseline" ? "read from the textbook only" : "studied with Margin"}</dd>
+            <dd>{c.condition === "baseline" ? "reading only" : "read with Margin"}</dd>
           </>
         )}
       </dl>
@@ -287,60 +294,12 @@ function CompletePanel({ chapter: c, busy, run }: { chapter: ChapterDetail; busy
       <h3>Finished studying this chapter?</h3>
       <p className="muted">
         Mark it complete when you feel ready to be tested. That stops the chapter’s study clock, and its <Term k="unseen_test">unseen tests</Term> open after a delay.
-        <Hint text="Use the same rule for every chapter, whether you study it with Margin or from the textbook, so the experiment compares like with like." label="Why it matters for the experiment" />
+        <Hint text="Use the same rule for every chapter, whether you read it with Margin or reading only, so the experiment compares like with like." label="Why it matters for the experiment" />
       </p>
       <button className="btn" disabled={busy} onClick={() => run(() => api.studyComplete(c.id))}>
         Mark study complete
       </button>
     </div>
-  );
-}
-
-function BaselinePanel({ chapter: c, busy, run }: { chapter: ChapterDetail; busy: boolean; run: Run }) {
-  const running = c.study.running_since;
-  const now = useNow(!!running);
-  const live = running ? Math.max(0, (now - new Date(running).getTime()) / 1000) : 0;
-  const total = c.study.total_seconds + live;
-  return (
-    <>
-      <div className="card">
-        <h2>Study this chapter from the textbook</h2>
-        <p className="muted">
-          This chapter is <Term k="textbook_only" /> in your <Term k="experiment" />. Study it the way you normally would (read it, work the end-of-chapter problems, test yourself)
-          without Margin or any AI. Run the timer while you study, so its time can be compared with chapters studied in Margin.
-        </p>
-        <div className="row row-between" style={{ marginTop: 12 }}>
-          <div>
-            <div className="timer-big" data-testid="baseline-timer">
-              {fmtDuration(total)}
-            </div>
-            <div className="muted small">{running ? "Timer running" : "Timer stopped"}</div>
-          </div>
-          {!c.study.completed_at &&
-            (running ? (
-              <button className="btn btn-large" disabled={busy} onClick={() => run(() => api.timer(c.id, "stop"))}>
-                Stop timer
-              </button>
-            ) : (
-              <button className="btn btn-primary btn-large" disabled={busy} onClick={() => run(() => api.timer(c.id, "start"))}>
-                Start timer
-              </button>
-            ))}
-        </div>
-        <div className="block">
-          <div className="block-label">About this chapter</div>
-          <dl className="kv">
-            <dt>Pages</dt>
-            <dd>
-              {c.page_start}–{c.page_end}
-            </dd>
-            <dt>Unseen-test questions</dt>
-            <dd>{c.stage0.n_items}</dd>
-          </dl>
-        </div>
-      </div>
-      <CompletePanel chapter={c} busy={busy} run={run} />
-    </>
   );
 }
 

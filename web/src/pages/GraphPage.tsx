@@ -251,7 +251,10 @@ export function GraphPage() {
               )}
               <button className="btn btn-small" onClick={() => go({ check: true })}>
                 Check the links
-              </button>
+              </button>{" "}
+              <Link className="btn btn-small" to={`/books/${bookId}/experiment`} data-testid="graph-experiment">
+                Self-experiment
+              </Link>
               {book.data && (
                 <>
                   <div className="block-label">

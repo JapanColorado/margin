@@ -3,6 +3,7 @@
 export type Confidence = 1 | 2 | 3;
 export type JobStatus = "queued" | "running" | "paused" | "done" | "error" | "cancelled";
 export type BuildStatus = "none" | "building" | "ready" | "error";
+/** A chapter's arm in a running self-experiment: read with Margin's stops and practice, or read only (stops and practice off). */
 export type Condition = "margin" | "baseline";
 export type EdgeType = "prerequisite" | "part_of" | "contrasts_with" | "confused_with";
 export type NodeKind = "concept" | "procedure" | "representation" | "condition";
@@ -171,11 +172,12 @@ export interface ChapterSummary {
   matter?: boolean;
   page_start: number;
   page_end: number;
+  /** Its arm in a running self-experiment, or null. */
   condition: Condition | null;
   /** "queued": in a chapter job that has not reached it yet. */
   stage0: { status: Stage0Status; n_concepts: number; n_items: number; n_rejected: number };
   graph: { status: BuildStatus; n_nodes: number };
-  study: { total_seconds: number; completed_at: string | null; running_since: string | null };
+  study: { total_seconds: number; completed_at: string | null };
   /** Is this chapter in the placement quiz? Absent on older servers. */
   placement?: ChapterPlacement;
 }
@@ -183,9 +185,10 @@ export interface ChapterSummary {
 export type Stage0Status = BuildStatus | "queued";
 
 export interface ChapterPlacement {
-  /** excluded: never (see excluded_reason); none: no placement questions yet; ready: questions no finished quiz has used; taken: placed by a finished quiz. */
+  /** excluded: not offered (see excluded_reason); none: no placement questions yet; ready: questions no finished quiz has used; taken: placed by a finished quiz. */
   status: "excluded" | "none" | "ready" | "taken";
-  excluded_reason: "experiment" | "textbook_only" | "matter" | null;
+  /** matter: never; experiment: not while a self-experiment it is in is drafted or running. */
+  excluded_reason: "experiment" | "matter" | null;
   n_nodes_covered: number;
   /** Offer a short quiz over this chapter alone (see Book.diagnostic_bank.topup_chapter_ids). */
   topup: boolean;
@@ -286,8 +289,8 @@ export interface OnboardingBody {
 /** How close a numeric guess came (lib/grading.ts::predictionVerdict). */
 export type Verdict = "hit" | "near" | "miss";
 
-/** more: More practice, one extra round of problems for a section's or a concept's concepts. */
-export type JobKind = "chapter" | "graph" | "diagnostic_bank" | "structure" | "prepare" | "more" | "apprentice" | "mission" | "cards_draft" | "cards_import";
+/** more: More practice, one extra round of problems for a section's or a concept's concepts. experiment: what a registered self-experiment's chapters need. */
+export type JobKind = "chapter" | "graph" | "diagnostic_bank" | "structure" | "prepare" | "more" | "apprentice" | "mission" | "cards_draft" | "cards_import" | "experiment";
 
 export interface Job {
   id: number;
@@ -308,7 +311,6 @@ export interface BuildRequest {
   /** structure: find the chapters of a book whose file has no bookmarks (only while it has none). */
   kind: "chapter" | "graph" | "diagnostic_bank" | "structure";
   chapter_ids?: number[];
-  baseline?: boolean;
 }
 
 export interface ChunkView {
@@ -340,6 +342,8 @@ export interface SealedTestSummary {
   book_title: string;
   chapter_id: number | null;
   chapter_title: string | null;
+  /** The self-experiment it belongs to (running, or withdrawn after it was taken), and its chapter's arm there. Both null for an ordinary test. */
+  experiment_id: number | null;
   condition: Condition | null;
   label: string;
   n_items: number;
@@ -436,11 +440,6 @@ export interface SpotCheckResult {
   learner: (LearnerView & { node_id: number }) | null;
 }
 
-export interface TimerState {
-  total_seconds: number;
-  running_since: string | null;
-}
-
 // ---- sealed tests / experiment ----
 
 export interface TestAnswer {
@@ -457,28 +456,6 @@ export interface TestResult {
   n_correct: number;
   n_items: number;
   per_item: { item_id: number; correct: boolean }[];
-}
-
-export interface ExperimentUnit {
-  chapter_id: number;
-  title: string;
-  book_title: string;
-  condition: Condition;
-  study_seconds: number;
-  n_concepts: number;
-  minutes_per_concept: number | null;
-  tests: { label: string; score: number | null; taken_at: string | null }[];
-  efficiency: number | null;
-}
-
-export interface ExperimentReport {
-  units: ExperimentUnit[];
-  summary: {
-    margin_efficiency: number | null;
-    baseline_efficiency: number | null;
-    speedup: number | null;
-    note: string;
-  };
 }
 
 // ---- audit ----
@@ -1235,22 +1212,30 @@ export interface ExperimentUnitView {
   pair_no: number;
   condition: Condition | null; // null until registered
   stage0_status: BuildStatus;
+  /** Registered, and its text, sections and unseen tests are ready. */
+  prepared: boolean;
+  /** Study time so far (a withdrawn experiment: as it stood then). */
   study_seconds: number;
   completed_at: string | null;
   n_concepts: number;
   minutes_per_concept: number | null;
+  /** Its unseen tests (a withdrawn experiment: those taken before it was withdrawn). */
   tests: (SealedTestSummary & { delay_days: number })[];
   efficiency: Record<string, number>; // sealed score per study hour, by delay
 }
 
+export type ExperimentStatus = "draft" | "registered" | "withdrawn";
+
 export interface Experiment {
   id: number;
   book_id: number;
+  book_title: string;
   name: string;
-  status: "draft" | "registered" | "finished";
+  status: ExperimentStatus;
   prereg_md: string; // editable while draft; frozen at registration
   prereg_sha: string | null;
   registered_at: string | null;
+  withdrawn_at: string | null;
   seed: number | null; // shown only after registration
   delays: number[]; // [1, 7, 28]
   primary_delay: number; // 28
@@ -1258,10 +1243,36 @@ export interface Experiment {
   pairs: { pair_no: number; speedup: Record<string, number | null> }[]; // keyed by delay
   summary: {
     by_delay: Record<string, { n_pairs: number; speedup: number | null; ci_low: number | null; ci_high: number | null }>;
-    kill_rule: { status: "not_registered" | "pending" | "too_early" | "met" | "not_met"; text: string; threshold: number; weeks: number; weeks_elapsed: number | null };
+    kill_rule: { status: "not_registered" | "pending" | "too_early" | "met" | "not_met" | "withdrawn"; text: string; threshold: number; weeks: number; weeks_elapsed: number | null };
     excluded: string[];
   };
   job_ids?: number[]; // only in the response to register
+}
+
+/** One line about an experiment (GET /api/experiments, and a book's past ones). */
+export interface ExperimentBrief {
+  id: number;
+  book_id: number;
+  book_title: string;
+  name: string;
+  status: ExperimentStatus;
+  created_at: string;
+  registered_at: string | null;
+  withdrawn_at: string | null;
+  n_pairs: number;
+}
+
+/** GET /api/books/{id}/experiment: a book's experiment page. */
+export interface BookExperiments {
+  book_id: number;
+  book_title: string;
+  mode: BookMode;
+  /** Its draft or running experiment (a book has one at a time). */
+  current: Experiment | null;
+  /** Those withdrawn, newest first. */
+  past: ExperimentBrief[];
+  /** Its chapters, front and back matter left out; problem: why one cannot join an experiment, or null. */
+  chapters: { id: number; number: number | null; title: string; problem: string | null }[];
 }
 
 // ---- the client surface, implemented by both the real client and the mock ----
@@ -1305,13 +1316,13 @@ export interface Api {
   spotCheck(attemptId: number, body: SpotCheckBody): Promise<SpotCheckResult>;
   reportItem(itemId: number, body: { reason: string; note?: string }): Promise<{ ok: true }>;
 
-  timer(chapterId: number, action: "start" | "stop"): Promise<TimerState>;
   studyComplete(chapterId: number): Promise<ChapterSummary>;
 
   sealedTests(): Promise<SealedTestSummary[]>;
   startTest(id: number, body: { force?: boolean }): Promise<{ session_id: number; items: ItemView[] }>;
   submitTest(id: number, body: { session_id: number; seconds: number; answers: TestAnswer[] }): Promise<TestResult>;
-  experiments(): Promise<ExperimentReport>;
+  /** Every experiment, of every book, newest first. */
+  experiments(): Promise<ExperimentBrief[]>;
 
   graph(bookId: number): Promise<Graph>;
   node(id: number): Promise<NodeDetail>;
@@ -1393,13 +1404,15 @@ export interface Api {
   offlineBatch(scope: PracticeScope): Promise<OfflineBatch>;
   offlineSync(events: OfflineEvent[]): Promise<OfflineSyncResult>;
 
-  // The self-experiment proper
-  /** The book's newest experiment, or null. */
-  experiment(bookId: number): Promise<Experiment | null>;
+  // The self-experiment
+  /** The book's experiment page: its draft or running experiment, those withdrawn, and which chapters may join. */
+  bookExperiments(bookId: number): Promise<BookExperiments>;
   createExperiment(bookId: number, body: { name: string; pairs: number[][] }): Promise<Experiment>;
   editExperiment(id: number, body: { name?: string; prereg_md?: string; pairs?: number[][] }): Promise<Experiment>;
   deleteExperiment(id: number): Promise<{ ok: true }>;
   registerExperiment(id: number): Promise<Experiment>;
+  /** Withdraw a registered experiment: kept as the record, its chapters ordinary again. */
+  withdrawExperiment(id: number): Promise<Experiment>;
   experimentById(id: number): Promise<Experiment>;
 
   // Starter textbooks and the first-run guide

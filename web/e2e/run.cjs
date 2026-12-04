@@ -54,8 +54,12 @@ function waitFor(url, tries = 60) {
       ["today-stats.cjs", "dark", "phone"],
       ["stage23.cjs", "light", "desktop"],
       ["stage23.cjs", "dark", "phone"],
+      // The self-experiment on any book: set up, draft, registered, a reading-only chapter,
+      // withdrawn, the report; in all four looks, since its states differ most.
       ["experiment.cjs", "light", "phone"],
       ["experiment.cjs", "dark", "desktop"],
+      ["experiment.cjs", "dark", "phone"],
+      ["experiment.cjs", "light", "desktop"],
       ["pwa.cjs", "light", "phone"],
       ["pwa.cjs", "dark", "desktop"],
       ["offline.cjs", "light", "phone"],

@@ -90,7 +90,7 @@ fs.mkdirSync(OUT, { recursive: true });
   for (const [name, url, wait] of [
     ["11-stats", "/stats", '[data-testid="stats-counts"]'],
     ["12-tests", "/tests", "text=/Unseen tests/i"],
-    ["13-experiment", "/experiment", "text=/Experiment|Efficiency/i"],
+    ["13-experiment", `/books/${chapter.book_id}/experiment`, "text=/Self-experiment/i"],
     ["14-graph", `/books/${chapter.book_id}/graph`, "canvas"],
     ["15-diagnostic", `/books/${chapter.book_id}/diagnostic`, "text=/placement quiz/i"],
     ["16-settings", "/settings", "text=/Theme|Interests/i"],

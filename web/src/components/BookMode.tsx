@@ -8,6 +8,7 @@ import { Link } from "react-router-dom";
 import { api, Book, BookMode } from "../api";
 import { errText, plural } from "../lib/format";
 import { useAsync, useInterval } from "../lib/hooks";
+import { BookExperiment } from "./BookExperiment";
 import { Badge, ErrorNote, Modal } from "./controls";
 import { ScreenIntro, Term } from "./help";
 import { isActive, JobCard } from "./JobCard";
@@ -180,6 +181,7 @@ export function ReadOnlyBook({ book, onChanged }: { book: Book; onChanged: () =>
         </div>
         <ModeSwitch book={book} onChanged={(_b, id) => (id !== null ? (setJobId(id), onChanged()) : onChanged())} />
       </div>
+      {book.chapters.length > 0 && <div className="card card-flat"><BookExperiment bookId={book.id} /></div>}
     </div>
   );
 }

@@ -2,12 +2,13 @@
 // each: how much have I learned, what am I about to forget, do I know what I know. The statistics
 // behind every answer (intervals, Brier score, the memory model's own track record, week by week)
 // are shown with it; nothing is folded. A second tab goes further into self-judgement; a third reports
-// the experiment of Margin against the textbook.
+// the self-experiment (its questions and practice against reading alone).
 import { ReactNode, useEffect } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, CalibrationLedger, CalibrationLevel, MemoryReport, RetentionBin, Weather } from "../api";
+import { BookExperiment } from "../components/BookExperiment";
 import { confidenceLabel, ErrorNote, Spinner } from "../components/controls";
-import { Hint, ScreenIntro, Term } from "../components/help";
+import { ScreenIntro, Term } from "../components/help";
 import { CalibrationChart, RetentionChart, TrendChart } from "../components/plots";
 import { rememberBook } from "../lib/book";
 import { fmtDay, fmtNum, fmtPct, fmtPoints, plural } from "../lib/format";
@@ -556,52 +557,11 @@ function BiasBar({ value }: { value: number | null }) {
 
 // ================================================================ the experiments
 
-/** The experiment Margin can run on you: against the textbook. */
+/** The experiment Margin can run on you: its questions and practice against reading alone. */
 function ExperimentsTab({ bookId }: { bookId: number }) {
   return (
     <div data-testid="experiments-tab">
-      <TextbookExperiment bookId={bookId} />
-    </div>
-  );
-}
-
-/** The self-experiment, in a sentence, with the way in to set it up or read it in full. */
-function TextbookExperiment({ bookId }: { bookId: number }) {
-  const exp = useAsync(() => api.experiment(bookId), [bookId]);
-  const e = exp.data ?? null;
-  const tests = e ? e.units.flatMap((u) => u.tests) : [];
-  const taken = tests.filter((t) => t.status === "taken").length;
-  return (
-    <div className="card" data-testid="textbook-experiment" data-status={e?.status ?? "none"}>
-      <h2>Does Margin beat the textbook for you?</h2>
-      <p>
-        Matched chapters are studied one each way, <Term k="pair">in pairs</Term>: one with Margin, one from the textbook and its own questions alone. They are compared on <Term k="unseen_test">unseen tests</Term> 1, 7 and 28 days later.
-        It is optional, and costs the study time for every chapter in it.
-      </p>
-      {exp.loading && exp.data === undefined ? (
-        <Spinner />
-      ) : exp.error ? (
-        <ErrorNote error={exp.error} onRetry={exp.reload} />
-      ) : (
-        <p className="answer" data-testid="textbook-experiment-state">
-          {e === null
-            ? "Not set up for this book."
-            : e.status === "draft"
-              ? `${e.name} is drafted with ${plural(e.pairs.length, "pair")}, and not registered yet.`
-              : `${e.name} is ${e.status === "finished" ? "finished" : "running"}: ${plural(e.pairs.length, "pair")}, ${taken} of ${plural(tests.length, "unseen test")} taken. ${e.summary.kill_rule.text}`}
-        </p>
-      )}
-      <div className="actions">
-        <Link className="btn" to={`/books/${bookId}/experiment`} data-testid="open-experiment">
-          {e === null ? "Set it up" : e.status === "draft" ? "Continue setting up" : "Open the experiment"}
-        </Link>
-        <span>
-          <Link className="btn btn-ghost" to="/experiment">
-            Pilot report
-          </Link>
-          <Hint k="pilot" />
-        </span>
-      </div>
+      <BookExperiment bookId={bookId} variant="card" />
     </div>
   );
 }

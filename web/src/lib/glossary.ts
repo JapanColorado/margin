@@ -239,27 +239,23 @@ export const GLOSSARY = {
   experiment: {
     name: "experiment",
     group: "Measuring",
-    short: "A test of whether Margin beats plain reading for you: matched chapters, one studied each way, compared with unseen tests later.",
+    short: "A test, on you and any book, of whether Margin's questions and practice teach more per hour than reading alone: matched chapters, one read each way, compared with unseen tests later.",
+    more: "It is set up from a book's page (or from Stats). It can be withdrawn at any time: it is then kept as a record, and its chapters become ordinary chapters again.",
   },
-  textbook_only: {
-    name: "textbook only",
+  reading_only: {
+    name: "reading only",
     group: "Measuring",
-    short: "A chapter set aside for the experiment. You study it from the book alone, timing yourself, and Margin prepares only its unseen tests.",
-  },
-  pilot: {
-    name: "pilot",
-    group: "Measuring",
-    short: "A first, informal look: every chapter you studied either way, compared as it stands. Quick to read, but the chapters were not paired or assigned by chance, so it is only a hint.",
+    short: "A chapter the experiment set aside to be read without Margin's help: in the Reader, with its questions and practice turned off. Your time reading it is counted, as it is for the chapters read with Margin.",
   },
   arm: {
     name: "arm",
     group: "Measuring",
-    short: "In the experiment each chapter is studied one of two ways: with Margin, or read from the textbook only. The way a chapter is studied is its arm.",
+    short: "In the experiment each chapter is read one of two ways: with Margin (questions between the paragraphs, then practice), or reading only. The way a chapter is read is its arm.",
   },
   pair: {
     name: "pair",
     group: "Measuring",
-    short: "Two chapters you judge about equally hard and long. Chance decides which is studied with Margin and which from the textbook only, so the two can be compared fairly.",
+    short: "Two chapters you judge about equally hard and long. Chance decides which is read with Margin and which is reading only, so the two can be compared fairly.",
   },
   prereg: {
     name: "pre-registration",
@@ -269,7 +265,7 @@ export const GLOSSARY = {
   speedup: {
     name: "speed-up",
     group: "Measuring",
-    short: "Unseen-test score per hour of study with Margin, divided by the same for the textbook-only chapter of the pair. Above 1× means Margin taught more per hour.",
+    short: "Unseen-test score per hour of study with Margin, divided by the same for the reading-only chapter of the pair. Above 1× means Margin taught more per hour.",
     more: "Pairs are combined by their geometric mean, and the 95% interval comes from resampling the pairs.",
   },
   kill_rule: {

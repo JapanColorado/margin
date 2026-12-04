@@ -18,7 +18,6 @@ import {
   ConceptSummary,
   DiagnosticProgress,
   EdgeType,
-  ExperimentReport,
   Figure,
   Graph,
   GraphAnswer,
@@ -318,23 +317,19 @@ function mkChapter(id: number, number: number, title: string, start: number): Ch
     condition: null,
     stage0: { status: "none", n_concepts: 0, n_items: 0, n_rejected: 0 },
     graph: { status: "ready", n_nodes: 4 },
-    study: { total_seconds: 0, completed_at: null, running_since: null },
+    study: { total_seconds: 0, completed_at: null },
   };
 }
 
 export const chapters: ChapterSummary[] = chapterTitles.map((t, i) => mkChapter(i + 1, i + 1, t, 9 + i * 10));
-chapters[0].condition = "margin";
+// A chapter's `condition` is its arm in a running self-experiment (mock_stage4.ts sets it).
 chapters[0].stage0 = { status: "ready", n_concepts: 3, n_items: 12, n_rejected: 1 };
-chapters[0].study = { total_seconds: 1260, completed_at: null, running_since: null };
-chapters[1].condition = "baseline";
-chapters[1].stage0 = { status: "ready", n_concepts: 0, n_items: 6, n_rejected: 0 };
-chapters[1].study = { total_seconds: 3120, completed_at: iso(-6 * DAY), running_since: null };
+chapters[0].study = { total_seconds: 1260, completed_at: null };
+chapters[1].stage0 = { status: "ready", n_concepts: 4, n_items: 10, n_rejected: 0 };
+chapters[1].study = { total_seconds: 3120, completed_at: iso(-6 * DAY) };
 chapters[3].stage0 = { status: "error", n_concepts: 0, n_items: 0, n_rejected: 0 };
-// Two more chapters built for Margin study.
-for (const i of [5, 6]) {
-  chapters[i].condition = "margin";
-  chapters[i].stage0 = { status: "ready", n_concepts: 4, n_items: 14, n_rejected: 0 };
-}
+// Two more chapters prepared.
+for (const i of [5, 6]) chapters[i].stage0 = { status: "ready", n_concepts: 4, n_items: 14, n_rejected: 0 };
 
 const bigChapters: ChapterSummary[] = Array.from({ length: 20 }, (_v, i) => ({ ...mkChapter(100 + i, i + 1, `Part ${i + 1}`, 1 + i * 25), graph: { status: "ready" as const, n_nodes: 20 } }));
 
@@ -403,8 +398,8 @@ const concepts: Record<number, ConceptSummary[]> = {
 };
 
 export const sealedTests: (SealedTestSummary & { items: number[]; delay_days?: number })[] = [
-  { id: 1, kind: "chapter", book_id: 1, book_title: "Odds & Ends", chapter_id: 1, chapter_title: chapterTitles[0], condition: "margin", label: "+7d", n_items: 5, available_at: null, status: "locked", score: null, n_correct: null, taken_at: null, items: [2001, 2002, 2003, 2004, 2005] },
-  { id: 2, kind: "chapter", book_id: 1, book_title: "Odds & Ends", chapter_id: 2, chapter_title: chapterTitles[1], condition: "baseline", label: "+7d", n_items: 2, available_at: iso(DAY), status: "locked", score: null, n_correct: null, taken_at: null, items: [2101, 2102] },
+  { id: 1, kind: "chapter", book_id: 1, book_title: "Odds & Ends", chapter_id: 1, chapter_title: chapterTitles[0], experiment_id: null, condition: null, label: "+7d", n_items: 5, available_at: null, status: "locked", score: null, n_correct: null, taken_at: null, items: [2001, 2002, 2003, 2004, 2005] },
+  { id: 2, kind: "chapter", book_id: 1, book_title: "Odds & Ends", chapter_id: 2, chapter_title: chapterTitles[1], experiment_id: null, condition: null, label: "+7d", n_items: 2, available_at: iso(DAY), status: "locked", score: null, n_correct: null, taken_at: null, items: [2101, 2102] },
 ];
 
 // ---------- fixtures: graph ----------
@@ -885,7 +880,7 @@ export const newId = () => nextId++;
 export const everAnswered = new Set<number>();
 export const sessions = new Set<number>();
 export const retired = new Set<number>();
-export type MockJob = Job & { startedAt: number; durationMs: number; onDone?: () => void; stages?: string[]; serial?: boolean; baseline?: boolean; onStart?: () => void };
+export type MockJob = Job & { startedAt: number; durationMs: number; onDone?: () => void; stages?: string[]; serial?: boolean; onStart?: () => void };
 export const jobs: MockJob[] = [
   {
     id: 1,
@@ -962,7 +957,7 @@ export function tickJobs() {
   }
 }
 export const publicJob = (j: MockJob): Job => {
-  const { startedAt: _s, durationMs: _d, onDone: _o, stages: _g, serial: _r, baseline: _b, onStart: _t, ...rest } = j;
+  const { startedAt: _s, durationMs: _d, onDone: _o, stages: _g, serial: _r, onStart: _t, ...rest } = j;
   return rest;
 };
 
@@ -996,8 +991,8 @@ export function grade(item: MockItem, body: { text?: string; choice_index?: numb
 // ---------- the placement quiz: which chapters have questions, which a finished quiz placed ----------
 //
 // As on the server (diagnostic/scope.py): placement questions come with each chapter prepared
-// for study; a chapter of an experiment, a textbook-only chapter and front or back matter never
-// get any; a chapter prepared after the quiz was taken, and not yet studied, is offered a top-up.
+// for study; a chapter of a drafted or running experiment and front or back matter never get
+// any; a chapter prepared after the quiz was taken, and not yet studied, is offered a top-up.
 
 interface MockPlacement {
   questions: Set<number>; // chapters with placement questions
@@ -1007,10 +1002,11 @@ interface MockPlacement {
   bankError: boolean;
 }
 const placementState: Record<number, MockPlacement> = {
-  // Odds & Ends: questions for every chapter but the textbook-only one; chapter 1 is being studied.
-  1: { questions: new Set(chapters.filter((c) => c.condition !== "baseline").map((c) => c.id)), covered: new Set(), taken: false, studied: new Set([1]), bankError: false },
+  // Odds & Ends: questions for every chapter but the second (prepared before placement questions
+  // came with a chapter); chapter 1 is being studied.
+  1: { questions: new Set(chapters.filter((c) => c.id !== 2).map((c) => c.id)), covered: new Set(), taken: false, studied: new Set([1]), bankError: false },
 };
-/** The experiment's units (set by mock_stage4.ts): never in the placement quiz. */
+/** The chapters of drafted or running experiments (set by mock_stage4.ts): not in the placement quiz. */
 let experimentChapterIds: () => Set<number> = () => new Set();
 export const setExperimentChapters = (fn: () => Set<number>) => {
   experimentChapterIds = fn;
@@ -1027,10 +1023,9 @@ function placementOf(b: Book): MockPlacement {
 }
 
 const isMatter = (c: ChapterSummary) => !!c.matter || /^(contents|index|preface|cover)/i.test(c.title);
-function excludedReason(c: ChapterSummary): "experiment" | "textbook_only" | "matter" | null {
+function excludedReason(c: ChapterSummary): "experiment" | "matter" | null {
   if (isMatter(c)) return "matter";
   if (experimentChapterIds().has(c.id)) return "experiment";
-  if (c.condition === "baseline") return "textbook_only";
   return null;
 }
 const nodesOf = (bookId: number, chapterId: number) => (graphs[bookId]?.nodes ?? []).filter((n) => n.chapter_id === chapterId);
@@ -1040,7 +1035,7 @@ const activeBuilds = (bookId: number) => jobs.filter((j) => j.book_id === bookId
 export function deriveBook(b: Book): Book {
   const st = placementOf(b);
   const builds = activeBuilds(b.id);
-  const writing = new Set(builds.filter((j) => j.kind === "chapter" && !j.baseline).flatMap((j) => j.chapter_ids));
+  const writing = new Set(builds.filter((j) => j.kind === "chapter").flatMap((j) => j.chapter_ids));
   const bankJob = builds.some((j) => j.kind === "diagnostic_bank");
   let nTotal = 0;
   let nCovered = 0;
@@ -1235,7 +1230,7 @@ export const mockCore = {
     const one = chs.length === 1 ? chs[0].title : "";
     const stages =
       body.kind === "chapter"
-        ? ["transcribing pages", `extracting concepts: ${one}`, `building study material: ${one}`, `sealed test: ${one}`, ...(body.baseline ? [] : ["writing placement questions"])]
+        ? ["transcribing pages", `extracting concepts: ${one}`, `building study material: ${one}`, `sealed test: ${one}`, "writing placement questions"]
         : body.kind === "graph"
           ? ["transcribing pages", "extracting knowledge components", "linking chapters"]
           : ["writing placement questions"];
@@ -1255,7 +1250,6 @@ export const mockCore = {
       startedAt: Date.now(),
       durationMs: 9000,
       serial: true,
-      baseline: !!body.baseline,
       stages,
       onStart: () => {
         for (const c of chs) c.stage0 = { ...c.stage0, status: "building" };
@@ -1263,11 +1257,10 @@ export const mockCore = {
       },
       onDone: () => {
         for (const c of chs) {
-          c.condition = body.baseline ? "baseline" : "margin";
-          c.stage0 = { status: "ready", n_concepts: body.baseline ? 0 : 3, n_items: body.baseline ? 6 : 12, n_rejected: 0 };
+          c.stage0 = { status: "ready", n_concepts: 3, n_items: 12, n_rejected: 0 };
           addConcepts(bookId, c, 3);
-          // Placement questions come with the chapter: never for textbook only or an experiment's unit.
-          if (!body.baseline && !excludedReason(c)) st.questions.add(c.id);
+          // Placement questions come with the chapter: never for a chapter of an experiment.
+          if (!excludedReason(c)) st.questions.add(c.id);
         }
         if (body.kind === "graph") {
           for (const c of book.chapters) if (!isMatter(c)) addConcepts(bookId, c, 4);
@@ -1411,21 +1404,8 @@ export const mockCore = {
     return delay({ ok: true as const });
   },
 
-  timer: (chapterId, action) => {
-    const { chapter } = findChapter(chapterId);
-    if (action === "start" && !chapter.study.running_since) chapter.study.running_since = iso();
-    if (action === "stop" && chapter.study.running_since) {
-      chapter.study.total_seconds += Math.round((Date.now() - new Date(chapter.study.running_since).getTime()) / 1000);
-      chapter.study.running_since = null;
-    }
-    return delay({ total_seconds: chapter.study.total_seconds, running_since: chapter.study.running_since });
-  },
   studyComplete: (chapterId) => {
     const { chapter } = findChapter(chapterId);
-    if (chapter.study.running_since) {
-      chapter.study.total_seconds += Math.round((Date.now() - new Date(chapter.study.running_since).getTime()) / 1000);
-      chapter.study.running_since = null;
-    }
     chapter.study.completed_at = iso();
     for (const t of sealedTests) if (t.chapter_id === chapterId && !t.available_at) t.available_at = iso((t.delay_days ?? 7) * DAY);
     return delay(chapter);
@@ -1458,36 +1438,6 @@ export const mockCore = {
     t.taken_at = iso();
     return delay({ score: t.score, n_correct, n_items: t.items.length, per_item });
   },
-  experiments: () => {
-    const unit = (c: ChapterSummary, nConcepts: number) => {
-      const tests = sealedTests.filter((t) => t.chapter_id === c.id).map((t) => ({ label: t.label, score: t.score, taken_at: t.taken_at }));
-      const score = tests.find((t) => t.score !== null)?.score ?? null;
-      return {
-        chapter_id: c.id,
-        title: c.title,
-        book_title: "Odds & Ends",
-        condition: c.condition as "margin" | "baseline",
-        study_seconds: c.study.total_seconds,
-        n_concepts: nConcepts,
-        minutes_per_concept: nConcepts ? c.study.total_seconds / 60 / nConcepts : null,
-        tests,
-        efficiency: score !== null && c.study.total_seconds > 0 ? score / (c.study.total_seconds / 3600) : null,
-      };
-    };
-    const units = [unit(chapters[0], 3), unit(chapters[1], 0)];
-    const [a, b] = [units[0].efficiency, units[1].efficiency];
-    const rep: ExperimentReport = {
-      units,
-      summary: {
-        margin_efficiency: a,
-        baseline_efficiency: b,
-        speedup: a !== null && b !== null && b > 0 ? a / b : null,
-        note: a !== null && b !== null ? "One chapter per arm: this is a single comparison, not an estimate. Add matched pairs before reading anything into the ratio." : "Waiting for a sealed test in both arms before a speed-up can be computed.",
-      },
-    };
-    return delay(rep);
-  },
-
   graph: (bookId) => delay(graphView(bookId), 200),
   node: (id) => delay(nodeDetail(id)),
   patchNode: (id, body) => {
@@ -1560,8 +1510,7 @@ export const mockCore = {
         const c = book.chapters.find((x) => x.id === id) ?? fail(400, `Chapter ${id} is not in this book.`);
         const name = c.number !== null ? `Chapter ${c.number}` : `“${c.title}”`;
         const why = excludedReason(c);
-        if (why === "experiment") fail(409, `${name} is part of your experiment, so it is never in the placement quiz.`);
-        if (why === "textbook_only") fail(409, `${name} is studied from the textbook only, so it is never in the placement quiz.`);
+        if (why === "experiment") fail(409, `${name} is part of your experiment, so it is not in the placement quiz while the experiment runs.`);
         if (why === "matter") fail(409, `${name} is not a chapter to study, so it has no placement questions.`);
         scope.push(id);
       }
@@ -1658,7 +1607,7 @@ export const mockCore = {
     }
     let check = sealedTests.find((t) => t.kind === "diagnostic_check" && t.book_id === r.bookId);
     if (!check && r.progress.counts.cleared > 0) {
-      check = { id: 50 + sealedTests.length, kind: "diagnostic_check", book_id: r.bookId, book_title: books.find((b) => b.id === r.bookId)?.title ?? "", chapter_id: null, chapter_title: null, condition: null, label: "diagnostic check", n_items: 2, available_at: iso(-1000), status: "available", score: null, n_correct: null, taken_at: null, items: [2201, 2202] };
+      check = { id: 50 + sealedTests.length, kind: "diagnostic_check", book_id: r.bookId, book_title: books.find((b) => b.id === r.bookId)?.title ?? "", chapter_id: null, chapter_title: null, experiment_id: null, condition: null, label: "diagnostic check", n_items: 2, available_at: iso(-1000), status: "available", score: null, n_correct: null, taken_at: null, items: [2201, 2202] };
       sealedTests.push(check);
     }
     return delay({ progress: r.progress, check_test_id: check ? check.id : null });

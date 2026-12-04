@@ -19,6 +19,7 @@ const KIND_LABEL: Record<Job["kind"], string> = {
   mission: "Writing a mission",
   cards_draft: "Writing cards with Claude",
   cards_import: "Bringing cards over from Anki",
+  experiment: "Preparing the experiment's chapters",
 };
 
 /** "chapter 3, Truth Tables", or the title alone for a chapter without a number. */

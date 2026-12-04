@@ -149,8 +149,8 @@ const { open } = require("./lib.cjs");
     await clickText("Experiment");
     await page.waitForSelector('[data-testid="experiments-tab"]');
     check("experiments: ?tab=experiments in the address", /\?tab=experiments$/.test(page.url()), page.url());
-    await page.waitForSelector('[data-testid="textbook-experiment-state"]');
-    check("experiments: the textbook one, with its way in and the pilot report", (await count('[data-testid="textbook-experiment"] a[data-testid="open-experiment"]')) === 1 && (await count('[data-testid="textbook-experiment"] a[href="/experiment"]')) === 1, await text('[data-testid="textbook-experiment-state"]'));
+    await page.waitForFunction(() => /None running/.test(document.querySelector('[data-testid="book-experiment-state"]')?.textContent || ""));
+    check("experiments: the book's, in a line, with its way in", (await count('[data-testid="book-experiment"] a[data-testid="open-experiment"]')) === 1 && (await count('[data-testid="book-experiment"] a[href="/books/1/experiment"]')) === 1, await text('[data-testid="book-experiment-state"]'));
     check("nav: Stats stays lit on Progress's tabs", (await page.getAttribute('.nav a:has-text("Stats")', "class")) === "active");
     await shot("progress-experiments");
   });
@@ -286,8 +286,8 @@ const { open } = require("./lib.cjs");
     check("empty: calibration tab", /No marked answers yet/.test(await text('[data-testid="calibration-tab"]')));
     await shot("progress-calibration-empty");
     await clickText("Experiment");
-    await page.waitForSelector('[data-testid="textbook-experiment-state"]');
-    check("empty: experiments tab", /Not set up for this book/.test(await text('[data-testid="textbook-experiment-state"]')), await text('[data-testid="textbook-experiment-state"]'));
+    await page.waitForFunction(() => /None running/.test(document.querySelector('[data-testid="book-experiment-state"]')?.textContent || ""));
+    check("empty: experiments tab", /Set one up/.test(await text('[data-testid="book-experiment"]')), await text('[data-testid="book-experiment-state"]'));
   });
 
   await step("new book: material has to be prepared", async () => {

@@ -1,6 +1,7 @@
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, Book, BuildRequest, ChapterSummary, Job } from "../api";
+import { BookExperiment } from "../components/BookExperiment";
 import { ModeBadge } from "../components/BookMode";
 import { BookUpload } from "../components/BookUpload";
 import { Badge, ErrorNote, Modal, Spinner } from "../components/controls";
@@ -216,7 +217,7 @@ function BookCard({ book, jobs, onChanged }: { book: Book; jobs: Job[]; onChange
   const studied = (book.n_concepts_studied ?? 0) > 0;
   const hasQuestions = bank.n_items > 0;
   const taken = !!bank.taken;
-  const toPrepare = study.find((c) => c.stage0.status !== "ready" && c.condition !== "baseline" && !inExperiment(c));
+  const toPrepare = study.find((c) => c.stage0.status !== "ready" && !inExperiment(c));
   const topups = (bank.topup_chapter_ids ?? []).map((id) => book.chapters.find((c) => c.id === id)).filter((c): c is ChapterSummary => !!c);
 
   // The one next step. Until a chapter is ready, a running build is the next step: its card
@@ -431,8 +432,9 @@ function BookCard({ book, jobs, onChanged }: { book: Book; jobs: Job[]; onChange
             )}
             <div data-testid="chapter-details">
               <div className="stat-label">Chapter by chapter</div>
-              <ChapterDetails chapters={chapters} busy={busy} onBaseline={(id) => build({ kind: "chapter", chapter_ids: [id], baseline: true })} />
+              <ChapterDetails chapters={chapters} />
             </div>
+            <BookExperiment bookId={book.id} />
             <div>
               <button className="btn btn-ghost btn-small btn-danger" onClick={() => setConfirmDelete(true)}>
                 Delete this book
@@ -496,6 +498,7 @@ function ReadOnlyCard({ book, jobs, onChanged, onDelete, confirm, error }: { boo
               {book.author ? `${book.author} · ` : ""}
               {book.format.toUpperCase()} · {book.n_pages} {book.format === "pdf" ? "pages" : "sections"}. Its page switches it to Study.
             </div>
+            <BookExperiment bookId={book.id} />
             <div>
               <button className="btn btn-ghost btn-small btn-danger" onClick={onDelete}>
                 Delete this book
@@ -520,9 +523,9 @@ function ChapterRow({ chapter: c, busy, onBuild }: { chapter: ChapterSummary; bu
       </td>
       <td data-label="Status" className="chapter-status">
         <Badge tone={STATE_TONE[state]}>{STATE_NAME[state]}</Badge>
-        {ready && c.condition === "baseline" && (
+        {c.condition === "baseline" && (
           <Badge>
-            <Term k="textbook_only" />
+            <Term k="reading_only" />
           </Badge>
         )}
       </td>
@@ -532,7 +535,7 @@ function ChapterRow({ chapter: c, busy, onBuild }: { chapter: ChapterSummary; bu
             <Link className="btn btn-small" to={`/chapters/${c.id}`}>
               Open
             </Link>
-          ) : state === "none" || state === "error" ? (
+          ) : (state === "none" || state === "error") && !inExperiment(c) ? (
             <button className="btn btn-small" disabled={busy} onClick={onBuild}>
               {state === "error" ? "Try again" : "Prepare"}
             </button>
@@ -548,19 +551,17 @@ function placementWords(c: ChapterSummary): string {
   const p = c.placement;
   if (!p) return "–";
   if (p.status === "excluded")
-    return p.excluded_reason === "experiment" ? "not in it (part of the experiment)" : p.excluded_reason === "textbook_only" ? "not in it (textbook only)" : "–";
+    return p.excluded_reason === "experiment" ? "not in it (part of the experiment)" : "–";
   if (p.status === "taken") return "in it, taken";
   if (p.status === "ready") return "in it";
   return c.stage0.status === "ready" ? "no questions yet" : "once prepared";
 }
 
-/** The numbers behind each chapter, and the experiment's textbook-only option. */
-function ChapterDetails({ chapters, busy, onBaseline }: { chapters: ChapterSummary[]; busy: boolean; onBaseline: (id: number) => void }) {
+/** The numbers behind each chapter. */
+function ChapterDetails({ chapters }: { chapters: ChapterSummary[] }) {
   return (
     <>
-      <p className="muted small">
-        Questions the checker turned down are counted as rejected; none of them reach you. For the <Term k="experiment" />, a chapter can be prepared as <Term k="textbook_only" /> instead.
-      </p>
+      <p className="muted small">Questions the checker turned down are counted as rejected; none of them reach you.</p>
       <div className="table-scroll">
         <table className="stack">
           <thead>
@@ -570,10 +571,9 @@ function ChapterDetails({ chapters, busy, onBaseline }: { chapters: ChapterSumma
               <th className="num">Concepts</th>
               <th className="num">Questions</th>
               <th className="num">Rejected</th>
-              <th>Studied as</th>
+              <th>Experiment</th>
               <th>Placement quiz</th>
               <th className="num">Time</th>
-              <th />
             </tr>
           </thead>
           <tbody>
@@ -592,29 +592,20 @@ function ChapterDetails({ chapters, busy, onBaseline }: { chapters: ChapterSumma
                   <td className={`num${ready ? "" : " stack-hide"}`} data-label="Concepts">
                     {ready ? s.n_concepts : "–"}
                   </td>
-                  <td className={`num${ready ? "" : " stack-hide"}`} data-label={c.condition === "baseline" ? "Unseen-test questions" : "Questions"}>
+                  <td className={`num${ready ? "" : " stack-hide"}`} data-label="Questions">
                     {ready ? s.n_items : "–"}
                   </td>
                   <td className={`num${s.n_rejected > 0 ? "" : " stack-hide"}`} data-label="Rejected">
                     {ready ? s.n_rejected : "–"}
                   </td>
-                  <td data-label="Studied as" className={c.condition ? "" : "stack-hide"}>
-                    {c.condition === "baseline" ? "from the textbook only" : c.condition === "margin" ? "with Margin" : <span className="muted">–</span>}
+                  <td data-label="Experiment" className={c.condition ? "" : "stack-hide"}>
+                    {c.condition === "baseline" ? "reading only" : c.condition === "margin" ? "with Margin" : <span className="muted">–</span>}
                   </td>
                   <td data-label="Placement quiz" className={c.matter ? "stack-hide" : ""} data-testid="chapter-placement">
                     {c.matter ? <span className="muted">–</span> : placementWords(c)}
                   </td>
                   <td className={`num muted nowrap${c.study.total_seconds > 0 ? "" : " stack-hide"}`} data-label="Time">
                     {c.study.total_seconds > 0 ? fmtDuration(c.study.total_seconds) : "–"}
-                  </td>
-                  <td>
-                    {(s.status === "none" || s.status === "error") && !inExperiment(c) && (
-                      <div className="table-actions">
-                        <button className="btn btn-small btn-ghost" disabled={busy} onClick={() => onBaseline(c.id)}>
-                          Prepare as textbook only
-                        </button>
-                      </div>
-                    )}
                   </td>
                 </tr>
               );

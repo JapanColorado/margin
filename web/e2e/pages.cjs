@@ -53,10 +53,13 @@ require("fs").mkdirSync(OUT, { recursive: true });
     await shot("chapter-margin");
   });
 
-  await step("chapter (baseline timer)", async () => {
-    await page.goto(BASE + "/chapters/2");
-    await page.waitForSelector('[data-testid="baseline-timer"]');
-    await shot("chapter-baseline");
+  await step("chapter (reading only, in a running experiment)", async () => {
+    await page.goto(BASE + "/");
+    await page.evaluate(() => localStorage.setItem("margin.mock.experiment", "registered"));
+    await page.goto(BASE + "/chapters/9");
+    await page.waitForSelector('[data-testid="chapter-reading-only"]');
+    await shot("chapter-reading-only");
+    await page.evaluate(() => localStorage.removeItem("margin.mock.experiment"));
   });
 
   await step("chapter (unbuilt)", async () => {
@@ -85,8 +88,8 @@ require("fs").mkdirSync(OUT, { recursive: true });
   });
 
   await step("experiment", async () => {
-    await page.goto(BASE + "/experiment");
-    await page.waitForSelector("table");
+    await page.goto(BASE + "/books/1/experiment");
+    await page.waitForSelector('[data-testid="experiment-none"]');
     await shot("experiment");
   });
 

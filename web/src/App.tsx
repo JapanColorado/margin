@@ -11,8 +11,7 @@ import { TokenGate } from "./components/TokenGate";
 import { loadSettings } from "./lib/settings";
 import { ChapterPage } from "./pages/Chapter";
 import { DiagnosticPage } from "./pages/Diagnostic";
-import { ExperimentPage } from "./pages/Experiment";
-import { ExperimentProperPage } from "./pages/ExperimentProper";
+import { BookExperimentPage, ExperimentRecordPage } from "./pages/Experiment";
 import { HelpPage } from "./pages/Help";
 import { LibraryPage } from "./pages/Library";
 import { OfflinePracticePage } from "./pages/OfflinePractice";
@@ -47,7 +46,7 @@ const LIBRARY = /^\/($|map$|books\/\d+\/(graph|diagnostic)|chapters\/\d+$|concep
 const READER = /^\/(reader$|read\/|chapters\/\d+\/read$)/;
 const PRACTICE = /^\/practice(\/offline)?$/;
 const QUESTIONS = /^\/questions(\/|$)/;
-const STATS = /^\/(stats$|progress$|experiment$|tests(\/|$)|books\/\d+\/(progress|experiment)$)/;
+const STATS = /^\/(stats$|progress$|experiments\/\d+$|tests(\/|$)|books\/\d+\/(progress|experiment)$)/;
 const SETTINGS = /^\/settings(\/|$)/;
 
 /** One tap between light and dark. "Follow this device" is in Settings. */
@@ -167,8 +166,10 @@ export function App() {
           <Route path="/read/:unitId" element={<ReaderPage />} />
           <Route path="/tests" element={<TestsPage />} />
           <Route path="/tests/:id" element={<TestTakePage />} />
-          <Route path="/experiment" element={<ExperimentPage />} />
-          <Route path="/books/:id/experiment" element={<ExperimentProperPage />} />
+          {/* The old address of the pilot report, gone: experiments are listed on Stats. */}
+          <Route path="/experiment" element={<Navigate to="/stats" replace />} />
+          <Route path="/books/:id/experiment" element={<BookExperimentPage />} />
+          <Route path="/experiments/:id" element={<ExperimentRecordPage />} />
           <Route
             path="/books/:id/graph"
             element={

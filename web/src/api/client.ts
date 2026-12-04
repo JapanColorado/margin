@@ -280,7 +280,6 @@ export const httpApi: Api = {
   spotCheck: (attemptId, body) => post(`/api/attempts/${attemptId}/spot-check`, body),
   reportItem: (itemId, body) => post(`/api/items/${itemId}/report`, body),
 
-  timer: (chapterId, action) => post(`/api/chapters/${chapterId}/timer`, { action }),
   studyComplete: (chapterId) => post(`/api/chapters/${chapterId}/study-complete`),
 
   sealedTests: () => get("/api/sealed-tests"),
@@ -347,11 +346,12 @@ export const httpApi: Api = {
   offlineBatch: (scope) => get(`/api/practice/offline-batch${cardQuery(practiceQuery(scope))}`),
   offlineSync: (events) => post("/api/practice/offline-sync", { events }),
 
-  experiment: (bookId) => get(`/api/books/${bookId}/experiment`),
+  bookExperiments: (bookId) => get(`/api/books/${bookId}/experiment`),
   createExperiment: (bookId, body) => post(`/api/books/${bookId}/experiment`, body),
   editExperiment: (id, body) => put(`/api/experiments/${id}`, body),
   deleteExperiment: (id) => del(`/api/experiments/${id}`),
   registerExperiment: (id) => post(`/api/experiments/${id}/register`),
+  withdrawExperiment: (id) => post(`/api/experiments/${id}/withdraw`),
   experimentById: (id) => get(`/api/experiments/${id}`),
 
   chats: (query = {}) => get(`/api/chats${q(query)}`),
