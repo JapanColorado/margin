@@ -34,6 +34,7 @@ httpx = ">=0.28.1"           # fetches web books (ingest/fetch.py); the tests' c
 # tests
 pytest = ">=9.2.0"
 pytest-asyncio = ">=1.5.0"
+pytest-xdist = ">=3.8.0,<4"  # `pixi run test` runs the suite in parallel
 
 [pypi-dependencies]
 fsrs = ">=6.3.3"
@@ -50,10 +51,12 @@ keyrings-alt = ">=5.0.2, <6"
 [tasks]
 doctor = "margin doctor"
 serve = "margin serve"
-test = "pytest"
+test = "pytest -n auto"           # the whole suite, one worker per CPU thread (pytest-xdist)
+test-serial = "pytest"            # the same, one test at a time
 test-fast = "pytest tests/test_learner.py"
 web-install = { cmd = "npm install", cwd = "web" }
 web-build = { cmd = "npm run build", cwd = "web" }
 web-dev = { cmd = "npm run dev", cwd = "web" }
 web-mock = { cmd = "npm run dev:mock", cwd = "web" }
-e2e = { cmd = "npm run e2e", cwd = "web" }
+e2e = { cmd = "npm run e2e", cwd = "web" }                                  # E2E_JOBS scripts at a time (web/e2e/run.cjs)
+e2e-serial = { cmd = "npm run e2e", cwd = "web", env = { E2E_JOBS = "1" } }  # one at a time, output as it comes
