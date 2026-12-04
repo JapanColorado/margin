@@ -52,13 +52,13 @@ def render_status(book_id: int) -> dict:
 @router.post("/books/{book_id}/render")
 async def render_book(book_id: int, request: Request) -> dict:
     """Render on Colab: narrate the book's sections, then render those with no audio at the owner's
-    voice. Refused (409, with the reason) when the colab command is missing, Colab is not signed
-    in, or the server's disk is nearly full."""
+    voice. Refused (409, the reason in words) when the colab command is missing, Colab is not
+    signed in, or the server's disk is nearly full (GET /api/audio/colab says which)."""
     d = db()
     need(d.one("SELECT id FROM books WHERE id = ?", [book_id]), "book")
     why = render.can_render()
     if why is not None:
-        raise HTTPException(409, {"state": why[0], "message": why[1]})
+        raise HTTPException(409, why[1])
     st = render.status(d, book_id)
     if st["state"] in ("narrating", "queued", "starting", "installing", "rendering"):
         return st

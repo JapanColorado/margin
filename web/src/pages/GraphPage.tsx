@@ -14,6 +14,8 @@ import { Badge, Citations, ErrorNote, MarkUnknownButton, Meter, Modal, Spinner, 
 import { ChapterInfo, chaptersOf, GraphCanvas, GraphColorMode, GraphView, RECALL_ORDER, recallOf, STATUS_ORDER } from "../components/GraphCanvas";
 import { BookStanding } from "../components/BookStanding";
 import { ModeBadge, ModeSwitch, ReadOnlyBook } from "../components/BookMode";
+import { RenderControls } from "../components/RenderControls";
+import { WebBookControls } from "../components/WebBookControls";
 import { MorePractice } from "../components/MorePractice";
 import { Hint, MoreDetails, ScreenIntro, Term } from "../components/help";
 import { rememberBook } from "../lib/book";
@@ -258,6 +260,8 @@ export function GraphPage() {
                     This book: <ModeBadge mode={book.data.mode} />
                   </div>
                   <ModeSwitch book={book.data} onChanged={() => book.reload()} />
+                  <WebBookControls book={book.data} onChanged={() => book.reload()} compact />
+                  <RenderControls bookId={bookId} compact />
                 </>
               )}
             </div>

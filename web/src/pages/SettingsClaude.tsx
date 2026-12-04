@@ -35,6 +35,7 @@ const ROLES: Record<string, [string, string]> = {
   maker: ["Making and improving decks", "Writes the cards of Make a deck with Claude and the rewrites of Improve with Claude (Questions). Checking answers checks its calculation and choice cards."],
   chat: ["Chats", "Answers you in the chats beside the Reader and Practice, with the chapter each chat is about. Uses the API key, whichever way the switch is."],
   titler: ["Naming chats", "Gives a chat a short title after its first reply. Uses the API key too."],
+  narrator: ["Reading tables aloud", "Puts a table or a dense formula into words before it is read aloud, in any book. Everything else is read by rules, with no model."],
 };
 
 export function SettingsClaudePage() {

@@ -352,6 +352,7 @@ export const books: Book[] = [
     title: "Odds & Ends",
     author: "Jonathan Weisberg",
     format: "pdf",
+    source_url: null,
     mode: "study",
     resume: { chapter_id: 6, unit_id: null },
     n_pages: 237,
@@ -366,6 +367,7 @@ export const books: Book[] = [
     title: "A Large Synthetic Textbook (400 concepts)",
     author: null,
     format: "epub",
+    source_url: null,
     mode: "study",
     resume: { chapter_id: 100, unit_id: null },
     n_pages: 500,
@@ -380,6 +382,7 @@ export const books: Book[] = [
     title: "Rivers and the Land",
     author: "A. Whitcombe",
     format: "pdf",
+    source_url: null,
     mode: "read",
     resume: { chapter_id: 301, unit_id: null },
     n_pages: 40,
@@ -1162,7 +1165,7 @@ export const mockCore = {
     const title = file.name.replace(/\.(pdf|epub)$/i, "");
     const chs = [mkChapter(id * 100 + 1, 1, "Chapter one", 1), mkChapter(id * 100 + 2, 2, "Chapter two", 11)].map((c) => ({ ...c, graph: { status: "none" as const, n_nodes: 0 } }));
     const book: Book = {
-      id, title, author: null, format: /\.epub$/i.test(file.name) ? "epub" : "pdf", mode: "study", resume: { chapter_id: chs[0].id, unit_id: null }, n_pages: 20, created_at: iso(), chapters: chs, graph: { status: "none", n_nodes: 0, n_edges: 0 },
+      id, title, author: null, format: /\.epub$/i.test(file.name) ? "epub" : "pdf", source_url: null, mode: "study", resume: { chapter_id: chs[0].id, unit_id: null }, n_pages: 20, created_at: iso(), chapters: chs, graph: { status: "none", n_nodes: 0, n_edges: 0 },
       diagnostic_bank: { status: "none", n_items: 0, n_nodes_covered: 0, n_nodes_total: 0, taken: false, topup_chapter_ids: [] }, n_concepts_studied: 0,
     };
     books.push(book);

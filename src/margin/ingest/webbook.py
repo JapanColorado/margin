@@ -82,8 +82,8 @@ class Report:
     def view(self) -> dict:
         return {
             "book_id": self.book_id, "title": self.title, "url": self.url, "chapters": self.chapters, "units": self.units,
-            "images": self.images, "placed": self.placed, "unplaced": self.unplaced, "dropped_chapters": self.dropped_chapters,
-            "position": self.position, "converted": self.converted,
+            "images": self.images, "placed": self.placed, "unplaced": self.unplaced, "kept_units": self.kept_units,
+            "changed_units": self.changed_units, "dropped_chapters": self.dropped_chapters, "position": self.position, "converted": self.converted,
         }  # fmt: skip
 
 

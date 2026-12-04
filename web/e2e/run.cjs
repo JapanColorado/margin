@@ -98,6 +98,10 @@ function waitFor(url, tries = 60) {
       // Migrate from Anki: the upload in pieces, picking decks, the report.
       ["anki.cjs", "light", "desktop"],
       ["anki.cjs", "dark", "phone"],
+      // Web books and read-aloud: Open web page…, Fetch a fresh copy, the read-aloud bar with rendered
+      // audio and with the device's voice, Render on Colab in every state, Settings → Read aloud.
+      ["readaloud.cjs", "light", "phone"],
+      ["readaloud.cjs", "dark", "desktop"],
     ];
     // `npm run e2e -- practice` runs only the scripts whose name contains "practice";
     // `-- questions,drafts` those whose name contains either.

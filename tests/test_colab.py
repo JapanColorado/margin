@@ -241,7 +241,7 @@ def test_render_api(fake, epub_path):
     book_id = book_with_units(db, epub_path)
     with TestClient(create_app()) as client:
         r = client.post(f"/api/books/{book_id}/render")
-        assert r.status_code == 409 and r.json()["detail"]["state"] == "needs_sign_in"
+        assert r.status_code == 409 and r.json()["detail"] == colab.SIGN_IN
         sign_in(s)
         r = client.post(f"/api/books/{book_id}/render")
         assert r.status_code == 200 and r.json()["state"] in ("narrating", "queued")

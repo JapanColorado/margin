@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api, Book, BuildRequest, ChapterSummary, Job } from "../api";
 import { ModeBadge } from "../components/BookMode";
 import { BookUpload } from "../components/BookUpload";
+import { OpenWebPage } from "../components/OpenWebPage";
 import { Badge, ErrorNote, Modal, Spinner } from "../components/controls";
 import { MoreDetails, ScreenIntro, Term } from "../components/help";
 import { chapterName, isActive, JobCard } from "../components/JobCard";
@@ -80,11 +81,14 @@ export function LibraryPage() {
         primary={!empty}
         hint={shelf.length > 0 ? "Drop a PDF or EPUB here; it is kept on your Margin server. Or pick a free starter textbook, which comes with its concept map, practice problems and unseen tests." : undefined}
         extra={
-          shelf.length > 0 ? (
-            <button className={empty ? "btn btn-primary" : "btn"} onClick={() => setChoosing(true)} data-testid="choose-starter">
-              Choose starter
-            </button>
-          ) : undefined
+          <>
+            <OpenWebPage onOpened={refresh} />
+            {shelf.length > 0 && (
+              <button className={empty ? "btn btn-primary" : "btn"} onClick={() => setChoosing(true)} data-testid="choose-starter">
+                Choose starter
+              </button>
+            )}
+          </>
         }
       />
       {choosing && (

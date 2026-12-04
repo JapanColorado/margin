@@ -381,4 +381,13 @@ export const httpApi: Api = {
   importStarter: (slug) => post(`/api/starters/${encodeURIComponent(slug)}/import`, {}),
   onboarding: () => get("/api/onboarding"),
   setOnboarding: (body) => put("/api/onboarding", body),
+
+  // web books and read-aloud (Phase 9)
+  openWebPage: (url) => post("/api/books/web", { url }),
+  refetchBook: (bookId) => post(`/api/books/${bookId}/refetch`),
+  unitNarration: (unitId) => get(`/api/reader/units/${unitId}/narration`),
+  colabStatus: () => get("/api/audio/colab"),
+  renderStatus: (bookId) => get(`/api/books/${bookId}/render`),
+  renderBook: (bookId) => post(`/api/books/${bookId}/render`),
+  stopRendering: () => post("/api/audio/render/stop"),
 };

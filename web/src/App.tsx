@@ -24,6 +24,7 @@ import { SettingsBooksPage } from "./pages/SettingsBooks";
 import { SettingsClaudePage } from "./pages/SettingsClaude";
 import { SettingsStudyingPage } from "./pages/SettingsStudying";
 import { SettingsPracticePage } from "./pages/SettingsPractice";
+import { SettingsReadAloudPage } from "./pages/SettingsReadAloud";
 import { SettingsSystemPage } from "./pages/SettingsSystem";
 import { TestsPage, TestTakePage } from "./pages/Tests";
 import { BookRedirect, ReaderRedirect, TodayPage } from "./pages/Today";
@@ -182,6 +183,7 @@ export function App() {
           <Route path="/settings/claude" element={<SettingsClaudePage />} />
           <Route path="/settings/studying" element={<SettingsStudyingPage />} />
           <Route path="/settings/practice" element={<SettingsPracticePage />} />
+          <Route path="/settings/read-aloud" element={<SettingsReadAloudPage />} />
           <Route path="/settings/books" element={<SettingsBooksPage />} />
           <Route path="/settings/system" element={<SettingsSystemPage />} />
           {/* The old address of the General tab, kept for links and bookmarks. */}

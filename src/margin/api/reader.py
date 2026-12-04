@@ -190,6 +190,8 @@ async def chapter_reader(chapter_id: int, request: Request) -> dict:
             log.warning("could not start the prepare job: %s", e)
     plain = ahead.plain_chapter(d, chapter_id)
     states = lm.states_for_book(d, ch["book_id"])
+    # A web book's "pages" are its parts (ingest/webbook.py), not pages anyone could look up.
+    web_book = d.val("SELECT format FROM books WHERE id = ?", [ch["book_id"]]) == "web"
     units = []
     for u in d.all("SELECT * FROM reader_units WHERE chapter_id = ? ORDER BY ord", [chapter_id]):
         nodes = [r["node_id"] for r in d.all("SELECT a.node_id FROM reader_anchors a JOIN nodes n ON n.id = a.node_id WHERE a.unit_id = ? AND n.status = 'active' ORDER BY a.after_block", [u["id"]])]
@@ -198,6 +200,8 @@ async def chapter_reader(chapter_id: int, request: Request) -> dict:
         if plain:
             summary = {**summary, "n_stops": 0, "est_minutes": reader.unit_minutes(u["n_words"], 0)}
             nodes, known = [], False
+        if web_book:
+            summary = {**summary, "page_start": None, "page_end": None}
         units.append({**summary, "node_ids": nodes, "passed_over": known and u["read_at"] is None})
     return {"chapter_id": chapter_id, "book_id": ch["book_id"], "title": ch["title"], "plain": plain, "job_id": job_id, "units": units}
 

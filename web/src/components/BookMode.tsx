@@ -11,6 +11,8 @@ import { useAsync, useInterval } from "../lib/hooks";
 import { Badge, ErrorNote, Modal } from "./controls";
 import { ScreenIntro, Term } from "./help";
 import { isActive, JobCard } from "./JobCard";
+import { RenderControls } from "./RenderControls";
+import { WebBookControls } from "./WebBookControls";
 import "../styles/library.css";
 import "../styles/reader.css";
 
@@ -158,7 +160,7 @@ export function ReadOnlyBook({ book, onChanged }: { book: Book; onChanged: () =>
                       {c.number !== null ? `${c.number}. ` : ""}
                       {c.title}
                     </span>
-                    {c.page_start !== null && (
+                    {c.page_start !== null && book.format !== "web" && (
                       <span className="muted small">
                         pages {c.page_start}–{c.page_end}
                       </span>
@@ -171,6 +173,8 @@ export function ReadOnlyBook({ book, onChanged }: { book: Book; onChanged: () =>
           </ol>
         </>
       )}
+      <WebBookControls book={book} onChanged={() => onChanged()} />
+      <RenderControls bookId={book.id} />
       <div className="card card-flat book-mode-row" data-testid="book-mode-row">
         <div>
           <div className="stat-label">Mode</div>
