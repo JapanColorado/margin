@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Margin</string>
+    <string name="read_aloud_channel">Reading aloud</string>
+    <string name="read_aloud_channel_description">The controls while Margin reads a book aloud</string>
+    <string name="read_aloud_play">Play</string>
+    <string name="read_aloud_pause">Pause</string>
+    <string name="read_aloud_next">Next section</string>
+    <string name="read_aloud_previous">Previous section</string>
+    <string name="read_aloud_stop">Stop</string>
 </resources>

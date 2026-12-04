@@ -65,7 +65,8 @@ import java.time.format.DateTimeFormatter
 /**
  * One WebView on the configured server's own origin, so the web UI, its cookie, service worker,
  * offline practice and sandboxed simulations work as they do in a browser, plus what a browser
- * tab cannot do: setup, the daily reminder (Reminders), and books shared from other apps.
+ * tab cannot do: setup, the daily reminder (Reminders), books shared from other apps, and reading
+ * aloud with the screen off (ReadAloud, Speech).
  *
  * A release build talks to BuildConfig.SERVER, behind Cloudflare Access. Its login page (on the
  * team's cloudflareaccess.com domain) opens in this WebView, and signing in is by a code emailed to
@@ -89,6 +90,7 @@ class MainActivity : ComponentActivity(), Bridge.Handler {
     private lateinit var config: Config
     private lateinit var webView: WebView
     private val bridge = Bridge(this)
+    private lateinit var speech: Speech // the read-aloud fallback's voice (Speech.kt)
 
     private var screen by mutableStateOf<Screen>(Screen.Web)
     private var upload by mutableStateOf<UploadState?>(null)
@@ -112,6 +114,11 @@ class MainActivity : ComponentActivity(), Bridge.Handler {
         super.onCreate(savedInstanceState)
         config = Config(this)
         webView = makeWebView()
+        speech = Speech(this) { type, fields -> bridge.send(type, fields) }
+        // The read-aloud notification's and lock screen's buttons, to the page (ReadAloud.kt).
+        ReadAloud.onCommand = { action, position ->
+            bridge.send("media.command", if (position != null) mapOf("action" to action, "position_ms" to position) else mapOf("action" to action))
+        }
 
         setContent { MarginTheme { Root() } }
 
@@ -163,6 +170,10 @@ class MainActivity : ComponentActivity(), Bridge.Handler {
     }
 
     override fun onDestroy() {
+        // The page goes with the WebView: nothing is reading aloud any more.
+        ReadAloud.onCommand = null
+        ReadAloud.stop(this)
+        speech.shutdown()
         (webView.parent as? ViewGroup)?.removeView(webView)
         webView.destroy()
         super.onDestroy()
@@ -235,6 +246,13 @@ class MainActivity : ComponentActivity(), Bridge.Handler {
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            // Reading aloud starts its <audio> after a press on the lock screen or the notification
+            // (media.command), and turns to the next section by itself with the screen off: neither is
+            // a tap in the page, which a WebView otherwise requires before media may play.
+            settings.mediaPlaybackRequiresUserGesture = false
+            // Android's default, stated because reading aloud relies on it: the renderer keeps the
+            // app's priority while the WebView is hidden (the screen off), so it is not killed mid-section.
+            setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
             CookieManager.getInstance().setAcceptCookie(true)
             webViewClient = Client()
             webChromeClient = Chrome()
@@ -306,6 +324,12 @@ class MainActivity : ComponentActivity(), Bridge.Handler {
     }
 
     private inner class Client : WebViewClient() {
+        override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+            // A new page in the WebView (a reload, the login, another origin): the one that was reading aloud is gone.
+            if (ReadAloud.state != null) ReadAloud.stop(this@MainActivity)
+            speech.stop()
+        }
+
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val uri = request.url
             val scheme = uri.scheme?.lowercase()
@@ -497,4 +521,14 @@ class MainActivity : ComponentActivity(), Bridge.Handler {
     override fun openSettings() {
         screen = Screen.Setup(first = false)
     }
+
+    override fun mediaState(state: MediaState) = ReadAloud.update(this, state)
+
+    override fun mediaStop() = ReadAloud.stop(this)
+
+    override fun ttsCheck() = speech.check()
+
+    override fun ttsSpeak(id: String, text: String, rate: Float) = speech.speak(id, text, rate)
+
+    override fun ttsStop() = speech.stop()
 }
