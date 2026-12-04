@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS books (
   n_pages INTEGER NOT NULL,          -- PDF pages, or EPUB spine documents
   created_at TEXT NOT NULL,
   mode TEXT NOT NULL DEFAULT 'study', -- study (concept map, stops, generated practice) | read (Reader, chats, notes, cards; no authoring)
+  renamed INTEGER NOT NULL DEFAULT 0, -- 1: the owner gave it its title (Fetch a fresh copy keeps it)
   source_url TEXT                    -- a web book's address (Fetch a fresh copy fetches it again)
 );
 

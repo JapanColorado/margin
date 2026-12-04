@@ -205,6 +205,28 @@
 .book-head h1 {
   margin: 0;
 }
+.book-title-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.book-title-line .btn-ghost {
+  color: var(--muted);
+}
+.book-rename {
+  display: grid;
+  gap: 8px;
+}
+.book-rename .input {
+  font-size: 1.25rem;
+  font-weight: 600;
+  width: 100%;
+}
+.book-rename .actions {
+  display: flex;
+  gap: 8px;
+}
 .book-meta {
   margin: 4px 0 0;
 }

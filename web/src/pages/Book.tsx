@@ -127,6 +127,77 @@ export function BookSection({ title, testid, aside, children }: { title: ReactNo
 
 // ---------- the header ----------
 
+/** The title, with Rename beside it: an inline form (Enter saves, Escape cancels). */
+function BookTitle({ book: b, onRenamed }: { book: Book; onRenamed: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(b.title);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const start = () => {
+    setValue(b.title);
+    setError(null);
+    setEditing(true);
+  };
+  const save = async () => {
+    if (value.trim() === b.title) {
+      setEditing(false);
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await api.renameBook(b.id, value);
+      setEditing(false);
+      onRenamed();
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+  if (!editing)
+    return (
+      <div className="book-title-line">
+        <h1>{b.title}</h1>
+        <button type="button" className="btn btn-small btn-ghost" onClick={start} data-testid="book-rename">
+          Rename
+        </button>
+      </div>
+    );
+  return (
+    <form
+      className="book-rename"
+      data-testid="book-rename-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
+      <input
+        className="input"
+        value={value}
+        maxLength={300}
+        autoFocus
+        aria-label="The book's title"
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") setEditing(false);
+        }}
+        data-testid="book-rename-input"
+      />
+      <div className="actions">
+        <button className="btn btn-primary" type="submit" disabled={saving || !value.trim()}>
+          Save
+        </button>
+        <button className="btn" type="button" onClick={() => setEditing(false)} disabled={saving}>
+          Cancel
+        </button>
+      </div>
+      {error && <div className="field-error">{error}</div>}
+    </form>
+  );
+}
+
 function BookHead({ ctx }: { ctx: BookCtx }) {
   const { book: b, s } = ctx;
   return (
@@ -136,7 +207,7 @@ function BookHead({ ctx }: { ctx: BookCtx }) {
       </div>
       <div className="book-head">
         <div className="book-head-main">
-          <h1>{b.title}</h1>
+          <BookTitle book={b} onRenamed={ctx.reload} />
           <p className="muted book-meta" data-testid="book-meta">
             {b.author ? `${b.author} · ` : ""}
             {b.format === "web" && b.source_url ? (

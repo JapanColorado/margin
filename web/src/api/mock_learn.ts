@@ -994,6 +994,15 @@ export const mockLearn = {
     return delay({ book: { ...book }, job_id: jobId });
   },
 
+  renameBook: (bookId, title) => {
+    const book = bookOf(bookId);
+    const t = title.split(/\s+/).filter(Boolean).join(" ");
+    if (!t) fail(422, "A book needs a title.");
+    if (t.length > 300) fail(422, "Keep the title under 300 characters.");
+    book.title = t;
+    return delay({ ...book });
+  },
+
   moreForConcept: (nodeId) => {
     const n = nodeOf(nodeId);
     const bookId = bookOfNode(nodeId);

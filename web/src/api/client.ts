@@ -315,6 +315,7 @@ export const httpApi: Api = {
   savePlan: (bookId, body) => put(`/api/books/${bookId}/plan`, body),
   prepare: (bookId, unitId) => post(`/api/books/${bookId}/prepare`, unitId != null ? { unit_id: unitId } : undefined),
   setBookMode: (bookId, mode) => put(`/api/books/${bookId}/mode`, { mode }),
+  renameBook: (bookId, title) => put(`/api/books/${bookId}/title`, { title }),
   moreForConcept: (nodeId) => post(`/api/concepts/${nodeId}/more`),
   moreForUnit: (unitId) => post(`/api/reader/units/${unitId}/more`),
   settings: () => get("/api/settings"),

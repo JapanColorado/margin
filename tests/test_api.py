@@ -406,3 +406,22 @@ async def test_a_queued_chapter_says_so_and_is_not_queued_twice(env, pdf_path):
         assert db.val("SELECT COUNT(*) FROM jobs WHERE kind = 'chapter'") == 1
         db.update("chapters", ch1, stage0_status="building")
         assert client.get(f"/api/chapters/{ch1}").json()["stage0"]["status"] == "building"
+
+
+def test_renaming_a_book(env, epub_path):
+    from fastapi.testclient import TestClient
+
+    from margin.api.app import create_app
+    from margin.ingest.structure import add_book
+
+    s, db, _ = env
+    book_id, _ = add_book(epub_path)
+    with TestClient(create_app()) as client:
+        r = client.put(f"/api/books/{book_id}/title", json={"title": "  Probability,   my copy "})
+        assert r.status_code == 200 and r.json()["title"] == "Probability, my copy"
+        assert db.val("SELECT renamed FROM books WHERE id = ?", [book_id]) == 1
+        assert next(b for b in client.get("/api/books").json() if b["id"] == book_id)["title"] == "Probability, my copy"
+        assert client.put(f"/api/books/{book_id}/title", json={"title": "   "}).status_code == 422
+        assert client.put(f"/api/books/{book_id}/title", json={"title": "x" * 301}).status_code == 422
+        assert client.put("/api/books/9999/title", json={"title": "Nothing"}).status_code == 404
+        assert db.val("SELECT title FROM books WHERE id = ?", [book_id]) == "Probability, my copy"

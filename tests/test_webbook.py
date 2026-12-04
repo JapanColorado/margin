@@ -224,3 +224,17 @@ def test_refetch_is_refused_for_a_book_with_no_address(env, pdf_path):
     book_id, _ = add_book(pdf_path)
     with pytest.raises(webbook.web.WebError, match="no web address"):
         webbook.refetch(book_id)
+
+
+def test_a_renamed_web_book_keeps_its_title_when_fetched_again(env, fweb):
+    s, db, script = env
+    serve_post(fweb, body())
+    book_id, _ = webbook.open_page("https://www.lesswrong.com/posts/p1/on-zorblatts")
+    assert db.val("SELECT title FROM books WHERE id = ?", [book_id]) == "On Zorblatts"
+    fweb.gql["post(input"] = {"post": {"result": post("p1", "On Zorblatts (revised)", body())}}
+    webbook.refetch(book_id)
+    assert db.val("SELECT title FROM books WHERE id = ?", [book_id]) == "On Zorblatts (revised)"  # not renamed: the page's title
+    db.run("UPDATE books SET title = 'Zorblatts, my notes', renamed = 1 WHERE id = ?", [book_id])
+    fweb.gql["post(input"] = {"post": {"result": post("p1", "On Zorblatts (third)", body())}}
+    rep = webbook.refetch(book_id)
+    assert db.val("SELECT title FROM books WHERE id = ?", [book_id]) == "Zorblatts, my notes" and rep.title == "Zorblatts, my notes"

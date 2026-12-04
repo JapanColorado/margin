@@ -151,6 +151,29 @@ const { open } = require("./lib.cjs");
     await shot("library-07-read-only-book");
   });
 
+  await step("book page: Rename", async () => {
+    const before = (await text('[data-testid="book-page"] h1')).trim();
+    await page.click('[data-testid="book-rename"]');
+    await page.waitForSelector('[data-testid="book-rename-form"]');
+    check("the form starts with the title", (await page.inputValue('[data-testid="book-rename-input"]')) === before);
+    await page.fill('[data-testid="book-rename-input"]', "   ");
+    check("an empty title cannot be saved", await page.isDisabled('[data-testid="book-rename-form"] button[type="submit"]'));
+    await page.fill('[data-testid="book-rename-input"]', "Something else");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector('[data-testid="book-rename"]');
+    check("Escape leaves it as it was", (await text('[data-testid="book-page"] h1')).trim() === before);
+    await page.click('[data-testid="book-rename"]');
+    await page.fill('[data-testid="book-rename-input"]', "  My   logic notes ");
+    await shot("library-08-rename");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('[data-testid="book-rename"]');
+    await page.waitForFunction(() => document.querySelector('[data-testid="book-page"] h1')?.textContent?.trim() === "My logic notes");
+    check("renamed, spaces tidied, and the crumb too", /My logic notes/.test(await text(".crumbs")));
+    await go("/");
+    await page.waitForSelector(row(3));
+    check("the Library row has the new title", /My logic notes/.test(await text(row(3))), await text(row(3)));
+  });
+
   await step("the map: its back link goes to the book, no mode switch in Options", async () => {
     await go("/books/1/graph");
     await page.waitForSelector('[data-testid="graph-options"]');

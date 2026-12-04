@@ -211,7 +211,8 @@ def refetch(book_id: int, db: DB | None = None, settings: Settings | None = None
     images = web.Images(folder)
     chapters = _chapters(article, images)
     converted = book["format"] != "web"
-    rep = Report(book_id, book["title"] if converted else article.title, url, converted=converted)
+    # A converted book keeps its title, and so does one the owner renamed.
+    rep = Report(book_id, book["title"] if converted or book["renamed"] else article.title, url, converted=converted)
 
     # What the reader had: their place, and where each read unit started.
     old_units = [

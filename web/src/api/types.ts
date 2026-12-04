@@ -1435,6 +1435,8 @@ export interface Api {
   prepare(bookId: number, unitId?: number): Promise<{ job_id: number | null }>;
   /** Study or Read only. Switching to Study starts writing from the section being read (`job_id`). */
   setBookMode(bookId: number, mode: BookMode): Promise<{ book: Book; job_id: number | null }>;
+  /** Rename a book (spaces tidied; empty or over 300 characters refused). Fetch a fresh copy keeps the new title. */
+  renameBook(bookId: number, title: string): Promise<Book>;
   /** More practice: a small job writes one more round of problems on a concept, or on a section's concepts. */
   moreForConcept(nodeId: number): Promise<MoreStarted>;
   moreForUnit(unitId: number): Promise<MoreStarted>;

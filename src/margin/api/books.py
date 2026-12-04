@@ -197,6 +197,28 @@ class ModeBody(BaseModel):
     mode: str  # study | read
 
 
+class TitleBody(BaseModel):
+    title: str
+
+
+TITLE_MAX = 300
+
+
+@router.put("/books/{book_id}/title")
+def rename_book(book_id: int, body: TitleBody) -> dict:
+    """Rename a book. The title is the owner's from then on: Fetch a fresh copy of a web book
+    keeps it."""
+    d = db()
+    need(d.one("SELECT id FROM books WHERE id = ?", [book_id]), "book")
+    title = " ".join(body.title.split())
+    if not title:
+        raise HTTPException(422, "A book needs a title.")
+    if len(title) > TITLE_MAX:
+        raise HTTPException(422, f"Keep the title under {TITLE_MAX} characters.")
+    d.update("books", book_id, title=title, renamed=1)
+    return book_view(d, d.one("SELECT * FROM books WHERE id = ?", [book_id]))
+
+
 @router.put("/books/{book_id}/mode")
 async def set_mode(book_id: int, body: ModeBody, request: Request) -> dict:
     """Study (concept map, stops between paragraphs, generated practice) or Read only (the Reader,
