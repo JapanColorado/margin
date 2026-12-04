@@ -102,7 +102,7 @@ const { open } = require("./lib.cjs");
     const locked = `${card} [data-key="limits.concurrency"]`;
     check("a value set by the environment is locked, and says by what", (await page.locator(`${locked} input`).isDisabled()) && /MARGIN_CONCURRENCY/.test(await text(`${locked} [data-testid="config-locked"]`)));
     const models = '[data-testid="config-models"]';
-    check("every role, in plain words", (await count(`${models} .role-row`)) === 11 && /Checking answers/.test(await text(models)) && /Chats/.test(await text(models)) && !/\bsmith\b/.test(await text(models)));
+    check("every role, in plain words", (await count(`${models} .role-row`)) === 12 && /Checking answers/.test(await text(models)) && /Chats/.test(await text(models)) && /Making and improving decks/.test(await text(models)) && !/\bsmith\b/.test(await text(models)));
     await page.selectOption(`${models} [data-role="solver"] select >> nth=0`, "claude-sonnet-5-5");
     await page.waitForSelector('[data-testid="solver-clash"]');
     check("the checker may not be the writer's model", await page.locator(`${models} button:has-text("Save")`).isDisabled());

@@ -31,6 +31,7 @@ DEFAULT_MODELS = {
     "examiner": "claude-sonnet-5-5",  # arguments put to the apprentice
     "apprentice": "claude-sonnet-5-5",  # the Flawed Apprentice's in-character replies
     "varier": "claude-sonnet-5-5",  # a card's new version after an attempt (cards/variants.py), checked by the solver
+    "maker": "claude-sonnet-5-5",  # Make a deck / Improve with Claude: drafts of cards (cards/maker.py), calculation and choice cards checked by the solver
     # Chats (chat.py). Study Reader's chats ran on Claude Code's default model, which on the owner's
     # plan is Opus; the plan's capacity sums (docs/margin-plan.md 6.4) assume Opus 5.5 too.
     "chat": "claude-opus-5-5",  # the chat beside the Reader and Practice (a chat may pick its own)
@@ -47,6 +48,7 @@ DEFAULT_EFFORT = {
     "examiner": "medium",
     "apprentice": "low",
     "varier": "medium",
+    "maker": "medium",
     "chat": "medium",
     "titler": "low",
 }

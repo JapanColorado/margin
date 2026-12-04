@@ -25,7 +25,7 @@ Read these before non-trivial work:
   configuring it (section 3), and the status: what was verified, what was not, known weaknesses,
   what remains (section 4). Keep section 4 current when something is checked or found wanting.
 - `web/README.md`: detailed UI architecture (Today and Practice, the apprentice and missions
-  opened from a concept, the Reader, figures, offline practice, service worker, the mock's
+  opened from a concept, Questions, the Reader, figures, offline practice, service worker, the mock's
   scripted behaviours, what each e2e script walks).
 
 ## Commands
@@ -148,6 +148,18 @@ cards for Practice, `reading.py` choosing what to read next) → `api/` (FastAPI
   `card_reviews` (`rebuild_card`). Practice's merged queue reads `schedule.py`'s `DUE` / `NEW` /
   `AHEAD` SQL through `learner/practice.py`; keep the two in step. `rewards.py` replays `card_reviews` and `attempts` past a stored
   checkpoint: nothing else calls into it, so new attempt-recording code needs no hook.
+- **Questions (`api/questions.py`, `api/anki.py`, `cards/maker.py`, `cards/anki.py`; the page is
+  `pages/Questions.tsx` with `web/src/questions/`)**: the card browser, Make a deck / Improve with
+  Claude and Migrate from Anki (design.md 2.8a). Forget and Set due date are rows in
+  `card_reschedules`, merged with the reviews by `schedule.replay`: new rescheduling code must log
+  there, or `rebuild_card` undoes it. Report error suspends a card and records `card_reports`
+  (`is:reported`). Drafts (`deck_drafts`, `draft_items`) are written by a `cards_draft` job under
+  the `maker` role; every proposed calculation and choice card goes through `verify.verify_problems`
+  and a failure is flagged, never dropped silently; nothing touches `cards` until `maker.apply`,
+  and a rewrite keeps the card's id and history (`card_rewrites`, for `undo_rewrite`). The Anki
+  import (`cards_import` job) is keyed by Anki's ids in `source_ref` and must stay re-runnable;
+  its upload comes in 16 MiB pieces (Cloudflare's 100 MB body limit) into
+  `$MARGIN_HOME/imports/anki/`. Card jobs use book id 0, so they run one at a time.
 - **Imports (`imports/`) and anchors (`anchors.py`)**: `margin study-reader-pack` (laptop) and
   `margin import-study-reader` (server) bring Study Reader's history over (design.md 2.9,
   `docs/cutover.md`). Every imported row has a `source_ref` and the import must stay re-runnable:

@@ -241,10 +241,12 @@ class _Parser:
             return "c.stage IN (2, 3)"
         if value == "suspended":
             return "c.suspended = 1"
+        if value == "reported":  # an error reported in Practice, not yet marked fixed
+            return "EXISTS (SELECT 1 FROM card_reports rp WHERE rp.card_id = c.id AND rp.resolved_at IS NULL)"
         if value == "due":
             self.args += [schedule.next_day(self.now, self.tz), self.now]
             return f"({schedule.due_sql('c.')})"
-        raise SearchError("is: is one of new, learn, learned, due, suspended.")
+        raise SearchError("is: is one of new, learn, learned, due, suspended, reported.")
 
     def _ids(self, value: str, key: str, column: str) -> str:
         try:

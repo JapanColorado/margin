@@ -44,7 +44,7 @@ def test_decks(client):
     assert moved["name"] == "Science::Physics" and [d["name"] for d in c.get("/api/decks").json()] == ["Science", "Science::Physics", "Science::Physics::Lesson 1"]
     assert c.patch(f"/api/decks/{moved['id']}", json={"name": "Science::Physics::Inner"}).status_code == 422
     assert c.post("/api/decks", json={"name": " :: "}).status_code == 422
-    assert c.delete(f"/api/decks/{moved['id']}").json() == {"deleted_cards": 1}
+    assert c.delete(f"/api/decks/{moved['id']}").status_code == 409  # it holds a card (tests/test_questions.py)
     assert c.delete("/api/decks/999").status_code == 404
 
 

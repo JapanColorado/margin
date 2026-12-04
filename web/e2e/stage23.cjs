@@ -32,7 +32,7 @@ const { open } = require("./lib.cjs");
     await page.goto(BASE + "/");
     await page.waitForSelector("[data-book-id='1']");
     const links = await page.locator(".nav a").allTextContents();
-    check("nav: five destinations in the bar", links.join("|") === "Today|Library|Reader|Practice|Stats", links.join("|"));
+    check("nav: six destinations in the bar", links.join("|") === "Today|Library|Reader|Practice|Questions|Stats", links.join("|"));
     check("nav: the theme switch, Settings and About end the bar", (await count('.topbar [data-testid="theme-toggle"]')) === 1 && (await count('.topbar a[data-testid="nav-settings"][href="/settings"]')) === 1 && (await text('.topbar a.nav-help[href="/help"]')).trim() === "About");
     const before = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     await page.click('[data-testid="theme-toggle"]');
@@ -44,7 +44,7 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector("[data-book-id='1']");
     check("library: each book links to Today and Progress", (await count("[data-book-id='1'] a:has-text('Today')")) === 1 && (await count("[data-book-id='1'] a:has-text('Progress')")) === 1);
     // A 360px screen: the top bar keeps the name, the theme, Settings and About on one row; the
-    // five destinations are one row in the bar at the bottom; nothing scrolls sideways.
+    // six destinations are one row in the bar at the bottom; nothing scrolls sideways.
     const size = page.viewportSize();
     await page.setViewportSize({ width: 360, height: 740 });
     const bar = await page.evaluate(() => {
@@ -61,7 +61,7 @@ const { open } = require("./lib.cjs");
         overflow: document.documentElement.scrollWidth - window.innerWidth,
       };
     });
-    check("nav at 360px: a one-row top bar, the five destinations in one row at the bottom, all of it on screen", bar.height <= 56 && bar.topRows === 1 && bar.tabRows === 1 && bar.tabsAtBottom && bar.right <= 360 && bar.overflow <= 1, JSON.stringify(bar));
+    check("nav at 360px: a one-row top bar, the six destinations in one row at the bottom, all of it on screen", bar.height <= 56 && bar.topRows === 1 && bar.tabRows === 1 && bar.tabsAtBottom && bar.right <= 360 && bar.overflow <= 1, JSON.stringify(bar));
     await page.screenshot({ path: require("path").join(__dirname, "shots", `nav-360${t.SCHEME === "dark" ? "-dark" : ""}.png`) });
     await page.click('[data-testid="nav-settings"]');
     await page.waitForSelector('[data-testid="settings-card"]');

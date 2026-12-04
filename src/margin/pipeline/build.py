@@ -1119,5 +1119,13 @@ async def run_job(job_id: int, db: DB | None = None, llm: LLM | None = None, set
         await b.run_more_job([int(n) for n in params.get("node_ids") or []])
     elif job["kind"] in ("apprentice", "mission"):
         await b.run_material_job(job["kind"], int(params["node_id"]))
+    elif job["kind"] == "cards_draft":  # Make a deck / Improve with Claude (cards/maker.py)
+        from ..cards import maker
+
+        await maker.run_job(db, b.llm, int(params["draft_id"]), job_id, b.ctx)
+    elif job["kind"] == "cards_import":  # Migrate from Anki (cards/anki.py)
+        from ..cards import anki
+
+        await anki.run_job(db, int(params["import_id"]), b.ctx)
     else:
         raise ValueError(f"unknown job kind {job['kind']!r}")

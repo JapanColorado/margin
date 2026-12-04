@@ -17,6 +17,8 @@ const KIND_LABEL: Record<Job["kind"], string> = {
   more: "More practice",
   apprentice: "Writing an apprentice exchange",
   mission: "Writing a mission",
+  cards_draft: "Writing cards with Claude",
+  cards_import: "Bringing cards over from Anki",
 };
 
 /** "chapter 3, Truth Tables", or the title alone for a chapter without a number. */
@@ -44,6 +46,10 @@ function doing(job: Job, chapters?: ChapterSummary[]): string {
       return "Writing and checking a worked solution for the apprentice";
     case "mission":
       return "Writing and checking a mission";
+    case "cards_draft":
+      return "Writing a draft of cards, and checking the calculation and choice cards";
+    case "cards_import":
+      return "Bringing decks, cards and their history over from Anki";
     default:
       return "Working";
   }
@@ -66,6 +72,9 @@ const STAGE_WORDS: [RegExp, string][] = [
   [/^exercises as practice/, "Turning the chapter's exercises into practice"],
   [/^apprentice episode/, "Writing and checking the apprentice's worked solution"],
   [/^transfer mission/, "Writing and checking the mission"],
+  [/^writing cards/, "Writing the cards"],
+  [/^checking calculation/, "Checking the calculation and choice cards"],
+  [/^bringing cards over/, "Bringing the cards over"],
 ];
 
 /** The current stage in plain words, or null when there is nothing useful to say. */
