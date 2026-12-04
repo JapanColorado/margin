@@ -2036,3 +2036,210 @@ export interface Api {
   optimizeFsrs(): Promise<CardFsrs>;
   resetFsrs(): Promise<CardFsrs>;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Chats and notes (docs/api.md, "Chats" and "Notes"): conversations with Claude beside the Reader
+// and Practice, the Reader's highlights, and notes on passages of a book.
+
+/** What a message quoted: a passage of the Reader's text, an image (imported), or a figure. */
+export interface ChatPassage {
+  id: number;
+  kind: "text" | "image" | "figure";
+  /** The text quoted; a figure's label. */
+  quote: string;
+  /** 1-based, for display. */
+  page: number | null;
+  /** Placed in the Reader (null: unplaced, or an imported passage the book's text no longer holds). */
+  unit_id: number | null;
+  start_block: number | null;
+  start_offset: number | null;
+  end_block: number | null;
+  end_offset: number | null;
+  /** image and figure: the picture. */
+  image_url: string | null;
+}
+
+/** The practice question a message was sent beside (its chip). */
+export interface ChatQuestion {
+  card_id?: number;
+  item_id?: number;
+  /** The page had recorded an answer to it in that showing. */
+  answered: boolean;
+}
+
+export interface ChatMessage {
+  id: number;
+  role: "user" | "assistant" | "error";
+  text: string;
+  /** A reply stopped partway: text is what arrived. */
+  stopped: boolean;
+  created_at: string;
+  passages: ChatPassage[];
+  question: ChatQuestion | null;
+}
+
+export interface ChatSummary {
+  id: number;
+  book_id: number | null;
+  book_title: string | null;
+  chapter_id: number | null;
+  chapter_title: string | null;
+  /** Started beside this card or problem in Practice. */
+  card_id: number | null;
+  item_id: number | null;
+  title: string;
+  /** "": the default (Settings, "Chats"). */
+  model: string;
+  /** Not kept: deleted when it is left, unless saved. */
+  throwaway: boolean;
+  /** Brought over from Study Reader. */
+  imported: boolean;
+  n_messages: number;
+  /** What Claude has been given of the book: a chapter's text, the book's contents only, or nothing. */
+  context: "chapter" | "book" | "none";
+  /** A reply is on its way. */
+  streaming: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ChatDetail extends ChatSummary {
+  messages: ChatMessage[];
+  /** The reply on its way, as far as it has come (follow it with followChat). */
+  reply: { text: string; status: string } | null;
+}
+
+export interface ChatCreate {
+  book_id?: number | null;
+  /** Started in the Reader: its book and chapter. */
+  unit_id?: number | null;
+  chapter_id?: number | null;
+  card_id?: number | null;
+  item_id?: number | null;
+  title?: string;
+  model?: string;
+  throwaway?: boolean;
+}
+
+export interface ChatPatch {
+  title?: string;
+  /** false: keep a throwaway chat. */
+  throwaway?: boolean;
+  model?: string;
+}
+
+/** A passage chosen in the Reader, sent with a message. */
+export interface ChatPassageIn {
+  kind: "text" | "figure";
+  unit_id: number;
+  /** text: what was selected, its formulas as $TeX$. */
+  quote?: string;
+  context_before?: string;
+  context_after?: string;
+  page?: number | null;
+  /** figure: its block. */
+  block?: number;
+}
+
+export interface ChatSendBody {
+  text: string;
+  passages?: ChatPassageIn[];
+  question?: ChatQuestion | null;
+}
+
+export interface ChatEditBody extends ChatSendBody {
+  /** Passages of the message to drop. */
+  remove_passages?: number[];
+}
+
+/** What a reply sends while it is written (server-sent events). */
+export type ChatEvent =
+  | { type: "user"; message: ChatMessage }
+  /** The chapter is being shared with Claude ("" once that is done). */
+  | { type: "status"; text: string }
+  | { type: "delta"; text: string }
+  | { type: "done"; message: ChatMessage }
+  | { type: "stopped"; message: ChatMessage }
+  /** resets_at: a usage limit, when it lifts. */
+  | { type: "error"; message: ChatMessage; resets_at: string | null }
+  | { type: "title"; title: string }
+  | { type: "end" };
+
+/** A passage a chat asked about, to highlight in the Reader. */
+export interface ChatMark {
+  id: number;
+  chat_id: number;
+  chat_title: string;
+  quote: string;
+  start_block: number | null;
+  start_offset: number | null;
+  end_block: number | null;
+  end_offset: number | null;
+}
+
+export interface Note {
+  id: number;
+  book_id: number | null;
+  /** Markdown with $math$. */
+  body: string;
+  quote: string;
+  page: number | null;
+  unit_id: number | null;
+  start_block: number | null;
+  start_offset: number | null;
+  end_block: number | null;
+  end_offset: number | null;
+  unit_title: string | null;
+  chapter_id: number | null;
+  chapter_title: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UnitMarks {
+  unit_id: number;
+  passages: ChatMark[];
+  notes: Note[];
+}
+
+export interface BookNotes {
+  book_id: number;
+  title: string;
+  /** In reading order. */
+  notes: Note[];
+  /** Not placed in the Reader's text: by page. */
+  unplaced: Note[];
+}
+
+export interface NoteCreate {
+  unit_id: number;
+  quote: string;
+  context_before?: string;
+  context_after?: string;
+  page?: number | null;
+  body?: string;
+}
+
+// The chats part of the Api (declaration merging).
+export interface Api {
+  /** Chats kept, newest first: a book's, a card's or a problem's, or all. */
+  chats(query?: { book_id?: number; card_id?: number; item_id?: number }): Promise<{ chats: ChatSummary[] }>;
+  createChat(body: ChatCreate): Promise<ChatDetail>;
+  chat(id: number): Promise<ChatDetail>;
+  patchChat(id: number, body: ChatPatch): Promise<ChatDetail>;
+  deleteChat(id: number): Promise<{ deleted: boolean }>;
+  /** Send a message; the reply's events reach `on` as they come, and the promise settles after "end". */
+  sendChat(id: number, body: ChatSendBody, on: (e: ChatEvent) => void): Promise<void>;
+  /** The reply on its way, from its beginning (only "end" when there is none). */
+  followChat(id: number, on: (e: ChatEvent) => void): Promise<void>;
+  stopChat(id: number): Promise<{ stopped: boolean }>;
+  regenerateChat(id: number, messageId: number, on: (e: ChatEvent) => void): Promise<void>;
+  editChatMessage(id: number, messageId: number, body: ChatEditBody, on: (e: ChatEvent) => void): Promise<void>;
+  unitMarks(unitId: number): Promise<UnitMarks>;
+  bookNotes(bookId: number): Promise<BookNotes>;
+  /** The book's notes as a Markdown file. */
+  exportNotes(bookId: number): Promise<{ filename: string; markdown: string }>;
+  createNote(body: NoteCreate): Promise<Note>;
+  patchNote(id: number, body: { body: string }): Promise<Note>;
+  deleteNote(id: number): Promise<{ deleted: boolean }>;
+}

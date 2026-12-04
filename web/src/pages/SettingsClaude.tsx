@@ -31,6 +31,8 @@ const ROLES: Record<string, [string, string]> = {
   examiner: ["Judging arguments", "Decides whether an argument you put to the apprentice holds."],
   apprentice: ["The apprentice", "Plays the learner whose mistakes you find."],
   varier: ["New versions of cards", "Writes a card's next version after you answer it: new numbers, or new choices. Checking answers checks it."],
+  chat: ["Chats", "Answers you in the chats beside the Reader and Practice, and reads the chapter each chat is about."],
+  titler: ["Naming chats", "Gives a chat a short title after its first reply."],
 };
 
 export function SettingsClaudePage() {

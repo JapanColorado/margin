@@ -2,6 +2,7 @@ import { onSchemeChange, setTheme, shownScheme } from "./lib/theme";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { api, MOCK } from "./api";
+import { ChatDock } from "./chat/ChatPanel";
 import { CalculatorHost } from "./components/Calculator";
 import { Badge, Spinner } from "./components/controls";
 import "./styles/help.css";
@@ -186,6 +187,8 @@ export function App() {
             }
           />
         </Routes>
+        {/* The chat panel (chat/): beside the Reader and Practice, which offer it. */}
+        <ChatDock />
       </main>
       <CalculatorHost />
     </div>

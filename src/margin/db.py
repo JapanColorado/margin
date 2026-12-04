@@ -37,6 +37,11 @@ class DB:
         ("attempts", "client_id", "TEXT"),  # an answer given offline: the id the device gave it (api/offline.py)
         ("books", "mode", "TEXT NOT NULL DEFAULT 'study'"),  # study | read (Read only: no authoring, no stops)
         ("reader_units", "opened_at", "TEXT"),  # last opened in the Reader: the reading position (learner/ahead.py)
+        # Live chats (chat.py)
+        ("chats", "session_id", "TEXT"),  # the chat's own Claude Code session: follow-ups resume it
+        ("messages", "session_id", "TEXT"),  # a reply: the session it is in
+        ("messages", "session_uuid", "TEXT"),  # a reply: its last transcript entry (regenerate / edit fork there)
+        ("messages", "context", "TEXT"),  # a user message: JSON, what went with it beside its text (chat.py)
     ]
 
     def _migrate(self, con: sqlite3.Connection) -> None:

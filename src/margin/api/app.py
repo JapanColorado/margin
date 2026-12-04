@@ -12,10 +12,12 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from .. import __version__, access
+from .. import chat as chat_mod
 from ..db import get_db
 from ..jobs import JobRunner
 from . import books, configure, graph, learn, memory, offline, onboarding, reader, stage3, stage4, study, tests
 from . import cards as cards_api
+from . import chat as chat_api
 
 
 def web_dist() -> Path | None:
@@ -37,9 +39,13 @@ async def lifespan(app: FastAPI):
     app.state.runner = JobRunner(get_db())
     app.state.runner.recover()
     pusher = asyncio.create_task(stage4.push_loop())
+    chat_mod.reset_service()  # replies belong to the process (and event loop) that started them
+    tidy = asyncio.create_task(chat_mod.service().drop_throwaway(get_db()))
     yield
     pusher.cancel()
-    for t in list(app.state.runner.tasks.values()) + list(app.state.runner.timers.values()):
+    tidy.cancel()
+    replies = [r.task for r in chat_mod.service().replies.values() if r.task is not None and not r.task.done()]
+    for t in list(app.state.runner.tasks.values()) + list(app.state.runner.timers.values()) + replies:
         t.cancel()
 
 
@@ -48,6 +54,7 @@ def create_app() -> FastAPI:
     for r in (books.router, study.router, tests.router, graph.router, learn.router, offline.router, stage3.router, stage4.router, onboarding.router, memory.router, reader.router, configure.router):
         app.include_router(r)
     app.include_router(cards_api.router)  # cards, decks, card practice, rewards, media (api/cards.py)
+    app.include_router(chat_api.router)  # chats, the Reader's highlights, notes (api/chat.py)
 
     @app.middleware("http")
     async def require_token(request, call_next):

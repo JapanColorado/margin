@@ -154,6 +154,15 @@ cards for Practice, `reading.py` choosing what to read next) → `api/` (FastAPI
   update by `source_ref`, never insert twice. Passages and notes are anchored to Reader units by
   their quoted text (`anchors.place`), never by page rectangles; unplaced ones are retried when a
   chapter's units are written.
+- **Chats and notes (`chat.py`, `api/chat.py`, `notes.py`, `web/src/chat/`)**: design.md 2.10.
+  A reply is a Claude Code session turn through `llm.chat` (streamed, free text, uncached,
+  metered as role `chat`), in its own lane (`CHAT_LANE` processes, apart from builds). Each
+  (book, chapter) has a base session primed with the chapter's Reader text (`chat_bases`); new
+  chats fork it, follow-ups resume, regenerate and edit fork at the reply before, and a chat
+  whose session is gone (pruned, or imported) is replayed into a fresh fork. Sessions live under
+  `$MARGIN_HOME/sessions/`. Replies run as server tasks (`ChatService`) and reach the page as
+  server-sent events. Keep the chat no-leak rules (below) in `chat.py`'s `chapter_text`,
+  `question_context` and `check_question`.
 - **`db.py`**: one short-lived SQLite connection per operation (WAL), safe from the event loop,
   job tasks and threads. Schema is `schema.sql` (`CREATE TABLE IF NOT EXISTS`); a column added to
   an existing table must also be listed in `DB._ADDED_COLUMNS`, since databases are migrated in
@@ -185,6 +194,9 @@ These are rules of the product, enforced in the API and asserted in tests. Do no
   measurement only: they never feed back into teaching or scheduling (only the transfer flags).
 - A review is a fresh surface (new verified problem), not a repeat, until stock runs out.
 - Push messages carry only `{kind, n, book_id}`.
+- Chats get no more than the page shows: a card's or problem's answer only once the page says it
+  is answered and its attempt is recorded; no unseen-test or placement question (403); no base
+  session holds the blocks a stop keeps back, which reach a chat only after that stop is answered.
 
 ### Testing seams
 

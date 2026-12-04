@@ -9,6 +9,7 @@ import { ScreenIntro } from "../components/help";
 import { MorePractice } from "../components/MorePractice";
 import { useAsync, useInterval } from "../lib/hooks";
 import { api, type ReaderUnit } from "../api";
+import { ReaderTools } from "../chat/ReaderTools";
 import { UnitView } from "./UnitView";
 
 export function ReaderPage() {
@@ -61,6 +62,7 @@ function ReaderUnitScreen({ unitId }: { unitId: number }) {
           </button>
         </div>
       )}
+      <ReaderTools unit={unit} />
       <UnitView
         unit={unit}
         onUnit={setUnit}

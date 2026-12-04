@@ -5,6 +5,7 @@
 // What is the book's and what is the app's is always visible: the book's text is set as a page
 // (its page numbers in the margin), and everything the app adds is a card of its own, named.
 import { ReactNode, useEffect, useMemo, useState } from "react";
+import { FigureAsk } from "../chat/ReaderTools";
 import { Hint, MoreDetails } from "../components/help";
 import { Markdown } from "../components/Markdown";
 import { errText, plural } from "../lib/format";
@@ -223,6 +224,7 @@ function BookFigure({ block, unitId }: { block: ReaderTextBlock; unitId: number 
       <figure className="reader-figure">
         <img src={api.readerFigureUrl(unitId, block.i)} alt={text} loading="lazy" onError={() => setFailed(true)} />
         {block.label && <figcaption>{block.label}</figcaption>}
+        <FigureAsk unitId={unitId} block={block} />
       </figure>
     );
   }
@@ -232,6 +234,7 @@ function BookFigure({ block, unitId }: { block: ReaderTextBlock; unitId: number 
         {block.label ?? "Figure"} <span className="muted">(described in words)</span>
       </figcaption>
       <Markdown className="reader-prose">{text}</Markdown>
+      <FigureAsk unitId={unitId} block={block} />
     </figure>
   );
 }
