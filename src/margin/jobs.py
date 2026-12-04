@@ -103,6 +103,7 @@ class JobRunner:
         try:
             await run_job(job_id, self.db)
             self._set(job_id, status="done", stage="done")
+            self._then(job_id)
         except asyncio.CancelledError:
             self._on_cancel(job_id)
             raise
@@ -117,6 +118,19 @@ class JobRunner:
             log.exception("job %s failed", job_id)
             tail = "".join(traceback.format_exception(e))[-1500:]
             self._set(job_id, status="error", error=f"{type(e).__name__}: {e}\n{tail}")
+
+    def _then(self, job_id: int) -> None:
+        """What follows a finished job: chapters marked read (kind `mark_read`) get their practice
+        written by the prepare job, as a section finished in the Reader does (learner/marking.py)."""
+        row = self.db.one("SELECT kind, book_id FROM jobs WHERE id = ?", [job_id])
+        if row is None or row["kind"] != "mark_read":
+            return
+        try:
+            from .api.learn import start_prepare
+
+            start_prepare(self, self.db, row["book_id"])
+        except Exception:  # noqa: BLE001 - never fail the finished job over background work
+            log.exception("could not start the prepare job after job %s", job_id)
 
     async def _resume_later(self, job_id: int, when) -> None:
         await asyncio.sleep(max(5.0, (when - now()).total_seconds() + 20))

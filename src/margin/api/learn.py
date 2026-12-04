@@ -189,6 +189,14 @@ def maybe_prepare(
     takes `start` too). `start`: a unit to prepare with the one after it; `chapter_ids`: chapters
     whose text is wanted now; `ahead_only`: look only at what the next sections need (cheap
     enough for opening a unit), not at review stock."""
+    return start_prepare(request.app.state.runner, d, book_id, force=force, start=start, chapter_ids=chapter_ids, ahead_only=ahead_only)
+
+
+def start_prepare(
+    runner, d, book_id: int, force: bool = False, start: int | None = None, chapter_ids: list[int] | None = None, ahead_only: bool = False
+) -> int | None:
+    """`maybe_prepare` on a job runner (jobs.JobRunner): also what a `mark_read` job does when it
+    is done."""
     s = get_settings()
     within_budget = force or prepare_spend_today(d) < s.prepare_max_usd_per_day
     row = d.one("SELECT id, status, resume_at FROM jobs WHERE book_id = ? AND kind = 'prepare' AND status IN ('queued', 'running', 'paused') ORDER BY id DESC LIMIT 1", [book_id])
@@ -207,7 +215,6 @@ def maybe_prepare(
             set_job_params(d, row["id"], **extra)
         # A job that stopped at yesterday's budget, or was left queued by a restart, is picked up
         # again rather than left to block every later one.
-        runner = request.app.state.runner
         stopped_at_budget = row["status"] == "paused" and row["resume_at"] is None
         orphaned = row["status"] == "queued" and not runner.is_tracked(row["id"])
         if (stopped_at_budget or orphaned) and within_budget and (force or s.prepare_auto):
@@ -224,7 +231,7 @@ def maybe_prepare(
         if not needed:
             return None
     job_id = create_job(d, "prepare", book_id, force=force, **({"start": start} if start is not None else {}), **({"chapter_ids": chapter_ids} if chapter_ids else {}))
-    request.app.state.runner.start(job_id)
+    runner.start(job_id)
     return job_id
 
 

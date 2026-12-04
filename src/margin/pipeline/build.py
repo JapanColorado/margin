@@ -27,6 +27,9 @@ cached, so a job that is cancelled, rate-limited or crashes can simply be run ag
                           chapters the placement quiz may cover (diagnostic/scope.py)
   apprentice / mission:   one Flawed Apprentice episode or transfer mission for a concept,
                           written the first time the learner opens it (pipeline/material.py)
+  mark_read job:          chapters marked read before they had sections (learner/marking.py):
+                          their text (in a Study book their concepts where none were found),
+                          sections cut without a model, marked read; then the prepare job
 """
 
 from __future__ import annotations
@@ -36,6 +39,7 @@ import json
 import math
 import random
 import re
+from datetime import timedelta
 from typing import Any
 
 from ..config import Settings, get_settings
@@ -45,7 +49,7 @@ from ..ingest import transcribe as tr
 from ..ingest.chunk import chunk_chapter, render_for_prompt
 from ..ingest.structure import detect_chapters_with_model
 from ..llm import LLM, get_llm
-from ..util import jdump, jload, now_iso
+from ..util import jdump, jload, now_iso, parse_iso
 from . import graphops, prompts, reader, verify
 
 SEALED_TRANSFER_ROUNDS = 4  # rounds of far-transfer items a chapter with several unseen-test forms may get
@@ -456,11 +460,15 @@ class Builder:
             # set of forms.
             if con.execute("SELECT COUNT(*) FROM sealed_tests WHERE chapter_id = ? AND kind = 'chapter'", [chapter_id]).fetchone()[0] > 0:
                 return
+            # A chapter whose reading was marked complete before its forms were written (a chapter
+            # marked read: learner/marking.py) has its tests open their delay after that.
+            completed = con.execute("SELECT study_completed_at FROM chapters WHERE id = ?", [chapter_id]).fetchone()[0]
             for d, ids in zip(delays, forms):
                 label = f"+{d}d"
+                opens = (parse_iso(completed) + timedelta(days=d)).isoformat(timespec="seconds") if completed else None
                 con.execute(
-                    "INSERT INTO sealed_tests (kind, book_id, chapter_id, label, delay_days, item_ids, experiment_id) VALUES ('chapter', ?, ?, ?, ?, ?, ?)",
-                    [ch["book_id"], chapter_id, label, d, jdump(ids), experiment_id],
+                    "INSERT INTO sealed_tests (kind, book_id, chapter_id, label, delay_days, item_ids, experiment_id, available_at) VALUES ('chapter', ?, ?, ?, ?, ?, ?, ?)",
+                    [ch["book_id"], chapter_id, label, d, jdump(ids), experiment_id, opens],
                 )
                 con.executemany("UPDATE items SET form = ? WHERE id = ?", [(label, i) for i in ids])
         self.ctx.log(f"{ch['title']}: sealed forms " + ", ".join(f"+{d}d: {len(f)} items" for d, f in zip(delays, forms)))
@@ -604,18 +612,18 @@ class Builder:
         return len(kept)
 
     async def build_chapter_once(self, chapter_id: int) -> None:
-        """What a chapter gets once, when a unit of it is first opened: its unseen-test forms, its
-        exercises not held out turned into practice, and (where the placement quiz may cover it)
-        its placement items. Each part is idempotent."""
-        from ..diagnostic import scope
+        """What a chapter gets once, when a unit of it is first opened or read (marked read, too):
+        its unseen-test forms, its exercises not held out turned into practice, and (where the
+        placement quiz may cover it and something in it is still to be learned) its placement
+        items. Each part is idempotent."""
+        from ..learner import ahead
 
         if not self.active_nodes(chapter_id):
             return
         _ch, _book, system, chunk_text = self.chapter_context(chapter_id)
         await self.build_sealed(chapter_id, system)
         await self.build_exercise_practice(chapter_id, system, chunk_text)
-        book_id = self.db.val("SELECT book_id FROM chapters WHERE id = ?", [chapter_id])
-        if chapter_id in set(scope.eligible_chapter_ids(self.db, book_id)):
+        if ahead.placement_wanted(self.db, chapter_id):  # not for a chapter read whole (or marked read)
             await self.build_placement_items([chapter_id])
 
     # ================================================================== just ahead of the reading (learner/ahead.py)
@@ -766,6 +774,40 @@ class Builder:
 
                 await rgrp(groups[0])
                 await asyncio.gather(*(rgrp(g) for g in groups[1:]))
+
+    async def run_mark_read_job(self, book_id: int, chapter_ids: list[int]) -> None:
+        """Chapters marked read before they were cut into sections (learner/marking.py): each one's
+        page text, in a Study book its concepts where they have not been found (the cartographer,
+        one call), then its sections, cut without a model, and the chapter marked read whole. No
+        section is laid out with stops (they will not be read here), and pages are not transcribed
+        again for reading. A Read-only book's pages are only cleaned locally: nothing of it goes to
+        a model. The prepare job, started when this one is done (jobs.py), writes the practice."""
+        from ..learner import ahead, marking
+
+        study = not ahead.read_only(self.db, book_id)
+        self.ctx.stage("marking read", len(chapter_ids))
+        marked = 0
+        for cid in chapter_ids:
+            ch = self.db.one("SELECT * FROM chapters WHERE id = ? AND book_id = ?", [cid, book_id])
+            if ch is None:
+                continue
+            if not self.db.val("SELECT COUNT(*) FROM reader_units WHERE chapter_id = ?", [cid], 0):
+                if study:
+                    await self.prepare_text([cid])
+                    if ahead.nodes_to_extract(self.db, cid):
+                        n = await self.extract_nodes(cid)
+                        self.ctx.log(f"{ch['title']}: {n} concepts found")
+                else:
+                    await self.prepare_text([cid], transcribe="none")
+                if not reader.ensure_units(self.db, cid):
+                    self.ctx.log(f"{ch['title']}: no text to cut into sections; not marked")
+                    self.ctx.tick(1, ch["title"])
+                    continue
+            n = marking.mark_whole(self.db, book_id, [cid])
+            marked += n
+            self.ctx.log(f"{ch['title']}: {n} section(s) marked read")
+            self.ctx.tick(1, ch["title"])
+        self.ctx.log(f"{marked} section(s) marked read in all")
 
     async def run_more_job(self, node_ids: list[int]) -> None:
         """More practice, asked for at a section's end or on a concept: one extra pool top-up for
@@ -1206,6 +1248,8 @@ async def run_job(job_id: int, db: DB | None = None, llm: LLM | None = None, set
             seen = jdump(left)
     elif job["kind"] == "more":
         await b.run_more_job([int(n) for n in params.get("node_ids") or []])
+    elif job["kind"] == "mark_read":  # chapters marked read before they had sections (learner/marking.py)
+        await b.run_mark_read_job(job["book_id"], [int(c) for c in params.get("chapter_ids") or []])
     elif job["kind"] in ("apprentice", "mission"):
         await b.run_material_job(job["kind"], int(params["node_id"]))
     elif job["kind"] == "cards_draft":  # Make a deck / Improve with Claude (cards/maker.py)
