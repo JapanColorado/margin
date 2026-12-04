@@ -179,9 +179,12 @@ class Candidate:
 
 
 def _learned(g: Graph, states: dict[int, lm.State_], nid: int) -> bool:
-    if nid in g.excluded:  # a plain chapter's concept counts once the learner says the chapter is done
-        return bool(g.nodes[nid]["ch_completed"]) or states[nid].learned
-    return states[nid].learned
+    """Enough to build on, as a prerequisite: learned, or of a chapter whose reading the learner
+    has marked complete (POST /chapters/{id}/study-complete, or a whole chapter marked read:
+    learner/marking.py). The learner's word that a chapter is done opens the reading after it, as
+    it always has for a plain chapter's concepts, which are never practised; a concept read but
+    not yet practised still waits in Practice as before."""
+    return bool(g.nodes[nid]["ch_completed"]) or states[nid].learned
 
 
 def candidates(

@@ -220,42 +220,92 @@ def study_start(db: DB, book_id: int) -> Any | None:
     return db.one("SELECT * FROM reader_units WHERE id = ?", [units[0]["id"]]) if units else None
 
 
+def _start_chapter(db: DB, book_id: int, chapters: list[Any]) -> Any:
+    """The chapter reading starts in with nothing opened: the one holding the page last open in
+    another app (book_imports.last_page), else the book's first."""
+    page = db.val("SELECT last_page FROM book_imports WHERE book_id = ? AND last_page IS NOT NULL ORDER BY id LIMIT 1", [book_id])
+    return next((c for c in chapters if page is not None and c["page_start"] <= page <= c["page_end"]), chapters[0])
+
+
+def first_unread(db: DB, book_id: int, after: Any | None = None, chapter_id: int | None = None) -> tuple[Any | None, int | None]:
+    """The first unread unit in book order after the unit `after` (else from the start of chapter
+    `chapter_id`, else of the book), passing over sections already read, whole chapters marked
+    read included: (unit row, its chapter). A chapter not cut into units yet ends the walk: (None,
+    that chapter). (None, None) when everything from there on has been read."""
+    chapters = chapters_in_order(db, book_id)
+    if after is not None:
+        at = db.val("SELECT ord FROM chapters WHERE id = ?", [after["chapter_id"]], 0)
+        chapters = [c for c in chapters if c["id"] == after["chapter_id"] or c["ord"] > at]
+    elif chapter_id is not None:
+        at = db.val("SELECT ord FROM chapters WHERE id = ?", [chapter_id], 0)
+        chapters = [c for c in chapters if c["id"] == chapter_id or c["ord"] > at]
+    for ch in chapters:
+        rows = _units(db, ch["id"])
+        if not rows:
+            return None, ch["id"]
+        for u in rows:
+            if after is not None and ch["id"] == after["chapter_id"] and u["ord"] <= after["ord"]:
+                continue
+            if u["read_at"] is None:
+                return db.one("SELECT * FROM reader_units WHERE id = ?", [u["id"]]), ch["id"]
+    return None, None
+
+
 def resume_unit(db: DB, book_id: int) -> Any | None:
-    """Where reading picks up with nothing opened yet: the first unread unit of the chapter that
-    holds the page last open in another app (book_imports.last_page), else of the book's first
-    chapter that has units. None when that chapter has no units yet."""
+    """Where reading picks up with nothing opened yet: the first unread unit from the chapter that
+    holds the page last open in another app (book_imports.last_page), else from the book's start,
+    passing over sections already read (or marked read). None when the chapter it reaches has no
+    units yet."""
     chapters = chapters_in_order(db, book_id)
     if not chapters:
         return None
-    page = db.val("SELECT last_page FROM book_imports WHERE book_id = ? AND last_page IS NOT NULL ORDER BY id LIMIT 1", [book_id])
-    ch = next((c for c in chapters if page is not None and c["page_start"] <= page <= c["page_end"]), chapters[0])
-    return db.one("SELECT * FROM reader_units WHERE chapter_id = ? AND read_at IS NULL ORDER BY ord LIMIT 1", [ch["id"]])
+    return first_unread(db, book_id, chapter_id=_start_chapter(db, book_id, chapters)["id"])[0]
 
 
 def resume_chapter(db: DB, book_id: int) -> int | None:
-    """The chapter reading continues in: the reading position's, else the one `resume_unit` looks in."""
+    """The chapter reading continues in: the reading position's, else the one `resume_unit` starts in."""
     pos = position(db, book_id)
     if pos is not None:
         return pos["chapter_id"]
     chapters = chapters_in_order(db, book_id)
     if not chapters:
         return None
-    page = db.val("SELECT last_page FROM book_imports WHERE book_id = ? AND last_page IS NOT NULL ORDER BY id LIMIT 1", [book_id])
-    return next((c["id"] for c in chapters if page is not None and c["page_start"] <= page <= c["page_end"]), chapters[0]["id"])
+    return _start_chapter(db, book_id, chapters)["id"]
+
+
+def resume(db: DB, book_id: int) -> dict:
+    """Where "Continue reading" on the book's page and in the Library goes: {"chapter_id",
+    "unit_id"}. The unit being read (opened last) while it is unread; once it is read, the next
+    unread unit after it (sections marked read are passed over), or the chapter after it when that
+    chapter is not cut into units yet. With nothing opened, the chapter reading starts in, or the
+    first after it not wholly read, with no unit. Everything read: where reading stopped."""
+    pos = position(db, book_id)
+    if pos is not None:
+        if pos["read_at"] is None:
+            return {"chapter_id": pos["chapter_id"], "unit_id": pos["id"]}
+        u, ch = first_unread(db, book_id, after=pos)
+        if u is not None:
+            return {"chapter_id": u["chapter_id"], "unit_id": u["id"]}
+        if ch is not None:
+            return {"chapter_id": ch, "unit_id": None}
+        return {"chapter_id": pos["chapter_id"], "unit_id": pos["id"]}
+    start = resume_chapter(db, book_id)
+    if start is None:
+        return {"chapter_id": None, "unit_id": None}
+    _u, ch = first_unread(db, book_id, chapter_id=start)
+    return {"chapter_id": ch or start, "unit_id": None}
 
 
 def next_plain(db: DB, book_id: int) -> Any | None:
     """What "Continue reading" opens in a Read-only book: the unit being read if it is unread,
-    else the next unread unit after it in book order (None when its chapter has no units yet);
-    with nothing opened, `resume_unit`."""
+    else the next unread unit after it in book order, passing over sections already read (None
+    when the chapter it reaches has no units yet); with nothing opened, `resume_unit`."""
     pos = position(db, book_id)
     if pos is None:
         return resume_unit(db, book_id)
     if pos["read_at"] is None:
         return pos
-    out = Targets()
-    _walk(db, book_id, pos, 1, True, out)
-    return db.one("SELECT * FROM reader_units WHERE id = ?", [out.units[0]]) if out.units else None
+    return first_unread(db, book_id, after=pos)[0]
 
 
 # ---------------------------------------------------------------------- what is missing
@@ -300,28 +350,42 @@ def pools_needed(db: DB, book_id: int, unit_ids: list[int]) -> list[int]:
     return list(dict.fromkeys([*pools_missing(db, unit_ids), *met_without_pool(db, book_id)]))
 
 
-def chapter_material_missing(db: DB, chapter_id: int) -> bool:
+def placement_wanted(db: DB, chapter_id: int) -> bool:
+    """The placement quiz may cover this chapter and something in it is still to be learned: a
+    chapter whose every concept has been studied (read, or marked read) needs no placement items."""
+    from ..diagnostic import scope
+
+    book_id = db.val("SELECT book_id FROM chapters WHERE id = ?", [chapter_id])
+    if chapter_id not in set(scope.eligible_chapter_ids(db, book_id)):
+        return False
+    return bool(db.val("SELECT COUNT(*) FROM nodes WHERE chapter_id = ? AND status = 'active' AND studied_at IS NULL", [chapter_id], 0))
+
+
+def chapter_material_missing(db: DB, chapter_id: int, placement: bool = True) -> bool:
     """A chapter's once-only material is missing: its unseen-test forms, its exercises turned
-    into practice, or (where the placement quiz may cover it) placement items."""
+    into practice, or (where the placement quiz may cover it and something in it is still to be
+    learned: `placement_wanted`) placement items. `placement`: count the placement items too."""
     if not db.val("SELECT COUNT(*) FROM nodes WHERE chapter_id = ? AND status = 'active'", [chapter_id], 0):
         return False
     if not db.val("SELECT COUNT(*) FROM sealed_tests WHERE chapter_id = ? AND kind = 'chapter'", [chapter_id], 0):
         return True
     if db.kv_get(f"exercise_practice:{chapter_id}") is None:
         return True
-    from ..diagnostic import scope
+    if not placement or not placement_wanted(db, chapter_id):
+        return False
     from ..pipeline.build import placement_need
 
-    book_id = db.val("SELECT book_id FROM chapters WHERE id = ?", [chapter_id])
-    if chapter_id not in set(scope.eligible_chapter_ids(db, book_id)):
-        return False
     per_node = max(1, get_settings().diag_items_per_node)
     return any(placement_need(db, n["id"], per_node) is not None for n in db.all("SELECT id FROM nodes WHERE chapter_id = ? AND status = 'active'", [chapter_id]))
 
 
 def opened_chapters(db: DB, book_id: int) -> list[int]:
+    """Chapters reading has reached, in the order it first did: a unit of them opened in the
+    Reader, or read (marked read without being opened, too)."""
     rows = db.all(
-        "SELECT u.chapter_id, MIN(u.opened_at) AS first FROM reader_units u WHERE u.book_id = ? AND u.opened_at IS NOT NULL GROUP BY u.chapter_id ORDER BY first", [book_id]
+        """SELECT u.chapter_id, MIN(COALESCE(u.opened_at, u.read_at)) AS first FROM reader_units u
+           WHERE u.book_id = ? AND (u.opened_at IS NOT NULL OR u.read_at IS NOT NULL) GROUP BY u.chapter_id ORDER BY first, u.chapter_id""",
+        [book_id],
     )
     return [r["chapter_id"] for r in rows]
 

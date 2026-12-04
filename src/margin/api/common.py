@@ -186,6 +186,8 @@ def chapter_summary(d: DB, c, sc=None) -> dict:
     n_concepts = d.val("SELECT COUNT(*) FROM nodes WHERE chapter_id = ? AND status = 'active'", [c["id"]], 0)
     n_items = d.val("SELECT COUNT(*) FROM items WHERE chapter_id = ? AND status = 'verified' AND role = 'variant' AND sealed = 0", [c["id"]], 0)
     n_rej = d.val("SELECT COUNT(*) FROM items WHERE chapter_id = ? AND status = 'rejected' AND role IN ('variant', 'sealed_test')", [c["id"]], 0)
+    units = d.one("SELECT COUNT(*) AS n, COUNT(read_at) AS r FROM reader_units WHERE chapter_id = ?", [c["id"]])
+    n_units, n_read = units["n"], units["r"]
     status = c["stage0_status"]
     if c["id"] in sc.queued and status not in ("building", "ready"):
         status = "queued"  # in a chapter job that has not reached it yet
@@ -209,6 +211,8 @@ def chapter_summary(d: DB, c, sc=None) -> dict:
         "stage0": {"status": status, "n_concepts": n_concepts if c["stage0_status"] != "none" else 0, "n_items": n_items, "n_rejected": n_rej},
         "graph": {"status": c["graph_status"], "n_nodes": n_concepts},
         "study": {"total_seconds": round(c["study_seconds"] or 0, 1), "completed_at": c["study_completed_at"]},
+        # Its sections (none until its text is prepared) and how many are read, or marked read.
+        "reading": {"n_units": n_units, "n_read": n_read},
         # Is this chapter in the placement quiz? "excluded": never (front or back matter), or not
         # while a self-experiment it is in is drafted or running; "none": no placement questions yet; "ready": questions not yet
         # in a finished quiz; "taken": placed by a finished quiz. `topup`: offer a short quiz on
@@ -259,7 +263,6 @@ def book_view(d: DB, b) -> dict:
     n_studied = d.val(f"SELECT COUNT(DISTINCT node_id) FROM learner_events WHERE book_id = ? AND source NOT IN {scope.NOT_STUDY_SQL}", [b["id"]], 0)
     from ..learner import ahead
 
-    pos = ahead.position(d, b["id"])
     return {
         "id": b["id"],
         "title": b["title"],
@@ -268,8 +271,9 @@ def book_view(d: DB, b) -> dict:
         "source_url": b["source_url"],  # a web book's address
         # study: concept map, stops and generated practice; read: the Reader, chats, notes and cards only.
         "mode": b["mode"],
-        # Where reading picks up: the unit opened last, else the chapter to start in (learner/ahead.py).
-        "resume": {"chapter_id": pos["chapter_id"] if pos else ahead.resume_chapter(d, b["id"]), "unit_id": pos["id"] if pos else None},
+        # Where reading picks up: the unit opened last while it is unread, else the next unread
+        # one after it (sections marked read passed over), else the chapter to go on in (learner/ahead.py).
+        "resume": ahead.resume(d, b["id"]),
         # When it was last read (a section opened or finished, a note, a chat on its text); None:
         # never opened. The Library lists the book read last first (learner/ahead.py).
         "last_read_at": ahead.last_read_at(d, b["id"]),

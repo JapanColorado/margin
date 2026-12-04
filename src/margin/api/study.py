@@ -7,7 +7,7 @@ until the learner has committed an attempt on that item.
 from __future__ import annotations
 
 import logging
-from datetime import timedelta, timezone
+from datetime import timezone
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from .. import grader
 from ..learner import model as lm
 from ..llm import get_llm
-from ..util import jdump, jload, now, now_iso, parse_iso
+from ..util import jdump, jload, now_iso, parse_iso
 from .common import (
     chapter_summary,
     db,
@@ -283,12 +283,10 @@ def report(item_id: int, body: ReportBody) -> dict:
 
 @router.post("/chapters/{chapter_id}/study-complete")
 def study_complete(chapter_id: int) -> dict:
-    """Stamp the end of study and start the clock on the sealed tests."""
+    """Stamp the end of study and start the clock on the sealed tests (learner/marking.py)."""
+    from ..learner.marking import complete_chapter
+
     d = db()
-    c = need(d.one("SELECT * FROM chapters WHERE id = ?", [chapter_id]), "chapter")
-    if c["study_completed_at"] is None:
-        done = now()
-        d.update("chapters", chapter_id, study_completed_at=done.isoformat(timespec="seconds"))
-        for t in d.all("SELECT * FROM sealed_tests WHERE chapter_id = ? AND kind = 'chapter'", [chapter_id]):
-            d.update("sealed_tests", t["id"], available_at=(done + timedelta(days=t["delay_days"] or 0)).isoformat(timespec="seconds"))
+    need(d.one("SELECT id FROM chapters WHERE id = ?", [chapter_id]), "chapter")
+    complete_chapter(d, chapter_id)
     return chapter_summary(d, d.one("SELECT * FROM chapters WHERE id = ?", [chapter_id]))
