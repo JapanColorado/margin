@@ -5,7 +5,7 @@ import { ReactNode, useEffect, useRef, useState } from "react";
 import { AnswerContext, AnswerResult, api, Confidence, FreeGrade, GraphAnswer, ItemView, LearnerDelta, LearnerView, MarkUnknownResult, RubricMark } from "../api";
 import { graphMarked } from "../lib/grading";
 import { errText, fmtDue, fmtNum, fmtPct } from "../lib/format";
-import { useKey } from "../lib/hooks";
+import { leaveField, useKey } from "../lib/hooks";
 import { useOfflineMode } from "../lib/mode";
 import { setLastMarked } from "../lib/unknown";
 import { AnswerInput, Badge, BookPassage, ChoiceList, ConfidenceTap, ItemPrompt, MarkUnknownButton, PercentInput } from "./controls";
@@ -341,7 +341,7 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
     }
     if (confidence === null) {
       // Leave the field so 1/2/3 pick a confidence instead of typing digits.
-      (document.activeElement as HTMLElement | null)?.blur();
+      leaveField();
       setNudge(true);
       return;
     }

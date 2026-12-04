@@ -6,7 +6,7 @@ import { GraphField } from "../components/FigureView";
 import { graphMarked } from "../lib/grading";
 import { STATUS_NAME } from "../lib/glossary";
 import { errText, fmtClock, plural } from "../lib/format";
-import { useAsync, useInterval, useKey, useNow } from "../lib/hooks";
+import { leaveField, useAsync, useInterval, useKey, useNow } from "../lib/hooks";
 
 const STATES: MasteryState[] = ["cleared", "borderline", "not_mastered", "unknown"];
 
@@ -347,7 +347,7 @@ function Runner({ initial, onFinished }: { initial: DiagnosticProgress; onFinish
         return;
       }
       if (confidence === null) {
-        (document.activeElement as HTMLElement | null)?.blur();
+        leaveField();
         setNudge(true);
         return;
       }

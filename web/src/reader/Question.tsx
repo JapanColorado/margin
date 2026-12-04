@@ -9,7 +9,7 @@ import { GraphField } from "../components/FigureView";
 import { Markdown } from "../components/Markdown";
 import { errText, fmtNum } from "../lib/format";
 import { graphMarked } from "../lib/grading";
-import { useKey } from "../lib/hooks";
+import { leaveField, useKey } from "../lib/hooks";
 import { api, type Confidence, type GraphAnswer, type ItemView, type ReaderAnswerResponse, type ReaderResult } from "../api";
 
 export interface ReaderQuestionProps {
@@ -46,7 +46,7 @@ export function ReaderQuestion({ item, result, predict, working, active = true, 
       }
       if (confidence === null) {
         // Leave the field so 1/2/3 pick a confidence instead of typing digits.
-        (document.activeElement as HTMLElement | null)?.blur();
+        leaveField();
         setNudge(true);
         return;
       }

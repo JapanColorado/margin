@@ -10,7 +10,7 @@ const { open, fillAnswer } = require("./lib.cjs");
 
 (async () => {
   const t = await open();
-  const { page, BASE, check, text, count, shot, step } = t;
+  const { page, BASE, VIEW, check, text, count, shot, step } = t;
 
   const confidence = (n) => page.locator(".conf-btn").nth(n - 1).click();
   const clickText = (label) => page.locator(`button:has-text("${label}")`).first().click();
@@ -82,8 +82,24 @@ const { open, fillAnswer } = require("./lib.cjs");
     check("practice: a plain reason has no explanation to tap", (await count(".item-head .hint")) === 0);
     check("practice: concept not named before the answer", !/Multiplication rule/.test(await text("main")));
     check("confidence taps say what they stand for", /Unsure\s*~40%/.test(await text(".confidence")) && /Certain\s*~95%/.test(await text(".confidence")), await text(".confidence"));
-    await fillAnswer(page, ".input-answer", "abc");
-    await page.keyboard.press("Enter");
+    if (VIEW === "phone") {
+      // As a thumb does it: a tap on the box brings MathLive's keyboard up, and Enter (its return
+      // key) without a confidence steps out of the box. The keyboard goes and stays gone, with the
+      // focus out of the box, so that 1, 2 or 3 pick how sure (it used to come back 300 ms later).
+      const box = page.locator(".item-answer .input-answer").first();
+      await box.tap();
+      await page.waitForFunction(() => window.mathVirtualKeyboard && window.mathVirtualKeyboard.visible);
+      await page.keyboard.type("abc");
+      await page.waitForSelector(".item-answer .math-host.is-filled");
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => !window.mathVirtualKeyboard.visible);
+      await page.waitForTimeout(800); // longer than MathLive's 300 ms timers
+      const after = await page.evaluate(() => ({ keyboard: window.mathVirtualKeyboard.visible, focus: document.activeElement.tagName }));
+      check("phone: the keyboard stays away once the box steps out for a confidence", !after.keyboard && after.focus === "BODY", JSON.stringify(after));
+    } else {
+      await fillAnswer(page, ".input-answer", "abc");
+      await page.keyboard.press("Enter");
+    }
     check("practice: nudged for a confidence", (await count('.field-hint:has-text("Press 1, 2 or 3")')) === 1);
     await page.keyboard.press("2");
     await page.keyboard.press("Enter");

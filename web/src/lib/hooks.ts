@@ -103,3 +103,14 @@ export function useKey(handler: (e: KeyboardEvent) => void, deps: DependencyList
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
 }
+
+/** Take the focus out of the field that has it, as a tap on the page does, so that keys reach the
+ * page's own handlers (1, 2 or 3 for how sure). In a MathLive field that means blurring the
+ * element inside it that holds the focus: the field's own blur() leaves MathLive believing it
+ * still has the focus, and on a touch screen its keyboard then puts it back (and comes back up)
+ * the next time it is shown or hidden. */
+export function leaveField(): void {
+  let el = document.activeElement as HTMLElement | null;
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement as HTMLElement;
+  el?.blur();
+}
