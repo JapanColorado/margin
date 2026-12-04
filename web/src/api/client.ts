@@ -69,7 +69,6 @@ async function events(method: string, path: string, body: unknown, on: (e: ChatE
   for (let tries = 0; ; tries++) {
     if (await readEvents(res, on)) return;
     if (tries >= 3) throw new ApiError(0, "The connection to the server dropped while the reply was coming.");
-    on({ type: "status", text: "" });
     res = await send("GET", `/api/chats/${chatId}/stream`);
   }
 }
@@ -307,6 +306,7 @@ export const httpApi: Api = {
   stopChat: (id) => post(`/api/chats/${id}/stop`),
   regenerateChat: (id, messageId, on) => events("POST", `/api/chats/${id}/messages/${messageId}/regenerate`, {}, on, id),
   editChatMessage: (id, messageId, body, on) => events("POST", `/api/chats/${id}/messages/${messageId}/edit`, body, on, id),
+  chatUsage: () => get("/api/chats/usage"),
   unitMarks: (unitId) => get(`/api/reader/units/${unitId}/marks`),
   bookNotes: (bookId) => get(`/api/books/${bookId}/notes`),
   exportNotes: async (bookId) => {

@@ -49,7 +49,7 @@ const SCREENS: { to: string; name: string; text: string }[] = [
   { to: "/map", name: "Map", text: "From a book in the Library: the concept map, every concept in the book, chapter by chapter, and what each one builds on." },
   { to: "/tests", name: "Unseen tests", text: "Tests on questions you have never practised. Taken once, score only." },
   { to: "/settings", name: "Settings", text: "The cog in the top bar: theme, notifications, time zone and your interests (for the missions)." },
-  { to: "/settings/claude", name: "Claude", text: "In Settings. Your Claude plan or an API key, what preparing may spend, which model does which job, and usage so far." },
+  { to: "/settings/claude", name: "Claude", text: "In Settings. Your Claude plan or an API key, the key chats use and what they may spend a month, what preparing may spend, which model does which job, and usage so far." },
   { to: "/settings/studying", name: "Studying", text: "In Settings. When reviews come, what the confidence taps stand for, the apprentice, the placement quiz, how material is prepared, and the memory model." },
   { to: "/settings/practice", name: "Practice settings", text: "In Settings. New cards a day, how well you mean to remember cards, new versions of cards, rewards and the daily goal, and fitting the cards' memory model to your answers." },
   { to: "/settings/books", name: "Books", text: "In Settings. Start a book, or some of its chapters, over." },

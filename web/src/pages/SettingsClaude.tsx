@@ -1,9 +1,10 @@
-// Settings, the Claude tab (/settings/claude): whether Margin draws on your Claude plan or on
-// an API key (one switch), what it may spend and how it prepares in the background, which model
-// does which job, and what has been used so far. Every change is written to config.toml and
-// applies at once, without a restart.
+// Settings, the Claude tab (/settings/claude): whether Margin's builds draw on your Claude plan or
+// on an API key (one switch), the API key (which chats always use), what chats may spend a month,
+// what preparing may spend and how it runs in the background, which model does which job, and what
+// has been used so far. Every change is written to config.toml and applies at once, without a
+// restart.
 import { useEffect, useRef, useState } from "react";
-import { api, ConfigView, RoleConfig } from "../api";
+import { api, ChatUsage, ConfigView, RoleConfig } from "../api";
 import { ConfigCard, ConfigGate, FieldSpec, useConfig } from "../components/ConfigFields";
 import { ErrorNote, Spinner, Stat } from "../components/controls";
 import { Hint, ScreenIntro, Term } from "../components/help";
@@ -30,8 +31,8 @@ const ROLES: Record<string, [string, string]> = {
   examiner: ["Judging arguments", "Decides whether an argument you put to the apprentice holds."],
   apprentice: ["The apprentice", "Plays the learner whose mistakes you find."],
   varier: ["New versions of cards", "Writes a card's next version after you answer it: new numbers, or new choices. Checking answers checks it."],
-  chat: ["Chats", "Answers you in the chats beside the Reader and Practice, and reads the chapter each chat is about."],
-  titler: ["Naming chats", "Gives a chat a short title after its first reply."],
+  chat: ["Chats", "Answers you in the chats beside the Reader and Practice, with the chapter each chat is about. Uses the API key, whichever way the switch is."],
+  titler: ["Naming chats", "Gives a chat a short title after its first reply. Uses the API key too."],
 };
 
 export function SettingsClaudePage() {
@@ -39,13 +40,17 @@ export function SettingsClaudePage() {
   return (
     <SettingsPage>
       <ScreenIntro id="settings-claude" title="Claude and spending">
-        <p>Margin uses Claude to prepare material and to mark some answers. Choose whether that draws on your Claude plan or on an API key, what it may spend, and which model does which job.</p>
+        <p>
+          Margin uses Claude to prepare material, to mark some answers, and to answer you in chats. Choose whether preparing and marking draw on your Claude plan or on an API key, what chats and preparing may
+          spend, and which model does which job.
+        </p>
         <p>Changes are saved to the configuration file on the machine Margin runs on and apply at once.</p>
       </ScreenIntro>
       <ConfigGate state={config}>
         {(c) => (
           <>
             <AccessCard config={c} onSaved={config.setData} />
+            <ChatsCard config={c} onSaved={config.setData} />
             <ConfigCard
               title="Spending and preparing"
               intro={
@@ -128,9 +133,9 @@ function AccessCard({ config, onSaved }: { config: ConfigView; onSaved: (c: Conf
       </div>
       <p className="muted small" data-testid="auth-explain">
         {api_
-          ? "Every model call is billed per token to the Console account the key belongs to."
-          : "Model calls draw on the Claude plan you are signed in to with claude on the machine Margin runs on, within its usage limits. An ANTHROPIC_API_KEY in that machine's environment is ignored, so nothing is billed to it."}{" "}
-        Calls from now on use the new setting, including those of a job already running.
+          ? "Preparing material and marking answers are billed per token to the Console organization the key belongs to."
+          : "Preparing material and marking answers draw on the Claude plan you are signed in to with claude on the machine Margin runs on, within its usage limits. Claude Code never sees the API key, so none of that is billed to it."}{" "}
+        Calls from now on use the new setting, including those of a job already running. Chats use the API key either way.
       </p>
       {mode.locked && (
         <div className="field-hint config-locked" data-testid="config-locked">
@@ -143,16 +148,20 @@ function AccessCard({ config, onSaved }: { config: ConfigView; onSaved: (c: Conf
         <div className="muted small" data-testid="api-key-state">
           {key.source === "env" ? (
             <>
-              From <span className="mono">ANTHROPIC_API_KEY</span> where Margin was started, ending <span className="mono">{key.hint}</span>. It is used whenever the switch is on API key.
+              From <span className="mono">ANTHROPIC_API_KEY</span> where Margin was started, ending <span className="mono">{key.hint}</span>.
             </>
           ) : key.source === "stored" ? (
             <>
               Saved on the server, ending <span className="mono">{key.hint}</span>. Only its last four characters are ever shown.
             </>
           ) : (
-            "None yet. Paste one to be able to switch. It is saved on the machine Margin runs on, readable by that user only, and never shown again."
+            "None yet. Chats need one, and so does the switch. It is saved on the machine Margin runs on, readable by that user only, and never shown again."
           )}
         </div>
+        <p className="muted small" data-testid="api-key-uses">
+          Chats always use this key, billed per token to its organization; preparing and marking use it only when the switch is on API key. Create it in the Claude Console, in the organization linked to
+          your Claude plan, so that chats draw on the API credits the plan includes each month.
+        </p>
         {key.source !== "env" && (
           <div className="row api-key-row">
             <input
@@ -200,6 +209,35 @@ function AccessCard({ config, onSaved }: { config: ConfigView; onSaved: (c: Conf
         </div>
       )}
     </div>
+  );
+}
+
+/** What chats may spend in a calendar month, and what they have spent in this one. */
+function ChatsCard({ config, onSaved }: { config: ConfigView; onSaved: (c: ConfigView) => void }) {
+  const [usage, setUsage] = useState<ChatUsage | null>(null);
+  const limit = config.fields["chat.monthly_usd"]?.value;
+  useEffect(() => {
+    api.chatUsage().then(setUsage, () => undefined);
+  }, [limit, config.api_key.source]);
+  if (!config.fields["chat.monthly_usd"]) return null;
+  const day = usage ? new Date(usage.resets_at).toLocaleDateString(undefined, { day: "numeric", month: "long" }) : "";
+  return (
+    <ConfigCard
+      title="Chats"
+      intro={
+        <span data-testid="chats-month">
+          Chats are billed per token to the API key&apos;s organization, so they have a limit of their own.{" "}
+          {usage &&
+            (!usage.has_key
+              ? "They need an API key first: there is none yet."
+              : `This month they have cost ${fmtUsd(usage.spent_usd)}${usage.over ? ", which reaches the limit: new messages wait until" : "; the count starts again on"} ${day}.`)}
+        </span>
+      }
+      config={config}
+      specs={[{ key: "chat.monthly_usd", label: "Most chats may spend a month", as: "usd", hint: "Counted over the calendar month in your time zone, titles included. Once it is reached, a new message is refused until the month turns or the limit is raised." }]}
+      onSaved={onSaved}
+      testid="config-chats"
+    />
   );
 }
 

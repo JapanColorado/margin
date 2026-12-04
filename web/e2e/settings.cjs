@@ -1,7 +1,7 @@
 // Settings against the MOCK build (see run.cjs): every tab at the same width; the one switch
 // between the Claude plan and an API key (refused without a key, a pasted key shown only by its
-// last four characters, back to the plan, the key forgotten); a spending value saved and taken
-// back to its default; a value set by the environment shown locked; the models card's guard
+// last four characters, back to the plan, the key forgotten); chats' own monthly limit, and that
+// they use the key either way; a spending value saved and taken back to its default; a value set by the environment shown locked; the models card's guard
 // that the checker differs from the writer; the Studying tab's percentages; a book reset (whole
 // book and chosen chapters: counted first, confirmed by typing, then done); the access token;
 // the daily reminder on the General tab.
@@ -66,6 +66,7 @@ const { open } = require("./lib.cjs");
     await page.goto(BASE + "/settings/claude");
     await page.waitForSelector('[data-testid="claude-access"][data-mode="subscription"]');
     check("starts on the plan, with no key", /None yet/.test(await text('[data-testid="api-key-state"]')) && /Claude plan you are signed in to/.test(await text('[data-testid="auth-explain"]')));
+    check("chats use the key either way, from the plan's Console organization", /Chats always use this key/.test(await text('[data-testid="api-key-uses"]')) && /organization linked to your Claude plan/.test(await text('[data-testid="api-key-uses"]')) && /Chats use the API key either way/.test(await text('[data-testid="auth-explain"]')));
     await shot("settings-claude");
     await page.click('[data-testid="auth-switch"]');
     await page.waitForSelector('[data-testid="api-key-needed"]');
@@ -85,6 +86,27 @@ const { open } = require("./lib.cjs");
     await page.click('button:has-text("Forget the saved key")');
     await page.waitForFunction(() => /None yet/.test(document.querySelector('[data-testid="api-key-state"]')?.textContent || ""));
     check("back on the plan, key forgotten", (await mock(() => window.__marginMock.config())).api_key.source === null);
+  });
+
+  await step("Claude: what chats may spend a month", async () => {
+    const card = '[data-testid="config-chats"]';
+    const field = `${card} [data-key="chat.monthly_usd"]`;
+    check("the limit, $50 by default", (await page.inputValue(`${field} input`)) === "50" && /Most chats may spend a month/.test(await text(field)));
+    await page.waitForFunction(() => /This month/.test(document.querySelector('[data-testid="chats-month"]')?.textContent || ""));
+    check("this month's spend and when it starts again", /This month they have cost \$3\.41; the count starts again on (\d+ \w+|\w+ \d+)\./.test(await text('[data-testid="chats-month"]')), await text('[data-testid="chats-month"]'));
+    await shot("settings-claude-chats", false);
+    await page.fill(`${field} input`, "2000");
+    await page.click(`${card} .actions button:has-text("Save")`);
+    await page.waitForSelector(`${card} .field-error[role="alert"]`);
+    check("a limit out of bounds is refused", /between 0 and 1000/.test(await text(`${card} .field-error[role="alert"]`)) && (await mock(() => window.__marginMock.config())).fields["chat.monthly_usd"].value === 50);
+    await page.fill(`${field} input`, "80");
+    await page.click(`${card} .actions button:has-text("Save")`);
+    await page.waitForSelector(`${card} :text("Saved.")`);
+    check("saved", (await mock(() => window.__marginMock.config())).fields["chat.monthly_usd"].value === 80);
+    await page.click(`${field} button:has-text("Back to the default")`);
+    await page.click(`${card} button:has-text("Save")`);
+    await page.waitForFunction(() => !document.querySelector('[data-key="chat.monthly_usd"] .config-default'));
+    check("and back to $50", (await mock(() => window.__marginMock.config())).fields["chat.monthly_usd"].value === 50);
   });
 
   await step("Claude: spending, a locked value, models", async () => {

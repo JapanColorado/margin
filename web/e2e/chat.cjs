@@ -1,12 +1,13 @@
 // Chats and notes against the MOCK build (see run.cjs): in the Reader, the highlights already there
 // (a chat brought over from Study Reader, a note), a passage selected and asked about in a new chat
-// (the chapter shared once, the reply streaming, a title given), a reply stopped partway, a message
+// (the reply streaming, a title given), a reply stopped partway, a message
 // edited into one that draws a visualisation (in its sandboxed frame, opened larger), a reply
 // regenerated, a rename, a highlight reopening its chat (the imported one, continued live), a
 // passage added to the current chat, a note written on a selection and found from its highlight,
 // the notes panel (reading order, the unplaced note apart, edit, export), a throwaway chat, and a
 // figure asked about once the question before it is answered; in Practice, a chat opened beside a
-// question, sent before and after it is answered.
+// question, sent before and after it is answered; with no API key, and with this month's limit
+// reached: the panel says so and points to Settings, and chats work once that is put right.
 // Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see lib.cjs)
 // or any browser console error.
 //
@@ -113,8 +114,6 @@ const TAP = () => {
     check("ask: the passage waits in the box", /Sometimes we learn something/.test(await text('[data-testid="chat-draft-chip"]')));
     check("ask: the chat is about this chapter", /About this chapter/.test(await text(`${panel} .chat-facts`)));
     await tap('[data-testid="chat-send"]');
-    await page.waitForSelector('[data-testid="chat-status"]');
-    check("ask: the chapter is shared first", /Sharing the chapter with Claude/.test(await text('[data-testid="chat-status"]')));
     await page.waitForFunction(() => (document.querySelector('[data-testid="chat-live"] .chat-reply')?.textContent || "").length > 20);
     await shot("chat-03-streaming", false);
     await replied(2);
@@ -346,6 +345,59 @@ const TAP = () => {
     await replied(4);
     check("card: sent without it", !(await lastSent()).question);
     await shot("practice-chat-03-card");
+  });
+
+  // ---------------------------------------------------------------- no key, and the monthly limit
+  // Settings is reached from the panel's link (the app's own navigation keeps the mock's state),
+  // and the way back is the browser's.
+  const askInReader = async () => {
+    await page.waitForSelector('[data-testid="reader-unit"]');
+    await select(1, 0, 53);
+    await tap('[data-testid="sel-ask"]');
+    await page.waitForSelector(panel);
+  };
+  await step("no key: the panel says chats need one, and where it goes", async () => {
+    await page.goto(BASE + "/read/601?mockchats=nokey");
+    await askInReader();
+    await page.waitForSelector('[data-testid="chat-needs-key"]');
+    check("no key: said, with the way to Settings", /Chats need an API key/.test(await text('[data-testid="chat-needs-key"]')) && (await count('[data-testid="chat-needs-key"] a[href="/settings/claude"]')) === 1);
+    check("no key: Send is off", await page.locator('[data-testid="chat-send"]').isDisabled());
+    await shot("chat-13-needs-key", false);
+    await tap('[data-testid="chat-needs-key"] a');
+    await page.waitForSelector('[data-testid="claude-access"]');
+    await page.fill('[data-testid="api-key-input"]', "sk-ant-api03-" + "x".repeat(30) + "WXYZ");
+    await page.click('[data-testid="api-key-save"]');
+    await page.waitForSelector('[data-testid="access-note"]');
+    check("no key: saved on the plan, the switch untouched", (await page.getAttribute('[data-testid="claude-access"]', "data-mode")) === "subscription");
+    await page.goBack();
+    await askInReader();
+    await page.waitForFunction(() => !document.querySelector('[data-testid="chat-needs-key"]') && !document.querySelector('[data-testid="chat-send"]').disabled);
+    await tap('[data-testid="chat-send"]');
+    await replied(2);
+    check("no key: with one saved, the reply comes", (await count(`${msgs}[data-role="assistant"]`)) === 1);
+  });
+
+  await step("limit: this month's limit reached, then raised", async () => {
+    await page.goto(BASE + "/read/601?mockchats=limit");
+    await askInReader();
+    await page.waitForSelector('[data-testid="chat-limit"]');
+    const said = await text('[data-testid="chat-limit"]');
+    check("limit: what was spent, the limit and when it lifts", /\$50\.18/.test(said) && /\$50\.00/.test(said) && /start again on (\d+ \w+|\w+ \d+),/.test(said), said);
+    check("limit: Send is off", await page.locator('[data-testid="chat-send"]').isDisabled());
+    await shot("chat-14-limit", false);
+    await tap('[data-testid="chat-limit"] a');
+    await page.waitForFunction(() => /reaches the limit/.test(document.querySelector('[data-testid="chats-month"]')?.textContent || ""));
+    check("limit: Settings says it is reached", true);
+    await page.fill('[data-testid="config-chats"] [data-key="chat.monthly_usd"] input', "80");
+    await page.click('[data-testid="config-chats"] button:has-text("Save")');
+    await page.waitForSelector('[data-testid="config-chats"] :text("Saved.")');
+    await page.goBack();
+    await askInReader();
+    await page.waitForFunction(() => !document.querySelector('[data-testid="chat-limit"]') && !document.querySelector('[data-testid="chat-send"]').disabled);
+    await tap('[data-testid="chat-send"]');
+    await replied(2);
+    check("limit: raised, the reply comes", (await count(`${msgs}[data-role="assistant"]`)) === 1);
+    await page.goto(BASE + "/read/601?mockchats=0");
   });
 
   await t.finish("chat");

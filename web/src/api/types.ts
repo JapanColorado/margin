@@ -863,7 +863,7 @@ export interface ConfigView {
   roles: RoleConfig[];
   models: string[]; // model ids to offer
   efforts: string[];
-  /** Where api_key mode's key comes from: the environment, a key saved from this page, or nowhere. */
+  /** The API key (chats always use it; builds only in api_key mode): from the environment, a key saved from this page, or none. */
   api_key: { source: "env" | "stored" | null; hint: string | null };
   token: { set: boolean; locked: string | null };
 }
@@ -2023,6 +2023,8 @@ export interface ChatQuestion {
   item_id?: number;
   /** The page had recorded an answer to it in that showing. */
   answered: boolean;
+  /** A card: the version practice showed (its `version`), so a newer one is never described. */
+  version?: string;
 }
 
 export interface ChatMessage {
@@ -2064,7 +2066,7 @@ export interface ChatSummary {
 export interface ChatDetail extends ChatSummary {
   messages: ChatMessage[];
   /** The reply on its way, as far as it has come (follow it with followChat). */
-  reply: { text: string; status: string } | null;
+  reply: { text: string } | null;
 }
 
 export interface ChatCreate {
@@ -2113,15 +2115,32 @@ export interface ChatEditBody extends ChatSendBody {
 /** What a reply sends while it is written (server-sent events). */
 export type ChatEvent =
   | { type: "user"; message: ChatMessage }
-  /** The chapter is being shared with Claude ("" once that is done). */
-  | { type: "status"; text: string }
   | { type: "delta"; text: string }
   | { type: "done"; message: ChatMessage }
   | { type: "stopped"; message: ChatMessage }
-  /** resets_at: a usage limit, when it lifts. */
-  | { type: "error"; message: ChatMessage; resets_at: string | null }
+  /** reason: why (ChatErrorReason); resets_at: when a limit lifts, if known. */
+  | { type: "error"; message: ChatMessage; reason: ChatErrorReason; resets_at: string | null }
   | { type: "title"; title: string }
   | { type: "end" };
+
+/** Why a reply failed: no API key, the monthly limit reached, or the API's answer. */
+export type ChatErrorReason =
+  | "key" | "limit" | "auth" | "credits" | "spend_cap" | "rate_limit" | "overloaded" | "connection" | "refusal" | "permission" | "model" | "forbidden" | "failed"; // prettier-ignore
+
+/** Chats on the API this calendar month (in the learner's time zone), against their limit. */
+export interface ChatUsage {
+  /** An API key to send chats with (chats need one in either auth mode). */
+  has_key: boolean;
+  /** Where it comes from: the environment's ANTHROPIC_API_KEY, or the one saved from Settings. */
+  key_source: "env" | "stored" | null;
+  spent_usd: number;
+  /** [chat] monthly_usd. */
+  limit_usd: number;
+  /** When the month turns (UTC). */
+  resets_at: string;
+  /** The limit is reached: new messages are refused until the month turns. */
+  over: boolean;
+}
 
 /** A passage a chat asked about, to highlight in the Reader. */
 export interface ChatMark {
@@ -2193,6 +2212,8 @@ export interface Api {
   stopChat(id: number): Promise<{ stopped: boolean }>;
   regenerateChat(id: number, messageId: number, on: (e: ChatEvent) => void): Promise<void>;
   editChatMessage(id: number, messageId: number, body: ChatEditBody, on: (e: ChatEvent) => void): Promise<void>;
+  /** This month's chats on the API against their limit, and whether there is a key. */
+  chatUsage(): Promise<ChatUsage>;
   unitMarks(unitId: number): Promise<UnitMarks>;
   bookNotes(bookId: number): Promise<BookNotes>;
   /** The book's notes as a Markdown file. */

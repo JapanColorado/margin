@@ -14,6 +14,8 @@ export interface PlaceQuestion {
   item_id?: number;
   /** An answer to it has been recorded in this showing. */
   answered: boolean;
+  /** A card: the version shown. */
+  version?: string;
   /** What the chip calls it: the start of the question. */
   label: string;
 }

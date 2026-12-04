@@ -5,11 +5,11 @@
 // moves on, and it closes when the page that offered it is left.
 import { FormEvent, KeyboardEvent, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, ApiError, type ChatDetail, type ChatEvent, type ChatMessage, type ChatPassage, type ChatQuestion, type ChatSummary } from "../api";
+import { api, ApiError, type ChatDetail, type ChatEvent, type ChatMessage, type ChatPassage, type ChatQuestion, type ChatSummary, type ChatUsage } from "../api";
 import { Badge, ErrorNote, Spinner } from "../components/controls";
 import { Hint } from "../components/help";
 import { Markdown } from "../components/Markdown";
-import { fmtDate } from "../lib/format";
+import { fmtDate, fmtUsd } from "../lib/format";
 import { NotesPanel } from "./NotesPanel";
 import {
   type ChatPlace, type ChatView as View, type DraftPassage, chatGone, clearDraft, closePanel, dropDraft, kept, marksChanged, newChat, nowShowing, openChat, setDraft, showView, useChatState,
@@ -134,7 +134,6 @@ export function QuestionIcon() {
 
 interface Live {
   text: string;
-  status: string;
 }
 
 const CONTEXT_HINT: Record<ChatSummary["context"], string> = {
@@ -148,6 +147,7 @@ function ChatView({ place, chatId, throwaway }: { place: ChatPlace; chatId: numb
   const [chat, setChat] = useState<ChatDetail | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [live, setLive] = useState<Live | null>(null);
+  const [usage, setUsage] = useState<ChatUsage | null>(null);
   const [busy, setBusy] = useState(false);
   const [input, setInput] = useState("");
   const [withQuestion, setWithQuestion] = useState(true);
@@ -159,23 +159,27 @@ function ChatView({ place, chatId, throwaway }: { place: ChatPlace; chatId: numb
   const box = useRef<HTMLTextAreaElement>(null);
   const question = place.question ?? null;
 
+  // Whether chats can be sent at all: a key, and this month's limit not reached. Read again after
+  // each reply (it may have reached the limit) and after one refused for either reason.
+  const checkUsage = useCallback(() => {
+    api.chatUsage().then(setUsage, () => undefined);
+  }, []);
+  useEffect(checkUsage, [checkUsage]);
+
   // What a reply sends, for the chat it belongs to (ignored once another chat is shown).
   const handle = useCallback((id: number, e: ChatEvent) => {
     if (shown.current !== id) return;
     switch (e.type) {
       case "user":
-        setLive({ text: "", status: "" });
+        setLive({ text: "" });
         setChat((c) => {
           if (!c) return c;
           const k = c.messages.findIndex((m) => m.id === e.message.id);
           return { ...c, messages: k === -1 ? [...c.messages, e.message] : [...c.messages.slice(0, k), e.message] };
         });
         break;
-      case "status":
-        setLive((l) => ({ text: l?.text ?? "", status: e.text }));
-        break;
       case "delta":
-        setLive((l) => ({ text: (l?.text ?? "") + e.text, status: l?.status ?? "" }));
+        setLive((l) => ({ text: (l?.text ?? "") + e.text }));
         break;
       case "done":
       case "stopped":
@@ -190,9 +194,10 @@ function ChatView({ place, chatId, throwaway }: { place: ChatPlace; chatId: numb
         setLive(null);
         setBusy(false);
         marksChanged();
+        checkUsage();
         break;
     }
-  }, []);
+  }, [checkUsage]);
 
   const follow = useCallback(
     (id: number) => {
@@ -217,7 +222,7 @@ function ChatView({ place, chatId, throwaway }: { place: ChatPlace; chatId: numb
         setChat(c);
         nowShowing(c.id, c.throwaway);
         if (c.reply) {
-          setLive({ text: c.reply.text, status: c.reply.status });
+          setLive({ text: c.reply.text });
           follow(c.id);
         }
       },
@@ -254,12 +259,17 @@ function ChatView({ place, chatId, throwaway }: { place: ChatPlace; chatId: numb
   };
 
   const questionBody = (): ChatQuestion | null =>
-    question && withQuestion ? (question.card_id !== undefined ? { card_id: question.card_id, answered: question.answered } : { item_id: question.item_id, answered: question.answered }) : null;
+    question && withQuestion
+      ? question.card_id !== undefined
+        ? { card_id: question.card_id, answered: question.answered, ...(question.version ? { version: question.version } : {}) }
+        : { item_id: question.item_id, answered: question.answered }
+      : null;
+  const blocked = !!usage && (!usage.has_key || usage.over);
 
   const send = async (e?: FormEvent) => {
     e?.preventDefault();
     const text = input.trim();
-    if (busy || (!text && !s.draft.length)) return;
+    if (busy || blocked || (!text && !s.draft.length)) return;
     let id = chat?.id ?? null;
     if (id === null) {
       setBusy(true);
@@ -426,17 +436,13 @@ function ChatView({ place, chatId, throwaway }: { place: ChatPlace; chatId: numb
         )}
         {live && (
           <div className="chat-msg chat-msg-assistant is-live" data-testid="chat-live">
-            {live.status && (
-              <p className="chat-status muted small" data-testid="chat-status">
-                <span className="spinner-dot" aria-hidden="true" /> {live.status}
-              </p>
-            )}
-            {live.text ? <ReplyBody text={live.text} /> : !live.status && <span className="chat-typing muted small">Claude is writing…</span>}
+            {live.text ? <ReplyBody text={live.text} /> : <span className="chat-typing muted small">Claude is writing…</span>}
           </div>
         )}
         <div ref={bottom} />
       </div>
       {error ? <div className="chat-error">{error instanceof ApiError && error.status === 409 ? "Claude is still replying in this chat." : <ErrorNote error={error} />}</div> : null}
+      {usage && <ChatGate usage={usage} />}
       <form className="chat-composer" onSubmit={(e) => void send(e)}>
         {(s.draft.length > 0 || (question && withQuestion)) && (
           <div className="chat-chips">
@@ -485,12 +491,35 @@ function ChatView({ place, chatId, throwaway }: { place: ChatPlace; chatId: numb
               Stop
             </button>
           ) : (
-            <button type="submit" className="btn btn-primary chat-send" disabled={busy || (!input.trim() && !s.draft.length)} data-testid="chat-send">
+            <button type="submit" className="btn btn-primary chat-send" disabled={busy || blocked || (!input.trim() && !s.draft.length)} data-testid="chat-send">
               Send
             </button>
           )}
         </div>
       </form>
+    </div>
+  );
+}
+
+/** Why nothing can be sent just now: no API key, or this month's limit reached (chat.check_limit). */
+function ChatGate({ usage }: { usage: ChatUsage }) {
+  if (!usage.has_key)
+    return (
+      <div className="note note-warn chat-gate" role="status" data-testid="chat-needs-key">
+        <span>
+          Chats need an API key, and Margin has none yet. Add one on the <Link to="/settings/claude">Claude tab of Settings</Link>: a key from the Claude Console organization linked to your plan,
+          whose monthly API credits pay for chats. Everything else works without it.
+        </span>
+      </div>
+    );
+  if (!usage.over) return null;
+  const day = new Date(usage.resets_at).toLocaleDateString(undefined, { day: "numeric", month: "long" });
+  return (
+    <div className="note note-warn chat-gate" role="status" data-testid="chat-limit">
+      <span>
+        This month&apos;s chats have cost {fmtUsd(usage.spent_usd)}, which reaches their limit of {fmtUsd(usage.limit_usd)}. They start again on {day}, when the month turns. The limit is on the{" "}
+        <Link to="/settings/claude">Claude tab of Settings</Link>.
+      </span>
     </div>
   );
 }

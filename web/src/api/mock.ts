@@ -1102,6 +1102,7 @@ export const mockCore = {
       data_dir: "~/.local/share/margin",
       checks: [
         { name: "claude login", ok: true, detail: "signed in with a Claude plan; no ANTHROPIC_API_KEY in the environment" },
+        { name: "chats", ok: true, detail: "on the Messages API with ANTHROPIC_API_KEY; this month $3.41 of the $50.00 limit ([chat] monthly_usd)" },
         { name: "node", ok: true, detail: "v22.3.0 — used to check figure code headlessly" },
         { name: "python sandbox", ok: false, detail: "bubblewrap not found; generated code runs with resource limits only" },
         { name: "web build", ok: true, detail: "web/dist present" },
