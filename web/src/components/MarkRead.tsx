@@ -91,7 +91,7 @@ function unreadLines(r: MarkUnreadReport): ReactNode[] {
   }
   if (r.tests_kept.length)
     out.push(`${chapterList(r.tests_kept)} ${one(r.tests_kept.length, "stays", "stay")} complete: an unseen test of ${one(r.tests_kept.length, "it", "theirs")} has been taken.`);
-  if (study && (r.sections > 0 || r.concepts_out > 0)) out.push("Practice questions already written are kept, for when you read it.");
+  if (study && (r.sections > 0 || r.concepts_out > 0)) out.push("Practice questions already written are kept.");
   if (r.left_out.length)
     out.push(`${chapterList(r.left_out)} ${one(r.left_out.length, "is", "are")} part of your running self-experiment and ${one(r.left_out.length, "is", "are")} left alone.`);
   return out;
