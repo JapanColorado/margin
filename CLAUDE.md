@@ -115,10 +115,19 @@ cards for Practice, `reading.py` choosing what to read next) → `api/` (FastAPI
   writes what the next `prepare.ahead_units` units need (chapter text and concepts, layout and
   stops, pools for concepts with no practice variant), each chapter's unseen test, exercises as
   practice and placement items once a unit of it is opened, and review stock coming due. Decide
-  from what is missing, never by chapter number or `chapters.condition`. A book is `study` or
+  from what is missing, never by chapter number or an experiment's arms. A book is `study` or
   `read` (`books.mode`): a Read-only book gets text and units only, its units are served without
-  stops, and its concepts are excluded in `scheduler.load_graph`; `ahead.plain_chapter` is the
-  per-chapter check the Reader asks. More practice is a job of kind `more` (`run_more_job`).
+  stops, and its concepts are excluded in `scheduler.load_graph`; `ahead.plain_chapter` (and
+  `plain_chapters` for a book) is the per-chapter check the Reader, the scheduler, Practice and
+  generation ask: a Read-only book's chapter, or the reading-only arm of a registered
+  experiment (a Read-only book's Margin arm is studied while it runs). More practice is a job of
+  kind `more` (`run_more_job`).
+- **The self-experiment (`experiment.py`)**: any book; arms come from the registered
+  experiment's units (`experiment.arms`), never from `chapters.condition`, which is unused.
+  Registering starts one job of kind `experiment` (`run_experiment_job`) that prepares the same
+  for both arms (text, units, concepts, +1/+7/+28 forms topped up with far-transfer questions).
+  `experiment.withdraw` (also `margin experiment withdraw <id>`) keeps it as the record and
+  makes its chapters ordinary; it must stay idempotent.
 - **Today and Practice (`api/learn.py`, `learner/practice.py`, `learner/queue.py`)**: `GET
   /api/today` gives the counts from both sides and each book's line on Today (next section,
   what waits for it; its plan and preparing ahead show on the book's page, the concept map); `GET

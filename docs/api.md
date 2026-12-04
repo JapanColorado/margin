@@ -18,7 +18,7 @@ type Confidence = 1 | 2 | 3;                 // low / medium / high — a single
 type Verdict = "hit" | "near" | "miss";
 type JobStatus = "queued" | "running" | "paused" | "done" | "error" | "cancelled";
 type BuildStatus = "none" | "building" | "ready" | "error";
-type Condition = "margin" | "baseline";    // how a chapter is studied in the self-experiment
+type Condition = "margin" | "baseline";    // a chapter's arm in the self-experiment: with Margin, or reading only
 type EdgeType = "prerequisite" | "part_of" | "contrasts_with" | "confused_with";
 type NodeKind = "concept" | "procedure" | "representation" | "condition";
 type MasteryState = "unknown" | "cleared" | "borderline" | "not_mastered";
@@ -145,19 +145,19 @@ interface ChapterSummary {
   id: number; number: number | null; title: string;
   matter: boolean;                             // cover, contents, index ...: not a unit of study
   page_start: number; page_end: number;       // 1-based, inclusive
-  condition: Condition | null;
+  condition: Condition | null;                 // its arm in a registered self-experiment, or null
   stage0: { status: BuildStatus | "queued"; n_concepts: number; n_items: number; n_rejected: number; };
                                                // "queued": in a chapter job that has not reached it yet
   graph: { status: BuildStatus; n_nodes: number; };
-  study: { total_seconds: number; completed_at: string | null; running_since: string | null; };
+  study: { total_seconds: number; completed_at: string | null; };
   placement: ChapterPlacement;
 }
 interface ChapterPlacement {                   // is this chapter in the placement quiz?
   status: "excluded" | "none" | "ready" | "taken";
       // excluded: never (see excluded_reason); none: no placement questions yet;
       // ready: has questions no finished quiz has used; taken: placed by a finished quiz
-  excluded_reason: "experiment" | "textbook_only" | "matter" | null;
-      // a unit of a self-experiment (draft or registered), built as textbook only, or front/back matter
+  excluded_reason: "experiment" | "matter" | null;
+      // a chapter of a drafted or registered self-experiment, or front/back matter
   n_nodes_covered: number;                     // its concepts with a verified placement question
   topup: boolean;                              // offer a short quiz over this chapter (see topup_chapter_ids)
 }
@@ -213,7 +213,7 @@ interface Job {
 | DELETE | `/api/books/{id}` | | `{ok: true}` |
 | POST | `/api/books/{id}/reset` | `{chapter_ids?: number[] \| null, dry_run?: boolean}` | `BookResetResult` — forgets the learner's progress on the whole book (`chapter_ids` absent or null) or on those chapters; keeps all material (see below). `dry_run: true` changes nothing and counts what would go. 404 for an unknown book; 422 for an empty list or a chapter not in the book. No confirmation token: the UI asks for typed confirmation |
 | PUT | `/api/books/{id}/mode` | `{mode: "study" \| "read"}` | `{book: Book, job_id: number \| null}` — switches the book. To `read`: any prepare or More practice job of the book is cancelled; nothing written is deleted (the map, items and laid-out units are kept, unused, and come back with Study). To `study`: a prepare job starts from the unit being read (`job_id`), ignoring the daily budget. 422 for another value |
-| POST | `/api/books/{id}/build` | `{kind: "chapter"\|"graph"\|"diagnostic_bank"\|"structure", chapter_ids?: number[], baseline?: boolean}` | `{job_id}` — `kind: "structure"` finds the chapters of a book whose file has no bookmarks (one model call; 409 when it has chapters; a running one's id is returned); `kind: "chapter"` builds Stage 0 for each chapter id, then placement questions for those chapters (not with `baseline`, never for a chapter of an experiment); chapters already in a queued, running or paused chapter job are left out, and when none is left the existing job's id is returned instead of a new job; `baseline: true` builds only the sealed test and marks the chapter `baseline`; `graph` without `chapter_ids` covers the whole book; `diagnostic_bank` writes placement questions for every concept lacking one in the chapters the quiz may cover (409 when there is none) |
+| POST | `/api/books/{id}/build` | `{kind: "chapter"\|"graph"\|"diagnostic_bank"\|"structure", chapter_ids?: number[]}` | `{job_id}` — `kind: "structure"` finds the chapters of a book whose file has no bookmarks (one model call; 409 when it has chapters; a running one's id is returned); `kind: "chapter"` builds Stage 0 for each chapter id, then placement questions for those chapters; 409 for a chapter of a drafted experiment (registering prepares it) or a reading-only chapter of a running one; chapters already in a queued, running or paused chapter job are left out, and when none is left the existing job's id is returned instead of a new job; `graph` without `chapter_ids` covers the whole book; `diagnostic_bank` writes placement questions for every concept lacking one in the chapters the quiz may cover (409 when there is none) |
 | PATCH | `/api/chapters/{id}` | `{title?, page_start?, page_end?, number?}` | `ChapterSummary` — fix a wrongly detected boundary |
 | GET | `/api/jobs` | | `Job[]` newest first |
 | GET | `/api/jobs/{id}` | | `Job` |
@@ -249,7 +249,7 @@ interface BookResetResult {
 
 **Cleared**, for the concepts of the chosen chapters (or the whole book): the learner state and
 every learner event of those concepts; `nodes.p_mastery`, `mastery_source`, `studied_at` and
-`study_seconds`; each chapter's study time, timer and `completed_at`; the reader units' `read_at`
+`study_seconds`; each chapter's study time and `completed_at`; the reader units' `read_at`
 and `read_seconds`; the used marks on apprentice episodes and missions. Answers go when they
 were on one of those concepts' items or were evidence about one of them, so their problems count
 as never seen (a review is a fresh surface again). **Kept**: the concept map, items, reader
@@ -373,12 +373,11 @@ predictable positions); `choice_index` and `correct_index` always refer to the o
 `text` answers are parsed server-side: decimals, fractions (`3/10`), percentages (`30%`) and simple
 arithmetic (`1 - (5/6)^4`). Unparseable input returns `422` with a readable `detail`.
 
-### Baseline chapters (textbook-only arm of the self-experiment)
+### Marking a chapter complete
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| POST | `/api/chapters/{id}/timer` | `{action: "start"\|"stop"}` | `{total_seconds, running_since}` |
-| POST | `/api/chapters/{id}/study-complete` | | `ChapterSummary` — stamps `completed_at` and schedules the sealed tests (works for both conditions) |
+| POST | `/api/chapters/{id}/study-complete` | | `ChapterSummary` — stamps `completed_at` and schedules the sealed tests (either arm of an experiment, or none) |
 
 ## Sealed tests
 
@@ -386,7 +385,9 @@ arithmetic (`1 - (5/6)^4`). Unparseable input returns `422` with a readable `det
 interface SealedTestSummary {
   id: number; kind: "chapter" | "diagnostic_check";
   book_id: number; book_title: string;
-  chapter_id: number | null; chapter_title: string | null; condition: Condition | null;
+  chapter_id: number | null; chapter_title: string | null;
+  experiment_id: number | null;                // the experiment it belongs to (running, or withdrawn
+  condition: Condition | null;                 // after it was taken) and its chapter's arm there; null: ordinary
   label: string;                               // "+7d", "diagnostic check"
   n_items: number;
   available_at: string | null;                 // null until study is marked complete
@@ -400,20 +401,6 @@ interface SealedTestSummary {
 | GET | `/api/sealed-tests` | | `SealedTestSummary[]` |
 | POST | `/api/sealed-tests/{id}/start` | `{force?: boolean}` | `{session_id, items: ItemView[]}` — 403 if locked and not forced |
 | POST | `/api/sealed-tests/{id}/submit` | `{session_id, seconds, answers: {item_id, text?: string, choice_index?: number, graph?: GraphAnswer, confidence: Confidence, latency_ms}[]}` | `{score, n_correct, n_items, per_item: {item_id, correct: boolean}[]}` — no solutions; a missing or unreadable answer is graded wrong rather than rejected; a test can be taken once (409 afterwards) |
-| GET | `/api/experiments` | | `ExperimentReport` |
-
-```ts
-interface ExperimentUnit {
-  chapter_id: number; title: string; book_title: string; condition: Condition;
-  study_seconds: number; n_concepts: number; minutes_per_concept: number | null;
-  tests: { label: string; score: number | null; taken_at: string | null }[];
-  efficiency: number | null;                   // latest sealed score (0-1) per study hour
-}
-interface ExperimentReport {
-  units: ExperimentUnit[];
-  summary: { margin_efficiency: number | null; baseline_efficiency: number | null; speedup: number | null; note: string };
-}
-```
 
 ## Stage 1 — knowledge graph
 
@@ -488,8 +475,8 @@ interface DiagnosticProgress {
 }
 ```
 
-A run covers the chapters the quiz may cover (never an experiment's units, a textbook-only
-chapter, or front and back matter), or, with `chapter_ids`, a top-up over those chapters only.
+A run covers the chapters the quiz may cover (never a chapter of a drafted or running
+experiment, or front and back matter), or, with `chapter_ids`, a top-up over those chapters only.
 The model always spans the whole graph; a top-up also starts from the latest answer per concept
 of the book's earlier finished runs, asks only about its own chapters, and on finish writes
 estimates (and builds its placement check) only for them, so earlier placement of other chapters
@@ -499,7 +486,7 @@ return 409.
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| POST | `/api/books/{id}/diagnostic` | `{time_budget_min?: number, max_items?: number, chapter_ids?: number[]}` | `DiagnosticProgress` — 400 for a chapter not in the book; 409 for a chapter of an experiment, a textbook-only chapter or front/back matter, and when there are no placement questions to ask |
+| POST | `/api/books/{id}/diagnostic` | `{time_budget_min?: number, max_items?: number, chapter_ids?: number[]}` | `DiagnosticProgress` — 400 for a chapter not in the book; 409 for a chapter of a drafted or running experiment or front/back matter, and when there are no placement questions to ask |
 | GET | `/api/books/{id}/diagnostic/latest` | | `DiagnosticProgress \| null` — the newest run that was not set aside |
 | GET | `/api/diagnostic/{run_id}/next` | | `{done: boolean, item: ItemView \| null, progress: DiagnosticProgress}` |
 | POST | `/api/diagnostic/{run_id}/answer` | `{item_id, text?: string, choice_index?: number, graph?: GraphAnswer, dont_know?: boolean, confidence: Confidence, latency_ms}` | `{progress: DiagnosticProgress}` — deliberately no right/wrong feedback |
@@ -1069,14 +1056,20 @@ Missed; right at 1 / 2 / 3: Shaky / Got it / Easy). Written answers cannot be gr
 a concept problem's shows the model answer and its points, the learner scores it, and the real
 grade comes from the sync; a short-answer card shows its answer and points and the learner rates it.
 
-## The self-experiment proper
+## The self-experiment
+
+On any book: matched pairs of chapters, one read with Margin (stops, then practice), one reading
+only (the Reader with stops and practice off), compared on unseen tests at +1, +7 and +28 days
+(design.md 2.7). A book has one drafted or registered experiment at a time; withdrawn ones are
+kept as the record.
 
 ```ts
+type ExperimentStatus = "draft" | "registered" | "withdrawn";
 interface Experiment {
-  id: number; book_id: number; name: string;
-  status: "draft" | "registered" | "finished";
+  id: number; book_id: number; book_title: string; name: string;
+  status: ExperimentStatus;
   prereg_md: string;                           // editable while draft; frozen at registration
-  prereg_sha: string | null; registered_at: string | null;
+  prereg_sha: string | null; registered_at: string | null; withdrawn_at: string | null;
   seed: number | null;                         // shown only after registration
   delays: number[];                            // [1, 7, 28]
   primary_delay: number;                       // 28
@@ -1084,7 +1077,7 @@ interface Experiment {
   pairs: { pair_no: number; speedup: Record<string, number | null> }[];      // keyed by delay
   summary: {
     by_delay: Record<string, { n_pairs: number; speedup: number | null; ci_low: number | null; ci_high: number | null }>;   // geometric mean over pairs, bootstrap 95 %
-    kill_rule: { status: "not_registered" | "pending" | "too_early" | "met" | "not_met"; text: string;
+    kill_rule: { status: "not_registered" | "pending" | "too_early" | "met" | "not_met" | "withdrawn"; text: string;
                  threshold: number; weeks: number; weeks_elapsed: number | null };
     excluded: string[];
   };
@@ -1093,25 +1086,42 @@ interface Experiment {
 interface ExperimentUnitView {
   chapter_id: number; title: string; number: number | null;
   pair_no: number; condition: Condition | null;          // null until registered
-  stage0_status: BuildStatus; study_seconds: number; completed_at: string | null;
+  stage0_status: BuildStatus;
+  prepared: boolean;                                     // registered, and its text, sections and unseen tests are ready
+  study_seconds: number; completed_at: string | null;   // withdrawn: as they stood then
   n_concepts: number; minutes_per_concept: number | null;
-  tests: (SealedTestSummary & { delay_days: number })[];
+  tests: (SealedTestSummary & { delay_days: number })[]; // withdrawn: those taken by then
   efficiency: Record<string, number>;                    // sealed score per study hour, by delay
+}
+interface ExperimentBrief {
+  id: number; book_id: number; book_title: string; name: string; status: ExperimentStatus;
+  created_at: string; registered_at: string | null; withdrawn_at: string | null; n_pairs: number;
+}
+interface BookExperiments {
+  book_id: number; book_title: string; mode: BookMode;
+  current: Experiment | null;                  // its draft or registered experiment
+  past: ExperimentBrief[];                     // withdrawn, newest first
+  chapters: { id: number; number: number | null; title: string; problem: string | null }[];
+      // front and back matter left out; problem: why it cannot join an experiment (opened, read or
+      // studied; has unseen tests of its own; concepts already met; in another experiment), or null
 }
 ```
 
 | Method | Path | Body | Returns |
 |---|---|---|---|
-| GET | `/api/books/{id}/experiment` | | `Experiment \| null` — the book's newest experiment |
-| POST | `/api/books/{id}/experiment` | `{name: string, pairs: number[][]}` | `Experiment` (draft) — pairs of chapter ids; every unit must be untouched (never built or studied); 422 otherwise, 409 if a draft exists |
-| PUT | `/api/experiments/{id}` | `{name?, prereg_md?, pairs?}` | `Experiment` — draft only (409 once registered) |
-| DELETE | `/api/experiments/{id}` | | `{ok: true}` — draft only |
-| POST | `/api/experiments/{id}/register` | | `Experiment` with `job_ids` — freezes the text (hash + time), THEN randomises each pair, then builds every unit with sealed forms at +1, +7 and +28 days |
+| GET | `/api/experiments` | | `ExperimentBrief[]` — every experiment, newest first |
+| GET | `/api/books/{id}/experiment` | | `BookExperiments` |
+| POST | `/api/books/{id}/experiment` | `{name: string, pairs: number[][]}` | `Experiment` (draft) — pairs of chapter ids, each with no `problem`; 422 otherwise, 409 if the book has a draft or registered one |
+| PUT | `/api/experiments/{id}` | `{name?, prereg_md?, pairs?}` | `Experiment` — draft only (409 once registered); new pairs without `prereg_md` write the text afresh |
+| DELETE | `/api/experiments/{id}` | | `{ok: true}` — draft only (409: withdraw a registered one) |
+| POST | `/api/experiments/{id}/register` | | `Experiment` with `job_ids` — freezes the text (hash + time), THEN randomises each pair, then starts one job (kind `experiment`) that prepares what each chapter needs, the same for both arms: text and sections, concepts, sealed forms at +1, +7 and +28 days |
+| POST | `/api/experiments/{id}/withdraw` | | `Experiment` (withdrawn) — kept as the record; its untaken unseen tests are deleted but for each chapter's ordinary one (+7), which takes in their questions; its chapters become ordinary; a job still preparing it is cancelled; idempotent; 409 for a draft |
 | GET | `/api/experiments/{id}` | | `Experiment` |
 
-Margin units are then studied through Today's two doors (Today and Practice never touch
-`baseline` chapters); baseline units through the chapter page's timer. Each is marked complete
-on its chapter page, which starts the clock on its three sealed tests.
+Chapters with Margin are then studied through Today's two doors; reading-only chapters in the
+Reader, where they show no stops, and Today, Practice and generation just ahead leave them out.
+The Reader's time is study time for both. Each is marked complete on its chapter page, which
+starts the clock on its three sealed tests.
 
 ## Cards (Study Reader's questions, scheduled on their own)
 
