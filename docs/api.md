@@ -343,7 +343,7 @@ cartographer call where it has none; nothing is transcribed by the model and not
 with stops), cuts the sections, marks them as above, then starts the prepare job. Otherwise the
 prepare job is started (`prepare_job_id`; within `prepare.auto` and the daily budget), as a
 finished section starts it. The book's `last_read_at` moves to the time of marking, so it rises in
-the Library. A dry run reports the same counts and changes nothing.
+the Library (Mark unread takes that time away again with the marks). A dry run reports the same counts and changes nothing.
 
 **Mark unread** undoes it as far as is safe. The sections' `read_at` is cleared (their reading
 time is kept). Their anchored concepts (for a whole chapter of a Study book, all its concepts) are
