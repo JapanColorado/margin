@@ -600,13 +600,13 @@ def paras(db, unit_id: int) -> list[str]:
     return [b["md"] for b in jload(unit["blocks"], []) if b["type"] == "para" and len(b["md"]) > 40 and b["i"] not in held]
 
 
-def add_section(db, chapter_id: int, title: str = "A further section") -> dict:
-    """A second section of the chapter (the fixture's chapter 2 is laid out as one), laid out as the
-    chapter job writes one, with paragraphs of its own and no stops."""
+def add_section(db, chapter_id: int, title: str = "A further section", n: int = 2) -> dict:
+    """A further section of the chapter (the fixture's chapter 2 is laid out as one), laid out as
+    the chapter job writes one, with n paragraphs of its own and no stops."""
     ch = db.one("SELECT book_id, page_end FROM chapters WHERE id = ?", [chapter_id])
     words = "words this section alone holds, about conditioning and what is known " * 2
     blocks = [{"i": 0, "type": "heading", "level": 2, "md": title, "page": ch["page_end"]}] + [
-        {"i": k, "type": "para", "md": f"{title}, paragraph {k}: {words.strip()}.", "page": ch["page_end"]} for k in (1, 2)
+        {"i": k, "type": "para", "md": f"{title}, paragraph {k}: {words.strip()}.", "page": ch["page_end"]} for k in range(1, n + 1)
     ]  # fmt: skip
     uid = db.insert(
         "reader_units", book_id=ch["book_id"], chapter_id=chapter_id, ord=db.val("SELECT MAX(ord) FROM reader_units WHERE chapter_id = ?", [chapter_id]) + 1,
@@ -702,65 +702,118 @@ async def test_a_chat_keeps_its_base_and_new_chats_share_the_latest(book):
     assert system_of(api.chats()[-1]) == first
 
 
-async def test_a_new_base_only_when_reading_moves_past_the_latest_or_it_idles(book):
+def reached_chars(db, chapter_id: int, base: str) -> tuple[int, int]:
+    """What was reached since a base (characters, as it would be sent), and its chapter text."""
+    row = db.one("SELECT * FROM chat_base_texts WHERE text = ?", [base])
+    return sum(len(chat.section_text(db, u)) for u in chat.reached_since(db, chapter_id, row)), chat._chapter_chars(base)
+
+
+async def test_a_new_chat_takes_the_warm_base_with_what_was_reached_since(book):
+    """Reading moves past the latest base: a new chat still shares it (no new cache write an
+    hour long), and its first message carries every section reached since, in reading order, as
+    the learner sees them; a section still not reached stays out. Continued chats are as before."""
     client, db, book_id, ch2, unit, api = book
-    ahead = add_section(db, ch2)
-    not_reached(db, ahead["id"])
+    two, three, four = (add_section(db, ch2, t, n=1) for t in ("Section two", "Section three", "Section four"))
+    for u in (two, three, four):
+        not_reached(db, u["id"])
     c1 = client.post("/api/chats", json={"unit_id": unit["id"]}).json()
     stream(client, f"/api/chats/{c1['id']}/messages", {"text": "One", "unit_id": unit["id"]})
     b1 = system_of(api.chats()[-1])
-    assert chat.NOT_REACHED in b1 and not any(p in b1 for p in paras(db, ahead["id"]))
+    assert b1.count(chat.NOT_REACHED) == 3
 
-    # Coming from a section the latest lacks, still not reached (a page that sends one anyway):
-    # no new base, and nothing of it.
-    c2 = client.post("/api/chats", json={"unit_id": ahead["id"]}).json()
-    stream(client, f"/api/chats/{c2['id']}/messages", {"text": "Two", "unit_id": ahead["id"]})
-    assert system_of(api.chats()[-1]) == b1 and not any(p in api.chats()[-1].everything for p in paras(db, ahead["id"]))
+    # Coming from a section not reached (a page that sends one anyway): nothing of it.
+    c2 = client.post("/api/chats", json={"unit_id": two["id"]}).json()
+    stream(client, f"/api/chats/{c2['id']}/messages", {"text": "Two", "unit_id": two["id"]})
+    assert system_of(api.chats()[-1]) == b1 and "<sections>" not in api.chats()[-1].everything
 
-    # Reading moves past it: a chat started from that section gets a new base holding it.
-    client.get(f"/api/reader/units/{ahead['id']}")
-    c3 = client.post("/api/chats", json={"unit_id": ahead["id"]}).json()
-    stream(client, f"/api/chats/{c3['id']}/messages", {"text": "Three", "unit_id": ahead["id"]})
-    b2 = system_of(api.chats()[-1])
-    assert b2 != b1 and chat.NOT_REACHED not in b2 and all(p in b2 for p in paras(db, ahead["id"]))
-    assert jload(chat_rows(db)[-1]["usage"])["cache_creation"]["ephemeral_1h_input_tokens"] > 0
-    # Then new chats share that one; the older chats keep theirs.
+    # The learner reads on through sections two and three, and starts a chat in three.
+    for u in (two, three):
+        client.get(f"/api/reader/units/{u['id']}")
+    extra, size = reached_chars(db, ch2, b1)
+    assert 0 < extra <= chat.BASE_REWRITE_SHARE * size  # under the share: the base serves
+    c3 = client.post("/api/chats", json={"unit_id": three["id"]}).json()
+    stream(client, f"/api/chats/{c3['id']}/messages", {"text": "Three", "unit_id": three["id"]})
+    sent = api.chats()[-1]
+    assert system_of(sent) == b1 and db.val("SELECT COUNT(*) FROM chat_base_texts") == 1
+    usage = jload(chat_rows(db)[-1]["usage"])
+    assert usage["cache_creation"]["ephemeral_1h_input_tokens"] == 0 and chat_rows(db)[-1]["cache_read_tokens"] > len(b1) // 8
+    p2, p3 = paras(db, two["id"])[0], paras(db, three["id"])[0]
+    assert "<sections>" in sent.last and sent.last.index(p2) < sent.last.index(p3)  # both, in reading order
+    assert not any(p in sent.everything for p in paras(db, four["id"]))
+    assert jload(db.val("SELECT context FROM messages WHERE chat_id = ? AND role = 'user'", [c3["id"]]))["sections"] == [two["id"], three["id"]]
+    # Once: the next turn has them only in the transcript.
+    stream(client, f"/api/chats/{c3['id']}/messages", {"text": "Next", "unit_id": three["id"]})
+    again = api.chats()[-1]
+    assert "<sections>" not in again.last and again.everything.count(p2) == 1 and again.everything.count(p3) == 1
+    # A second new chat, from a section the base has, shares it too, and gets the same.
     c4 = client.post("/api/chats", json={"unit_id": unit["id"]}).json()
     stream(client, f"/api/chats/{c4['id']}/messages", {"text": "Four", "unit_id": unit["id"]})
+    sent = api.chats()[-1]
+    assert system_of(sent) == b1 and db.val("SELECT COUNT(*) FROM chat_base_texts") == 1
+    assert sent.last.index(p2) < sent.last.index(p3)
+    # A chat that had begun gets only the section it is continued from.
+    stream(client, f"/api/chats/{c1['id']}/messages", {"text": "Five", "unit_id": three["id"]})
+    sent = api.chats()[-1]
+    assert system_of(sent) == b1 and p3 in sent.last and p2 not in sent.everything
+
+
+async def test_a_new_base_when_much_was_reached_since_or_the_latest_idles(book):
+    client, db, book_id, ch2, unit, api = book
+    long = add_section(db, ch2, "A long section", n=12)
+    not_reached(db, long["id"])
+    c1 = client.post("/api/chats", json={"unit_id": unit["id"]}).json()
+    stream(client, f"/api/chats/{c1['id']}/messages", {"text": "One", "unit_id": unit["id"]})
+    b1 = system_of(api.chats()[-1])
+    assert chat.NOT_REACHED in b1 and not any(p in b1 for p in paras(db, long["id"]))
+
+    # Reading moves past it by more than half its chapter text: a new chat gets a new base.
+    client.get(f"/api/reader/units/{long['id']}")
+    extra, size = reached_chars(db, ch2, b1)
+    assert extra > chat.BASE_REWRITE_SHARE * size
+    c2 = client.post("/api/chats", json={"unit_id": unit["id"]}).json()
+    stream(client, f"/api/chats/{c2['id']}/messages", {"text": "Two", "unit_id": unit["id"]})
+    sent = api.chats()[-1]
+    b2 = system_of(sent)
+    assert b2 != b1 and chat.NOT_REACHED not in b2 and all(p in b2 for p in paras(db, long["id"])) and "<sections>" not in sent.last
+    assert jload(chat_rows(db)[-1]["usage"])["cache_creation"]["ephemeral_1h_input_tokens"] > 0
+    # New chats share that one; the older chat keeps its own.
+    c3 = client.post("/api/chats", json={"unit_id": unit["id"]}).json()
+    stream(client, f"/api/chats/{c3['id']}/messages", {"text": "Three", "unit_id": unit["id"]})
     assert system_of(api.chats()[-1]) == b2
-    stream(client, f"/api/chats/{c1['id']}/messages", {"text": "Five"})
+    stream(client, f"/api/chats/{c1['id']}/messages", {"text": "Four"})
     assert system_of(api.chats()[-1]) == b1
     assert db.val("SELECT COUNT(*) FROM chat_base_texts") == 2
 
     # Idle: within the hour of its last use the latest serves, whatever a new one would say...
     rewrite_a_concept(db, ch2, "Rewritten while the base was warm.")
     util.shift_clock(timedelta(minutes=59))
-    c5 = client.post("/api/chats", json={"unit_id": unit["id"]}).json()
-    stream(client, f"/api/chats/{c5['id']}/messages", {"text": "Six", "unit_id": unit["id"]})
+    c4 = client.post("/api/chats", json={"unit_id": unit["id"]}).json()
+    stream(client, f"/api/chats/{c4['id']}/messages", {"text": "Five", "unit_id": unit["id"]})
     assert system_of(api.chats()[-1]) == b2  # and this turn used it: an hour from now
     util.shift_clock(timedelta(minutes=59))
-    c6 = client.post("/api/chats", json={"unit_id": unit["id"]}).json()
-    stream(client, f"/api/chats/{c6['id']}/messages", {"text": "Seven", "unit_id": unit["id"]})
+    c5 = client.post("/api/chats", json={"unit_id": unit["id"]}).json()
+    stream(client, f"/api/chats/{c5['id']}/messages", {"text": "Six", "unit_id": unit["id"]})
     assert system_of(api.chats()[-1]) == b2
     # ...unused for over an hour, its cache has expired: the next new chat gets a base written now.
     util.shift_clock(timedelta(minutes=61))
-    c7 = client.post("/api/chats", json={"unit_id": unit["id"]}).json()
-    stream(client, f"/api/chats/{c7['id']}/messages", {"text": "Eight", "unit_id": unit["id"]})
+    c6 = client.post("/api/chats", json={"unit_id": unit["id"]}).json()
+    stream(client, f"/api/chats/{c6['id']}/messages", {"text": "Seven", "unit_id": unit["id"]})
     b3 = system_of(api.chats()[-1])
     assert b3 != b2 and "Rewritten while the base was warm." in b3 and b3 == chat.base_text(db, book_id, ch2)[0]
     # A base no chat holds any more goes when a new one is written.
-    for c in (c1, c2, c3, c4, c5, c6):
+    for c in (c1, c2, c3, c4, c5):
         assert client.delete(f"/api/chats/{c['id']}").status_code == 200
     util.shift_clock(timedelta(minutes=61))
     rewrite_a_concept(db, ch2, "Rewritten once more.")
-    c8 = client.post("/api/chats", json={"unit_id": unit["id"]}).json()
-    stream(client, f"/api/chats/{c8['id']}/messages", {"text": "Nine", "unit_id": unit["id"]})
+    c7 = client.post("/api/chats", json={"unit_id": unit["id"]}).json()
+    stream(client, f"/api/chats/{c7['id']}/messages", {"text": "Eight", "unit_id": unit["id"]})
     assert [r["text"] for r in db.all("SELECT text FROM chat_base_texts ORDER BY id")] == [b3, system_of(api.chats()[-1])]
 
 
-async def test_a_section_reached_later_goes_with_a_turn_once(book):
+async def test_a_section_reached_later_goes_with_a_turn_once(book, monkeypatch):
     """A section a chat is continued from that its base lacks goes with that turn, once, as the
-    learner sees it (held-back passages still marked); the base never changes."""
+    learner sees it (held-back passages still marked); the base never changes. So with a new
+    chat's first message when it shares a base written before the section was reached."""
     client, db, book_id, ch2, unit, api = book
     stop = predict_stop(db, unit)
     held = block_md(unit, stop["after_block"] + 1)
@@ -799,6 +852,20 @@ async def test_a_section_reached_later_goes_with_a_turn_once(book):
     last = api.chats()[-1]
     assert "<unlocked>" in last.last and held in last.last and "<sections>" not in last.last and last.everything.count(held) == 1
     assert system_of(last) == base
+
+    # A new chat sharing the base (here past the share, raised so it does): the section goes with
+    # its first message, its held-back passage still marked, though now unlocked (that goes on its
+    # own); a section still not reached does not go at all.
+    later = add_section(db, ch2, "Not reached yet")
+    not_reached(db, later["id"])
+    monkeypatch.setattr(chat, "BASE_REWRITE_SHARE", 100.0)
+    c3 = client.post("/api/chats", json={"unit_id": start["id"]}).json()
+    stream(client, f"/api/chats/{c3['id']}/messages", {"text": "New", "unit_id": start["id"]})
+    sent = api.chats()[-1]
+    assert system_of(sent) == base and "<sections>" in sent.last and all(p in sent.last for p in visible)
+    section = sent.last[sent.last.index("<sections>") : sent.last.index("</sections>")]
+    assert chat.HELD_BACK in section and held not in section and "<unlocked>" in sent.last and sent.last.count(held) == 1
+    assert not any(p in sent.everything for p in paras(db, later["id"]))
 
 
 # ---------------------------------------------------------------------- what a turn may carry

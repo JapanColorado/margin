@@ -175,10 +175,12 @@ cards for Practice, `reading.py` choosing what to read next) → `api/` (FastAPI
   effort, refusal fallbacks), in its own small lane (`CHAT_LANE`, apart from builds), metered as
   one `llm_calls` row priced from its usage (`pricing.py`). The instructions and the chat's
   base (held-back blocks and sections not reached left out) are a cached prefix. A chat keeps
-  its base byte for byte (`chats.base_id`, `chat_base_texts`, each text stored once); new chats
-  on a chapter share its latest, and a new one is written only when a chat starts from a section
-  the latest lacks that has since been reached, or the latest has gone unused for an hour
-  (`chat_base`). Text reached later goes with a turn, once (`context.sections`, unlocked
+  its base byte for byte (`chats.base_id`, `chat_base_texts`, each text stored once); a new chat
+  takes the chapter's latest while it is warm, even when reading has moved past it, and its
+  first message carries every section reached since that the base lacks. A new base is written
+  only when there is none, the latest has gone unused for an hour, or what was reached since is
+  more than half its chapter text (`chat_base`, `BASE_REWRITE_SHARE`): each one is a fresh
+  one-hour cache write. Text reached later goes with a turn, once (`context.sections`, unlocked
   passages), never into a base. The transcript from `messages` follows, and what went with each
   message is stored (`context.sent`) and resent byte for byte so the cache holds. Regenerate and
   edit resend a cut transcript; Stop cancels the stream and keeps the partial reply. `[chat]
