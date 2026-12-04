@@ -320,9 +320,10 @@ const { open } = require("./lib.cjs");
     await page.click(`${book2} [data-testid="book-read"]`);
     // A new book's first sitting: the book's text alone, not laid out with questions yet.
     await page.waitForSelector('[data-testid="reader-unit"] [data-testid="reader-plain"]');
-    await page.locator('[data-testid="reader-end"] button:has-text("Finished reading")').click();
-    await page.waitForSelector('[data-testid="reader-next"]');
-    check("new book: a section read with no questions ends cleanly", /Marked as read/.test(await text('[data-testid="reader-next"]')));
+    const first = await page.getAttribute('[data-testid="reader-unit"]', "data-unit");
+    await page.locator('[data-testid="reader-end"] button:has-text("Next")').click();
+    await page.waitForSelector(`[data-testid="reader-next"], [data-testid="reader-unit"]:not([data-unit="${first}"])`);
+    check("new book: a section read with no questions moves on cleanly", (await count('[data-testid="reader-end"] .field-error')) === 0);
   });
 
   // ---------------------------------------------------------------- the apprentice, left in the middle

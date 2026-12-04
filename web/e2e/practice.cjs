@@ -169,8 +169,9 @@ const { open, fillAnswer } = require("./lib.cjs");
     await page.locator(`${q("ladder")} [data-testid="reader-ladder-skip"]`).click();
     await page.waitForSelector('[data-testid="reader-ladder-skipped"]');
     await shot("practice-05-read");
-    await page.locator('[data-testid="reader-end"] button:has-text("Finished reading")').click();
-    await page.waitForSelector('[data-testid="reader-next"]');
+    const first = await page.getAttribute('[data-testid="reader-unit"]', "data-unit");
+    await page.locator('[data-testid="reader-end"] button:has-text("Next")').click();
+    await page.waitForSelector(`[data-testid="reader-next"], [data-testid="reader-unit"]:not([data-unit="${first}"])`);
   });
 
   await step("practice: what was just read", async () => {

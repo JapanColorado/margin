@@ -1,9 +1,9 @@
-// /read/:unitId — one sitting of the book read outside a daily session. Finishing it marks it
-// read (and its concepts studied), then offers the next one, and More practice on what it
-// introduced. A section whose questions are being written is read as plain text, with an offer to
+// /read/:unitId — one sitting of the book read outside a daily session. Next, at its end, marks it
+// read (and its concepts studied) and opens the chapter's next section; after the chapter's last
+// section it says so, with the chapter's sections and More practice on what that one introduced. A section whose questions are being written is read as plain text, with an offer to
 // show them once they are ready (nothing is replaced while it is being read).
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { ErrorNote, Spinner } from "../components/controls";
 import { ScreenIntro } from "../components/help";
 import { MorePractice } from "../components/MorePractice";
@@ -21,6 +21,7 @@ export function ReaderPage() {
 
 function ReaderUnitScreen({ unitId }: { unitId: number }) {
   const loaded = useAsync(() => api.readerUnit(unitId), [unitId]);
+  const navigate = useNavigate();
   const [unit, setUnit] = useState<ReaderUnit | null>(null);
   const [finished, setFinished] = useState(false);
   // Its questions became ready while it was open: offered, not forced on the page.
@@ -69,9 +70,14 @@ function ReaderUnitScreen({ unitId }: { unitId: number }) {
         unit={unit}
         onUnit={setUnit}
         bookId={unit.book_id}
-        finishLabel={unit.read_at ? "Finished reading again" : "Finished reading"}
+        finishLabel="Next"
         onFinish={async (seconds) => {
-          setUnit(await api.readerDone(unit.id, seconds));
+          const done = await api.readerDone(unit.id, seconds);
+          if (done.next_unit_id !== null) {
+            navigate(`/read/${done.next_unit_id}`);
+            return;
+          }
+          setUnit(done);
           setFinished(true);
         }}
       />

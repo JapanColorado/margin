@@ -141,8 +141,10 @@ const TAP = () => {
     check("read: the book's drawing, its description as the text alternative", img.ok && /A rectangle standing for all the cases/.test(img.alt), JSON.stringify(img));
     check("read: no simulation to try", (await count(stop("try"))) === 0);
     await shot("reader-07-end");
-    await page.locator('[data-testid="reader-end"] button:has-text("Finished reading")').click();
-    await page.waitForSelector('[data-testid="reader-next"]');
+    check("end: the button is Next", (await text('[data-testid="reader-end"] button')) === "Next");
+    await page.locator('[data-testid="reader-end"] button:has-text("Next")').click();
+    await page.waitForSelector('[data-testid="reader-unit"][data-unit="602"]');
+    check("end: Next opens the chapter's next section", /6\.2 Order matters/.test(await text(".reader-title")));
   });
 
   // ---------------------------------------------------------------- the chapter page, and practising one concept
@@ -218,13 +220,11 @@ const TAP = () => {
     check("page: the foreseen mistake explained", /Not right/.test(r) && /you answered 0\.25/.test(r) && /About this answer/.test(r), r);
     check("page: a table of the book", (await count(".reader-table table")) === 1);
     await shot("reader-09-page");
-    await page.locator('[data-testid="reader-end"] button:has-text("Finished reading")').click();
-    await page.waitForSelector('[data-testid="reader-next"]');
-    check("page: marked read, the next section offered", /Marked as read/.test(await text('[data-testid="reader-next"]')));
-    await page.locator('[data-testid="reader-next"] a:has-text("Read the next section")').click();
+    await page.locator('[data-testid="reader-end"] button:has-text("Next")').click();
     await page.waitForSelector('[data-testid="reader-unit"][data-unit="603"]');
+    check("page: Next goes straight on to the next section", (await count('[data-testid="reader-next"]')) === 0);
     check("page: a section not laid out yet says so", (await count('[data-testid="reader-plain"]')) === 1 && (await count('[data-testid="reader-stop"]')) === 0);
-    await page.locator('[data-testid="reader-end"] button:has-text("Finished reading")').click();
+    await page.locator('[data-testid="reader-end"] button:has-text("Next")').click();
     await page.waitForSelector('[data-testid="reader-next"]');
     check("page: the last section has no next", /last section of the chapter/.test(await text('[data-testid="reader-next"]')));
     await shot("reader-10-last");
