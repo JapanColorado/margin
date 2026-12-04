@@ -47,15 +47,18 @@ const { open, fillAnswer, answerOf } = require("./lib.cjs");
   };
   const fieldValue = () => page.locator(field).evaluate((el) => el.value);
   // MathLive's own keyboard comes up on a phone while its field has focus, over the lower part of
-  // the page: put it away before tapping the page, as a thumb would by tapping elsewhere.
+  // the page: put it away before tapping the page, as a thumb would by tapping elsewhere. A tap
+  // takes the focus from the element inside the field that holds it, and so does this: the
+  // field's own blur() would leave MathLive believing it still had the focus, and its keyboard
+  // would put the focus back and come back up 300 ms after going.
   const away = async () => {
-    await page.evaluate(() => document.activeElement && document.activeElement.blur && document.activeElement.blur());
-    const gone = () => page.waitForFunction(() => !window.mathVirtualKeyboard || !window.mathVirtualKeyboard.visible, null, { timeout: 2000 });
-    await gone().catch(async () => {
-      // blur() from a script leaves it up (a tap on the page puts it away)
-      await page.evaluate(() => window.mathVirtualKeyboard.hide());
-      await gone();
+    await page.evaluate(() => {
+      let el = document.activeElement;
+      while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
+      if (el && el.blur) el.blur();
     });
+    const gone = () => page.waitForFunction(() => !window.mathVirtualKeyboard || !window.mathVirtualKeyboard.visible, null, { timeout: 5000 });
+    await gone();
   };
   // On a phone the open sheet covers the lower part of the page: bring the second item's button
   // up beside it.

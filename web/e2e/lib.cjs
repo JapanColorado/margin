@@ -164,9 +164,12 @@ async function fillAnswer(page, target, text) {
     // back) and the keys after it are typed into the field. The state that holds is the focus out
     // of the field with the keyboard down, for longer than MathLive's 300 ms timers; and as after
     // a tap on the page, the focus is on nothing else either (a popover's button that took it back
-    // would take the Enter meant for the answer).
+    // would take the Enter meant for the answer). Blurred as a tap blurs it: the element that holds
+    // the focus, inside the field's shadow root (the field's own blur() leaves MathLive believing
+    // it still has the focus, and its keyboard puts it back).
     while (performance.now() - since < 500 && performance.now() - start < 8000) {
-      const active = document.activeElement;
+      let active = document.activeElement;
+      while (active && active.shadowRoot && active.shadowRoot.activeElement) active = active.shadowRoot.activeElement;
       if (active && active !== document.body) {
         active.blur();
         since = performance.now();
