@@ -13,7 +13,9 @@ import {
   CardFields,
   CardPreviews,
   CardPrompt,
+  CardListQuery,
   CardRating,
+  CardReport,
   CardReview,
   CardRow,
   CardScope,
@@ -71,6 +73,10 @@ interface MockCard {
   updated: number;
   variant: QuestionFields | null;
   reviews: CardReview[];
+  /** Open error reports (mock_questions.ts). */
+  reports?: CardReport[];
+  /** Improve with Claude rewrote it: what it was (mock_drafts.ts). */
+  rewrite?: { type: CardType; fields: CardFields; tags: string[]; at: number; added: number[] } | null;
 }
 
 const decks: MockDeck[] = [];
@@ -295,6 +301,8 @@ function row(c: MockCard): CardRow {
     created_at: iso(c.created),
     updated_at: iso(c.updated),
     source_ref: null,
+    reported: (c.reports?.length ?? 0) > 0,
+    last_review: c.last_review === null ? null : iso(c.last_review),
   };
 }
 
@@ -307,6 +315,8 @@ function detail(c: MockCard): CardDetail {
     siblings: cards.filter((x) => x.group_id === c.group_id && x.id !== c.id).map((x) => x.id),
     media: c.type === "image_labels" ? [(c.fields as { image: string }).image] : [],
     reviews: c.reviews.map((r) => ({ ...r })),
+    reports: (c.reports ?? []).map((r) => ({ ...r })),
+    rewritten_at: c.rewrite ? iso(c.rewrite.at) : null,
   };
 }
 
@@ -828,6 +838,101 @@ function checkFields(type: CardType, f: CardFields): void {
   if (type === "choice" && ((f as QuestionFields).choices?.length ?? 0) < 2) fail(422, "A multiple-choice question needs choices and the index of the right one.");
 }
 
+// ---------------------------------------------------------------- search (a subset of cards/search.py)
+
+const SEARCH_HELP = "deck:, tag:, type:, flag:, is:new / due / learn / review / suspended / reported, prop:ivl / due / reps / lapses, added:, rated:";
+
+/** The words of a search: quoted phrases kept whole, a leading - negating. */
+function terms(q: string): { neg: boolean; text: string }[] {
+  const out: { neg: boolean; text: string }[] = [];
+  for (const m of q.matchAll(/(-?)"([^"]*)"|(-?)(\S+)/g)) {
+    const neg = (m[1] || m[3]) === "-";
+    const text = (m[2] ?? m[4] ?? "").toLowerCase();
+    if (text && text !== "and") out.push({ neg, text });
+  }
+  return out;
+}
+
+function compare(value: number, op: string, n: number): boolean {
+  return op === ">" ? value > n : op === ">=" ? value >= n : op === "<" ? value < n : op === "<=" ? value <= n : op === "!=" ? value !== n : Math.abs(value - n) < 1e-9;
+}
+
+function matches(c: MockCard, text: string, t: number): boolean {
+  const r = row(c);
+  const glob = (pattern: string, value: string) => new RegExp("^" + pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/_/g, ".") + "$", "i").test(value);
+  const [key, ...rest] = text.split(":");
+  const arg = rest.join(":");
+  if (rest.length && key === "deck") return glob(arg, r.deck.name) || glob(arg + "::*", r.deck.name);
+  if (rest.length && key === "tag") return r.tags.some((x) => glob(arg, x) || glob(arg + "::*", x));
+  if (rest.length && key === "type") return r.type === (ALIASES[arg] ?? arg);
+  if (rest.length && key === "flag") return c.flag === Number(arg);
+  if (rest.length && key === "is") {
+    if (arg === "new") return c.stage === 0;
+    if (arg === "due") return isDue(c, t);
+    if (arg === "learn") return c.stage === 1 || c.stage === 3;
+    if (arg === "review") return c.stage === 2 || c.stage === 3;
+    if (arg === "suspended") return c.suspended;
+    if (arg === "reported") return (c.reports?.length ?? 0) > 0;
+    return fail(422, `Unknown is:${arg}. Try ${SEARCH_HELP}.`);
+  }
+  if (rest.length && key === "prop") {
+    const m = /^(ivl|due|reps|lapses)(<=|>=|!=|=|<|>)(-?\d+(?:\.\d+)?)$/.exec(arg) ?? fail(422, `Can't read prop:${arg}. Try prop:ivl>30.`);
+    const n = Number(m[3]);
+    if (m[1] === "ivl") return r.interval_days !== null && compare(r.interval_days, m[2], n);
+    if (m[1] === "due") return c.stage !== 0 && compare(Math.floor((dayStart(c.due) - dayStart(t)) / DAY), m[2], n);
+    return compare(m[1] === "reps" ? c.reps : c.lapses, m[2], n);
+  }
+  if (rest.length && (key === "qid" || key === "cid")) return arg.split(",").map(Number).includes(c.id);
+  if (rest.length && key === "added") return c.created >= dayStart(t) - (Number(arg) - 1) * DAY;
+  if (rest.length && key === "rated") {
+    const [days, rating] = arg.split(":").map(Number);
+    return c.reviews.some((v) => Date.parse(v.reviewed_at) >= dayStart(t) - ((days || 1) - 1) * DAY && (!rating || v.rating === rating));
+  }
+  if (rest.length && !["front", "back", "text"].includes(key)) return fail(422, `Unknown search ${key}:. Try ${SEARCH_HELP}.`);
+  return `${r.question} ${r.answer} ${r.tags.join(" ")}`.toLowerCase().includes(rest.length ? arg : text);
+}
+
+const SORT_KEYS: Record<string, (c: MockCard) => number | string> = {
+  question: (c) => row(c).question.toLowerCase(),
+  deck: (c) => deckName(c.deck_id).toLowerCase(),
+  type: (c) => c.type,
+  due: (c) => (c.stage ? c.due : 1e15 + c.created),
+  interval: (c) => row(c).interval_days ?? -1,
+  stability: (c) => c.stability ?? -1,
+  difficulty: (c) => c.difficulty ?? -1,
+  retrievability: (c) => retrievability(c, now()) ?? 2,
+  reps: (c) => c.reps,
+  lapses: (c) => c.lapses,
+  added: (c) => c.created,
+  modified: (c) => c.updated,
+  reviewed: (c) => c.last_review ?? 0,
+  tags: (c) => c.tags.join(" ").toLowerCase(),
+  book: (c) => c.book_id ?? 0,
+};
+
+/** The cards a listing query finds, sorted (GET /api/cards before paging, and /api/cards/ids). */
+function search(query: CardListQuery = {}): MockCard[] {
+  const t = now();
+  // Alternatives joined by "or" (parentheses are only grouping here).
+  const groups = (query.q ?? "").replace(/[()]/g, " ").split(/\s+or\s+/i).map(terms);
+  const found = cards.filter((c) => inScope(c, query)).filter((c) => groups.some((words) => words.every((w) => matches(c, w.text, t) !== w.neg)));
+  const f = SORT_KEYS[query.sort ?? "added"] ?? fail(422, `sort is one of ${Object.keys(SORT_KEYS).join(", ")}`);
+  return [...found].sort((a, b) => (f(a) < f(b) ? -1 : f(a) > f(b) ? 1 : a.id - b.id) * (query.desc ? -1 : 1));
+}
+
+/** For the other card mocks (mock_questions.ts, mock_drafts.ts, mock_anki.ts). */
+export const cardStore = { cards, add, row, detail, deckId, deckName, cardOr404, search, ords, dataOf, now };
+export type { MockCard };
+
+// A collection the size of the owner's (?mockmany=1): to see paging stay quick.
+try {
+  if (new URLSearchParams(location.search).get("mockmany") === "1") {
+    for (let i = 0; i < 2400; i++) add("self_check", { front: `Word ${i + 1}`, back: `Meaning ${i + 1}` }, `Bulk::Vocabulary ${1 + (i % 6)}`, { ageDays: 60 - (i % 60), tags: i % 3 ? ["vocab"] : ["vocab", "hard"] });
+  }
+} catch {
+  /* no location: no extra cards */
+}
+
 export const mockCards: Pick<
   Api,
   | "decks"
@@ -877,39 +982,13 @@ export const mockCards: Pick<
   deleteDeck: (id) => {
     const ids = subtree(id);
     if (!ids.length) fail(404, "deck not found");
-    const before = cards.length;
-    for (let i = cards.length - 1; i >= 0; i--) if (ids.includes(cards[i].deck_id)) cards.splice(i, 1);
+    const held = cards.filter((c) => ids.includes(c.deck_id)).length;
+    if (held) fail(409, `This deck holds ${held} card${held === 1 ? "" : "s"}. Move or delete them first.`);
     for (let i = decks.length - 1; i >= 0; i--) if (ids.includes(decks[i].id)) decks.splice(i, 1);
-    return delay({ deleted_cards: before - cards.length });
+    return delay({ deleted_cards: 0 });
   },
   cards: (query = {}) => {
-    const words = (query.q ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-    let found = cards.filter((c) => inScope(c, query)).filter((c) => {
-      const r = row(c);
-      const text = `${r.question} ${r.answer} ${r.tags.join(" ")} ${r.deck.name}`.toLowerCase();
-      return words.every((w) => {
-        if (w.startsWith("deck:")) return r.deck.name.toLowerCase().startsWith(w.slice(5).replace(/\*$/, ""));
-        if (w.startsWith("tag:")) return r.tags.some((t) => t.toLowerCase().startsWith(w.slice(4)));
-        if (w.startsWith("type:")) return r.type === w.slice(5);
-        if (w === "is:new") return r.state === "new";
-        if (w === "is:due") return isDue(c, now());
-        if (w === "is:suspended") return r.suspended;
-        return text.includes(w);
-      });
-    });
-    const key = query.sort ?? "added";
-    const by: Record<string, (c: MockCard) => number | string> = {
-      question: (c) => row(c).question.toLowerCase(),
-      deck: (c) => deckName(c.deck_id).toLowerCase(),
-      type: (c) => c.type,
-      due: (c) => (c.stage ? c.due : 1e15 + c.created),
-      reps: (c) => c.reps,
-      lapses: (c) => c.lapses,
-      added: (c) => c.created,
-      modified: (c) => c.updated,
-    };
-    const f = by[key] ?? by.added;
-    found = [...found].sort((a, b) => (f(a) < f(b) ? -1 : f(a) > f(b) ? 1 : a.id - b.id) * (query.desc ? -1 : 1));
+    const found = search(query);
     const offset = query.offset ?? 0;
     return delay({ total: found.length, cards: found.slice(offset, offset + (query.limit ?? 100)).map(row) });
   },
@@ -959,11 +1038,18 @@ export const mockCards: Pick<
       else if (body.action === "flag") c.flag = body.flag ?? 0;
       else if (body.action === "move") c.deck_id = body.deck_id ?? deckId(body.deck ?? "Default");
       else if (body.action === "forget") Object.assign(c, { stage: 0, due: now(), last_review: null, stability: null, difficulty: null, reps: 0, lapses: 0 });
+      else if (body.action === "set_due" && c.stage !== 0) {
+        const lo = body.days_from ?? fail(422, "Give a number of days (0 is today), or a range like 3 to 7.");
+        const hi = body.days_to ?? lo;
+        if (lo < 0 || hi < lo) fail(422, "Give a number of days (0 is today), or a range like 3 to 7.");
+        const days = lo + Math.floor(Math.random() * (hi - lo + 1));
+        Object.assign(c, { stage: 2, due: days === 0 ? now() : dayStart(now()) + days * DAY });
+      }
       else if (body.action === "add_tags") c.tags = [...new Set([...c.tags, ...(body.tags ?? [])])];
       else if (body.action === "remove_tags") c.tags = c.tags.filter((t) => !(body.tags ?? []).includes(t));
     }
     if (body.action === "delete") for (const c of chosen) cards.splice(cards.indexOf(c), 1);
-    return delay({ changed: chosen.length });
+    return delay({ changed: body.action === "set_due" ? chosen.filter((c) => c.stage !== 0).length : chosen.length });
   },
   cardScopes: () => {
     const t = now();

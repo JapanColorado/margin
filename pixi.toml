@@ -23,6 +23,7 @@ tomlkit = ">=0.13"           # edits config.toml from the Settings page, comment
 pyjwt = ">=2.10"             # checks the Cloudflare Access token on a server behind Access (access.py)
 cryptography = ">=44"        # RS256 for that check
 typer = ">=0.29.2"
+zstandard = ">=0.23"        # Anki packages (.apkg, .colpkg) since Anki 2.1.50 are zstd-compressed (cards/anki.py)
 uvicorn-standard = ">=0.54.0"
 hatchling = "*"            # build backend for the editable install below
 # fitting the memory model (`margin fit`): fsrs's optimiser needs these and torch (below)

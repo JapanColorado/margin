@@ -16,7 +16,9 @@ from .. import chat as chat_mod
 from ..db import get_db
 from ..jobs import JobRunner
 from . import books, configure, graph, learn, memory, offline, onboarding, reader, stage3, stage4, study, tests
+from . import anki as anki_api
 from . import cards as cards_api
+from . import questions as questions_api
 from . import chat as chat_api
 
 
@@ -53,6 +55,8 @@ def create_app() -> FastAPI:
     app = FastAPI(title="Margin", version=__version__, lifespan=lifespan)
     for r in (books.router, study.router, tests.router, graph.router, learn.router, offline.router, stage3.router, stage4.router, onboarding.router, memory.router, reader.router, configure.router):
         app.include_router(r)
+    app.include_router(questions_api.router)  # error reports, drafts by Claude, undoing a rewrite (api/questions.py)
+    app.include_router(anki_api.router)  # migrating from Anki (api/anki.py)
     app.include_router(cards_api.router)  # cards, decks, card practice, rewards, media (api/cards.py)
     app.include_router(chat_api.router)  # chats, the Reader's highlights, notes (api/chat.py)
 

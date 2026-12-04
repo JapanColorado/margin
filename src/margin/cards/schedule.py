@@ -316,31 +316,65 @@ def _introduced(db: DB, card_id: int, at: float, new: bool) -> bool:
     return True
 
 
+def reschedules(db: DB, card_id: int) -> list:
+    """A card's rescheduling by hand (Forget, Set due date), in time order."""
+    return db.all("SELECT * FROM card_reschedules WHERE card_id = ? ORDER BY at, id", [card_id])
+
+
 def replay(db: DB, card_id: int) -> dict | None:
     """The schedule a card's reviews give, replayed in time order from its last introduction (a
-    review while it was new; the first review if none is marked) with the parameters in use, as
-    cards-table columns (schedule_columns, reps, lapses); None if it has no reviews. Nothing is
-    stored: `rebuild_card` stores it, and the import compares it with the state another app kept.
-    The fuzz is seeded as `review` seeds it, so a card whose reviews were all made here gets back
+    review while it was new, or a Forget; the first review if none is marked) with the parameters
+    in use, as cards-table columns (schedule_columns, reps, lapses); None if it has no reviews and
+    was never rescheduled. Rescheduling by hand (`card_reschedules`) is replayed in its place: a
+    Forget makes it new, a due date set moves it as `set_due` did. Nothing is stored:
+    `rebuild_card` stores it, and the import compares it with the state another app kept. The
+    fuzz is seeded as `review` seeds it, so a card whose reviews were all made here gets back
     exactly the schedule they made."""
-    rows = store.reviews(db, card_id)
-    if not rows:
+    return replay_log(db, card_id, store.reviews(db, card_id), reschedules(db, card_id))
+
+
+def replay_log(db: DB | None, card_id: int, rows, events=()) -> dict | None:
+    """`replay` on a log given rather than read: reviews and reschedulings as rows or dicts
+    ({id, reviewed_at, rating, was_new} and {id, kind, due, at}), e.g. an importer's before it
+    writes them."""
+    events = list(events)
+    if not rows and not events:
         return None
-    starts = [i for i, r in enumerate(rows) if r["was_new"]]
-    rows = rows[starts[-1] if starts else 0 :]
+    # A rescheduling and a review at the same moment: the rescheduling first (Forget, then practise).
+    timeline = sorted([(r["reviewed_at"], 1, r["id"], r) for r in rows] + [(e["at"], 0, e["id"], e) for e in events], key=lambda x: x[:3])
+    starts = [i for i, (_, review, _, x) in enumerate(timeline) if (review and x["was_new"]) or (not review and x["kind"] == "forget")]
     sched = scheduler(db)
-    fsrs_card = Card(card_id=card_id, due=dt(rows[0]["reviewed_at"]))
+    fsrs_card: Card | None = None
+    new_since = timeline[0][0]
     reps = lapses = 0
-    for r in rows:
-        lapses += r["rating"] == 1 and fsrs_card.state == State.Review
-        fsrs_card = _review(sched, fsrs_card, card_id, reps, r["rating"], r["reviewed_at"])
-        reps += 1
+    for t, review, _, x in timeline[starts[-1] if starts else 0 :]:
+        if not review and x["kind"] == "forget":
+            fsrs_card, new_since, reps, lapses = None, t, 0, 0
+        elif not review:
+            if fsrs_card is not None and x["due"] is not None:  # a new card stays new (set_due skips it)
+                _move(fsrs_card, x["due"])
+        else:
+            if fsrs_card is None:
+                fsrs_card = Card(card_id=card_id, due=dt(t))
+            lapses += x["rating"] == 1 and fsrs_card.state == State.Review
+            fsrs_card = _review(sched, fsrs_card, card_id, reps, x["rating"], t)
+            reps += 1
+    if fsrs_card is None:
+        return new_schedule_columns(new_since)
     return {**schedule_columns(fsrs_card), "reps": reps, "lapses": lapses}
 
 
+def _move(fsrs_card: Card, due: float) -> None:
+    """Give a scheduled card a due date by hand: learning steps don't fit a date, so a card in
+    learning graduates."""
+    fsrs_card.due = dt(due)
+    if fsrs_card.state != State.Review:
+        fsrs_card.state, fsrs_card.step = State.Review, None
+
+
 def rebuild_card(db: DB, card_id: int) -> bool:
-    """Recompute a card's schedule by replaying its reviews (`replay`) and store it. False if it
-    has no reviews (it is left as it is)."""
+    """Recompute a card's schedule by replaying its reviews and rescheduling (`replay`) and store
+    it. False if it has neither (it is left as it is)."""
     cols = replay(db, card_id) if store.card(db, card_id) is not None else None
     if cols is None:
         return False
@@ -383,14 +417,19 @@ def format_interval(seconds: float) -> str:
 
 
 def forget(db: DB, card_ids, now: float | None = None) -> None:
-    """Make cards new again (their reviews stay logged)."""
+    """Make cards new again (their reviews stay logged; the Forget is logged too, so a replay
+    keeps it)."""
     now = clock() if now is None else now
+    card_ids = list(card_ids)
     store.update_cards(db, card_ids, **new_schedule_columns(now), updated_at=now)
+    with db.tx() as con:
+        con.executemany("INSERT INTO card_reschedules (card_id, kind, due, at) VALUES (?, 'forget', NULL, ?)", [(c, now) for c in card_ids])
 
 
 def set_due(db: DB, card_ids, first: int, last: int | None = None, now: float | None = None) -> int:
     """Make cards due in `first` days (0 = today), or spread at random over first..last days. New
-    cards are left in the new queue. Returns how many were rescheduled."""
+    cards are left in the new queue. Logged (card_reschedules), so a replay keeps it. Returns how
+    many were rescheduled."""
     now = clock() if now is None else now
     tz = zone()
     moved = 0
@@ -401,10 +440,11 @@ def set_due(db: DB, card_ids, first: int, last: int | None = None, now: float | 
         days = random.randint(first, last) if last is not None and last > first else first
         due = day_after(now, days, tz) + (now - day_start(now, tz) if days == 0 else 0)
         fsrs_card = _fsrs_card(row, now)
-        fsrs_card.due = dt(due)
-        if fsrs_card.state != State.Review:  # learning steps don't fit a date: graduate it
-            fsrs_card.state, fsrs_card.step = State.Review, None
-        store.update_card(db, card_id, **schedule_columns(fsrs_card), updated_at=now)
+        _move(fsrs_card, due)
+        with db.tx() as con:
+            upd = {**schedule_columns(fsrs_card), "updated_at": now}
+            con.execute(f"UPDATE cards SET {', '.join(f'{k} = ?' for k in upd)} WHERE id = ?", [*upd.values(), card_id])
+            con.execute("INSERT INTO card_reschedules (card_id, kind, due, at) VALUES (?, 'due', ?, ?)", (card_id, due, now))
         moved += 1
     return moved
 

@@ -279,7 +279,7 @@ export interface OnboardingBody {
 /** How close a numeric guess came (lib/grading.ts::predictionVerdict). */
 export type Verdict = "hit" | "near" | "miss";
 
-export type JobKind = "chapter" | "graph" | "diagnostic_bank" | "structure" | "prepare" | "apprentice" | "mission";
+export type JobKind = "chapter" | "graph" | "diagnostic_bank" | "structure" | "prepare" | "apprentice" | "mission" | "cards_draft" | "cards_import";
 
 export interface Job {
   id: number;
@@ -1743,7 +1743,7 @@ export interface CardPatch {
   node_id?: number | null;
   page?: number | null;
 }
-export type CardBulkAction = "suspend" | "unsuspend" | "flag" | "move" | "delete" | "forget" | "add_tags" | "remove_tags";
+export type CardBulkAction = "suspend" | "unsuspend" | "flag" | "move" | "delete" | "forget" | "set_due" | "add_tags" | "remove_tags";
 export interface CardBulkBody {
   ids: number[];
   action: CardBulkAction;
@@ -1993,6 +1993,247 @@ export interface Api {
   cardFsrs(): Promise<CardFsrs>;
   optimizeFsrs(): Promise<CardFsrs>;
   resetFsrs(): Promise<CardFsrs>;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Questions (docs/api.md, "Questions"): what the browser adds to the cards API, error reports,
+// Make a deck / Improve with Claude (drafts), and migrating from Anki.
+// ---------------------------------------------------------------------------------------------
+
+export type CardReportReason = "wrong_answer" | "unclear" | "typo" | "other";
+export interface CardReport {
+  id: number;
+  reason: CardReportReason;
+  note: string;
+  /** The report took the card out of practice (marking it fixed brings it back). */
+  suspended: boolean;
+  created_at: string;
+}
+export interface CardRow {
+  /** An open error report ("Report error" in Practice); found with is:reported. */
+  reported: boolean;
+  /** When it was last practised (the Last attempt column). */
+  last_review: string | null;
+}
+export interface CardDetail {
+  /** Open reports, oldest first. */
+  reports: CardReport[];
+  /** When Improve with Claude last rewrote it (undo-rewrite puts it back), or null. */
+  rewritten_at: string | null;
+}
+export interface CardBulkBody {
+  /** set_due: due in this many days (0 is today), or spread at random over days_from..days_to. */
+  days_from?: number;
+  days_to?: number;
+}
+
+export type DraftMode = "new" | "improve";
+/** pending: Claude is writing it (or a follow-up); error: it could not be written. */
+export type DraftStatus = "pending" | "ready" | "error";
+/** kept: no change proposed (a card to improve); removed items are never listed. */
+export type DraftItemStatus = "pending" | "proposed" | "kept" | "error";
+export interface VerifierCheck {
+  name: string;
+  ok: boolean;
+  detail: string;
+}
+/** One card an item proposes (a split proposes several). */
+export interface DraftCard {
+  type: CardType;
+  fields: CardFields;
+  tags: string[];
+  /** What practice will show of each card it makes (a fill-in makes one a blank), as written. */
+  cards: Record<string, unknown>[];
+  /** The Verifier's verdict (calculation and choice cards), null while not checked. */
+  check: { ok: boolean; checks: VerifierCheck[] } | null;
+  /** Its type is checked by the Verifier. */
+  verified: boolean;
+}
+export interface DraftItem {
+  id: number;
+  /** #n, as Claude and follow-ups refer to it. */
+  number: number;
+  /** The card it rewrites; null for a new card. */
+  card_id: number | null;
+  status: DraftItemStatus;
+  /** Claude's note, or what went wrong. */
+  reason: string;
+  /** Saved with the draft. */
+  checked: boolean;
+  /** Changed by the learner since it was checked. */
+  edited: boolean;
+  /** The Verifier failed a part. */
+  flagged: boolean;
+  parts: DraftCard[];
+  /** A rewrite: the card as it is now. */
+  now: { type: CardType; fields: CardFields; tags: string[]; card: Record<string, unknown>; deck: string } | null;
+}
+export interface DraftCounts {
+  pending: number;
+  proposed: number;
+  kept: number;
+  error: number;
+  removed: number;
+  /** Proposed and ticked: what saving applies. */
+  ticked: number;
+  rewrites: number;
+  /** Cards the ticked new items make. */
+  new_cards: number;
+  flagged: number;
+}
+export interface DeckDraft {
+  id: number;
+  mode: DraftMode;
+  title: string;
+  /** The deck new cards go into. */
+  deck: string;
+  status: DraftStatus;
+  /** What Claude said to the learner. */
+  note: string;
+  error: string;
+  request: { description: string | null; source_title: string | null; instructions: string | null; count: number | null; parent: string | null };
+  asks: { feedback: string; done: boolean; error: string | null }[];
+  can_retry: boolean;
+  counts: DraftCounts;
+  job: Job | null;
+  created_at: string;
+  updated_at: string;
+  /** Left out of the list (GET /api/deck-drafts). */
+  items?: DraftItem[];
+}
+export interface DraftIn {
+  mode: DraftMode;
+  description?: string;
+  material?: string;
+  chapter_id?: number | null;
+  unit_id?: number | null;
+  parent?: string;
+  card_ids?: number[];
+  instructions?: string;
+}
+export interface DraftCardIn {
+  type: CardType;
+  fields: CardFields;
+  tags: string[];
+}
+export interface DraftSourceBook {
+  id: number;
+  title: string;
+  chapters: { id: number; number: number | null; title: string; sections: { id: number; title: string }[] }[];
+}
+export interface DraftSaved {
+  added: number;
+  rewritten: number;
+  deck_id: number | null;
+  deck: string | null;
+  card_ids: number[];
+}
+
+export type AnkiImportStatus = "uploading" | "ready" | "importing" | "done" | "error";
+export interface AnkiDeckSummary {
+  /** Anki's deck id. */
+  id: number;
+  name: string;
+  cards: number;
+  suspended: number;
+  /** Cards already in Margin (imported before, or through Study Reader). */
+  already: number;
+  note_types: string[];
+}
+export interface AnkiSummary {
+  format: "collection" | "colpkg" | "apkg";
+  schema: number;
+  notes: number;
+  cards: number;
+  reviews: number;
+  /** Images and other files in the package. */
+  media: number;
+  /** FSRS was on in Anki. */
+  fsrs: boolean;
+  decks: AnkiDeckSummary[];
+}
+export interface AnkiReport {
+  notes: number;
+  cards: number;
+  reviews: number;
+  decks: number;
+  media_copied: number;
+  media_present: number;
+  missing_media: string[];
+  missing_media_count: number;
+  fallback_types: Record<string, number>;
+  /** Cards already here, left as they were: imported before, or brought from Anki through Study Reader. */
+  already: number;
+  from_study_reader: number;
+  /** Learned cards whose replayed due day differed from Anki's: Anki's date kept (one rescheduling). */
+  kept_anki_due: number;
+  /** Learned in Anki without a review log: Anki's schedule kept. */
+  schedule_only: number;
+  skipped: number;
+  /** At most 50; error_count is all of them. */
+  errors: string[];
+  error_count: number;
+  /** [sound:...] references, left as text. */
+  sounds: number;
+  /** Anki's FSRS settings, if taken. */
+  parameters: number[] | null;
+  retention: number | null;
+  /** Sentences for the learner, e.g. that a bare collection holds no images. */
+  hints: string[];
+}
+export interface AnkiImportOptions {
+  decks: number[];
+  /** Keep each card's schedule and review history. */
+  history: boolean;
+  /** Use Anki's FSRS parameters and desired retention. */
+  fsrs: boolean;
+  /** Put the decks under this deck. */
+  parent: string;
+}
+export interface AnkiImport {
+  id: number;
+  filename: string;
+  size: number;
+  received: number;
+  status: AnkiImportStatus;
+  summary: AnkiSummary | null;
+  options: AnkiImportOptions | null;
+  report: AnkiReport | null;
+  error: string | null;
+  job: Job | null;
+  created_at: string;
+  updated_at: string;
+  /** POST /api/anki/imports: the size of each piece to send, and the largest file taken. */
+  chunk_bytes?: number;
+  max_bytes?: number;
+}
+
+// The Questions part of the Api (declaration merging).
+export interface Api {
+  /** Every id a search finds, in order (select all across pages). */
+  cardIds(query?: CardListQuery): Promise<{ ids: number[] }>;
+  reportCard(id: number, body: { reason: CardReportReason; note?: string }): Promise<CardDetail>;
+  resolveCardReports(id: number): Promise<CardDetail>;
+  undoRewrite(id: number): Promise<CardDetail>;
+
+  deckDrafts(): Promise<DeckDraft[]>;
+  draftSources(): Promise<DraftSourceBook[]>;
+  createDraft(body: DraftIn): Promise<DeckDraft>;
+  deckDraft(id: number): Promise<DeckDraft>;
+  changeDraft(id: number, body: { deck?: string; checked?: boolean }): Promise<DeckDraft>;
+  changeDraftItem(id: number, itemId: number, body: { checked?: boolean; parts?: DraftCardIn[]; drop?: boolean }): Promise<DeckDraft>;
+  askDraft(id: number, feedback: string): Promise<DeckDraft>;
+  retryDraft(id: number): Promise<DeckDraft>;
+  saveDraft(id: number): Promise<DraftSaved>;
+  discardDraft(id: number): Promise<{ deleted: boolean }>;
+
+  ankiImports(): Promise<AnkiImport[]>;
+  createAnkiImport(body: { filename: string; size: number }): Promise<AnkiImport>;
+  sendAnkiChunk(id: number, offset: number, chunk: Blob): Promise<{ received: number }>;
+  finishAnkiImport(id: number): Promise<AnkiImport>;
+  startAnkiImport(id: number, body: AnkiImportOptions): Promise<AnkiImport>;
+  ankiImport(id: number): Promise<AnkiImport>;
+  deleteAnkiImport(id: number): Promise<{ deleted: boolean }>;
 }
 
 // ---------------------------------------------------------------------------------------------

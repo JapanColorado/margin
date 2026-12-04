@@ -152,7 +152,7 @@ h3 {
   white-space: nowrap;
 }
 
-/* On a phone the five destinations are a bar under the thumb. The top bar keeps the name,
+/* On a phone the six destinations are a bar under the thumb. The top bar keeps the name,
    the theme, Settings and About. (No backdrop filter here: it would trap the fixed bar inside it.) */
 @media (max-width: 640px) {
   .topbar {
@@ -178,9 +178,9 @@ h3 {
     right: 0;
     bottom: 0;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 2px;
-    padding: 8px 6px calc(8px + env(safe-area-inset-bottom));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 1px;
+    padding: 8px 4px calc(8px + env(safe-area-inset-bottom));
     background: var(--bg);
     border-top: 1px solid var(--border);
     overflow: visible;
@@ -188,8 +188,10 @@ h3 {
   .topbar .nav a {
     justify-content: center;
     min-height: 48px;
-    padding: 0 2px;
-    font-size: 0.88rem;
+    padding: 0;
+    /* "Questions", the longest, fits its sixth of a 360px screen */
+    font-size: clamp(0.68rem, 3vw, 0.82rem);
+    letter-spacing: -0.015em;
   }
   .page {
     padding-bottom: calc(96px + env(safe-area-inset-bottom));

@@ -29,6 +29,9 @@ import { TestsPage, TestTakePage } from "./pages/Tests";
 import { BookRedirect, ReaderRedirect, TodayPage } from "./pages/Today";
 import { StatsPage } from "./pages/Stats";
 import { ApprenticePage, MissionPage } from "./pages/ConceptActivity";
+import { QuestionsPage } from "./pages/Questions";
+import { AnkiImportPage } from "./questions/AnkiImport";
+import { DraftPage } from "./questions/Drafts";
 import { WelcomePage } from "./pages/Welcome";
 import { ContentsPage } from "./reader/ContentsPage";
 import { ReaderPage } from "./reader/ReaderPage";
@@ -43,6 +46,7 @@ const TODAY = /^\/(today$|books\/\d+\/plan$)/;
 const LIBRARY = /^\/($|map$|books\/\d+\/(graph|diagnostic)|chapters\/\d+$|concepts\/)/;
 const READER = /^\/(reader$|read\/|chapters\/\d+\/read$)/;
 const PRACTICE = /^\/practice(\/offline)?$/;
+const QUESTIONS = /^\/questions(\/|$)/;
 const STATS = /^\/(stats$|progress$|experiment$|tests(\/|$)|books\/\d+\/(progress|experiment)$)/;
 const SETTINGS = /^\/settings(\/|$)/;
 
@@ -115,6 +119,9 @@ export function App() {
           <Link to="/practice" className={lit(PRACTICE)}>
             Practice
           </Link>
+          <Link to="/questions" className={lit(QUESTIONS)}>
+            Questions
+          </Link>
           <Link to="/stats" className={lit(STATS)}>
             Stats
           </Link>
@@ -142,6 +149,9 @@ export function App() {
           <Route path="/today" element={<TodayPage />} />
           <Route path="/practice" element={<PracticePage />} />
           <Route path="/practice/offline" element={<OfflinePracticePage />} />
+          <Route path="/questions" element={<QuestionsPage />} />
+          <Route path="/questions/drafts/:id" element={<DraftPage />} />
+          <Route path="/questions/anki" element={<AnkiImportPage />} />
           <Route path="/reader" element={<ReaderRedirect />} />
           <Route path="/stats" element={<StatsPage />} />
           <Route path="/progress" element={<BookRedirect to="progress" />} />

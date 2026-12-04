@@ -31,6 +31,7 @@ const ROLES: Record<string, [string, string]> = {
   examiner: ["Judging arguments", "Decides whether an argument you put to the apprentice holds."],
   apprentice: ["The apprentice", "Plays the learner whose mistakes you find."],
   varier: ["New versions of cards", "Writes a card's next version after you answer it: new numbers, or new choices. Checking answers checks it."],
+  maker: ["Making and improving decks", "Writes the cards of Make a deck with Claude and the rewrites of Improve with Claude (Questions). Checking answers checks its calculation and choice cards."],
   chat: ["Chats", "Answers you in the chats beside the Reader and Practice, with the chapter each chat is about. Uses the API key, whichever way the switch is."],
   titler: ["Naming chats", "Gives a chat a short title after its first reply. Uses the API key too."],
 };
