@@ -81,11 +81,11 @@ demand apprentice episodes and missions; the Verifier accepts or rejects them) �
 `learner/` (model, scheduler, plan, `queue.py` ordering concepts and `practice.py` merging them with
 cards for Practice, `reading.py` choosing what to read next) → `api/` (FastAPI routers) → `web/`.
 
-- **`llm.py` is the only place that calls Claude.** Builds, grading and the apprentice go
-  through the Claude Agent SDK (Claude Code): tool-less, JSON-schema structured, cached by a hash
+- **`llm.py` is the only place that calls Claude.** Builds, grading, the apprentice and Make a
+  deck go through the Claude Agent SDK (Claude Code): tool-less, JSON-schema structured, cached by a hash
   of the full input, and metered into `llm_calls`. Chats and their titles go through the Messages
   API (`llm.ChatAPI`, the official `anthropic` SDK). Models are chosen by *role* (`smith`,
-  `solver`, `grader`, `examiner`, `apprentice`, `transcribe`, `chat`, …) configured under
+  `solver`, `grader`, `examiner`, `apprentice`, `transcribe`, `maker`, `chat`, …) configured under
   `[models]` / `[effort]`. Auth: builds use the subscription by default (auth mode
   `subscription`, which drops `ANTHROPIC_API_KEY` from the process so Claude Code never sees
   it), or the API key in `api_key` mode; chats always use the API key (`config.api_key()`: the
