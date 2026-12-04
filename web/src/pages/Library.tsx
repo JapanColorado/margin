@@ -62,9 +62,11 @@ export function LibraryPage() {
   };
   const titleOf = (id: number) => books.data?.find((b) => b.id === id)?.title;
   const chaptersOf = (id: number) => books.data?.find((b) => b.id === id)?.chapters;
-  const recentFailed = (jobs.data ?? []).filter((j) => j.status === "error").slice(0, 2);
+  // Both wait for the books: until they are here every job would look like no book's, and the
+  // section would flash up before the list loads.
+  const recentFailed = books.data ? (jobs.data ?? []).filter((j) => j.status === "error").slice(0, 2) : [];
   // A book's own jobs show on its row; this section keeps the rest (a profile import, say).
-  const loose = active.filter((j) => !books.data?.some((b) => b.id === j.book_id));
+  const loose = books.data ? active.filter((j) => !books.data?.some((b) => b.id === j.book_id)) : [];
   const list = [...(books.data ?? [])].sort(byRecentlyRead);
 
   return (

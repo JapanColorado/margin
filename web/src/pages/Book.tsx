@@ -32,6 +32,9 @@ export interface BookCtx {
   s: BookState;
   /** The book's entry on Today (its plan and preparing ahead): null for a Read-only book, or one with no text to read yet. */
   today: TodayBook | null;
+  /** Today has not answered yet (the first time): until it has, a Study book's preparing is not shown
+   *  among the jobs, since Today's entry shows it once here and it would flash up and go. */
+  todayPending: boolean;
   /** A build is being asked for. */
   busy: boolean;
   build: (body: BuildRequest) => Promise<void>;
@@ -85,7 +88,8 @@ export function BookPage() {
   if (book.error || !book.data) return <ErrorNote error={book.error ?? "Book not found"} onRetry={book.reload} />;
   const b = book.data;
   const entry = b.mode === "study" ? (today.data?.books.find((x) => x.book_id === b.id) ?? null) : null;
-  const ctx: BookCtx = { book: b, s: bookState(b, jobs.data ?? []), today: entry, busy, build, reload };
+  const todayPending = b.mode === "study" && today.data === undefined && today.loading;
+  const ctx: BookCtx = { book: b, s: bookState(b, jobs.data ?? []), today: entry, todayPending, busy, build, reload };
 
   return (
     <div className="book-page" data-testid="book-page" data-book-id={b.id} data-mode={b.mode}>
@@ -302,7 +306,7 @@ function SetupSection({ ctx }: { ctx: BookCtx }) {
 
 /** The book's jobs in flight. Preparing ahead shows its own job in its section. */
 function JobsSection({ ctx }: { ctx: BookCtx }) {
-  const shown = ctx.s.active.filter((j) => !(ctx.today && j.kind === "prepare"));
+  const shown = ctx.s.active.filter((j) => !((ctx.today || ctx.todayPending) && j.kind === "prepare"));
   if (!shown.length) return null;
   return (
     <BookSection title={<Term k="job">Working in the background</Term>} testid="book-jobs">
