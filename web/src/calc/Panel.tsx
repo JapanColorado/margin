@@ -128,6 +128,13 @@ function grouped(latex: string): string {
   return latex.replace(/(?<![\d.])\d{5,}/g, (run) => run.replace(/\B(?=(\d{3})+$)/g, "{,}"));
 }
 
+/** A typed line's long numbers grouped the same way for reading, with thin spaces (12 345): a comma
+ * there would read as between arguments, f(1,234). Not after a decimal point, nor in a subscript
+ * (x_{12345}); only what is shown, never what is kept, edited or copied. */
+function groupedTyped(latex: string): string {
+  return latex.replace(/(?<![\d.]|_\{?)\d{5,}/g, (run) => run.replace(/\B(?=(\d{3})+$)/g, "\\,"));
+}
+
 function Tex({ tex, className }: { tex: string; className?: string }) {
   const html = useMemo(() => katex.renderToString(tex, { throwOnError: false, strict: "ignore" }), [tex]);
   return <span className={className} dangerouslySetInnerHTML={{ __html: html }} />;
@@ -499,7 +506,7 @@ export default function CalculatorPanel() {
               }}
             >
               <div className="calc-expr">
-                <Tex tex={v.latex} />
+                <Tex tex={groupedTyped(v.latex)} />
               </div>
               {v.kind === "function" && (
                 <>
