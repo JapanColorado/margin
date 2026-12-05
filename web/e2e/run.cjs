@@ -3,6 +3,7 @@
 //   npm run e2e                        every script, E2E_JOBS at a time (default 6)
 //   npm run e2e -- practice,drafts     only the scripts whose name contains one of these
 //   E2E_JOBS=1 npm run e2e             one at a time, each script's output as it comes
+//   E2E_ALL=1 npm run e2e              every script in all four looks, not two (before merging a big branch)
 //
 // The mock API lives in each browser (localStorage), so scripts share no state and one preview
 // server serves them all. With more than one job, a script's output is held until it ends and
@@ -40,85 +41,71 @@ function waitFor(url, tries = 60) {
   });
 }
 
-// pages.cjs runs in both colour schemes; the others take a viewport as well
-// (VIEW=phone|desktop), each once at each size and in each scheme.
-const RUNS = [
-  ["pages.cjs", "light"],
+// The scripts and what each walks. All but pages.cjs and cards.cjs take a viewport (VIEW=phone|
+// desktop) and a colour scheme (SCHEME=light|dark), and by default run in two looks: a phone in
+// dark and a desktop in light. E2E_ALL=1 runs them in all four, for before a big branch is merged.
+// pages.cjs (a desktop width of its own) runs in light, and with E2E_ALL in dark as well;
+// cards.cjs drives the mock without looking at the page, once.
+const SCRIPTS = [
+  ["pages.cjs", "schemes"],
   // Today's book lines, Practice, and the apprentice and missions opened from a concept.
-  ["practice.cjs", "light", "phone"],
-  ["practice.cjs", "dark", "desktop"],
+  ["practice.cjs"],
   // Practice with cards: the picker, every card type and a concept problem, the summary, a quick session.
-  ["practice-cards.cjs", "light", "desktop"],
-  ["practice-cards.cjs", "dark", "phone"],
+  ["practice-cards.cjs"],
   // Today (counts from both sides, rewards, the books, the decks, nothing else), the Reader's entry, Stats (the week, the calendar).
-  ["today-stats.cjs", "light", "desktop"],
-  ["today-stats.cjs", "dark", "phone"],
-  ["stage23.cjs", "light", "desktop"],
-  ["stage23.cjs", "dark", "phone"],
+  ["today-stats.cjs"],
+  ["stage23.cjs"],
   // The self-experiment on any book: set up, draft, registered, a reading-only chapter,
-  // withdrawn, the report; in all four looks, since its states differ most.
-  ["experiment.cjs", "light", "phone"],
-  ["experiment.cjs", "dark", "desktop"],
-  ["experiment.cjs", "dark", "phone"],
-  ["experiment.cjs", "light", "desktop"],
-  ["pwa.cjs", "light", "phone"],
-  ["pwa.cjs", "dark", "desktop"],
-  ["offline.cjs", "light", "phone"],
-  ["offline.cjs", "dark", "desktop"],
+  // withdrawn, the report.
+  ["experiment.cjs"],
+  ["pwa.cjs"],
+  ["offline.cjs"],
   // The calculator, opened from a sealed test.
-  ["calculator.cjs", "light", "phone"],
-  ["calculator.cjs", "dark", "desktop"],
+  ["calculator.cjs"],
   // The setup guide and the starter textbooks.
-  ["welcome.cjs", "light", "phone"],
-  ["welcome.cjs", "dark", "desktop"],
+  ["welcome.cjs"],
   // A book from upload to study: map, first chapter, placement quiz, a later chapter's top-up.
-  ["placement.cjs", "light", "phone"],
-  ["placement.cjs", "dark", "desktop"],
+  ["placement.cjs"],
   // Graph questions: every way of answering on a figure, the reveal, a test, the placement quiz.
-  ["graph.cjs", "light", "phone"],
-  ["graph.cjs", "dark", "desktop"],
-  ["graph.cjs", "dark", "phone"],
-  ["graph.cjs", "light", "desktop"],
+  ["graph.cjs"],
   // The Reader: a chapter's sections, a section on its own page.
-  ["reader.cjs", "light", "phone"],
-  ["reader.cjs", "dark", "desktop"],
-  // The Library as a short list (twelve books on about one screen) and the book's page, each kind, at both sizes in both schemes.
-  ["library.cjs", "light", "desktop"],
-  ["library.cjs", "dark", "phone"],
-  ["library.cjs", "light", "phone"],
-  ["library.cjs", "dark", "desktop"],
+  ["reader.cjs"],
+  // The Library as a short list (twelve books on about one screen) and the book's page, each kind.
+  ["library.cjs"],
   // Marking read and unread: a chapter from its row, one with no sections yet (a job), Read up to
   // here and a section's Mark unread, the whole book; in a Study book and a Read-only one.
-  ["marking.cjs", "light", "phone"],
-  ["marking.cjs", "dark", "desktop"],
-  ["marking.cjs", "dark", "phone"],
-  ["marking.cjs", "light", "desktop"],
+  ["marking.cjs"],
   // Book modes: a Read-only book, the switch both ways, More practice at a section's end and on a concept.
-  ["modes.cjs", "light", "phone"],
-  ["modes.cjs", "dark", "desktop"],
+  ["modes.cjs"],
   // Settings: the tabs at one width, the plan / API switch, configuration, a book reset, the token.
-  ["settings.cjs", "light", "phone"],
-  ["settings.cjs", "dark", "desktop"],
+  ["settings.cjs"],
   // Chats and notes: in the Reader (a selection asked about, Stop, edit, a visualisation,
   // regenerate, highlights reopening chats and notes, the notes panel, a figure) and in Practice.
-  ["chat.cjs", "light", "desktop"],
-  ["chat.cjs", "dark", "phone"],
+  ["chat.cjs"],
   // Cards: the mock of the cards API, driven directly as the Practice page drives it.
-  ["cards.cjs", "light"],
+  ["cards.cjs", "once"],
   // Questions: search and its help, columns, paging, the editor, bulk actions, decks, a report.
-  ["questions.cjs", "light", "desktop"],
-  ["questions.cjs", "dark", "phone"],
+  ["questions.cjs"],
   // Make a deck / Improve with Claude: the request, a draft with a flagged card, saving.
-  ["drafts.cjs", "light", "phone"],
-  ["drafts.cjs", "dark", "desktop"],
+  ["drafts.cjs"],
   // Migrate from Anki: the upload in pieces, picking decks, the report.
-  ["anki.cjs", "light", "desktop"],
-  ["anki.cjs", "dark", "phone"],
+  ["anki.cjs"],
   // Web books and read-aloud: Open web page…, Fetch a fresh copy, the read-aloud bar with rendered
   // audio and with the device's voice, Render on Colab in every state, Settings → Read aloud.
-  ["readaloud.cjs", "light", "phone"],
-  ["readaloud.cjs", "dark", "desktop"],
+  ["readaloud.cjs"],
 ];
+const ALL = !!process.env.E2E_ALL && process.env.E2E_ALL !== "0";
+const LOOKS = ALL
+  ? [["light", "phone"], ["dark", "phone"], ["light", "desktop"], ["dark", "desktop"]]
+  : [["dark", "phone"], ["light", "desktop"]];
+// [script, scheme, view?] for each run.
+const RUNS = SCRIPTS.flatMap(([script, kind]) =>
+  kind === "once"
+    ? [[script, "light"]]
+    : kind === "schemes"
+      ? (ALL ? ["light", "dark"] : ["light"]).map((scheme) => [script, scheme])
+      : LOOKS.map(([scheme, view]) => [script, scheme, view]),
+);
 
 const label = ([script, scheme, view]) => `${script} (${scheme}${view ? ", " + view : ""})`;
 
@@ -228,7 +215,7 @@ for (const sig of ["SIGINT", "SIGTERM"]) {
       const times = readTimes();
       const last = (r) => times[label(r)] ?? Infinity;
       runs.sort((a, b) => (last(a) === last(b) ? 0 : last(a) < last(b) ? 1 : -1));
-      console.log(`\n${runs.length} runs, ${JOBS} at a time (E2E_JOBS)`);
+      console.log(`\n${runs.length} runs${ALL ? " (E2E_ALL: every look)" : ""}, ${JOBS} at a time (E2E_JOBS)`);
     }
     const results = await runAll(runs, JOBS);
     saveTimes(results);

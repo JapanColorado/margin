@@ -58,5 +58,6 @@ web-install = { cmd = "npm install", cwd = "web" }
 web-build = { cmd = "npm run build", cwd = "web" }
 web-dev = { cmd = "npm run dev", cwd = "web" }
 web-mock = { cmd = "npm run dev:mock", cwd = "web" }
-e2e = { cmd = "npm run e2e", cwd = "web" }                                  # E2E_JOBS scripts at a time (web/e2e/run.cjs)
+e2e = { cmd = "npm run e2e", cwd = "web" }                                  # E2E_JOBS scripts at a time, phone/dark and desktop/light (web/e2e/run.cjs)
+e2e-all = { cmd = "npm run e2e", cwd = "web", env = { E2E_ALL = "1" } }      # every script in all four looks: before merging a big branch
 e2e-serial = { cmd = "npm run e2e", cwd = "web", env = { E2E_JOBS = "1" } }  # one at a time, output as it comes
