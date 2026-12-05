@@ -13,9 +13,11 @@ npm install
 npm run dev        # http://localhost:5173, proxies /api to http://127.0.0.1:8000 (margin serve)
 npm run dev:mock   # same UI on in-memory fixtures; no backend needed
 npm run build      # typecheck + production build into dist/ (served by `margin serve`)
-npm run e2e        # mock build + browser smoke tests of every screen (Playwright is a dev dependency; once: `npx playwright install chromium`)
+npm run e2e        # mock build + browser smoke tests of every screen, a phone in dark and a desktop in light, 6 scripts at a time (Playwright is a dev dependency; once: `npx playwright install chromium`)
 npm run e2e -- practice  # only the scripts whose name contains "practice"
 npm run e2e -- questions,drafts  # those whose name contains either
+E2E_ALL=1 npm run e2e    # every script in all four looks (phone and desktop, light and dark): before merging a big branch
+E2E_JOBS=1 npm run e2e   # one script at a time, each one's output as it comes (E2E_JOBS: how many at once, default 6)
 E2E_PORT=4199 E2E_OUTDIR=dist-mock-b npm run e2e   # another port (default 4173) and build directory (default dist-mock): two runs side by side
 node scripts/make-icons.cjs   # redraw public/icons/ (only when the mark or colours change)
 ```
@@ -415,7 +417,14 @@ it does not take focus by itself. What it holds is converted to the plain expres
 reads (`latex.ts::latexToExpr`) before it reaches the page's state, so answers are sent as text.
 Its placeholder shows the usual forms ("e.g. 0.25, 1/4 or 25%" for a probability); the line under
 it is an error, or the server's hint only when that narrows the format (a whole number).
-In the e2e scripts, `lib.cjs`'s `fillAnswer` / `answerOf` set and read it.
+Without a confidence, Enter steps out of the box so that 1, 2 or 3 pick how sure: `leaveField`
+(`lib/hooks.ts`) blurs the element inside the field that holds the focus, as a tap on the page
+does. The field's own `blur()` would leave MathLive believing it still had the focus, and on a
+touch screen its keyboard would take the focus back and come back up 300 ms later.
+In the e2e scripts, `lib.cjs`'s `fillAnswer` / `answerOf` set and read it; on a phone
+`fillAnswer` leaves the focus on the page with MathLive's keyboard down, as a thumb leaves it
+after typing (a focused field with the keyboard put away does not stay that way: MathLive brings
+the keyboard back 300 ms after each change).
 
 ## Figures and graph questions
 
@@ -605,22 +614,40 @@ State lives in memory and is lost on a full page load, so follow links rather th
 
 ## Smoke tests
 
-`npm run e2e` builds the mock bundle, serves it, and runs every script (the list is in
-`e2e/run.cjs`). All but `pages.cjs` take `VIEW=phone|desktop` and `SCHEME=light|dark`,
-and at every screenshot check that nothing is wider than the viewport, that on a phone nothing
-tappable is under 40px tall, and that the interface copy has no exclamation marks. Any browser
-console error fails a script. Screenshots go to `e2e/shots/`, named after the viewport and scheme.
+`npm run e2e` builds the mock bundle once, serves it once, and runs every script (the list is in
+`e2e/run.cjs`) in two looks: on a phone in dark and on a desktop in light (`VIEW=phone|desktop`,
+`SCHEME=light|dark`; `pages.cjs` has a desktop width of its own and runs in light, `cards.cjs`
+drives the mock without the page and runs once). `E2E_ALL=1` (`pixi run e2e-all`) runs every
+script in all four looks and `pages.cjs` in dark as well: do that before merging a big branch.
+At every screenshot the scripts check that nothing is wider than the viewport, that on a phone
+nothing tappable is under 40px tall, and that the interface copy has no exclamation marks. Any
+browser console error fails a script. Screenshots go to `e2e/shots/`, named after the viewport
+and scheme.
+
+Runs go `E2E_JOBS` at a time (default 6; `E2E_JOBS=1`, or `pixi run e2e-serial`, runs them one
+after another with the output as it comes). Each run is its own Node process with its own
+browser, and the mock API lives in the browser, so runs share nothing but the preview server. A
+run's output is held and printed whole when it ends; the summary lists every run with its time,
+and the exit code is non-zero if any failed. Runs start longest first, by the times of the last
+run (`e2e/shots/run-times.json`), so that a slow one does not start last. For a small change,
+run only the scripts it touches: `npm run e2e -- reader,chat` (`pixi run e2e reader,chat`)
+builds once and runs those, in parallel as well. Keep new scripts safe to run side by side: no
+port of their own, and no file another script writes (screenshots are named after the screen,
+the view and the scheme; a failed step's after the script as well, `fail-<script>-<step>`).
+On a 12-thread laptop busy with other test runs (load average 20 to 30), the 42 default runs took
+17 minutes one at a time and 4 to 5 minutes six at a time. The scripts mostly wait on the page,
+so six at once beats four; on a smaller or busier machine use fewer.
 
 | Script | What it walks |
 |---|---|
-| `pages.cjs` | every other screen loads, in both schemes; no screen opens with an introduction card |
+| `pages.cjs` | every other screen loads (in light; with `E2E_ALL` in dark too); no screen opens with an introduction card |
 | `practice.cjs` | Today's line for a book (the next section it offers, what waits for it in Practice, its ▶; a new book's Prepare now), what waits everywhere, the streak, goal and XP, Start practice and Continue reading, the decks, and no plan, week or calendar there; the plan's finish date on the book's page; Practice through the reviews (a plain reason tag with nothing to tap, a numeric one with its foreseen mistake and the book's passage, a wrong choice, a written answer with the spot-check, "I have no idea"), then the book's cards in the same queue, then nothing left and the summary; the book's next section read through with its questions; practice on what was just read; a chapter's practice and a concept's three actions; the apprentice opened from the chapter page (wrong step, 422s, a 503, convinced, the reveal), another one written and opened when ready, a clean one accepted; a mission opened from the map's panel, one written on first open; a concept with nothing to open |
 | `practice-cards.cjs` | Practice's overview (counts from both sides, the picker's All agreeing with them, chapters in reading order, Ctrl+click or a long press for two, the choice remembered); a whole session through every card type and a concept problem (nothing of an answer before the attempt, Show answer and the four ratings, the confidence tap before Check and the rating earned, a short answer overruled, a card flagged, edited in the full editor, reported (and out of the session, its report recorded) and suspended, cards back while learning rated Easy), the summary with XP; a quick session of five |
 | `today-stats.cjs` | Today (counts, Start practice, Continue reading, streak, goal and XP, one line per book with its links, a deck opened and started from its ▶, nothing else on the page, the decks starting on the first screen); the bar's Reader opening the next section; Stats for every card, one deck and one book (the coming week, a deck's with cards only; one calendar, the rewards', with frozen days and the streak; six charts drawn, retention by period, rewards and achievements, the links to Progress and unseen tests, the choice remembered) |
 | `reader.cjs` | the Reader from the book's line on Today (the text up to the first question and no further, filler folded, a foreseen mistake with its note, "I have no idea" on a prediction and the held-back passage appearing, two problems step by step, the book's drawing, finishing), the chapter page's concept list (status, "Read its section", "Practise this concept") and practising one concept until nothing is waiting, the map's concept panel with its actions, a chapter's sittings (read mark, minutes, passed over), a sitting on its own page and the next one, the chapter's last ending with "End of the chapter" and Next gone |
 | `stage23.cjs` | navigation (the six destinations, the Library lit on a book's page and its map, Stats on its Progress), Today with a line for every book, the book's page (the plan, preparing ahead with Prepare now and the budget, neither on the map), plan (and back to the book's page, which shows it), Progress (with the grading record, data and empty), settings with the interests field, the map, a new book's material prepared from its line on Today (the job on its page) and its first plain sitting read, an apprentice exchange left in the middle and resumed |
 | `graph.cjs` | graph questions in Practice on "The tax wedge": each mode chosen on the drawing and with its buttons, the key absent before the answer, what is sent, the reveal (a wrong pick set apart, the figure afterwards); a numeric question with a figure; an unseen test and the placement quiz (sent, nothing revealed) |
-| `experiment.cjs` | (phone and desktop, light and dark) create (the chapters that cannot join, and a refused one) → edit text and pairs → register behind the confirmation → the running experiment while its one job prepares, then prepared → a reading-only chapter marked complete → Withdraw behind its confirmation → the withdrawn record → the draft, partial, complete and withdrawn fixtures → Stats' list and book picker → a Read-only book's experiment → an unprepared book → the ways in from a book's page and the Library |
+| `experiment.cjs` | create (the chapters that cannot join, and a refused one) → edit text and pairs → register behind the confirmation → the running experiment while its one job prepares, then prepared → a reading-only chapter marked complete → Withdraw behind its confirmation → the withdrawn record → the draft, partial, complete and withdrawn fixtures → Stats' list and book picker → a Read-only book's experiment → an unprepared book → the ways in from a book's page and the Library |
 | `pwa.cjs` | manifest and icons; the service worker registering and caching; starting offline; the token prompt; the signed-out notice; the push toggle, a test ping, and the worker's notifications |
 | `welcome.cjs` | the setup guide on a first visit (a deep link left alone, the checks with the sign-in fix, importing a starter, interests saved, a plan for the ready chapters, the summary, Today with the book's line); the Library's Add book and starter dialog with a failed download and its retry; resuming, Back and focus, "Skip setup"; an empty library's shelf; Run again on Settings' setup-guide row |
 | `calculator.cjs` | the calculator opened from a sealed test: typing in its MathLive field, the level each item allows (arithmetic only refuses derivatives, sums and solving; the full one differentiates, solves, integrates and sums), the decimal / fraction switch and thousands separators, a function's derivative and plot, a solution clicked into the input, degrees, ↑ for earlier lines, a row's menu, the history kept for the book, the question's formulas as one-click buttons, a result put into the item's own answer box, the sheet on a phone above MathLive's keyboard, and the answer box (a MathLive field) reading expressions typed and pasted |

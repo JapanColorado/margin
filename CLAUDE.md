@@ -50,16 +50,35 @@ pixi run margin serve                    # http://127.0.0.1:8000 (--reload avail
 Tests:
 
 ```bash
-pixi run pytest                                # whole suite: no model calls, but ~10 min on 4 cores (sandbox verification)
-pixi run pytest tests/test_learner.py          # learner model / scheduler / Practice's queue only: seconds
+pixi run test                                  # whole suite in parallel (pytest-xdist, up to 6 workers): no model calls; ~10 min
+pixi run test-serial                           # the same, one test at a time: ~20 min
+pixi run test tests/test_reader.py tests/test_chat.py   # chosen files, in parallel
+pixi run pytest tests/test_learner.py          # one file, serially: learner model / scheduler / Practice's queue
 pixi run pytest tests/test_units.py::test_name # a single test
-pixi run e2e                                   # mock build + Playwright smoke tests of every screen
-pixi run e2e practice                          # only e2e scripts whose name contains "practice"
+pixi run e2e                                   # mock build + Playwright smoke tests of every screen, phone/dark and desktop/light, 6 at a time: ~5 min
+pixi run e2e practice,reader                   # only e2e scripts whose name contains "practice" or "reader", in parallel too
+pixi run e2e-all                               # every script in all four looks (E2E_ALL=1): before merging a big branch
+pixi run e2e-serial                            # one script at a time, output as it comes (E2E_JOBS=1): ~17 min
 BASE=http://127.0.0.1:8000 CHAPTER=<id> pixi run node web/e2e/real.cjs   # UI against a running server
 ```
 
-The full pytest run is slow; prefer the narrowest test file while iterating. `asyncio_mode = "auto"`,
-so async tests need no decorator.
+The full pytest run is slow (mostly the sandbox verifying fixture items); prefer the narrowest test
+file while iterating. `pixi run test` spreads the tests over pytest-xdist worker processes, one
+per core up to 6 (`-n auto --maxprocesses 6`: on a 12-thread laptop 6 workers were as fast as 12
+and used a fifth less CPU, since each worker's sandbox runs several children); arguments are passed
+on (`pixi run test -n 3` for fewer workers on a busy machine, `pixi run test tests/test_api.py`).
+Tests must stay independent of each other and of their order: each gets its own `MARGIN_HOME`
+and database under `tmp_path` (the `env` fixture), so keep new tests to those, with no fixed port
+or path, no file written into the repository, and no state left in a module for the next test. `asyncio_mode = "auto"`, so async tests need no decorator.
+`E2E_JOBS` sets how many e2e scripts run at once (default 6); each is its own browser, so a script
+must not use a port of its own or write a file another script writes (web/README.md, "Smoke tests").
+
+Scale the checks to the change. A small fix: the type check (`pixi run web-build`, or
+`npx tsc --noEmit` in `web/`) plus the tests for what it touches, `pixi run test <its test files>`
+and `pixi run e2e <its scripts>`. The full suites (`pixi run test`, `pixi run e2e`) when an agent's
+branch is merged, when the database changes, or for a big phase; `pixi run e2e-all` before merging
+a big branch. On a subset, parallel pytest still helps but is bounded by its slowest test (one
+that builds the fixture book takes a minute or more on a loaded machine).
 
 **Testing policy (the owner's, 4 December 2026): test in proportion to the change.** Waiting on test
 runs costs the owner time, so:
