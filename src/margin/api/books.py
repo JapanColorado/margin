@@ -379,6 +379,18 @@ def page_image(book_id: int, page_no: int) -> Response:
     return Response(png, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
 
 
+@router.get("/books/{book_id}/pages/{page_no}/place")
+def page_place(book_id: int, page_no: int) -> dict:
+    """Where a page (1-based) is in the Reader: the first block on it (a card's source page, shown
+    as an excerpt like a citation). Nulls while the page is in no unit."""
+    from ..anchors import page_place as place
+
+    d = db()
+    need(d.one("SELECT id FROM books WHERE id = ?", [book_id]), "book")
+    at = place(d, book_id, page_no)
+    return {"unit_id": at[0] if at else None, "block": at[1] if at else None}
+
+
 @router.get("/chunks/{chunk_id}")
 def get_chunk(chunk_id: int) -> dict:
     d = db()

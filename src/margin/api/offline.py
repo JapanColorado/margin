@@ -63,7 +63,7 @@ def seal(obj: dict) -> str:
 def item_key(d, row) -> dict:
     """What the phone needs to grade an item and show its result."""
     p = jload(row["payload"], {})
-    out: dict = {"kind": row["kind"], "solution_md": p.get("solution_md") or p.get("model_answer_md") or "", "citations": node_citations(d, row["node_id"])}
+    out: dict = {"kind": row["kind"], "solution_md": p.get("solution_md") or p.get("model_answer_md") or "", "citations": node_citations(d, row["node_id"], place=False)}
     if row["kind"] == "numeric":
         out.update({"exact": row["exact"], "integer": bool((p.get("answer") or {}).get("integer"))})
         out["mistakes"] = [{"option": None, "value": m["value"], "why_md": m["why_md"]} for m in p.get("mistakes") or [] if m.get("value") is not None]

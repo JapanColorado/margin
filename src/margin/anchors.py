@@ -134,13 +134,14 @@ class _Unit:
 class BookText:
     """A book's Reader units, reduced for matching, read once and kept for a run of placements."""
 
-    def __init__(self, db: DB, book_id: int):
+    def __init__(self, db: DB, book_id: int, chapter_id: int | None = None):
+        """chapter_id: that chapter's units alone (a citation, whose chunk names its chapter)."""
         self.book_id = book_id
         self.units: list[_Unit] = []
         rows = db.all(
             "SELECT u.id, u.page_start, u.page_end, u.blocks FROM reader_units u JOIN chapters c ON c.id = u.chapter_id "
-            "WHERE u.book_id = ? ORDER BY c.ord, u.ord",
-            [book_id],
+            "WHERE u.book_id = ? AND (? IS NULL OR u.chapter_id = ?) ORDER BY c.ord, u.ord",
+            [book_id, chapter_id, chapter_id],
         )
         for r in rows:
             parts: list[str] = []
@@ -304,6 +305,68 @@ def replace_unplaced(db: DB, book_id: int) -> int:
                 db.update(table, r["id"], **a.columns())
                 placed += 1
     return placed
+
+
+# ---------------------------------------------------------------- citations
+
+
+_CITE_PLACES: dict[tuple, tuple[int, int] | None] = {}  # (database, chunk, quote, its chapter's units' fingerprint) -> place
+_CITE_PLACES_MAX = 20000
+
+
+def place_citation(db: DB, chunk_id: int, quote: str) -> tuple[int, int] | None:
+    """Where a concept's citation (a quote from a chunk) is in the Reader: (unit id, block i), or
+    None while its chapter has no units or nothing of it is found. The quote is placed in its
+    chunk's chapter (`place`, near the chunk's first page); a quote not found falls back to the
+    first block on that page.
+
+    Citations go with every answer, so a place is kept in this process, keyed by the chapter's
+    units (their ids and the length of their blocks): units written again are placed again."""
+    ch = db.one("SELECT book_id, chapter_id, page_start, page_end FROM chunks WHERE id = ?", [chunk_id])
+    if ch is None:
+        return None
+    fingerprint = db.val("SELECT group_concat(id || ':' || length(blocks), ',') FROM (SELECT id, blocks FROM reader_units WHERE chapter_id = ? ORDER BY ord)", [ch["chapter_id"]])
+    if not fingerprint:
+        return None
+    key = (db.path, chunk_id, quote, fingerprint)
+    if key in _CITE_PLACES:
+        return _CITE_PLACES[key]
+    text = BookText(db, ch["book_id"], ch["chapter_id"])
+    a = place(db, ch["book_id"], quote, page=ch["page_start"], text=text)
+    out: tuple[int, int] | None = (a.unit_id, a.start_block) if a is not None and a.unit_id is not None else None
+    if out is None and ch["page_start"] is not None:
+        out = _first_on_page(db, ch["chapter_id"], ch["page_start"], ch["page_end"])
+    if len(_CITE_PLACES) >= _CITE_PLACES_MAX:
+        _CITE_PLACES.clear()
+    _CITE_PLACES[key] = out
+    return out
+
+
+def _first_on_page(db: DB, chapter_id: int, first: int, last: int | None = None) -> tuple[int, int] | None:
+    """The first block of a chapter's units on pages first..last (1-based)."""
+    rows = db.all("SELECT id, blocks FROM reader_units WHERE chapter_id = ? ORDER BY ord", [chapter_id])
+    return _first_block_in(rows, first, last)
+
+
+def _first_block_in(rows, first: int, last: int | None) -> tuple[int, int] | None:
+    """(unit id, block i) of the first block on pages first..last of units `rows` (id, blocks), in their order."""
+    last = first if last is None else last
+    for r in rows:
+        for b in jload(r["blocks"], []):
+            p = b.get("page")
+            if p is not None and first <= p <= last:
+                return r["id"], int(b.get("i", 0))
+    return None
+
+
+def page_place(db: DB, book_id: int, page: int) -> tuple[int, int] | None:
+    """The Reader's place for a page of a book (1-based): the first block on it, or None."""
+    rows = db.all(
+        "SELECT u.id, u.blocks FROM reader_units u JOIN chapters c ON c.id = u.chapter_id "
+        "WHERE u.book_id = ? AND u.page_start <= ? AND COALESCE(u.page_end, u.page_start) >= ? ORDER BY c.ord, u.ord",
+        [book_id, page, page],
+    )
+    return _first_block_in(rows, page, page)
 
 
 # ---------------------------------------------------------------- context from a page

@@ -23,7 +23,12 @@ type EdgeType = "prerequisite" | "part_of" | "contrasts_with" | "confused_with";
 type NodeKind = "concept" | "procedure" | "representation" | "condition";
 type MasteryState = "unknown" | "cleared" | "borderline" | "not_mastered";
 
-interface Citation { chunk_id: number; page: number | null; quote: string; section: string | null; }
+interface Citation {
+  chunk_id: number; page: number | null; quote: string; section: string | null;
+  unit_id: number | null; block: number | null;  // where the quote is in the Reader: the unit and the block it starts in
+                                               // (anchors.place in the chunk's chapter, else the first block on its page);
+                                               // null while the chapter has no units, and in an offline batch
+}
 
 interface AnswerSpec {                        // how to collect + display a numeric answer
   kind: "probability" | "number";             // probability => must lie in [0, 1]
@@ -237,6 +242,7 @@ interface Job {
 | POST | `/api/jobs/{id}/cancel` | | `Job` |
 | POST | `/api/jobs/{id}/resume` | | `Job` — for paused, failed or cancelled jobs; finished work is kept |
 | GET | `/api/books/{id}/pages/{n}/image` | | `image/png` render of PDF page `n` (404 for EPUB, and for a book whose file is not in the library) |
+| GET | `/api/books/{id}/pages/{n}/place` | | `{unit_id: number \| null, block: number \| null}` — where page `n` (1-based) is in the Reader: the first block on it (a card's source page, shown like a citation); nulls when no unit holds it |
 | GET | `/api/chunks/{id}` | | `{id, text_md, page_start, page_end, section}` |
 
 ### Resetting progress
@@ -947,6 +953,7 @@ folded (`plain: true`), whatever was laid out while it was a Study book.
 |---|---|---|---|
 | GET | `/api/chapters/{chapter_id}/reader` | – | `ReaderContents` (writes the units on first use; no model call). A chapter whose text has not been prepared yet (no chunks) starts a prepare job for it, ignoring the budget (`job_id`); open it again when that is done |
 | GET | `/api/reader/units/{unit_id}` | – | `ReaderUnit` — and records the unit as the book's reading position, starting a prepare job when the next units' material is missing (see above) |
+| GET | `/api/reader/units/{unit_id}/excerpt` | – | `ReaderExcerpt` — the unit's text as the Reader shows it, to read beside a citation, **without** recording a reading position or starting a job. 403 for a Study unit not reached yet (still `text`, never opened or read: what its stops will hold back is not known), as for a chat |
 | GET | `/api/reader/units/{unit_id}/figures/{block}` | – | PNG: the book's own drawing for a figure block with `image: true`, cut from its PDF page; for a web book the image kept with it, as fetched (PNG, JPEG, GIF, WebP, SVG or AVIF, served with a sandboxing CSP) (404 otherwise) |
 | POST | `/api/reader/items/{item_id}/answer` | `ReaderAnswerBody` | `{ result: ReaderResult; learner: LearnerNote \| null; unit: ReaderUnit \| null }` (404 unless the item is a reader question) |
 | POST | `/api/reader/units/{unit_id}/done` | `{ seconds }` | `ReaderUnit` — marks it read and credits the time to its concepts; may start a background `prepare` job (within the day's budget) when the coming material is missing |
@@ -1012,6 +1019,12 @@ interface ReaderUnit extends ReaderUnitSummary {
   stops: ReaderStop[];                         // sorted by after_block; show each right after that block
   concepts: { node_id: number; name: string; after_block: number }[];  // where each concept has been introduced
   prev_unit_id: number | null; next_unit_id: number | null;
+}
+interface ReaderExcerpt {                     // a unit's blocks alone: no stops, no concepts
+  id: number; book_id: number; chapter_id: number; title: string; chapter_title: string;
+  page_start: number | null; page_end: number | null; paged: boolean; plain: boolean;
+  blocks: (ReaderBlock & { page?: number | null })[];  // as in ReaderUnit: a block a predict stop holds back is still
+                                               // "hidden" (no text), here with its page
 }
 interface ReaderAnswerBody {
   session_id?: number;                         // left out: the day's ambient session for the book
