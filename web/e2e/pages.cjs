@@ -118,7 +118,19 @@ require("fs").mkdirSync(OUT, { recursive: true });
     await mapReady("book");
     must((await mapCount(".chapter")) === 12 && (await mapCount(".concept")) === 0, "book view: one tile per chapter and no concepts");
     must((await page.locator('[data-testid="chapter-list"] .chapter-row').count()) === 12, "chapter list in the side panel");
+    // Chapters not open to read yet (their chapters on the map unread): faint tiles, "After …" in the list.
+    const nLocked = await mapCount(".chapter.locked");
+    const afterRows = page.locator('[data-testid="chapter-list"] [data-testid="map-chapter-after"]');
+    must(nLocked > 0 && nLocked === (await afterRows.count()), `chapters not open yet: ${nLocked} faint tiles, ${await afterRows.count()} rows saying what they come after`);
+    must(/^After (Chapters? |“)/.test(await afterRows.first().textContent()), "the row says what the chapter comes after");
+    must((await page.textContent('[data-testid="graph-legend"]')).includes(`Not open yet ${nLocked}`), "the legend counts them");
     await shot("graph", false);
+    // a chapter not open yet says what it comes after in its panel
+    await page.locator('[data-testid="chapter-list"] .chapter-row-locked').first().click();
+    await page.waitForSelector('[data-testid="chapter-panel"] [data-testid="map-chapter-after"]');
+    await mapReady();
+    await page.click('[data-testid="all-chapters"]');
+    await mapReady("book");
     // open a chapter from the list
     await page.click('[data-testid="chapter-list"] .chapter-row >> nth=0');
     await mapReady();
