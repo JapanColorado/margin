@@ -142,6 +142,10 @@ const { open } = require("./lib.cjs");
   });
 
   await step("a Read-only book: a chapter marked read, then the whole book unread", async () => {
+    // The Study book's marking jobs done first: each moves its book up the Library when it ends.
+    await go("/books/1");
+    await page.waitForSelector(row(1));
+    await page.waitForFunction(() => !document.querySelector('[data-testid="chapter-marking"]'), null, { timeout: 60_000 });
     await go("/books/3");
     await page.waitForSelector(row(301));
     check("its chapters have Mark read", (await count(`${row(300)} [data-testid="chapter-mark-read"]`)) === 1);
