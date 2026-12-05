@@ -27,12 +27,17 @@ layer cannot be trusted (`limits.transcribe`) and finding chapters in a PDF with
 The self-experiment (experiment.py) decides per chapter: a running experiment's reading-only
 chapters are plain in a Study book, and its Margin chapters are not plain in a Read-only one.
 `plain_chapter` is the one question asked per chapter, `plain_chapters` the same for a book.
+
+**The order of reading** (design.md 2.2c) is the map's, not the book's: a chapter opens once the
+chapters it comes after on the map are read (`chapter_links`, `standing`), and "Continue reading"
+goes on from the chapter read last into the chapters open (`reading_order`, `next_place`). The
+targets above walk the same order.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Iterator
 
 from ..config import get_settings
 from ..db import DB
@@ -137,6 +142,199 @@ def nodes_to_extract(db: DB, chapter_id: int) -> bool:
     return db.val("SELECT graph_status FROM chapters WHERE id = ?", [chapter_id]) not in ("ready", "error")
 
 
+# ---------------------------------------------------------------------- the order of reading
+
+
+def chapter_links(db: DB, book_id: int) -> dict[int, tuple[list[int], bool]]:
+    """What each chapter comes after, by the concept map: {chapter id: (after, linked)} for every
+    chapter in reading order (front and back matter left out). `linked`: `after` holds the map's
+    arrows into the chapter, the ones the book view draws: of the earlier chapters some concept of
+    it needs (an active prerequisite link), the two it needs most, counting only those it needs two
+    or more links from when there are such, less one already reached through the other (A -> C is
+    dropped when A -> B -> C is drawn). A chapter with no arrow (not mapped yet, or no link found)
+    comes after the chapter before it, as the book view hangs it under that one (`linked` False;
+    the first chapter comes after none). web/src/components/chapterLinks.ts draws these."""
+    chapters = chapters_in_order(db, book_id)
+    ids = [c["id"] for c in chapters]
+    chapter_of = {r["id"]: r["chapter_id"] for r in db.all("SELECT id, chapter_id FROM nodes WHERE book_id = ? AND status = 'active'", [book_id])}
+    weight: dict[tuple[int, int], int] = {}
+    for e in db.all("SELECT src, dst FROM edges WHERE book_id = ? AND status = 'active' AND type = 'prerequisite'", [book_id]):
+        a, b = chapter_of.get(e["src"]), chapter_of.get(e["dst"])
+        if a is None or b is None or a == b:
+            continue
+        weight[(a, b)] = weight.get((a, b), 0) + 1
+    # The book view's chapters: those with concepts, in reading order.
+    mapped = [c for c in ids if c in set(chapter_of.values())]
+    order = {c: i for i, c in enumerate(mapped)}
+    main: dict[int, list[int]] = {}
+    for c in mapped:
+        earlier = sorted(((a, n) for (a, b), n in weight.items() if b == c and a in order and order[a] < order[c]), key=lambda x: (-x[1], order[x[0]]))
+        strong = [x for x in earlier if x[1] >= 2]
+        main[c] = [a for a, _ in (strong or earlier)[:2]]
+
+    def reaches(start: int, target: int, skip_direct: bool, seen: set[int]) -> bool:
+        for p in main.get(start, []):
+            if p == target:
+                if not skip_direct:
+                    return True
+                continue
+            if p in seen:
+                continue
+            seen.add(p)
+            if reaches(p, target, False, seen):
+                return True
+        return False
+
+    drawn = {c: [p for p in main[c] if not reaches(c, p, True, set())] for c in mapped}
+    out: dict[int, tuple[list[int], bool]] = {}
+    for i, c in enumerate(ids):
+        if drawn.get(c):
+            out[c] = (drawn[c], True)
+        else:
+            out[c] = ([ids[i - 1]] if i > 0 else [], False)
+    return out
+
+
+def known_units(db: DB, book_id: int) -> set[int]:
+    """Unread units of a Study book whose concepts are all known already (the placement quiz, or
+    practice): reading passes over them, and they count as read for the order of reading. A unit
+    that introduces no concept, or one of a plain chapter, is never known."""
+    if read_only(db, book_id):
+        return set()
+    from . import model as lm
+
+    rows = db.all(
+        """SELECT a.unit_id, a.node_id, u.chapter_id FROM reader_anchors a JOIN reader_units u ON u.id = a.unit_id JOIN nodes n ON n.id = a.node_id
+           WHERE u.book_id = ? AND u.read_at IS NULL AND n.status = 'active'""",
+        [book_id],
+    )
+    if not rows:
+        return set()
+    plain = plain_chapters(db, book_id)
+    states = lm.states_for_book(db, book_id)
+    nodes: dict[int, list[int]] = {}
+    for r in rows:
+        if r["chapter_id"] not in plain:
+            nodes.setdefault(r["unit_id"], []).append(r["node_id"])
+    return {u for u, ns in nodes.items() if all(n in states and states[n].learned for n in ns)}
+
+
+@dataclass
+class Standing:
+    """Where the book's reading stands, for the order of reading."""
+
+    links: dict[int, tuple[list[int], bool]] | None  # None: a Read-only book, nothing waits
+    finished: set[int]  # units read, or known already
+    read: set[int]  # chapters read (see chapter_read)
+
+    def after(self, chapter_id: int) -> list[int]:
+        """The chapters this one comes after that are not read yet: it is open once there are none."""
+        if self.links is None:
+            return []
+        return [c for c in self.links.get(chapter_id, ([], False))[0] if c not in self.read]
+
+
+def standing(db: DB, book_id: int) -> Standing:
+    """The book's chapters read, and what each waits for. A chapter is read when its reading is
+    complete (chapters.study_completed_at), or it has units and every one is read or known."""
+    finished = {r["id"] for r in db.all("SELECT id FROM reader_units WHERE book_id = ? AND read_at IS NOT NULL", [book_id])} | known_units(db, book_id)
+    units: dict[int, list[int]] = {}
+    for r in db.all("SELECT id, chapter_id FROM reader_units WHERE book_id = ?", [book_id]):
+        units.setdefault(r["chapter_id"], []).append(r["id"])
+    read = {c["id"] for c in db.all("SELECT id FROM chapters WHERE book_id = ? AND study_completed_at IS NOT NULL", [book_id])}
+    read |= {c for c, us in units.items() if all(u in finished for u in us)}
+    return Standing(None if read_only(db, book_id) else chapter_links(db, book_id), finished, read)
+
+
+def _start_chapter(db: DB, book_id: int, chapters: list[Any]) -> Any:
+    """The chapter reading starts in with nothing opened: the one holding the page last open in
+    another app (book_imports.last_page), else the book's first."""
+    page = db.val("SELECT last_page FROM book_imports WHERE book_id = ? AND last_page IS NOT NULL ORDER BY id LIMIT 1", [book_id])
+    return next((c for c in chapters if page is not None and c["page_start"] <= page <= c["page_end"]), chapters[0])
+
+
+def reading_order(db: DB, book_id: int, after: Any | None = None, st: Standing | None = None) -> Iterator[tuple[int, Any | None]]:
+    """What is read next, in order, from the unit `after` (None: nothing opened yet): (chapter id,
+    unit row), or (chapter id, None) for a chapter with no units yet, which ends the walk (its
+    units are not known until it is cut). The rest of the chapter being read comes first: its
+    units after `after`, then any it passed by. Once it is through (each unit given is taken as
+    read), the next open chapter not read yet after it in book order, else from the book's start.
+    With nothing opened: the chapter an imported book was left at (`_start_chapter`) if it is open
+    and not read, else the first open chapter from the start. Units read or known are passed over.
+    A Read-only book's chapters are all open."""
+    chapters = chapters_in_order(db, book_id)
+    if not chapters:
+        return
+    ids = [c["id"] for c in chapters]
+    st = st or standing(db, book_id)
+    read = set(st.read)
+    finished = set(st.finished)
+
+    def is_open(c: int) -> bool:
+        return st.links is None or all(p in read for p in st.links.get(c, ([], False))[0])
+
+    cur: int | None = None
+    at: int | None = None  # the ord of `after` in its chapter
+    last = -1  # the index from which the next chapter is looked for
+    if after is not None:
+        cur, at = after["chapter_id"], after["ord"]
+        last = ids.index(cur) if cur in ids else -1
+    else:
+        start = _start_chapter(db, book_id, chapters)["id"]
+        last = ids.index(start) - 1
+        if start not in read and is_open(start):
+            cur = start
+    while True:
+        if cur is None:
+            nxt = [c for c in ids[last + 1 :] + ids[: last + 1] if c not in read and is_open(c)]
+            if not nxt:
+                return
+            cur, at = nxt[0], None
+        rows = _units(db, cur)
+        if not rows:
+            yield cur, None
+            return
+        pending = [u for u in rows if u["id"] not in finished and (after is None or u["id"] != after["id"])]
+        if at is not None:
+            pending = [u for u in pending if u["ord"] > at] + [u for u in pending if u["ord"] <= at]
+        for u in pending:
+            finished.add(u["id"])
+            yield cur, db.one("SELECT * FROM reader_units WHERE id = ?", [u["id"]])
+        read.add(cur)
+        last = ids.index(cur) if cur in ids else last
+        cur = None
+
+
+def next_place(db: DB, book_id: int, st: Standing | None = None) -> tuple[Any | None, int | None]:
+    """Where "Continue reading" goes (Today, the book's page, the Library): (unit row, its chapter),
+    or (None, a chapter with no units yet), or (None, None) when everything is read. The unit
+    opened last while it is unread, else the next in `reading_order` from it."""
+    pos = position(db, book_id)
+    if pos is not None and pos["read_at"] is None:
+        return pos, pos["chapter_id"]
+    for ch, u in reading_order(db, book_id, pos, st):
+        return u, ch
+    return None, None
+
+
+def resume(db: DB, book_id: int, st: Standing | None = None) -> dict:
+    """Book.resume: {"chapter_id", "unit_id"} from `next_place`; with everything read, where
+    reading stopped (the unit opened last, else the book's first chapter)."""
+    u, ch = next_place(db, book_id, st)
+    if u is not None:
+        return {"chapter_id": u["chapter_id"], "unit_id": u["id"]}
+    if ch is not None:
+        return {"chapter_id": ch, "unit_id": None}
+    pos = position(db, book_id)
+    if pos is not None:
+        return {"chapter_id": pos["chapter_id"], "unit_id": pos["id"]}
+    chapters = chapters_in_order(db, book_id)
+    return {"chapter_id": chapters[0]["id"] if chapters else None, "unit_id": None}
+
+
+# ---------------------------------------------------------------------- what to have ready
+
+
 @dataclass
 class Targets:
     units: list[int] = field(default_factory=list)  # unit ids to have ready, in reading order
@@ -144,47 +342,44 @@ class Targets:
 
 
 def _walk(db: DB, book_id: int, after: Any | None, n: int, plain: bool, out: Targets) -> None:
-    """The next n unread units after `after` (a unit row; None: from the book's start), in book
-    order across chapters. A chapter that must be cut into units first ends the walk: its units
-    are not known until then."""
-    chapters = chapters_in_order(db, book_id)
-    if after is not None:
-        at = db.val("SELECT ord FROM chapters WHERE id = ?", [after["chapter_id"]], 0)
-        chapters = [c for c in chapters if c["id"] == after["chapter_id"] or c["ord"] > at]
+    """The next n units after `after` (a unit row; None: from where reading starts) in the order
+    of reading. A chapter that must be cut into units first ends the walk: its units are not
+    known until then."""
     taken = 0
-    for ch in chapters:
-        own = after is not None and ch["id"] == after["chapter_id"]
-        if not own and units_to_write(db, ch["id"], plain):
-            if ch["id"] not in out.text:
-                out.text.append(ch["id"])
-            return
-        if not plain and nodes_to_extract(db, ch["id"]) and ch["id"] not in out.text:
-            out.text.append(ch["id"])
-        for u in _units(db, ch["id"]):
-            if own and u["ord"] <= after["ord"]:
-                continue
-            if u["read_at"] is not None:
-                continue
-            if u["id"] not in out.units:
-                out.units.append(u["id"])
-            taken += 1
-            if taken >= n:
+    entered: set[int] = {after["chapter_id"]} if after is not None else set()
+    for ch, u in reading_order(db, book_id, after):
+        if ch not in entered:
+            entered.add(ch)
+            if u is None or units_to_write(db, ch, plain):
+                if ch not in out.text:
+                    out.text.append(ch)
                 return
+        if u is None:
+            return
+        if not plain and nodes_to_extract(db, ch) and ch not in out.text:
+            out.text.append(ch)
+        if u["id"] not in out.units:
+            out.units.append(u["id"])
+        taken += 1
+        if taken >= n:
+            return
 
 
 def targets(db: DB, book_id: int, start: int | None = None) -> Targets:
     """What should be ready for reading soon: the unit being read (the one opened last) if it is
-    unread, and the `prepare.ahead_units` unread units after it; with `start` (the unit Today
-    offers next, or the one Prepare now was pressed on), that unit and the one after it too. With
-    nothing opened and no `start`, reading starts where Today's "Continue reading" would open."""
+    unread, and the `prepare.ahead_units` units after it in the order of reading; with `start`
+    (the unit Today offers next, or the one Prepare now was pressed on), that unit and the one
+    after it too. With nothing opened and no `start`, reading starts where "Continue reading"
+    would open, and that unit and the n after it are wanted."""
     n = max(1, get_settings().prepare_ahead_units)
     plain = read_only(db, book_id)
     out = Targets()
     pos = position(db, book_id)
     if start is None and pos is None:
-        first = (None if plain else study_start(db, book_id)) or resume_unit(db, book_id)
+        first, ch = next_place(db, book_id)
         if first is None:
-            _walk(db, book_id, None, n, plain, out)
+            if ch is not None:
+                out.text.append(ch)
             return out
         start = first["id"]
     if start is not None:
@@ -202,111 +397,6 @@ def targets(db: DB, book_id: int, start: int | None = None) -> Targets:
             out.text.append(pos["chapter_id"])
         _walk(db, book_id, pos, n, plain, out)
     return out
-
-
-def study_start(db: DB, book_id: int) -> Any | None:
-    """The unit Today's "Continue reading" opens in a Study book (learner/reading.py): the earliest
-    unit that introduces a concept on the learning frontier."""
-    from . import model as lm
-    from . import plan as plan_mod
-    from . import reading, scheduler
-
-    g = scheduler.load_graph(db, book_id)
-    if not g.nodes:
-        return None
-    states = lm.states_for_book(db, book_id)
-    path = plan_mod.path_set(db, book_id, g)
-    learn = [c.node_id for c in scheduler.candidates(db, book_id, None, path, g, states) if c.kind == "learn" and c.ready]
-    units = reading.next_units(db, g, states, learn, path=path)
-    return db.one("SELECT * FROM reader_units WHERE id = ?", [units[0]["id"]]) if units else None
-
-
-def _start_chapter(db: DB, book_id: int, chapters: list[Any]) -> Any:
-    """The chapter reading starts in with nothing opened: the one holding the page last open in
-    another app (book_imports.last_page), else the book's first."""
-    page = db.val("SELECT last_page FROM book_imports WHERE book_id = ? AND last_page IS NOT NULL ORDER BY id LIMIT 1", [book_id])
-    return next((c for c in chapters if page is not None and c["page_start"] <= page <= c["page_end"]), chapters[0])
-
-
-def first_unread(db: DB, book_id: int, after: Any | None = None, chapter_id: int | None = None) -> tuple[Any | None, int | None]:
-    """The first unread unit in book order after the unit `after` (else from the start of chapter
-    `chapter_id`, else of the book), passing over sections already read, whole chapters marked
-    read included: (unit row, its chapter). A chapter not cut into units yet ends the walk: (None,
-    that chapter). (None, None) when everything from there on has been read."""
-    chapters = chapters_in_order(db, book_id)
-    if after is not None:
-        at = db.val("SELECT ord FROM chapters WHERE id = ?", [after["chapter_id"]], 0)
-        chapters = [c for c in chapters if c["id"] == after["chapter_id"] or c["ord"] > at]
-    elif chapter_id is not None:
-        at = db.val("SELECT ord FROM chapters WHERE id = ?", [chapter_id], 0)
-        chapters = [c for c in chapters if c["id"] == chapter_id or c["ord"] > at]
-    for ch in chapters:
-        rows = _units(db, ch["id"])
-        if not rows:
-            return None, ch["id"]
-        for u in rows:
-            if after is not None and ch["id"] == after["chapter_id"] and u["ord"] <= after["ord"]:
-                continue
-            if u["read_at"] is None:
-                return db.one("SELECT * FROM reader_units WHERE id = ?", [u["id"]]), ch["id"]
-    return None, None
-
-
-def resume_unit(db: DB, book_id: int) -> Any | None:
-    """Where reading picks up with nothing opened yet: the first unread unit from the chapter that
-    holds the page last open in another app (book_imports.last_page), else from the book's start,
-    passing over sections already read (or marked read). None when the chapter it reaches has no
-    units yet."""
-    chapters = chapters_in_order(db, book_id)
-    if not chapters:
-        return None
-    return first_unread(db, book_id, chapter_id=_start_chapter(db, book_id, chapters)["id"])[0]
-
-
-def resume_chapter(db: DB, book_id: int) -> int | None:
-    """The chapter reading continues in: the reading position's, else the one `resume_unit` starts in."""
-    pos = position(db, book_id)
-    if pos is not None:
-        return pos["chapter_id"]
-    chapters = chapters_in_order(db, book_id)
-    if not chapters:
-        return None
-    return _start_chapter(db, book_id, chapters)["id"]
-
-
-def resume(db: DB, book_id: int) -> dict:
-    """Where "Continue reading" on the book's page and in the Library goes: {"chapter_id",
-    "unit_id"}. The unit being read (opened last) while it is unread; once it is read, the next
-    unread unit after it (sections marked read are passed over), or the chapter after it when that
-    chapter is not cut into units yet. With nothing opened, the chapter reading starts in, or the
-    first after it not wholly read, with no unit. Everything read: where reading stopped."""
-    pos = position(db, book_id)
-    if pos is not None:
-        if pos["read_at"] is None:
-            return {"chapter_id": pos["chapter_id"], "unit_id": pos["id"]}
-        u, ch = first_unread(db, book_id, after=pos)
-        if u is not None:
-            return {"chapter_id": u["chapter_id"], "unit_id": u["id"]}
-        if ch is not None:
-            return {"chapter_id": ch, "unit_id": None}
-        return {"chapter_id": pos["chapter_id"], "unit_id": pos["id"]}
-    start = resume_chapter(db, book_id)
-    if start is None:
-        return {"chapter_id": None, "unit_id": None}
-    _u, ch = first_unread(db, book_id, chapter_id=start)
-    return {"chapter_id": ch or start, "unit_id": None}
-
-
-def next_plain(db: DB, book_id: int) -> Any | None:
-    """What "Continue reading" opens in a Read-only book: the unit being read if it is unread,
-    else the next unread unit after it in book order, passing over sections already read (None
-    when the chapter it reaches has no units yet); with nothing opened, `resume_unit`."""
-    pos = position(db, book_id)
-    if pos is None:
-        return resume_unit(db, book_id)
-    if pos["read_at"] is None:
-        return pos
-    return first_unread(db, book_id, after=pos)[0]
 
 
 # ---------------------------------------------------------------------- what is missing

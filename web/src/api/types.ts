@@ -201,8 +201,13 @@ export interface ChapterSummary {
   stage0: { status: Stage0Status; n_concepts: number; n_items: number; n_rejected: number };
   graph: { status: BuildStatus; n_nodes: number };
   study: { total_seconds: number; completed_at: string | null };
-  /** Its sections (none until its text is prepared) and how many are read, or marked read. Absent on older servers. */
-  reading?: { n_units: number; n_read: number };
+  /**
+   * Its sections (none until its text is prepared) and how many are read, or marked read. `read`:
+   * it counts as read for the reading order (every section read or already known, or its reading
+   * complete). `after`: the chapters it comes after on the map (Graph.chapters) not read yet; empty
+   * when it is open to read now, and always in a Read-only book. Absent on older servers.
+   */
+  reading?: { n_units: number; n_read: number; read: boolean; after: ChapterRef[] };
   /** Is this chapter in the placement quiz? Absent on older servers. */
   placement?: ChapterPlacement;
 }
@@ -232,7 +237,12 @@ export interface Book {
   mode: BookMode;
   /** A web book's address (null for a file). */
   source_url: string | null;
-  /** Where reading picks up: the unit opened last, else the chapter to start in. */
+  /**
+   * Where reading picks up ("Continue reading"), from the chapter read last: the unit opened last
+   * while unread; then the next unread section of its chapter; once that chapter is read, the
+   * first open chapter not read yet after it (else from the start). Chapters not open
+   * (reading.after) are passed over.
+   */
   resume: { chapter_id: number | null; unit_id: number | null };
   /** When it was last read (a unit opened or finished, a note, a chat on its text); null: never opened. The Library's order. */
   last_read_at: string | null;
@@ -539,6 +549,17 @@ export interface Graph {
   nodes: GraphNode[];
   edges: GraphEdge[];
   stats: { n_nodes: number; n_edges: number; by_type: Record<EdgeType, number> };
+  /** Every chapter of the book in reading order (matter left out), and what it comes after. Absent on older servers. */
+  chapters?: GraphChapter[];
+}
+
+/** A chapter's place in the reading order: what the map's arrows say it comes after. */
+export interface GraphChapter {
+  id: number;
+  /** The map's arrows into it (`linked`), else the chapter before it in the book (none for the first). */
+  after: number[];
+  /** `after` holds the map's arrows (components/chapterLinks.ts `main`, worked out on the server). */
+  linked: boolean;
 }
 
 export interface NodeDetail {
@@ -659,7 +680,7 @@ export interface MarkUnknownResult {
 
 // ---- Today: two doors (Read, Practice) ----
 
-/** "Continue reading": the next unit of the book (with the short units that lead into it). */
+/** "Continue reading": the unit Book.resume names. */
 export interface TodayRead {
   /** The unit to open (GET /api/reader/units/{id}). */
   unit_id: number;
@@ -667,8 +688,9 @@ export interface TodayRead {
   chapter_id: number;
   chapter_title: string;
   chapter_number: number | null;
-  /** Reading time of this unit and of any that lead into the next new concept. */
+  /** Reading time of this unit. */
   est_minutes: number;
+  /** Always 1. */
   n_units: number;
   /** The concepts it introduces that are new to the learner. */
   new_concepts: string[];
@@ -925,10 +947,10 @@ export interface BookResetResult {
   removed: Record<string, number>;
 }
 
-/** POST /api/books/{id}/mark-read: the whole book (nothing given), whole chapters, or "Read up to here" (a section and every one before it). */
+/** POST /api/books/{id}/mark-read: whole chapters, or sections (exactly one of the two). */
 export interface MarkReadBody {
   chapter_ids?: number[] | null;
-  through_unit_id?: number | null;
+  unit_ids?: number[] | null;
   dry_run?: boolean;
 }
 
@@ -952,7 +974,7 @@ export interface MarkReadReport {
   concepts: number;
   /** Study: chapters among `to_prepare` whose concepts are found first (a model call each). */
   unmapped: ChapterRef[];
-  /** Study: whole chapters whose reading is marked complete now; their unseen tests open after `test_days`. */
+  /** Study: chapters whose reading is marked complete now (whole chapters, and one whose last unread sections these are); their unseen tests open after `test_days`. */
   completed: (ChapterRef & { test_days: number[] })[];
   /** Study: practice still to be written in the background (concepts without any, chapters, rough model minutes). */
   practice: { concepts: number; chapters: number; minutes: number };
@@ -962,7 +984,7 @@ export interface MarkReadReport {
   prepare_job_id: number | null;
 }
 
-/** POST /api/books/{id}/mark-unread: the whole book (nothing given), whole chapters, or these sections. */
+/** POST /api/books/{id}/mark-unread: whole chapters, or sections (exactly one of the two). */
 export interface MarkUnreadBody {
   chapter_ids?: number[] | null;
   unit_ids?: number[] | null;
@@ -978,9 +1000,9 @@ export interface MarkUnreadReport {
   concepts_out: number;
   /** Study: concepts that stay, because they have practice history (answers). */
   concepts_kept: number;
-  /** Study: whole chapters no longer marked complete: their unseen tests lock again. */
+  /** Study: chapters no longer marked complete: their unseen tests lock again. */
   reopened: ChapterRef[];
-  /** Study: whole chapters that stay complete because an unseen test of theirs was taken. */
+  /** Study: chapters that stay complete because an unseen test of theirs was taken. */
   tests_kept: ChapterRef[];
   left_out: ChapterRef[];
 }
@@ -1567,6 +1589,8 @@ export interface ReaderContents {
   job_id: number | null;
   /** A chapter of a running self-experiment: never marked read or unread. Absent on older servers. */
   experiment?: boolean;
+  /** As ChapterSummary.reading.after: the chapters it comes after not read yet; not open while any are. Absent on older servers. */
+  after?: ChapterRef[];
   units: ReaderContentsUnit[];
 }
 

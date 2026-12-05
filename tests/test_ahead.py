@@ -79,18 +79,21 @@ async def test_targets_follow_the_unit_being_read(graph_book, env):
     assert len(order) >= 4
 
     # Nothing opened yet: from where "Continue reading" starts, that unit and the next two.
-    first = ahead.study_start(db, book_id)["id"]
+    first = ahead.next_place(db, book_id)[0]["id"]
     i = order.index(first)
     assert ahead.targets(db, book_id).units == order[i : i + 3]
 
-    # Opening a unit makes it the reading position: it and the two unread units after it.
+    # Opening a unit makes it the reading position: it and the two unread units after it in the
+    # order of reading: the rest of its chapter, then the section it passed by (chapter 1's
+    # opening), before the next chapter (learner/ahead.py::reading_order).
     u = order[1]
+    assert units_of(db, ch1)[1]["id"] == u and len(units_of(db, ch1)) == 3
     client.get(f"/api/reader/units/{u}")
     assert ahead.position(db, book_id)["id"] == u
-    assert ahead.targets(db, book_id).units == order[1:4]
+    assert ahead.targets(db, book_id).units == [order[1], order[2], order[0]]
     # Read: the two after it.
     client.post(f"/api/reader/units/{u}/done", json={"seconds": 30})
-    assert ahead.targets(db, book_id).units == order[2:4]
+    assert ahead.targets(db, book_id).units == [order[2], order[0]]
     # One section ahead when the owner asks for one.
     s.prepare_ahead_units = 1
     assert ahead.targets(db, book_id).units == order[2:3]
@@ -322,7 +325,12 @@ async def test_a_mapped_book_switched_to_read_only_writes_nothing_more(graph_boo
 
 
 async def test_switching_to_study_starts_from_the_unit_being_read(plain_book):
+    from margin.config import get_settings
+
     client, db, book_id, script = plain_book
+    # One section ahead: the chapter's sections passed by (before the one being read) come in the
+    # order of reading only after its later ones, so they are not reached here.
+    get_settings().prepare_ahead_units = 1
     db.update("books", book_id, mode="read")
     await run_job(create_job(db, "prepare", book_id, force=True))
     ch1 = db.val("SELECT id FROM chapters WHERE book_id = ? ORDER BY ord LIMIT 1", [book_id])

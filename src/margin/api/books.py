@@ -134,16 +134,16 @@ def reset_book(book_id: int, body: ResetBody | None = None) -> dict:
 
 
 class MarkReadBody(BaseModel):
-    chapter_ids: list[int] | None = None  # whole chapters; None (and no through_unit_id): the whole book
-    through_unit_id: int | None = None  # "Read up to here": this section and every one before it in the book
+    chapter_ids: list[int] | None = None  # whole chapters
+    unit_ids: list[int] | None = None  # or these sections (exactly one of the two)
     dry_run: bool = False
 
 
 @router.post("/books/{book_id}/mark-read")
 async def mark_read(book_id: int, request: Request, body: MarkReadBody | None = None) -> dict:
-    """Mark sections read without reading them here: the whole book, whole chapters, or a section
-    and every section before it (learner/marking.py). In a Study book their concepts count as
-    studied (a whole chapter's every concept, and its reading is marked complete). Chapters not yet
+    """Mark sections read without reading them here: whole chapters, or sections (learner/marking.py).
+    In a Study book their concepts count as studied (a whole chapter's every concept), and a chapter
+    whose every section is then read has its reading marked complete. Chapters not yet
     cut into sections go to a job of kind `mark_read` (`job_id`); otherwise the prepare job starts,
     as when a section is finished in the Reader (`prepare_job_id`). `dry_run` only reports."""
     from ..learner.marking import MarkError
@@ -152,7 +152,7 @@ async def mark_read(book_id: int, request: Request, body: MarkReadBody | None = 
     body = body or MarkReadBody()
     d = db()
     try:
-        rep = mark(d, book_id, body.chapter_ids, body.through_unit_id, body.dry_run)
+        rep = mark(d, book_id, body.chapter_ids, body.unit_ids, body.dry_run)
     except MarkError as e:
         raise HTTPException(e.status, str(e)) from None
     if body.dry_run:
@@ -172,16 +172,16 @@ async def mark_read(book_id: int, request: Request, body: MarkReadBody | None = 
 
 
 class MarkUnreadBody(BaseModel):
-    chapter_ids: list[int] | None = None  # whole chapters; None (and no unit_ids): the whole book
-    unit_ids: list[int] | None = None  # these sections
+    chapter_ids: list[int] | None = None  # whole chapters
+    unit_ids: list[int] | None = None  # or these sections (exactly one of the two)
     dry_run: bool = False
 
 
 @router.post("/books/{book_id}/mark-unread")
 def mark_unread(book_id: int, body: MarkUnreadBody | None = None) -> dict:
     """Undo Mark read as far as is safe (learner/marking.py): the sections' read marks go; their
-    concepts leave Practice unless they have practice history; a whole chapter's reading is no
-    longer complete unless its unseen test was taken. Practice questions written stay.
+    concepts leave Practice unless they have practice history; their chapters' reading is no
+    longer complete unless an unseen test of theirs was taken. Practice questions written stay.
     `dry_run` counts what it would do, exactly."""
     from ..learner.marking import MarkError
     from ..learner.marking import mark_unread as unmark

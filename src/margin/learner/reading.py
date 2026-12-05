@@ -97,7 +97,8 @@ def next_units(
 
 def mark_read(db: DB, unit_id: int, seconds: float = 0.0) -> None:
     """The learner has read a unit: its concepts count as studied (practice and reviews follow),
-    and the time goes to them, or to the chapter when the unit introduces none."""
+    and the time goes to them, or to the chapter when the unit introduces none. The chapter's last
+    unread unit marks its reading complete (marking.complete_if_read)."""
     u = db.one("SELECT * FROM reader_units WHERE id = ?", [unit_id])
     if u is None:
         return
@@ -109,3 +110,7 @@ def mark_read(db: DB, unit_id: int, seconds: float = 0.0) -> None:
         db.run("UPDATE nodes SET studied_at = COALESCE(studied_at, ?), study_seconds = study_seconds + ? WHERE id = ?", [now, secs / len(nodes), nid])
     if secs > 0:
         db.run("UPDATE chapters SET study_seconds = study_seconds + ? WHERE id = ?", [secs, u["chapter_id"]])
+    from .marking import complete_if_read
+
+    with db.tx() as con:
+        complete_if_read(con, [u["chapter_id"]])

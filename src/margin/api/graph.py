@@ -34,6 +34,7 @@ def graph(book_id: int) -> dict:
     by_type = {t: 0 for t in EDGE_TYPES}
     for e in edges:
         by_type[e["type"]] = by_type.get(e["type"], 0) + 1
+    from ..learner import ahead
     from ..learner import model as lm
 
     states = lm.states_for_book(d, book_id)
@@ -41,6 +42,8 @@ def graph(book_id: int) -> dict:
         "nodes": [node_view(d, n, states.get(n["id"])) for n in nodes],
         "edges": [edge_view(e) for e in edges],
         "stats": {"n_nodes": len(nodes), "n_edges": len(edges), "by_type": by_type},
+        # The chapters in reading order and what each comes after: the arrows the book view draws.
+        "chapters": [{"id": c, "after": after, "linked": linked} for c, (after, linked) in ahead.chapter_links(d, book_id).items()],
     }
 
 

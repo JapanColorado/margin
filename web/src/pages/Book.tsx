@@ -2,8 +2,10 @@
 // map, plan, Progress and placement quiz lead here). Every control for the book is in view, in
 // sections from top to bottom: the header (title, format, the mode and its switch, the main
 // actions), then for a Study book: setting up (the trail and the next step, while it is set up),
-// jobs, chapters (one table: status, numbers, Open and Prepare), the concept map, the placement
-// quiz, the plan and preparing ahead; for a Read-only book: jobs and its chapters. Then, for
+// jobs, chapters (one table: status, numbers, Open and Prepare, Mark read or unread), the concept
+// map, the placement quiz, the plan and preparing ahead; for a Read-only book: jobs and its
+// chapters. A Study chapter that comes after one not read yet on the map says so ("After
+// Chapter 5") in place of Open and Prepare; it can still be opened from its title. Then, for
 // either: the self-experiment, a web book's page (Fetch a fresh copy) and Read aloud (Render on Colab).
 // Delete this book ends both. The concept map itself is /books/:id/graph.
 //
@@ -15,11 +17,11 @@ import { api, Book, BuildRequest, ChapterSummary, TodayBook } from "../api";
 import { ModeBadge, ModeSwitch } from "../components/BookMode";
 import { BookExperimentControls } from "../components/BookExperiment";
 import { MaterialCard, PlanLine } from "../components/BookStanding";
-import { bookState, BookState, chapterLabel, chapterState, ChapterState, inExperiment, readingLink, readSome, readWhole, STATE_NAME, webHost } from "../components/bookState";
+import { bookState, BookState, chapterLabel, chapterState, ChapterState, inExperiment, readingLink, readSome, readWhole, STATE_NAME, waitingFor, webHost } from "../components/bookState";
 import { Badge, ErrorNote, Modal, Spinner } from "../components/controls";
 import { Term } from "../components/help";
 import { isActive, JobCard } from "../components/JobCard";
-import { doneText, MarkButton, MarkReport } from "../components/MarkRead";
+import { chapterList, doneText, MarkButton, MarkReport } from "../components/MarkRead";
 import { RenderControls } from "../components/RenderControls";
 import { WebBookControls } from "../components/WebBookControls";
 import { rememberBook } from "../lib/book";
@@ -408,34 +410,7 @@ function ChapterMark({ ctx, chapter: c, onDone }: { ctx: BookCtx; chapter: Chapt
   );
 }
 
-/** Mark the whole book read, or unread, under its chapters. */
-function BookMarks({ ctx, onDone }: { ctx: BookCtx; onDone: (m: MarkReport) => void }) {
-  const { book: b, s } = ctx;
-  const own = s.study.filter((c) => c.condition === null && !inExperiment(c));
-  if (own.length === 0) return null;
-  const allRead = own.every((c) => readWhole(c) || s.active.some((j) => j.kind === "mark_read" && j.chapter_ids.includes(c.id)));
-  const anyRead = own.some((c) => readSome(c) || (b.mode === "study" && !!c.study.completed_at));
-  return (
-    <div className="row book-marks" data-testid="book-marks">
-      {!allRead && (
-        <MarkButton bookId={b.id} request={{ kind: "read", body: {} }} label="Mark whole book read" title="Mark the whole book read?" testid="book-mark-read" onDone={onDone} />
-      )}
-      {anyRead && (
-        <MarkButton
-          bookId={b.id}
-          request={{ kind: "unread", body: {} }}
-          label="Mark whole book unread"
-          title="Mark the whole book unread?"
-          className="btn btn-small btn-ghost"
-          testid="book-mark-unread"
-          onDone={onDone}
-        />
-      )}
-    </div>
-  );
-}
-
-/** One table of the book's chapters: what each holds, Open or Prepare (or where its preparing stands), and Mark read. */
+/** One table of the book's chapters: what each holds, Open or Prepare (or where its preparing stands, or what it comes after), and Mark read. */
 function ChaptersSection({ ctx }: { ctx: BookCtx }) {
   const { book: b, s, busy, build, reload } = ctx;
   const [showAll, setShowAll] = useState(false);
@@ -504,9 +479,13 @@ function ChaptersSection({ ctx }: { ctx: BookCtx }) {
                   {paged && <PagesCell chapter={c} />}
                   <td className="chapter-action">
                     <div className="table-actions">
-                      <Link className="btn btn-small" to={`/chapters/${c.id}/read`}>
-                        Open
-                      </Link>
+                      {waitingFor(c).length ? (
+                        <AfterNote chapter={c} />
+                      ) : (
+                        <Link className="btn btn-small" to={`/chapters/${c.id}/read`}>
+                          Open
+                        </Link>
+                      )}
                       <ChapterMark ctx={ctx} chapter={c} onDone={onMarked} />
                     </div>
                   </td>
@@ -526,7 +505,6 @@ function ChaptersSection({ ctx }: { ctx: BookCtx }) {
           {marked}
         </div>
       )}
-      <BookMarks ctx={ctx} onDone={onMarked} />
     </BookSection>
   );
 }
@@ -592,15 +570,26 @@ function Count({ n, noun }: { n: number; noun: string }) {
   );
 }
 
-/** What a chapter not ready to open shows in place of Open: Prepare, or where its preparing stands. */
+/** "After Chapter 5": what a chapter not open to read yet comes after, in place of Open. */
+function AfterNote({ chapter: c }: { chapter: ChapterSummary }) {
+  const after = waitingFor(c);
+  return (
+    <span className="muted small chapter-after" data-testid="chapter-after">
+      After {chapterList(after)}
+    </span>
+  );
+}
+
+/** What a chapter shows in place of Open: where its preparing stands, what it comes after, or Prepare. */
 function StudyAction({ chapter: c, state, busy, onBuild }: { chapter: ChapterSummary; state: ChapterState; busy: boolean; onBuild: () => void }) {
+  if (state === "building" || state === "queued") return <span className="muted small">{STATE_NAME[state]}</span>;
+  if (waitingFor(c).length) return <AfterNote chapter={c} />;
   if (state === "ready" || state === "studied" || state === "read")
     return (
       <Link className="btn btn-small" to={`/chapters/${c.id}`}>
         Open
       </Link>
     );
-  if (state === "building" || state === "queued") return <span className="muted small">{STATE_NAME[state]}</span>;
   if (inExperiment(c)) return null;
   return (
     <>
@@ -637,7 +626,7 @@ function StudyRow({
   return (
     <tr data-chapter-id={c.id} data-chapter-state={state}>
       <td className="stack-head">
-        <ChapterTitle chapter={c} to={ready || readSome(c) ? `/chapters/${c.id}` : null} reading={reading} studied={state === "studied"} readingOnly={c.condition === "baseline"} />
+        <ChapterTitle chapter={c} to={ready || readSome(c) || waitingFor(c).length > 0 ? `/chapters/${c.id}` : null} reading={reading} studied={state === "studied"} readingOnly={c.condition === "baseline"} />
       </td>
       {paged && <PagesCell chapter={c} />}
       <td className={`num chapter-fact${concepts > 0 ? "" : " stack-hide"}`} data-label="Concepts">

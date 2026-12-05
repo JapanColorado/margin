@@ -303,41 +303,33 @@ async def more_for_unit(unit_id: int, request: Request) -> dict:
 # ---------------------------------------------------------------- Today: two doors
 
 
-def _next_reading(d, book_id: int, g: scheduler.Graph, states: dict, cands: list, path) -> dict | None:
-    """What "Continue reading" opens: the next unit of the book (learner/reading.py's choice),
-    with the short units that lead into it read first."""
-    learn = [c.node_id for c in cands if c.kind == "learn" and c.ready]
-    units = reading.next_units(d, g, states, learn, path=path)
-    if not units:
-        return None
-    first, target = units[0], units[-1]
-    ch = d.one("SELECT title, number FROM chapters WHERE id = ?", [target["chapter_id"]])
-    return {
-        "unit_id": first["id"],
-        "unit_title": first["title"],
-        "chapter_id": first["chapter_id"],
-        "chapter_title": ch["title"] if ch else "",
-        "chapter_number": ch["number"] if ch else None,
-        "est_minutes": round(sum(u["est_minutes"] for u in units), 1),
-        "n_units": len(units),
-        "new_concepts": [g.nodes[nid]["name"] for u in units for nid in u["new_nodes"]],
-        "prepared": first["status"] == "ready",
-    }
-
-
-def _next_plain(d, book_id: int) -> dict | None:
-    """"Continue reading" in a Read-only book: where the reading stands (learner/ahead.py)."""
+def _next_reading(d, book_id: int, g: scheduler.Graph | None = None, states: dict | None = None) -> dict | None:
+    """What "Continue reading" opens, in either mode: the unit the book's order of reading comes to
+    next, from the chapter read last (learner/ahead.py::next_place); None when it comes to a
+    chapter with no units yet, or to nothing."""
     from ..learner import ahead
+    from ..pipeline import reader as reader_mod
 
-    u = ahead.next_plain(d, book_id)
+    u, ch_id = ahead.next_place(d, book_id)
+    if u is None and ch_id is not None and reader_mod.ensure_units(d, ch_id):
+        u, ch_id = ahead.next_place(d, book_id)  # its units were cut just now, from its pages
     if u is None:
         return None
     ch = d.one("SELECT title, number FROM chapters WHERE id = ?", [u["chapter_id"]])
+    summary = reading.unit_summary(d, u)
+    plain = ahead.plain_chapter(d, u["chapter_id"])
+    new = [] if plain or g is None or states is None else [g.nodes[n]["name"] for n in reading.new_nodes_of(d, u["id"], g, states)]
     return {
-        "unit_id": u["id"], "unit_title": u["title"], "chapter_id": u["chapter_id"], "chapter_title": ch["title"] if ch else "",
-        "chapter_number": ch["number"] if ch else None, "est_minutes": reading.unit_summary(d, u)["est_minutes"], "n_units": 1, "new_concepts": [],
-        "prepared": True,
-    }  # fmt: skip
+        "unit_id": u["id"],
+        "unit_title": u["title"],
+        "chapter_id": u["chapter_id"],
+        "chapter_title": ch["title"] if ch else "",
+        "chapter_number": ch["number"] if ch else None,
+        "est_minutes": reader_mod.unit_minutes(u["n_words"], 0) if plain else summary["est_minutes"],
+        "n_units": 1,
+        "new_concepts": new,
+        "prepared": plain or u["status"] == "ready",
+    }
 
 
 def _today_book(d, b, when) -> dict:
@@ -347,19 +339,13 @@ def _today_book(d, b, when) -> dict:
     plain = b["mode"] == "read"
     g = scheduler.load_graph(d, book_id)
     states = lm.states_for_book(d, book_id)
-    path = plan_mod.path_set(d, book_id, g)
     _slots, counts, _g, _s = queue.slots(d, queue.Scope(book_id), when)
     counts.pop("last_node_id", None)
     mix = practice.Mix(books=(book_id,))
     counts.update(practice.card_counts(d, mix, when.timestamp()))
     counts["answered_today"] += practice.cards_answered_today(d, mix, when.timestamp())
-    if plain:
-        read = _next_plain(d, book_id)
-        needs = stock.needs(d, book_id, when)
-    else:
-        cands = scheduler.candidates(d, book_id, when, path, g, states)
-        read = _next_reading(d, book_id, g, states, cands, path)
-        needs = stock.needs(d, book_id, when, start=read["unit_id"] if read else None)
+    read = _next_reading(d, book_id, g, states)
+    needs = stock.needs(d, book_id, when) if plain else stock.needs(d, book_id, when, start=read["unit_id"] if read else None)
     live = [nid for nid in g.order if nid not in g.excluded]
     return {
         "book_id": book_id,

@@ -62,7 +62,7 @@ import {
   wilson,
   preparing,
 } from "./mock";
-import { moreJobFor, moreJobs, nextPlainUnit, unitFor } from "./mock_reader";
+import { moreJobFor, moreJobs, resumeUnit, unitFor } from "./mock_reader";
 import { CardPlace, cardSide, deckSubtree, earnAttempt, hasTag } from "./mock_cards";
 
 // ---------- fixtures: material on the knowledge map's own nodes ----------
@@ -499,18 +499,18 @@ export function practiceBatch(scope: PracticeScope): (Omit<PracticeItemEntry, "b
 
 // ---------- Today ----------
 
+/**
+ * The Read door: the unit Book.resume names (learner/ahead.py::next_place), in either mode. A
+ * Study book with nothing prepared yet offers none here (its line says to prepare it first).
+ */
 function nextReading(bookId: number): TodayBook["read"] {
-  if (!studied(bookId)) {
-    const u = nextPlainUnit(bookId);
-    if (!u) return null;
-    const ch = bookOf(bookId).chapters.find((c) => c.id === u.chapter_id);
-    return { unit_id: u.id, unit_title: u.title, chapter_id: u.chapter_id, chapter_title: u.chapter_title, chapter_number: ch?.number ?? null, est_minutes: u.est_minutes, n_units: 1, new_concepts: [], prepared: true };
-  }
-  const front = frontier(bookId);
-  const f = front[0];
-  if (!f || f.unit_id === null) return null;
-  const u = unitFor(f.node_id);
-  return { unit_id: f.unit_id, unit_title: f.unit_title ?? f.name, chapter_id: f.chapter_id, chapter_title: f.chapter_title, chapter_number: f.chapter_number, est_minutes: f.minutes, n_units: 1, new_concepts: [f.name], prepared: !u?.plain };
+  const plain = !studied(bookId);
+  if (!plain && !prepared.has(bookId)) return null;
+  const u = resumeUnit(bookId, true);
+  if (!u) return null;
+  const ch = bookOf(bookId).chapters.find((c) => c.id === u.chapter_id);
+  const fresh = plain ? [] : u.concepts.filter((c) => { const n = findNode(c.node_id); return !n || (!n.studied_at && n.state === "unknown"); }).map((c) => c.name);
+  return { unit_id: u.id, unit_title: u.title, chapter_id: u.chapter_id, chapter_title: u.chapter_title, chapter_number: ch?.number ?? null, est_minutes: u.est_minutes, n_units: 1, new_concepts: fresh, prepared: plain || u.status !== "text" };
 }
 
 function todayBook(bookId: number): TodayBook {

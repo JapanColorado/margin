@@ -333,7 +333,7 @@
 .reader-contents .is-passed .reader-entry-title {
   color: var(--muted);
 }
-/* A section, with its Read up to here (or Mark unread) beside it. */
+/* A section, with its Mark read (or Mark unread) beside it. */
 .reader-contents-item {
   display: flex;
   align-items: center;

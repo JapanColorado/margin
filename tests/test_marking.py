@@ -1,4 +1,4 @@
-"""Marking sections, chapters and a whole book read without reading them here, and undoing it
+"""Marking chapters and sections read without reading them here, and undoing it
 (learner/marking.py, POST /api/books/{id}/mark-read and /mark-unread, the `mark_read` job).
 
 The fixture book has two one-page chapters. `graph_book` (conftest) is a Study book mapped whole,
@@ -90,6 +90,10 @@ def book_view(client, book_id: int) -> dict:
     return client.get(f"/api/books/{book_id}").json()
 
 
+def summary_title(client, book_id: int, chapter_id: int) -> str:
+    return next(c["title"] for c in book_view(client, book_id)["chapters"] if c["id"] == chapter_id)
+
+
 def today_read(client, book_id: int) -> dict | None:
     return next(b for b in client.get("/api/today").json()["books"] if b["book_id"] == book_id)["read"]
 
@@ -125,7 +129,8 @@ async def test_a_chapter_with_sections_marked_read_and_unread(graph_book):
     # Its concepts wait in Practice.
     assert client.get("/api/practice/next", params={"chapter": ch2}).json()["next"] is not None
     summary = next(c for c in book_view(client, book_id)["chapters"] if c["id"] == ch2)
-    assert summary["reading"] == {"n_units": n_units, "n_read": n_units} and summary["study"]["completed_at"]
+    assert summary["reading"] == {"n_units": n_units, "n_read": n_units, "read": True, "after": [{"id": ch1, "number": 1, "title": summary_title(client, book_id, ch1)}]}
+    assert summary["study"]["completed_at"], "read, though chapter 1, which it comes after, is not"
 
     again = mark(client, book_id, chapter_ids=[ch2])
     assert (again["sections"], again["already_read"], again["concepts"], again["completed"]) == (0, n_units, 0, [])
@@ -244,44 +249,48 @@ async def test_a_chapter_not_mapped_gets_its_concepts_found(added):
     assert script.calls[calls:] == []
 
 
-async def test_read_up_to_here(graph_book):
-    """A section and every section before it in the book: chapter 1 (cut on first sight) is
-    covered entirely and counts as a whole chapter, completed; chapter 2 ends part read, its
-    completion left alone, only the concepts of its sections read counted as studied. Up to the
-    chapter's last section, it is whole too."""
+async def test_sections_marked_one_by_one(graph_book):
+    """A section alone: it and its concepts, the chapter's completion left alone. The last unread
+    section of a chapter completes it, as the chapter's own Mark read does. A section's Mark
+    unread takes the chapter out of complete again (its unseen test locks)."""
     client, db, book_id, ch1, ch2, script = graph_book
-    client.get(f"/api/chapters/{ch1}/reader")
     first, *rest = units(db, ch2)
-    rep = mark(client, book_id, through_unit_id=first["id"])
-    assert rep["sections"] == len(units(db, ch1)) + 1
-    assert [c["id"] for c in rep["completed"]] == [ch1]
-    assert all(u["read_at"] for u in units(db, ch1)) and all(n["studied_at"] for n in concepts(db, ch1))
+    assert rest
+    rep = mark(client, book_id, unit_ids=[first["id"]])
+    assert rep["sections"] == 1 and rep["completed"] == []
     assert db.val("SELECT read_at FROM reader_units WHERE id = ?", [first["id"]]) and not any(db.val("SELECT read_at FROM reader_units WHERE id = ?", [u["id"]]) for u in rest)
     anchored = {r["node_id"] for r in db.all("SELECT node_id FROM reader_anchors WHERE unit_id = ?", [first["id"]])}
     assert {n["id"] for n in concepts(db, ch2) if n["studied_at"]} == anchored
     assert db.val("SELECT study_completed_at FROM chapters WHERE id = ?", [ch2]) is None
-    # The reading picks up just after it on the book's page. Today never offers a section marked
-    # read; within the chapter left part read it offers the next one when the learning frontier
-    # does, as after reading the first section in the Reader (here its concepts, read but not yet
-    # practised, hold back those that build on them).
-    assert book_view(client, book_id)["resume"] == {"chapter_id": ch2, "unit_id": None}
-    read = today_read(client, book_id)
-    assert read is None or read["unit_id"] in {u["id"] for u in rest}
-    # Up to the last section: the chapter is whole, and complete.
-    rep = mark(client, book_id, through_unit_id=rest[-1]["id"])
-    assert rep["sections"] == len(rest) and [c["id"] for c in rep["completed"]] == [ch2]
-    assert all(n["studied_at"] for n in concepts(db, ch2))
-    # A section's own Mark unread: that section and its concepts, nothing of its chapter's completion.
+    # The rest: the chapter is read through, so complete.
+    dry = mark(client, book_id, unit_ids=[u["id"] for u in rest], dry_run=True)
+    assert dry["sections"] == len(rest) and [c["id"] for c in dry["completed"]] == [ch2]
+    mark(client, book_id, unit_ids=[u["id"] for u in rest])
+    completed = db.val("SELECT study_completed_at FROM chapters WHERE id = ?", [ch2])
+    assert completed and db.val("SELECT available_at FROM sealed_tests WHERE chapter_id = ? AND kind = 'chapter'", [ch2])
+    # One section unread: the chapter is no longer complete.
     rep = unmark(client, book_id, unit_ids=[rest[-1]["id"]])
-    assert rep["sections"] == 1 and rep["reopened"] == []
+    assert rep["sections"] == 1 and [c["id"] for c in rep["reopened"]] == [ch2]
+    assert db.val("SELECT study_completed_at FROM chapters WHERE id = ?", [ch2]) is None
+    assert db.val("SELECT available_at FROM sealed_tests WHERE chapter_id = ? AND kind = 'chapter'", [ch2]) is None
+
+
+async def test_finishing_the_last_section_in_the_reader_completes_the_chapter(graph_book):
+    """Reading a chapter's sections in the Reader: the last one finished marks its reading complete."""
+    client, db, book_id, ch1, ch2, script = graph_book
+    *before, last = units(db, ch2)
+    mark(client, book_id, unit_ids=[u["id"] for u in before])
+    assert db.val("SELECT study_completed_at FROM chapters WHERE id = ?", [ch2]) is None
+    client.get(f"/api/reader/units/{last['id']}")
+    client.post(f"/api/reader/units/{last['id']}/done", json={"seconds": 30})
     assert db.val("SELECT study_completed_at FROM chapters WHERE id = ?", [ch2]) is not None
 
 
 async def test_reading_position_and_generation_ahead_after_marking(graph_book, env):
     """With a section of chapter 1 open, marking chapter 1 read moves "Continue reading" (the book's
     page) and the targets of generation just ahead to chapter 2, past the marked sections; Today's
-    next section is in chapter 2 (chapter 1's concepts, complete, no longer hold back the ones that
-    build on them). Unread: back to the section that was open."""
+    next section is in chapter 2, which chapter 1 read opens. Unread: back to the section that was
+    open."""
     client, db, book_id, ch1, ch2, script = graph_book
     env[0].prepare_ahead_units = 1
     client.get(f"/api/chapters/{ch1}/reader")
@@ -299,9 +308,9 @@ async def test_reading_position_and_generation_ahead_after_marking(graph_book, e
     assert book_view(client, book_id)["resume"] == {"chapter_id": ch1, "unit_id": u1["id"]}
 
 
-async def test_whole_book_and_a_running_experiment(graph_book):
-    """Mark whole book read leaves a running experiment's chapter alone and says so; naming that
-    chapter alone is refused, either way."""
+async def test_a_running_experiments_chapter_is_left_alone(graph_book):
+    """Marking leaves a running experiment's chapter alone and says so; naming that chapter alone
+    is refused, either way."""
     from tests.conftest import reading_only
 
     client, db, book_id, ch1, ch2, script = graph_book
@@ -309,10 +318,10 @@ async def test_whole_book_and_a_running_experiment(graph_book):
     for path in ("mark-read", "mark-unread"):
         r = client.post(f"/api/books/{book_id}/{path}", json={"chapter_ids": [ch1]})
         assert r.status_code == 409 and "experiment" in r.json()["detail"]
-    rep = mark(client, book_id)
+    rep = mark(client, book_id, chapter_ids=[ch1, ch2])
     assert [c["id"] for c in rep["left_out"]] == [ch1] and [c["id"] for c in rep["completed"]] == [ch2]
     assert not any(u["read_at"] for u in units(db, ch1)) and all(u["read_at"] for u in units(db, ch2))
-    rep = unmark(client, book_id)
+    rep = unmark(client, book_id, chapter_ids=[ch1, ch2])
     assert [c["id"] for c in rep["left_out"]] == [ch1] and rep["sections"] == len(units(db, ch2))
 
 
@@ -323,9 +332,12 @@ def test_bad_requests(graph_book):
     assert client.post("/api/books/9999/mark-read", json={}).status_code == 404
     assert client.post(f"/api/books/{book_id}/mark-read", json={"chapter_ids": [stray]}).status_code == 422
     assert client.post(f"/api/books/{book_id}/mark-read", json={"chapter_ids": []}).status_code == 422
-    assert client.post(f"/api/books/{book_id}/mark-read", json={"through_unit_id": 999999}).status_code == 404
+    assert client.post(f"/api/books/{book_id}/mark-read", json={"unit_ids": [999999]}).status_code == 404
     unit = units(db, ch2)[0]["id"]
-    assert client.post(f"/api/books/{book_id}/mark-read", json={"chapter_ids": [ch2], "through_unit_id": unit}).status_code == 422
+    for path in ("mark-read", "mark-unread"):
+        assert client.post(f"/api/books/{book_id}/{path}", json={}).status_code == 422, "neither: not the whole book any more"
+        assert client.post(f"/api/books/{book_id}/{path}", json={"unit_ids": []}).status_code == 422
+        assert client.post(f"/api/books/{book_id}/{path}", json={"chapter_ids": [ch2], "unit_ids": [unit]}).status_code == 422
     assert client.post(f"/api/books/{other}/mark-unread", json={"unit_ids": [unit]}).status_code == 404
 
 
@@ -358,11 +370,11 @@ async def test_read_only_book_marks_only_the_reading(added):
     await run_job(create_job(db, "prepare", book_id))
     first2 = units(db, ch2)[0]
     assert today_read(client, book_id)["unit_id"] == first2["id"]
-    # The whole book, then unread: everything back, and the Library's order with it.
-    rep = mark(client, book_id)
+    # Both chapters, then unread: everything back, and the Library's order with it.
+    rep = mark(client, book_id, chapter_ids=[ch1, ch2])
     assert rep["sections"] == len(units(db, ch2)) and rep["completed"] == []
-    rep = unmark(client, book_id, dry_run=True)
+    rep = unmark(client, book_id, chapter_ids=[ch1, ch2], dry_run=True)
     assert rep["sections"] == len(units(db, ch1)) + len(units(db, ch2)) and (rep["concepts_out"], rep["reopened"]) == (0, [])
-    unmark(client, book_id)
+    unmark(client, book_id, chapter_ids=[ch1, ch2])
     assert book_view(client, book_id)["last_read_at"] is None
     assert today_read(client, book_id)["unit_id"] == units(db, ch1)[0]["id"]

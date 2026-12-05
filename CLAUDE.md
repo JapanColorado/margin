@@ -141,7 +141,11 @@ cards for Practice, `reading.py` choosing what to read next) → `api/` (FastAPI
   predict, faded sequences after worked examples) between its blocks. The model that lays a unit
   out only labels block numbers and writes questions; it never emits a sentence of the reading,
   and `clean_layout` holds it to that. Do not add a path by which model-written prose is shown
-  as teaching text. Today's "Continue reading" opens the next unit (`learner/reading.py`).
+  as teaching text. "Continue reading" (Today, the book's page) opens the next unit in the order
+  of reading (`learner/ahead.py::next_place`): on from the chapter read last, into the chapters
+  the concept map has opened (a chapter opens once the chapters with an arrow into it are read;
+  one with no arrow follows the chapter before it; design.md 2.2c). Keep that rule in
+  `ahead.chapter_links` and the map's `web/src/components/chapterLinks.ts` the same.
 - **Generation just ahead and book modes (`learner/ahead.py`, `pipeline/build.py::run_prepare_job`)**:
   opening a unit records it as the reading position (`reader_units.opened_at`); the prepare job
   writes what the next `prepare.ahead_units` units need (chapter text and concepts, layout and

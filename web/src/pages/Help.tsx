@@ -23,7 +23,7 @@ const STEPS: { title: string; text: string; where?: { to: string; label: string 
   },
   {
     title: "Read, then practise",
-    text: "Today has two doors. Reading opens the next section in the author's own words, with questions as you go: on what you have just read, a guess before the book gives a result, the steps of its worked examples. Practice asks one question at a time: reviews that are due, then problems on what you have just read.",
+    text: "Today has two doors. Reading opens the next section in the author's own words, with questions as you go: on what you have just read, a guess before the book gives a result, the steps of its worked examples. It carries on from the chapter you read last; a chapter opens once the chapters it builds on in the map are read, and one read elsewhere can be marked read on the book's page. Practice asks one question at a time: reviews that are due, then problems on what you have just read.",
     where: { to: "/today", label: "Today" },
   },
   {

@@ -1,12 +1,13 @@
 // /chapters/:chapterId/read — a chapter's sittings in order: how long each takes, which have
 // been read, and which the daily sessions pass over because everything in them is known. A chapter
 // whose text has not been prepared yet starts a job for it (`job_id`); the page waits for it.
-// Beside each section: "Read up to here" (it and every section before it in the book marked read)
-// or, once read, Mark unread (components/MarkRead.tsx).
+// Beside each section: Mark read or, once read, Mark unread (components/MarkRead.tsx), which act at
+// once. A chapter that comes after one not read yet on the map (`after`) says so in a line in
+// place of Start reading; its sections are listed and open all the same.
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Badge, ErrorNote, Spinner } from "../components/controls";
-import { doneText, MarkButton, MarkReport } from "../components/MarkRead";
+import { chapterList, doneText, MarkReport, MarkToggle } from "../components/MarkRead";
 import { fmtDay } from "../lib/format";
 import { useAsync, useInterval } from "../lib/hooks";
 import { api } from "../api";
@@ -20,15 +21,22 @@ export function ContentsPage() {
   const preparing = !!contents.data && contents.data.units.length === 0 && contents.data.job_id !== null;
   useInterval(() => contents.reload(), 3000, preparing);
   const [marked, setMarked] = useState<string | null>(null);
+  const [markError, setMarkError] = useState<string | null>(null);
   const onMarked = (m: MarkReport) => {
     setMarked(doneText(m));
+    setMarkError(null);
     contents.reload();
+  };
+  const onMarkError = (message: string) => {
+    setMarked(null);
+    setMarkError(message);
   };
 
   if (contents.loading && !contents.data) return <Spinner label="Loading the chapter…" />;
   if (contents.error || !contents.data) return <ErrorNote error={contents.error ?? "Chapter not found"} onRetry={contents.reload} />;
   const c = contents.data;
   const next = c.units.find((u) => u.read_at === null && !u.passed_over);
+  const after = c.after ?? [];
 
   return (
     <div className="page-narrow" style={{ margin: "0 auto" }}>
@@ -61,24 +69,24 @@ export function ContentsPage() {
                 </Link>
                 {!c.experiment &&
                   (u.read_at ? (
-                    <MarkButton
+                    <MarkToggle
                       bookId={c.book_id}
                       request={{ kind: "unread", body: { unit_ids: [u.id] } }}
                       label="Mark unread"
-                      title={`Mark “${u.title}” unread?`}
                       className="btn btn-small btn-ghost reader-mark"
                       testid="unit-mark-unread"
                       onDone={onMarked}
+                      onError={onMarkError}
                     />
                   ) : (
-                    <MarkButton
+                    <MarkToggle
                       bookId={c.book_id}
-                      request={{ kind: "read", body: { through_unit_id: u.id } }}
-                      label="Read up to here"
-                      title="Mark read up to here?"
+                      request={{ kind: "read", body: { unit_ids: [u.id] } }}
+                      label="Mark read"
                       className="btn btn-small btn-ghost reader-mark"
-                      testid="unit-read-up-to"
+                      testid="unit-mark-read"
                       onDone={onMarked}
+                      onError={onMarkError}
                     />
                   ))}
               </li>
@@ -89,13 +97,18 @@ export function ContentsPage() {
               {marked}
             </div>
           )}
-          {next && (
+          {markError && <ErrorNote error={markError} />}
+          {next && after.length > 0 ? (
+            <p className="muted" data-testid="chapter-after">
+              Comes after {chapterList(after)}, not read yet.
+            </p>
+          ) : next ? (
             <div className="actions">
               <Link className="btn btn-primary btn-large" to={`/read/${next.id}`}>
                 {c.units.some((u) => u.read_at) ? "Next section" : "Start reading"}
               </Link>
             </div>
-          )}
+          ) : null}
         </>
       )}
     </div>

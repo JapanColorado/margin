@@ -1,6 +1,6 @@
 // The book view's chapters and the links between them, apart from the drawing (GraphCanvas) so
 // they can be checked without a browser.
-import type { Graph, GraphNode, MasteryState, Weather } from "../api";
+import type { Graph, GraphChapter, GraphNode, MasteryState, Weather } from "../api";
 
 export function recallOf(n: GraphNode): Weather {
   return n.learner ? n.learner.weather : "fog";
@@ -18,7 +18,7 @@ export interface ChapterInfo {
   from: { id: number; n: number }[];
   /** Chapters that build on this one. */
   to: { id: number; n: number }[];
-  /** The few `from` links worth an arrow in the book view. */
+  /** The few `from` links worth an arrow in the book view: the chapters it comes after in the reading order. */
   main: number[];
 }
 
@@ -55,6 +55,19 @@ export function chaptersOf(graph: Graph): ChapterInfo[] {
   for (const c of list) {
     c.from.sort(strongest);
     c.to.sort(strongest);
+  }
+  // The server works out the arrows (GET /api/books/{id}/graph's `chapters`, by the rule below),
+  // since they also decide which chapters are open to read: the map draws what it was given.
+  if (graph.chapters) {
+    const given = new Map(graph.chapters.map((c) => [c.id, c]));
+    for (const c of list) {
+      const g = given.get(c.id);
+      c.main = g?.linked ? g.after.filter((id) => by.has(id)) : [];
+    }
+    return list;
+  }
+  // An older server: the same rule, worked out here (learner/ahead.py::chapter_links on the server).
+  for (const c of list) {
     // An arrow only for earlier chapters (a link back from a later chapter is a quirk of the
     // extraction, and would make a cycle), and only for the two it leans on most.
     const earlier = c.from.filter((f) => (order.get(f.id) ?? 0) < (order.get(c.id) ?? 0));
@@ -77,6 +90,19 @@ export function chaptersOf(graph: Graph): ChapterInfo[] {
   };
   for (const c of list) c.main = c.main.filter((p) => !reaches(c.id, p, true));
   return list;
+}
+
+/**
+ * The reading order the server sends as `Graph.chapters`, worked out from the map (for the mock):
+ * each chapter comes after its arrows, else after the chapter before it in `chapterIds` (book
+ * order, matter left out).
+ */
+export function readingOrder(graph: Graph, chapterIds: number[]): GraphChapter[] {
+  const main = new Map(chaptersOf({ ...graph, chapters: undefined }).map((c) => [c.id, c.main]));
+  return chapterIds.map((id, i) => {
+    const arrows = main.get(id) ?? [];
+    return arrows.length ? { id, after: arrows, linked: true } : { id, after: i > 0 ? [chapterIds[i - 1]] : [], linked: false };
+  });
 }
 
 /** Most chapter tiles side by side in the book view before the row wraps. */

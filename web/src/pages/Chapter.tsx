@@ -2,7 +2,9 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, ChapterDetail, SealedTestSummary } from "../api";
 import { Badge, ErrorNote, Spinner } from "../components/controls";
+import { waitingFor } from "../components/bookState";
 import { Term } from "../components/help";
+import { chapterList } from "../components/MarkRead";
 import { errText, fmtDate, fmtMinutes, fmtPct, fmtUntil, plural } from "../lib/format";
 import { useAsync, useInterval, useNow } from "../lib/hooks";
 import "../styles/library.css";
@@ -35,6 +37,8 @@ export function ChapterPage() {
   // Its arm in a running experiment: reading only means read in the Reader with no questions.
   const readingOnly = c.condition === "baseline";
   const inExperiment = c.placement?.excluded_reason === "experiment" || c.condition !== null;
+  // Not open to read yet: it comes after chapters on the map not read yet (it can be read all the same).
+  const after = waitingFor(c);
 
   return (
     <div className="page-narrow" style={{ margin: "0 auto" }}>
@@ -47,6 +51,11 @@ export function ChapterPage() {
             {c.number !== null ? `${c.number}. ` : ""}
             {c.title}
           </h1>
+          {after.length > 0 && (
+            <p className="muted chapter-sub" data-testid="chapter-after">
+              Comes after {chapterList(after)}, not read yet.
+            </p>
+          )}
           {(readingOnly || c.study.completed_at) && (
             <p className="muted chapter-sub">
               {readingOnly && (
@@ -123,7 +132,7 @@ export function ChapterPage() {
         </>
       )}
 
-      <SealedTests tests={c.sealed_tests} completed={!!c.study.completed_at} />
+      <SealedTests tests={c.sealed_tests} completed={!!c.study.completed_at} untilRead={c.condition === null} />
     </div>
   );
 }
@@ -264,8 +273,12 @@ function ChapterNumbers({ chapter: c }: { chapter: ChapterDetail }) {
   );
 }
 
+/**
+ * Finished reading? Only on a chapter of a self-experiment, whose arm decides when its reading is
+ * complete: any other Study chapter is complete once every section of it is read.
+ */
 function CompletePanel({ chapter: c, busy, run }: { chapter: ChapterDetail; busy: boolean; run: Run }) {
-  if (c.study.completed_at) return null;
+  if (c.study.completed_at || c.condition === null) return null;
   return (
     <div className="card card-flat chapter-complete">
       <div>
@@ -283,7 +296,8 @@ function CompletePanel({ chapter: c, busy, run }: { chapter: ChapterDetail; busy
 
 const TEST_STATUS: Record<SealedTestSummary["status"], string> = { taken: "taken", available: "ready to take", locked: "not open yet" };
 
-function SealedTests({ tests, completed }: { tests: SealedTestSummary[]; completed: boolean }) {
+/** `untilRead`: a test not open yet opens once the chapter is read (not one of a self-experiment, which is marked complete by hand). */
+function SealedTests({ tests, completed, untilRead }: { tests: SealedTestSummary[]; completed: boolean; untilRead: boolean }) {
   const now = useNow(tests.some((t) => t.status === "locked" && !!t.available_at), 30_000);
   if (!tests.length) return null;
   return (
@@ -310,6 +324,8 @@ function SealedTests({ tests, completed }: { tests: SealedTestSummary[]; complet
                   <Badge tone="info">{TEST_STATUS.available}</Badge>
                 ) : t.available_at || completed ? (
                   <span className="muted">{t.available_at ? `opens ${fmtDate(t.available_at)} (${fmtUntil(t.available_at, now) || "now"})` : TEST_STATUS.locked}</span>
+                ) : untilRead ? (
+                  <span className="muted">opens once the chapter is read</span>
                 ) : null}
               </td>
               <td className="right">

@@ -157,8 +157,11 @@ interface ChapterSummary {
                                                // "queued": in a chapter job that has not reached it yet
   graph: { status: BuildStatus; n_nodes: number; };
   study: { total_seconds: number; completed_at: string | null; };
-  reading: { n_units: number; n_read: number; };
-      // its sections (none until its text is prepared) and how many are read, in the Reader or marked read
+  reading: { n_units: number; n_read: number; read: boolean; after: ChapterRef[] };
+      // its sections (none until its text is prepared) and how many are read, in the Reader or marked read.
+      // read: the chapter counts as read for the reading order: every section read or already known
+      // (all its concepts known), or its reading complete. after: the chapters it comes after on the
+      // map (Graph.chapters) that are not read yet; empty: open to read now. Always empty in a Read-only book
   placement: ChapterPlacement;
 }
 interface ChapterPlacement {                   // is this chapter in the placement quiz?
@@ -182,11 +185,13 @@ interface Book {
       // or dense formula into words when it is read aloud). Textbooks start as study; books
       // imported from Study Reader and web books as read
   resume: { chapter_id: number | null; unit_id: number | null };
-      // where reading picks up: the unit opened last while it is unread; once it is read, the
-      // next unread unit after it, sections marked read passed over (or, past the units cut so
-      // far, the next chapter, unit_id null). Nothing opened: the first chapter from the start
-      // (the chapter holding the page an imported book was left at, else the first) with an
-      // unread section or not cut yet (unit_id null)
+      // where reading picks up ("Continue reading"; learner/ahead.py::next_place), from the chapter read
+      // last: the unit opened last while it is unread; once it is read, the next unread section of
+      // its chapter (sections read or already known passed over); once that chapter is read, the
+      // first open chapter (reading.after empty) not read yet after it in book order, else from the
+      // book's start, at its first unread section (unit_id null: it has no sections yet). Nothing
+      // opened: the chapter holding the page an imported book was left at if open, else as above
+      // from the start. Everything read: where reading stopped
   last_read_at: string | null;
       // when the book was last read: the latest of a unit opened or finished in the Reader, a
       // note written on it, and a message sent in a chat on its text (not one started beside a
@@ -233,7 +238,7 @@ interface Job {
 | POST | `/api/books` | multipart `file` (PDF or EPUB) | `{book: Book, job_id: number \| null}` — `job_id` set when chapter detection needs a model call |
 | GET | `/api/books/{id}` | | `Book` |
 | DELETE | `/api/books/{id}` | | `{ok: true}` |
-| POST | `/api/books/{id}/mark-read` | `MarkReadBody` | `MarkReadReport` — marks sections read without reading them here: the whole book, whole chapters, or "Read up to here" (see below) |
+| POST | `/api/books/{id}/mark-read` | `MarkReadBody` | `MarkReadReport` — marks sections read without reading them here: whole chapters, or sections (see below) |
 | POST | `/api/books/{id}/mark-unread` | `MarkUnreadBody` | `MarkUnreadReport` — undoes it as far as is safe (see below) |
 | POST | `/api/books/{id}/reset` | `{chapter_ids?: number[] \| null, dry_run?: boolean}` | `BookResetResult` — forgets the learner's progress on the whole book (`chapter_ids` absent or null) or on those chapters; keeps all material (see below). `dry_run: true` changes nothing and counts what would go. 404 for an unknown book; 422 for an empty list or a chapter not in the book. No confirmation token: the UI asks for typed confirmation |
 | PUT | `/api/books/{id}/mode` | `{mode: "study" \| "read"}` | `{book: Book, job_id: number \| null}` — switches the book. To `read`: any prepare or More practice job of the book is cancelled; nothing written is deleted (the map, items and laid-out units are kept, unused, and come back with Study). To `study`: a prepare job starts from the unit being read (`job_id`), ignoring the daily budget. 422 for another value |
@@ -300,9 +305,9 @@ outright. A whole-book reset removes every session, quiz and placement check of 
 ```ts
 interface MarkReadBody {
   chapter_ids?: number[] | null;               // whole chapters
-  through_unit_id?: number | null;             // "Read up to here": this section and every section before it in the book
+  unit_ids?: number[] | null;                  // these sections
   dry_run?: boolean;                           // report only; nothing changes
-}                                              // neither given: the whole book (front and back matter left out)
+}                                              // exactly one of chapter_ids and unit_ids
 interface ChapterRef { id: number; number: number | null; title: string }
 interface MarkReadReport {
   book_id: number; mode: "study" | "read"; dry_run: boolean;
@@ -313,8 +318,9 @@ interface MarkReadReport {
   concepts: number;                            // Study: concepts that now count as studied (into Practice)
   unmapped: ChapterRef[];                      // Study: of to_prepare, chapters whose concepts are found first (a cartographer call each)
   completed: (ChapterRef & { test_days: number[] })[];
-                                               // Study: whole chapters whose reading is marked complete; their unseen
-                                               // tests open test_days after now
+                                               // Study: chapters whose reading is marked complete (whole chapters, and
+                                               // a chapter whose last unread sections these are); their unseen tests
+                                               // open test_days after now
   practice: { concepts: number; chapters: number; minutes: number };
                                                // Study: practice still to be written in the background: concepts with no
                                                // practice problems, the chapters with anything to write, and a rough
@@ -327,14 +333,14 @@ interface MarkUnreadBody {
   chapter_ids?: number[] | null;               // whole chapters
   unit_ids?: number[] | null;                  // these sections
   dry_run?: boolean;
-}                                              // neither given: the whole book
+}                                              // exactly one of chapter_ids and unit_ids
 interface MarkUnreadReport {
   book_id: number; mode: "study" | "read"; dry_run: boolean;
   sections: number;                            // sections no longer read
   concepts_out: number;                        // Study: concepts no longer studied (out of Practice)
   concepts_kept: number;                       // Study: concepts that stay studied: they have practice history
-  reopened: ChapterRef[];                      // Study: whole chapters no longer complete; their unseen tests lock again
-  tests_kept: ChapterRef[];                    // Study: whole chapters that stay complete: an unseen test of theirs was taken
+  reopened: ChapterRef[];                      // Study: chapters no longer complete; their unseen tests lock again
+  tests_kept: ChapterRef[];                    // Study: chapters that stay complete: an unseen test of theirs was taken
   left_out: ChapterRef[];
 }
 ```
@@ -343,32 +349,33 @@ interface MarkUnreadReport {
 section's `read_at` (one already read keeps its time), and the concepts anchored to it count as
 studied (`nodes.studied_at`), so in a Study book they wait in Practice and the prepare job writes
 their practice where it is missing. A **whole chapter** in a Study book also counts every active
-concept of it as studied (those anchored to no section too) and marks its reading complete, as
-`POST /api/chapters/{id}/study-complete` does: its unseen tests open after their delay. "Read up
-to here" counts the chapters it covers entirely as whole chapters; the chapter it ends in, part
-read, keeps its completion as it was. In a Read-only book only the read marks matter (no
-Practice, no unseen tests). A chapter with **no sections yet** (its text never prepared) goes to a
-job of kind `mark_read`: it prepares the text (in a Study book with its concepts found by one
+concept of it as studied (those anchored to no section too). In a Study book a chapter whose
+every section is then read has its reading marked complete, as `POST
+/api/chapters/{id}/study-complete` does (and as reading its last section in the Reader does): its
+unseen tests open after their delay. In a Read-only book only the read marks matter (no Practice,
+no unseen tests). A chapter with **no sections yet** (its text never prepared) goes to a job of
+kind `mark_read`: it prepares the text (in a Study book with its concepts found by one
 cartographer call where it has none; nothing is transcribed by the model and nothing is laid out
 with stops), cuts the sections, marks them as above, then starts the prepare job. Otherwise the
 prepare job is started (`prepare_job_id`; within `prepare.auto` and the daily budget), as a
 finished section starts it. The book's `last_read_at` moves to the time of marking, so it rises in
-the Library (Mark unread takes that time away again with the marks). A dry run reports the same counts and changes nothing.
+the Library (Mark unread takes that time away again with the marks). A dry run reports the same
+counts and changes nothing.
 
 **Mark unread** undoes it as far as is safe. The sections' `read_at` is cleared (their reading
 time is kept). Their anchored concepts (for a whole chapter of a Study book, all its concepts) are
 no longer studied, unless the learner has practice history on them (an answer on one of their
 non-sealed questions, or a learning event other than the placement quiz's, an unseen test's or a
 "not known" mark): those stay as they are, counted in `concepts_kept`. Nothing else of a concept is
-touched. A whole chapter is no longer complete and its unseen tests not taken lock again, unless
-one of them was taken (`tests_kept`); sections alone leave their chapter's completion as it is.
-Practice questions already written, the reading position and time spent are kept. It runs in one
-transaction, and its dry run is that transaction rolled back, so the counts are exact.
+touched. The chapters the sections belong to are no longer complete and their unseen tests not
+taken lock again, unless one of them was taken (`tests_kept`). Practice questions already written,
+the reading position and time spent are kept. It runs in one transaction, and its dry run is that
+transaction rolled back, so the counts are exact.
 
-Errors, both: 404 for an unknown book, or a section not in it; 422 for an empty `chapter_ids` or
-a chapter not in the book, and (Mark read) for `chapter_ids` and `through_unit_id` together; 409
-when everything asked for is in a running self-experiment (a chapter of one asked for with
-others is left out, in `left_out`). Mark unread takes `chapter_ids` and `unit_ids` together.
+Errors, both: 404 for an unknown book, or a section not in it; 422 unless exactly one of
+`chapter_ids` and `unit_ids` is given, for an empty list, or a chapter not in the book; 409 when
+everything asked for is in a running self-experiment (a chapter of one asked for with others is
+left out, in `left_out`).
 
 ## Starter textbooks and the setup guide
 
@@ -529,7 +536,16 @@ interface LearnerView {
 }
 interface GraphEdge { id: number; src: number; dst: number; type: EdgeType; confidence: number; origin: "model" | "user"; rationale: string | null; }
 // A prerequisite edge src -> dst means: src must be understood before dst.
-interface Graph { nodes: GraphNode[]; edges: GraphEdge[]; stats: { n_nodes: number; n_edges: number; by_type: Record<EdgeType, number> }; }
+interface Graph { nodes: GraphNode[]; edges: GraphEdge[]; stats: { n_nodes: number; n_edges: number; by_type: Record<EdgeType, number> };
+                  chapters: GraphChapter[]; }
+interface GraphChapter {                        // every chapter of the book in reading order, front and back matter left out
+  id: number;
+  after: number[];                             // the chapters it comes after: the map's arrows into it (linked), else
+                                               // the chapter before it in the book (none for the first)
+  linked: boolean;                             // after holds the map's arrows: of the earlier chapters its concepts need,
+                                               // the two it needs most (two links or more each, where there are such),
+                                               // less one reached through the other (learner/ahead.py::chapter_links)
+}
 interface NodeDetail { node: GraphNode; citations: Citation[]; edges_in: GraphEdge[]; edges_out: GraphEdge[];
                        unit_id: number | null;       // the reader unit that introduces it (null until the chapter's units exist)
                        can_mark_unknown: boolean;    // see POST /api/concepts/{node_id}/mark-unknown
@@ -634,8 +650,8 @@ interface TodayView {
 interface TodayBook {
   book_id: number; title: string;
   mode: "study" | "read";                      // read: no concepts (total 0) or generated practice; `practice` counts its cards
-  read: TodayRead | null;                      // null when every unit is read, or nothing new can be read yet;
-                                               // a Read-only book: the unit opened last if unread, else the next unread one
+  read: TodayRead | null;                      // the unit Book.resume names (either mode); null when it names none
+                                               // (everything read, or the next chapter has no sections yet)
   practice: PracticeCounts;
   concepts: { total: number; learned: number; mastered: number };
   plan: Plan;                                  // shown on the book's page (the concept map), not on Today
@@ -650,7 +666,7 @@ interface TodayBook {
 interface TodayRead {                          // the Read door
   unit_id: number; unit_title: string;         // open with GET /api/reader/units/{unit_id}
   chapter_id: number; chapter_title: string; chapter_number: number | null;
-  est_minutes: number; n_units: number;        // this unit and any that lead into the next new concept
+  est_minutes: number; n_units: number;        // this unit's (n_units is 1)
   new_concepts: string[];                      // names of the concepts it introduces that are new to the learner
   prepared: boolean;                           // its stops are written (always true for a Read-only book)
 }
@@ -993,6 +1009,7 @@ interface ReaderContents {
   plain: boolean;                              // a Read-only book's chapter: its units have no stops
   job_id: number | null;                       // no units yet: the job preparing the chapter's text
   experiment: boolean;                         // a chapter of a running self-experiment: never marked read or unread
+  after: ChapterRef[];                         // as ChapterSummary.reading.after: not open yet while not empty
   units: (ReaderUnitSummary & {
     node_ids: number[];
     passed_over: boolean;                      // every concept in it is already known, so "Continue reading" skips it; it can still be read

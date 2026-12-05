@@ -145,7 +145,12 @@ const { open, fillAnswer, answerOf } = require("./lib.cjs");
     await page.click(`${card()} [data-testid="map-build"]`);
     await page.waitForSelector(`${card()} [data-testid="book-jobs"] .job[data-job-status="running"]`, { timeout: 8000 });
     const row = `${card()} tr[data-chapter-id]:has-text("Chapter two")`;
-    await page.click(`${row} button:has-text("Prepare")`);
+    // It comes after chapter 1, not read yet: its row says so in place of Prepare, and its page has Prepare.
+    check("row: after chapter 1, no Prepare", /^After Chapter 1$/.test(await text(`${row} [data-testid="chapter-after"]`)) && (await count(`${row} button:not([data-testid^="chapter-mark"])`)) === 0);
+    await page.click(`${row} .chapter-title a`);
+    await page.click('button:has-text("Prepare this chapter")');
+    await page.waitForSelector('[data-testid="chapter-unprepared"] h2:has-text("Waiting to prepare")', { timeout: 8000 });
+    await page.goBack();
     await page.waitForSelector(`${row}[data-chapter-state="queued"]`, { timeout: 8000 });
     // Its Mark read stays: only Prepare goes.
     check("row: waiting to start, no Prepare", /Waiting to prepare/.test(await text(row)) && (await count(`${row} button:not([data-testid^="chapter-mark"])`)) === 0);
@@ -165,7 +170,7 @@ const { open, fillAnswer, answerOf } = require("./lib.cjs");
     check("the book's page offers a top-up for chapter 2", /Chapter 2 is ready/.test(offer) && /Check what you already know in it/.test(offer), offer);
     check("still one primary button", (await primaries()) === 1);
     await shot("placement-8-topup");
-    await page.click(`${card()} tr[data-chapter-id]:has-text("Chapter two") a:has-text("Open")`);
+    await page.click(`${card()} tr[data-chapter-id]:has-text("Chapter two") .chapter-title a`);
     await page.waitForSelector('[data-testid="chapter-topup"]');
     check("and the chapter page", /Check what you already know in it/.test(await text('[data-testid="chapter-topup"]')));
     await page.click('[data-testid="chapter-topup"] a');

@@ -2,7 +2,7 @@
 // book's page (pages/Book.tsx) say it the same way. A Study book being set up has one next step
 // (map its concepts, prepare its first chapter, the optional placement quiz); after that it is
 // studied. A Read-only book is opened, or continued where reading stopped.
-import { Book, ChapterSummary, Job } from "../api";
+import { Book, ChapterRef, ChapterSummary, Job } from "../api";
 import { fmtAgo, plural } from "../lib/format";
 import { isActive } from "./JobCard";
 
@@ -10,6 +10,12 @@ import { isActive } from "./JobCard";
 export const readWhole = (c: ChapterSummary) => (c.reading?.n_units ?? 0) > 0 && c.reading?.n_read === c.reading?.n_units;
 /** Some section of the chapter is read. */
 export const readSome = (c: ChapterSummary) => (c.reading?.n_read ?? 0) > 0;
+/**
+ * The chapters a chapter not read yet comes after on the map, not read yet themselves: while there
+ * are any it is not open to read (Continue reading passes it over; its sections can still be
+ * opened). Never any in a Read-only book.
+ */
+export const waitingFor = (c: ChapterSummary): ChapterRef[] => (c.reading && !c.reading.read ? (c.reading.after ?? []) : []);
 
 /** A chapter's state for the learner, in plain words. A chapter read whole (marked read, too) is
  * Read, or Studied once its reading is complete, whether or not its questions were prepared. */
@@ -75,7 +81,8 @@ export function bookState(book: Book, jobs: Job[]): BookState {
   else if (ready.length > 0 && bank.n_items > 0 && !bank.taken && !studied) next = { kind: "quiz" };
   else next = { kind: "study" };
   const reading = book.chapters.find((c) => c.id === book.resume.chapter_id) ?? null;
-  const started = book.last_read_at !== null || book.resume.unit_id !== null || studied || (reading !== null && study.length > 0 && reading.id !== study[0].id);
+  // Not `resume.unit_id`: it names the first section of a book never opened once its text is cut.
+  const started = book.last_read_at !== null || studied || (reading !== null && study.length > 0 && reading.id !== study[0].id);
   return { study, main, ready, mapped, partlyMapped, studied, active, building, next, settingUp: book.mode === "study" && next.kind !== "study", reading, started };
 }
 
@@ -151,7 +158,7 @@ export function jobWord(active: Job[]): { word: string; tone: "info" | "warn" | 
   return { word: total > 0 && done > 0 ? `${JOB_WORD[j.kind] ?? "Working"} ${Math.round((done / total) * 100)}%` : JOB_WORD[j.kind] ?? "Working", tone: "info" };
 }
 
-/** Where "Continue reading" (or "Open", for a book not started) goes: the unit opened last, else the chapter reading picks up in. */
+/** Where "Continue reading" (or "Open", for a book not started) goes: the unit Book.resume names, else the chapter reading picks up in. */
 export function readingLink(book: Book): string | null {
   if (book.resume.unit_id !== null) return `/read/${book.resume.unit_id}`;
   if (book.resume.chapter_id !== null) return `/chapters/${book.resume.chapter_id}/read`;

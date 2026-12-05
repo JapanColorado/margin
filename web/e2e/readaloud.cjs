@@ -111,7 +111,8 @@ const FAKE_SPEECH = () => {
   });
 
   await step("web book: a section in the Reader", async () => {
-    await page.click(`[data-testid="book-page"][data-book-id="${webBook}"] [data-testid="book-continue"]`);
+    // Its contents, from its chapter's Open (Continue reading opens the first section itself).
+    await page.click(`[data-testid="book-page"][data-book-id="${webBook}"] [data-testid="book-chapters"] a:has-text("Open") >> nth=0`);
     await page.waitForSelector('[data-testid="reader-contents"]');
     const sections = await page.$$eval('[data-testid="reader-contents"] li', (els) => els.map((e) => e.textContent));
     check("contents: the post's sections, then its comments", sections.length === 3 && /Comments/.test(sections[2]), sections.join(" | "));

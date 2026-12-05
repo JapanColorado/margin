@@ -72,8 +72,9 @@ const SCRIPTS = [
   ["reader.cjs"],
   // The Library as a short list (twelve books on about one screen) and the book's page, each kind.
   ["library.cjs"],
-  // Marking read and unread: a chapter from its row, one with no sections yet (a job), Read up to
-  // here and a section's Mark unread, the whole book; in a Study book and a Read-only one.
+  // Marking read and unread, and the order of reading: chapters not open yet ("After Chapter 7"),
+  // a chapter from its row behind a short confirmation, one with no sections yet (a job), sections
+  // at once with no dialog; in a Study book and a Read-only one.
   ["marking.cjs"],
   // Book modes: a Read-only book, the switch both ways, More practice at a section's end and on a concept.
   ["modes.cjs"],

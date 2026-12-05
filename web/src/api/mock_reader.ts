@@ -15,7 +15,7 @@
 // unit whose questions a prepare job is writing says so (`writing`); More practice at a section's
 // end starts a job of kind "more" (mockReader.moreForUnit).
 import type { Api, Book, ChapterRef, ChapterSummary, Citation, ItemView, MarkReadReport, MarkUnreadReport, ReaderAnswerBody, ReaderAnswerKey, ReaderContents, ReaderExcerpt, ReaderPlace, ReaderResult, ReaderTextBlock, ReaderUnit } from "./types";
-import { books, DAY, delay, fail, graphs, iso, items, jobs, learners, newId, preparing, READ_ONLY_BOOK, reading, recordLearner, sealedTests, startJob, tickJobs } from "./mock";
+import { books, chapterOrder, DAY, delay, fail, graphs, iso, items, jobs, learners, newId, preparing, READ_ONLY_BOOK, reading, recordLearner, sealedTests, startJob, tickJobs } from "./mock";
 import { askable, FullStop, FullUnit, gradeReaderAnswer, questionsOf, ReaderAnswerError, viewOf } from "../reader/engine";
 
 export const READER_CHAPTER = 6;
@@ -511,16 +511,6 @@ function view(u: MockUnit): ReaderUnit {
   };
 }
 
-/** Marks a unit read, and its concepts studied (the Reader's "done"). */
-export function markUnitRead(unitId: number): void {
-  const u = unitOf(unitId);
-  u.read_at ??= new Date().toISOString();
-  for (const c of u.full.base.concepts) {
-    const n = graphs[u.full.base.book_id]?.nodes.find((x) => x.id === c.node_id);
-    if (n) n.studied_at ??= new Date().toISOString();
-  }
-}
-
 /** The sitting that introduces a concept (the first not read yet, else the first): for Today's choices and its stock. */
 export function unitFor(nodeId: number): { unit_id: number; unit_title: string; minutes: number; plain: boolean } | null {
   const n = Object.values(graphs)
@@ -562,28 +552,13 @@ function pagePlace(bookId: number, page: number): ReaderPlace {
   return { unit_id: null, block: null };
 }
 
-/** "Continue reading" in a Read-only book: the unit opened last if unread, else the next unread one (sections marked read passed over). */
-export function nextPlainUnit(bookId: number): ReaderUnit | null {
-  const book = books.find((b) => b.id === bookId);
-  if (!book) return null;
-  const pos = opened.get(bookId) ?? null;
-  const from = Math.max(0, book.chapters.findIndex((c) => c.id === (pos !== null ? Math.floor(pos / 100) : startChapter(book))));
-  for (const ch of book.chapters.slice(from)) {
-    const list = chapterUnits(ch.id);
-    const at = pos !== null ? list.findIndex((u) => u.full.base.id === pos) : -1;
-    const u = list.slice(Math.max(0, at)).find((x) => x.read_at === null);
-    if (u) return view(u);
-  }
-  return null;
-}
-
-// ---------- the reading position, and marking read (learner/ahead.py, learner/marking.py) ----------
+// ---------- the reading position, the order of reading, and marking read (learner/ahead.py, learner/marking.py) ----------
 
 /** The unit opened last in each book: its reading position. */
 const opened = new Map<number, number>();
 /** Every unit ever opened (`reader_units.opened_at` set): reached, so an excerpt of it may be shown. */
 const everOpened = new Set<number>();
-/** The chapter a book's reading starts in with nothing opened (its fixture's `resume`). */
+/** The chapter a book's reading starts in with nothing opened (its fixture's `resume`; on the server, the page an imported book was left at). */
 const startChapters = new Map<number, number | null>();
 const startChapter = (b: Book): number | null => {
   if (!startChapters.has(b.id)) startChapters.set(b.id, b.resume.chapter_id);
@@ -592,47 +567,122 @@ const startChapter = (b: Book): number | null => {
 /** A chapter cut into sections: on the server, once its text is prepared; here, once its sections were first asked for. */
 const cut = (chapterId: number) => chapterId === READER_CHAPTER || generated.has(chapterId);
 
-function readingCounts(chapterId: number): { n_units: number; n_read: number } {
-  if (!cut(chapterId)) return { n_units: 0, n_read: 0 };
-  const list = chapterUnits(chapterId);
-  return { n_units: list.length, n_read: list.filter((u) => u.read_at !== null).length };
+/** Read, or known already (a Study book's: every concept in it known), so the order of reading passes over it. */
+const finished = (u: MockUnit) => u.read_at !== null || (u.known && !isReadOnly(u.full.base.book_id));
+
+/** Where the book's reading stands (learner/ahead.py::standing): the chapters read, and what each waits for. */
+interface Standing {
+  /** What each chapter comes after (Graph.chapters); null for a Read-only book, where nothing waits. */
+  links: Map<number, number[]> | null;
+  /** Chapters read: reading complete, or cut with every section read or known. */
+  read: Set<number>;
 }
 
-/** The first unread section from a chapter (after a unit of it), passing over those read: [unit, chapter]; a chapter not cut yet ends it. */
-function firstUnread(b: Book, fromChapter: number | null, after: number | null): [MockUnit | null, number | null] {
-  const i = Math.max(0, b.chapters.findIndex((c) => c.id === fromChapter));
-  for (const ch of b.chapters.slice(i).filter((c) => !c.matter)) {
-    if (!cut(ch.id)) return [null, ch.id];
-    const list = chapterUnits(ch.id);
-    const at = after !== null ? list.findIndex((u) => u.full.base.id === after) : -1;
-    const u = list.slice(at + 1).find((x) => x.read_at === null);
-    if (u) return [u, ch.id];
+function standing(b: Book): Standing {
+  const read = new Set<number>();
+  for (const c of b.chapters) {
+    if (c.study.completed_at) read.add(c.id);
+    else if (cut(c.id)) {
+      const list = chapterUnits(c.id);
+      if (list.length && list.every(finished)) read.add(c.id);
+    }
   }
-  return [null, null];
+  return { links: b.mode === "read" ? null : new Map(chapterOrder(b.id).map((c) => [c.id, c.after])), read };
+}
+
+/** The chapters this one comes after that are not read yet: it is open once there are none. */
+const waitsFor = (st: Standing, chapterId: number): number[] => (st.links ? (st.links.get(chapterId) ?? []).filter((p) => !st.read.has(p)) : []);
+
+const refOf = (c: ChapterSummary): ChapterRef => ({ id: c.id, number: c.number, title: c.title });
+const refsOf = (b: Book, ids: number[]): ChapterRef[] => b.chapters.filter((c) => ids.includes(c.id)).map(refOf);
+
+/**
+ * Where "Continue reading" goes (learner/ahead.py::next_place): [unit, its chapter], or [null, a
+ * chapter not cut yet], or [null, null] when everything open is read. The unit opened last while
+ * it is unread; else the rest of its chapter (after it, then any passed by); once that chapter is
+ * through, the next open chapter not read yet after it in book order, else from the start. With
+ * nothing opened: the start chapter if it is open and not read, else as above from there.
+ */
+function nextPlace(b: Book): [MockUnit | null, number | null] {
+  const ids = b.chapters.filter((c) => !c.matter).map((c) => c.id);
+  if (!ids.length) return [null, null];
+  const st = standing(b);
+  const isOpen = (c: number) => waitsFor(st, c).length === 0;
+  const pos = opened.get(b.id) ?? null;
+  let cur: number | null = null;
+  let at: MockUnit | null = null;
+  let last = -1;
+  if (pos !== null) {
+    const u = unitOf(pos);
+    if (u.read_at === null) return [u, u.full.base.chapter_id];
+    cur = u.full.base.chapter_id;
+    at = u;
+    last = ids.indexOf(cur);
+  } else {
+    const start = startChapter(b);
+    const s = start !== null && ids.includes(start) ? start : ids[0];
+    last = ids.indexOf(s) - 1;
+    if (!st.read.has(s) && isOpen(s)) cur = s;
+  }
+  for (;;) {
+    if (cur === null) {
+      const next = [...ids.slice(last + 1), ...ids.slice(0, last + 1)].find((c) => !st.read.has(c) && isOpen(c));
+      if (next === undefined) return [null, null];
+      cur = next;
+      at = null;
+    }
+    if (!cut(cur)) return [null, cur];
+    const list = chapterUnits(cur);
+    if (!list.length) return [null, cur];
+    const i = at ? list.indexOf(at) : -1;
+    const pending = list.filter((u) => !finished(u));
+    const first = pending.find((u) => list.indexOf(u) > i) ?? pending[0];
+    if (first) return [first, cur];
+    st.read.add(cur);
+    last = ids.indexOf(cur);
+    cur = null;
+  }
 }
 
 function readingResume(b: Book): Book["resume"] {
-  const start = startChapter(b);
+  const [u, ch] = nextPlace(b);
+  if (u) return { chapter_id: u.full.base.chapter_id, unit_id: u.full.base.id };
+  if (ch !== null) return { chapter_id: ch, unit_id: null };
+  // Everything read: where reading stopped.
   const pos = opened.get(b.id) ?? null;
-  if (pos !== null) {
-    const u = unitOf(pos);
-    const ch = u.full.base.chapter_id;
-    if (u.read_at === null) return { chapter_id: ch, unit_id: pos };
-    const [next, nextCh] = firstUnread(b, ch, pos);
-    if (next) return { chapter_id: next.full.base.chapter_id, unit_id: next.full.base.id };
-    return { chapter_id: nextCh ?? ch, unit_id: nextCh !== null ? null : pos };
+  if (pos !== null) return { chapter_id: unitOf(pos).full.base.chapter_id, unit_id: pos };
+  return { chapter_id: b.chapters[0]?.id ?? null, unit_id: null };
+}
+
+/**
+ * The unit Book.resume names, for Today's Read door; null when it names none. `prepare`: the
+ * chapter it names has its text cut if it has none yet, as the book's prepare job would have done.
+ */
+export function resumeUnit(bookId: number, prepare = false): ReaderUnit | null {
+  const b = books.find((x) => x.id === bookId);
+  if (!b) return null;
+  let r = readingResume(b);
+  if (r.unit_id === null && r.chapter_id !== null && prepare && !cut(r.chapter_id)) {
+    chapterUnits(r.chapter_id);
+    r = readingResume(b);
   }
-  const [, ch] = firstUnread(b, start, null);
-  return { chapter_id: ch ?? start, unit_id: null };
+  if (r.unit_id === null) return null;
+  const u = unitOf(r.unit_id);
+  return u.read_at === null ? view(u) : null;
 }
 
-/** Hands the book view (mock.ts, which this module imports, so not at load) the sections' counts and the reading position. */
+/** Hands the book view (mock.ts, which this module imports, so not at load) each chapter's reading and the reading position. */
 export function installReading(): void {
-  reading.counts = readingCounts;
-  reading.resume = readingResume;
+  reading.fill = (b) => {
+    const st = standing(b);
+    for (const c of b.chapters) {
+      const list = cut(c.id) ? chapterUnits(c.id) : [];
+      c.reading = { n_units: list.length, n_read: list.filter((u) => u.read_at !== null).length, read: st.read.has(c.id), after: refsOf(b, waitsFor(st, c.id)) };
+    }
+    b.resume = readingResume(b);
+  };
 }
 
-const refOf = (c: ChapterSummary): ChapterRef => ({ id: c.id, number: c.number, title: c.title });
 const nodesIn = (bookId: number, chapterIds: number[]) => (graphs[bookId]?.nodes ?? []).filter((n) => chapterIds.includes(n.chapter_id));
 const anchoredIn = (bookId: number, list: MockUnit[]) => {
   const ids = new Set(list.flatMap((u) => u.full.base.concepts.map((c) => c.node_id)));
@@ -649,11 +699,24 @@ function bookOrFail(bookId: number): Book {
   return books.find((b) => b.id === bookId) ?? fail(404, "book not found");
 }
 
-function chaptersAsked(b: Book, ids: number[]): ChapterSummary[] {
-  if (!ids.length) fail(422, "Choose at least one chapter, or leave chapter_ids out for the whole book.");
-  const stray = ids.find((id) => !b.chapters.some((c) => c.id === id));
-  if (stray !== undefined) fail(422, `chapter ${stray} is not in this book`);
-  return b.chapters.filter((c) => ids.includes(c.id));
+/** What is asked for: exactly one of chapter_ids and unit_ids. */
+function asked(b: Book, body: { chapter_ids?: number[] | null; unit_ids?: number[] | null }): { whole: ChapterSummary[]; sections: MockUnit[] } {
+  const hasCh = body.chapter_ids !== undefined && body.chapter_ids !== null;
+  const hasU = body.unit_ids !== undefined && body.unit_ids !== null;
+  if (hasCh === hasU) fail(422, "Give chapter_ids or unit_ids, one of the two.");
+  const ids = (hasCh ? body.chapter_ids : body.unit_ids) as number[];
+  if (!ids.length) fail(422, hasCh ? "Choose at least one chapter." : "Choose at least one section.");
+  if (hasCh) {
+    const stray = ids.find((id) => !b.chapters.some((c) => c.id === id));
+    if (stray !== undefined) fail(422, `chapter ${stray} is not in this book`);
+    return { whole: b.chapters.filter((c) => ids.includes(c.id)), sections: [] };
+  }
+  const sections = ids.map((id) => {
+    const u = unitOf(id);
+    if (u.full.base.book_id !== b.id) fail(404, "section not found in this book");
+    return u;
+  });
+  return { whole: [], sections };
 }
 
 function refuseExperiment(left: ChapterSummary[]): never {
@@ -668,13 +731,33 @@ function completeChapter(c: ChapterSummary, now: string): void {
   for (const t of sealedTests) if (t.chapter_id === c.id && t.kind === "chapter") t.available_at = iso((t.delay_days ?? 7) * DAY);
 }
 
-/** Sections read, their concepts studied, and in a Study book each whole chapter's every concept studied and its reading complete. */
-function applyRead(b: Book, whole: ChapterSummary[], list: MockUnit[]): void {
+/** A Study book's chapter, not in a self-experiment's arm, whose every section is read (counting `also`): reading it through completes it (marking.complete_if_read). */
+function completesWhenRead(b: Book, c: ChapterSummary, also: Set<MockUnit> = new Set()): boolean {
+  if (b.mode !== "study" || c.condition !== null || c.study.completed_at || !cut(c.id)) return false;
+  const list = chapterUnits(c.id);
+  return list.length > 0 && list.every((u) => u.read_at !== null || also.has(u));
+}
+
+/** Marks a unit read, and its concepts studied (the Reader's "done"); its chapter's last one completes the chapter. */
+export function markUnitRead(unitId: number): void {
+  const u = unitOf(unitId);
+  u.read_at ??= new Date().toISOString();
+  for (const c of u.full.base.concepts) {
+    const n = graphs[u.full.base.book_id]?.nodes.find((x) => x.id === c.node_id);
+    if (n) n.studied_at ??= new Date().toISOString();
+  }
+  const b = books.find((x) => x.id === u.full.base.book_id);
+  const ch = b?.chapters.find((c) => c.id === u.full.base.chapter_id);
+  if (b && ch && completesWhenRead(b, ch)) completeChapter(ch, iso());
+}
+
+/** Sections read, their concepts studied, in a Study book each whole chapter's every concept studied, and chapters read through complete. */
+function applyRead(b: Book, whole: ChapterSummary[], list: MockUnit[], complete: ChapterSummary[]): void {
   const now = iso();
   const study = b.mode === "study";
   for (const u of list) u.read_at ??= now;
   for (const n of [...anchoredIn(b.id, list), ...(study ? nodesIn(b.id, whole.map((c) => c.id)) : [])]) n.studied_at ??= now;
-  if (study) for (const c of whole) completeChapter(c, now);
+  if (study) for (const c of complete) completeChapter(c, now);
   if (list.length) b.last_read_at = now;
 }
 
@@ -684,33 +767,24 @@ export const mockMarking: MarkApi = {
   markRead: (bookId, body) => {
     const b = bookOrFail(bookId);
     const study = b.mode === "study";
-    if (body.chapter_ids && body.through_unit_id) fail(422, "Give chapter_ids or through_unit_id, not both.");
-    let whole: ChapterSummary[];
-    let partial: MockUnit[] = [];
-    let partialCh: ChapterSummary | null = null;
-    if (body.through_unit_id) {
-      const u = unitOf(body.through_unit_id);
-      if (u.full.base.book_id !== bookId) fail(404, "section not found in this book");
-      const at = b.chapters.findIndex((c) => c.id === u.full.base.chapter_id);
-      whole = b.chapters.slice(0, at).filter((c) => !c.matter);
-      const own = chapterUnits(u.full.base.chapter_id);
-      const upto = own.slice(0, own.indexOf(u) + 1);
-      if (upto.length === own.length) whole.push(b.chapters[at]);
-      else [partial, partialCh] = [upto, b.chapters[at]];
-    } else whole = body.chapter_ids ? chaptersAsked(b, body.chapter_ids) : b.chapters.filter((c) => !c.matter);
-    const left = [...whole, ...(partialCh ? [partialCh] : [])].filter((c) => c.condition !== null);
-    whole = whole.filter((c) => c.condition === null);
-    if (partialCh?.condition) [partial, partialCh] = [[], null];
-    if (left.length && !whole.length && !partialCh) refuseExperiment(left);
+    const req = asked(b, body);
+    const chaptersOfUnits = b.chapters.filter((c) => req.sections.some((u) => u.full.base.chapter_id === c.id));
+    const left = [...req.whole, ...chaptersOfUnits].filter((c) => c.condition !== null);
+    const whole = req.whole.filter((c) => c.condition === null);
+    const sections = req.sections.filter((u) => !left.some((c) => c.id === u.full.base.chapter_id));
+    if (left.length && !whole.length && !sections.length) refuseExperiment(left);
     const toPrepare = whole.filter((c) => !cut(c.id));
     const wholeCut = whole.filter((c) => cut(c.id));
-    const scope = [...wholeCut.flatMap((c) => chapterUnits(c.id)), ...partial];
+    const scope = [...wholeCut.flatMap((c) => chapterUnits(c.id)), ...sections];
     const unread = scope.filter((u) => u.read_at === null);
     const concepts = new Map([...anchoredIn(bookId, scope), ...(study ? nodesIn(bookId, whole.map((c) => c.id)) : [])].map((n) => [n.id, n]));
     const fresh = [...concepts.values()].filter((n) => n.studied_at === null);
     const noPractice = [...concepts.values()].filter((n) => !hasPractice(n.id));
     const unmapped = study ? toPrepare.filter((c) => nodesIn(bookId, [c.id]).length === 0) : [];
     const needChapters = new Set([...noPractice.map((n) => n.chapter_id), ...unmapped.map((c) => c.id)]);
+    const now = new Set(scope);
+    const touched = b.chapters.filter((c) => wholeCut.includes(c) || sections.some((u) => u.full.base.chapter_id === c.id));
+    const complete = study ? [...touched.filter((c) => completesWhenRead(b, c, now)), ...toPrepare.filter((c) => !c.study.completed_at)] : [];
     const report: MarkReadReport = {
       book_id: bookId,
       mode: b.mode,
@@ -720,14 +794,14 @@ export const mockMarking: MarkApi = {
       to_prepare: toPrepare.map(refOf),
       concepts: study ? fresh.length : 0,
       unmapped: unmapped.map(refOf),
-      completed: study ? whole.filter((c) => !c.study.completed_at).map((c) => ({ ...refOf(c), test_days: testDays(c.id) })) : [],
+      completed: complete.map((c) => ({ ...refOf(c), test_days: testDays(c.id) })),
       practice: study ? { concepts: noPractice.length, chapters: needChapters.size, minutes: PRACTICE_MINUTES_PER_CHAPTER * needChapters.size } : { concepts: 0, chapters: 0, minutes: 0 },
       left_out: left.map(refOf),
       job_id: null,
       prepare_job_id: null,
     };
     if (body.dry_run) return delay(report);
-    applyRead(b, wholeCut, scope);
+    applyRead(b, wholeCut, scope, complete.filter((c) => !toPrepare.includes(c)));
     if (toPrepare.length) {
       // Their text is prepared and cut into sections first, then they are marked (the `mark_read` job).
       const job = startJob("mark_read", bookId, {
@@ -735,7 +809,7 @@ export const mockMarking: MarkApi = {
         chapterIds: toPrepare.map((c) => c.id),
         stages: ["marking read"],
         onDone: () => {
-          applyRead(b, toPrepare, toPrepare.flatMap((c) => chapterUnits(c.id)));
+          applyRead(b, toPrepare, toPrepare.flatMap((c) => chapterUnits(c.id)), toPrepare);
           preparing.maybe(bookId);
         },
       });
@@ -747,22 +821,20 @@ export const mockMarking: MarkApi = {
   markUnread: (bookId, body) => {
     const b = bookOrFail(bookId);
     const study = b.mode === "study";
-    let whole = body.chapter_ids ? chaptersAsked(b, body.chapter_ids) : body.unit_ids ? [] : [...b.chapters];
-    const sections = (body.unit_ids ?? []).map((id) => {
-      const u = unitOf(id);
-      if (u.full.base.book_id !== bookId) fail(404, "section not found in this book");
-      return u;
-    });
-    const asked = [...whole, ...b.chapters.filter((c) => sections.some((u) => u.full.base.chapter_id === c.id))];
-    const left = asked.filter((c, i) => c.condition !== null && asked.indexOf(c) === i);
-    whole = whole.filter((c) => c.condition === null);
-    const list = [...whole.filter((c) => cut(c.id)).flatMap((c) => chapterUnits(c.id)), ...sections.filter((u) => !left.some((c) => c.id === u.full.base.chapter_id))];
+    const req = asked(b, body);
+    const chaptersOfUnits = b.chapters.filter((c) => req.sections.some((u) => u.full.base.chapter_id === c.id));
+    const left = [...req.whole, ...chaptersOfUnits].filter((c) => c.condition !== null);
+    const whole = req.whole.filter((c) => c.condition === null);
+    const sections = req.sections.filter((u) => !left.some((c) => c.id === u.full.base.chapter_id));
+    const list = [...whole.filter((c) => cut(c.id)).flatMap((c) => chapterUnits(c.id)), ...sections];
     if (left.length && !whole.length && !list.length) refuseExperiment(left);
     const concepts = new Map([...anchoredIn(bookId, list), ...(study ? nodesIn(bookId, whole.map((c) => c.id)) : [])].map((n) => [n.id, n]));
     const studied = [...concepts.values()].filter((n) => n.studied_at !== null);
     const kept = studied.filter((n) => learners.has(n.id));
     const out = studied.filter((n) => !learners.has(n.id));
-    const done = study ? whole.filter((c) => c.study.completed_at) : [];
+    // The chapters these sections are in are no longer complete (unless an unseen test of theirs was taken).
+    const touched = b.chapters.filter((c) => whole.includes(c) || sections.some((u) => u.full.base.chapter_id === c.id));
+    const done = study ? touched.filter((c) => c.study.completed_at) : [];
     const taken = (c: ChapterSummary) => sealedTests.some((t) => t.chapter_id === c.id && t.kind === "chapter" && t.status === "taken");
     const report: MarkUnreadReport = {
       book_id: bookId,
@@ -801,6 +873,7 @@ export const mockReader: ReaderApi = {
       plain: book.mode === "read",
       job_id: null,
       experiment: (book.chapters.find((c) => c.id === chapterId)?.condition ?? null) !== null,
+      after: refsOf(book, waitsFor(standing(book), chapterId)),
       units: list.map((u) => {
         const { blocks: _b, stops: _s, concepts, book_id: _k, chapter_title: _c, paged: _p, plain: _pl, writing: _w, more_job_id: _m, prev_unit_id: _pr, next_unit_id: _n, ...summary } = view(u);
         return { ...summary, node_ids: concepts.map((c) => c.node_id), passed_over: u.known && u.read_at === null };

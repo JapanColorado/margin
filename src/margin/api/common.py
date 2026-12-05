@@ -200,12 +200,24 @@ def node_citations(d: DB, node_id: int | None, place: bool = True) -> list[dict]
 # ---------------------------------------------------------------- chapters / books
 
 
-def chapter_summary(d: DB, c, sc=None) -> dict:
-    """`sc` is the book's diagnostic.scope.BookScope, when the caller lists many chapters."""
+def chapter_refs(d: DB, ids: list[int]) -> list[dict]:
+    out = []
+    for cid in ids:
+        r = d.one("SELECT id, number, title FROM chapters WHERE id = ?", [cid])
+        if r is not None:
+            out.append({"id": r["id"], "number": r["number"], "title": r["title"]})
+    return out
+
+
+def chapter_summary(d: DB, c, sc=None, st=None) -> dict:
+    """`sc` is the book's diagnostic.scope.BookScope, and `st` its learner/ahead.py Standing,
+    when the caller lists many chapters."""
     from ..diagnostic import scope
     from ..ingest.pdf import is_front_or_back_matter
+    from ..learner import ahead
 
     sc = sc or scope.book_scope(d, c["book_id"])
+    st = st or ahead.standing(d, c["book_id"])
     n_concepts = d.val("SELECT COUNT(*) FROM nodes WHERE chapter_id = ? AND status = 'active'", [c["id"]], 0)
     n_items = d.val("SELECT COUNT(*) FROM items WHERE chapter_id = ? AND status = 'verified' AND role = 'variant' AND sealed = 0", [c["id"]], 0)
     n_rej = d.val("SELECT COUNT(*) FROM items WHERE chapter_id = ? AND status = 'rejected' AND role IN ('variant', 'sealed_test')", [c["id"]], 0)
@@ -234,8 +246,10 @@ def chapter_summary(d: DB, c, sc=None) -> dict:
         "stage0": {"status": status, "n_concepts": n_concepts if c["stage0_status"] != "none" else 0, "n_items": n_items, "n_rejected": n_rej},
         "graph": {"status": c["graph_status"], "n_nodes": n_concepts},
         "study": {"total_seconds": round(c["study_seconds"] or 0, 1), "completed_at": c["study_completed_at"]},
-        # Its sections (none until its text is prepared) and how many are read, or marked read.
-        "reading": {"n_units": n_units, "n_read": n_read},
+        # Its sections (none until its text is prepared) and how many are read, or marked read; whether
+        # it counts as read for the order of reading, and the chapters before it on the map still
+        # unread (none: open to read; learner/ahead.py).
+        "reading": {"n_units": n_units, "n_read": n_read, "read": c["id"] in st.read, "after": chapter_refs(d, st.after(c["id"]))},
         # Is this chapter in the placement quiz? "excluded": never (front or back matter), or not
         # while a self-experiment it is in is drafted or running; "none": no placement questions yet; "ready": questions not yet
         # in a finished quiz; "taken": placed by a finished quiz. `topup`: offer a short quiz on
@@ -275,6 +289,9 @@ def book_view(d: DB, b) -> dict:
     else:
         gstatus = "none"
     sc = scope.book_scope(d, b["id"])
+    from ..learner import ahead as _ahead
+
+    st = _ahead.standing(d, b["id"])
     eligible = [c["id"] for c in chapters if c["id"] not in sc.excluded]
     n_total = n_diag = 0
     if eligible:
@@ -305,15 +322,15 @@ def book_view(d: DB, b) -> dict:
         "source_url": b["source_url"],  # a web book's address
         # study: concept map, stops and generated practice; read: the Reader, chats, notes and cards only.
         "mode": b["mode"],
-        # Where reading picks up: the unit opened last while it is unread, else the next unread
-        # one after it (sections marked read passed over), else the chapter to go on in (learner/ahead.py).
-        "resume": ahead.resume(d, b["id"]),
+        # Where reading picks up: the unit opened last while it is unread, else the next in the
+        # order of reading from the chapter read last (learner/ahead.py::next_place).
+        "resume": ahead.resume(d, b["id"], st),
         # When it was last read (a section opened or finished, a note, a chat on its text); None:
         # never opened. The Library lists the book read last first (learner/ahead.py).
         "last_read_at": ahead.last_read_at(d, b["id"]),
         "n_pages": b["n_pages"],
         "created_at": b["created_at"],
-        "chapters": [chapter_summary(d, c, sc) for c in chapters],
+        "chapters": [chapter_summary(d, c, sc, st) for c in chapters],
         "graph": {"status": gstatus, "n_nodes": n_nodes, "n_edges": n_edges},
         "diagnostic_bank": {
             "status": dstatus,

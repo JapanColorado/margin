@@ -389,7 +389,7 @@
   align-items: center;
   flex-wrap: nowrap;
 }
-/* Open (or Prepare) with Mark read under it, as wide as each other. */
+/* Open (or Prepare, or what it comes after) with Mark read under it, as wide as each other. */
 .book-chapters td.chapter-action .table-actions {
   flex-direction: column;
   align-items: stretch;
@@ -397,10 +397,9 @@
 .book-chapters .chapter-mark {
   text-align: center;
 }
-.book-marks {
-  margin-top: 12px;
-  gap: 8px;
-  flex-wrap: wrap;
+/* A chapter that comes after one not read yet: "After Chapter 5" in place of Open. */
+.book-chapters .chapter-after {
+  text-align: center;
 }
 /* On a phone a chapter is its title with its button beside it; then its numbers, small, with
    their nouns ("4 concepts"), in a line that wraps, and Mark read at its end. */
@@ -438,7 +437,8 @@
   table.stack.book-chapters td.chapter-action .table-actions {
     display: contents;
   }
-  table.stack.book-chapters td.chapter-action .btn {
+  table.stack.book-chapters td.chapter-action .btn,
+  table.stack.book-chapters td.chapter-action .chapter-after {
     order: 1;
     flex: none;
   }

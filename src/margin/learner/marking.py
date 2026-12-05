@@ -1,18 +1,19 @@
-"""Marking sections, chapters or a whole book read without reading them in Margin, and undoing it
-(POST /api/books/{id}/mark-read and /mark-unread; design.md 2.2b).
+"""Marking chapters or sections read without reading them in Margin, and undoing it (POST
+/api/books/{id}/mark-read and /mark-unread; design.md 2.2b). Exactly one of whole chapters or
+sections is asked for at a time: the book's page marks a chapter, its contents page a section.
 
 Marking a section read does what finishing it in the Reader does (`reading.mark_read`, with no
 time): its read mark, and the concepts anchored to it count as studied, so in a Study book they
 wait in Practice and the prepare job writes their practice where it is missing
 (`ahead.met_without_pool`). A whole chapter marked read in a Study book goes further: all its
 active concepts count as studied, those anchored to no section too (reading the whole chapter
-met them), and its reading is marked complete (`complete_chapters`, as POST
-/chapters/{id}/study-complete), so its unseen tests open after their delay. "Read up to here"
-marks a section and every section before it in the book; the chapters it covers entirely count
-as whole chapters, and the one it ends in, part read, keeps its completion as it was. In a
-Read-only book only the read marks show (no Practice, no unseen tests); as in the Reader, the
+met them). In a Study book a chapter whose every section is read, however it got there, has its
+reading marked complete (`complete_if_read`, as POST /chapters/{id}/study-complete does), so its
+unseen tests open after their delay; the Reader does the same when its last section is finished.
+In a Read-only book only the read marks show (no Practice, no unseen tests); as in the Reader, the
 concepts anchored to the sections (of a book once studied) count as studied, which matters only
-if it is switched to Study.
+if it is switched to Study. A chapter read counts for the order of reading (learner/ahead.py):
+the chapters that come after it on the map open.
 
 A chapter not yet cut into sections (its text never prepared) cannot be marked at once: a job of
 kind `mark_read` (`pipeline/build.py::run_mark_read_job`) prepares its text, in a Study book finds
@@ -24,14 +25,15 @@ whole chapter of a Study book, all its concepts) are no longer studied, so they 
 unless the learner has practice history on them: an answer on one of their questions or a
 learning event other than the placement quiz's, a sealed test's or a "not known" mark. Such a
 concept stays as it is, with its history. Nothing else of a concept is touched, so one the
-placement quiz placed goes back to exactly where the quiz left it. A whole chapter's reading is
-no longer complete, and its unseen tests not taken lock again (`reset.reopen_chapters`), unless
-one of them has been taken. Practice questions already written stay (they are needed when the
-chapter is read later), and so do the reading position (the section opened last) and time spent.
-The undo runs in one transaction, and its dry run is that transaction rolled back
+placement quiz placed goes back to exactly where the quiz left it. The chapters the sections are
+in are no longer complete, and their unseen tests not taken lock again (`reset.reopen_chapters`),
+unless one of them has been taken. Practice questions already written stay (they are needed when
+the chapter is read later), and so do the reading position (the section opened last) and time
+spent. The undo runs in one transaction, and its dry run is that transaction rolled back
 (`reset.in_transaction`), so the confirmation's counts are exactly what it does.
 
-A chapter of a running self-experiment is never marked either way: its arm decides how it is read.
+A chapter of a running self-experiment is never marked either way: its arm decides how it is
+read, and when its reading is complete (the chapter page's Mark reading complete).
 """
 
 from __future__ import annotations
@@ -176,58 +178,86 @@ def _test_delays(db: DB, chapter_id: int) -> list[int]:
 
 @dataclass
 class _Scope:
-    whole: list[int] = field(default_factory=list)  # chapters covered entirely
-    partial: int | None = None  # the chapter "Read up to here" ends in, part way
-    partial_units: list[int] = field(default_factory=list)
+    whole: list[int] = field(default_factory=list)  # whole chapters
+    units: list[int] = field(default_factory=list)  # sections asked for one by one
     left_out: list[int] = field(default_factory=list)  # running experiment's chapters
 
 
-def _read_scope(db: DB, book_id: int, chapter_ids: list[int] | None, through_unit_id: int | None) -> _Scope:
+def _scope(db: DB, book_id: int, chapter_ids: list[int] | None, unit_ids: list[int] | None) -> _Scope:
+    """Whole chapters or sections, never both; a running experiment's chapters left out (409 when
+    nothing else is left)."""
+    if (chapter_ids is None) == (unit_ids is None):
+        raise MarkError("Give chapter_ids or unit_ids (one of them).")
     out = _Scope()
-    if chapter_ids is not None and through_unit_id is not None:
-        raise MarkError("Give chapter_ids or through_unit_id, not both.")
-    if through_unit_id is not None:
-        u = db.one("SELECT * FROM reader_units WHERE id = ?", [through_unit_id])
-        if u is None or u["book_id"] != book_id:
+    sections: list[Any] = []
+    if unit_ids is not None:
+        ids = list(dict.fromkeys(int(u) for u in unit_ids))
+        if not ids:
+            raise MarkError("Choose at least one section.")
+        sections = db.all(f"SELECT id, chapter_id, book_id FROM reader_units WHERE id IN ({_marks(ids)}) ORDER BY chapter_id, ord", ids)
+        if len(sections) != len(ids) or any(u["book_id"] != book_id for u in sections):
             raise MarkError("section not found in this book", 404)
-        at = db.val("SELECT ord FROM chapters WHERE id = ?", [u["chapter_id"]])
-        chapters = [c["id"] for c in ahead.chapters_in_order(db, book_id) if c["ord"] < at and c["id"] != u["chapter_id"]]
-        own = db.all("SELECT id, ord FROM reader_units WHERE chapter_id = ? ORDER BY ord", [u["chapter_id"]])
-        upto = [r["id"] for r in own if r["ord"] <= u["ord"]]
-        if len(upto) == len(own):
-            chapters.append(u["chapter_id"])
-        else:
-            out.partial, out.partial_units = u["chapter_id"], upto
-    elif chapter_ids is not None:
-        chapters = _check_chapters(db, book_id, chapter_ids)
+        chapters: list[int] = []
     else:
-        chapters = [c["id"] for c in ahead.chapters_in_order(db, book_id)]
+        chapters = _check_chapters(db, book_id, chapter_ids or [])
     running = in_experiment(db, book_id)
-    out.left_out = [c for c in chapters if c in running] + ([out.partial] if out.partial in running else [])
+    out.left_out = list(dict.fromkeys([c for c in chapters if c in running] + [u["chapter_id"] for u in sections if u["chapter_id"] in running]))
     out.whole = [c for c in chapters if c not in running]
-    if out.partial in running:
-        out.partial, out.partial_units = None, []
-    if out.left_out and not out.whole and out.partial is None:
+    out.units = [u["id"] for u in sections if u["chapter_id"] not in running]
+    if out.left_out and not out.whole and not out.units:
         _refuse_experiment(db, out.left_out)
     return out
 
 
-def mark_read(db: DB, book_id: int, chapter_ids: list[int] | None = None, through_unit_id: int | None = None, dry_run: bool = False) -> dict:
-    """Mark sections read: the whole book (neither given), whole chapters, or a section and every
-    section before it in the book (`through_unit_id`). Sections are marked now; chapters not yet
-    cut into sections are returned in `to_prepare` for a job to cut and mark. The report says
-    what is (or, for a dry run, would be) done; see docs/api.md."""
+def _chapters_of(db_or_con, unit_ids: list[int]) -> list[int]:
+    if not unit_ids:
+        return []
+    sql = f"SELECT DISTINCT chapter_id FROM reader_units WHERE id IN ({_marks(unit_ids)})"
+    if isinstance(db_or_con, sqlite3.Connection):
+        return _ids(db_or_con, sql, unit_ids)
+    return [r["chapter_id"] for r in db_or_con.all(sql, unit_ids)]
+
+
+def _all_read(db_or_con, chapter_id: int, also: set[int] | None = None) -> bool:
+    """Every unit of the chapter is read (counting `also` as read); False for one with no units."""
+    also = also or set()
+    sql, args = "SELECT id, read_at FROM reader_units WHERE chapter_id = ?", [chapter_id]
+    rows = db_or_con.execute(sql, args).fetchall() if isinstance(db_or_con, sqlite3.Connection) else db_or_con.all(sql, args)
+    return bool(rows) and all(r["read_at"] is not None or r["id"] in also for r in rows)
+
+
+def complete_if_read(con: sqlite3.Connection, chapter_ids: list[int]) -> list[int]:
+    """A Study book's chapter whose every unit is read has its reading marked complete
+    (`complete_chapters`): reading its last section in the Reader, or marking it read, does what
+    "Mark reading complete" did. Not in a Read-only book, nor for a plain chapter or one of a
+    running self-experiment, whose arm decides when its reading is complete. Returns those stamped."""
+    done: list[int] = []
+    for cid in chapter_ids:
+        row = con.execute("SELECT b.mode, c.study_completed_at FROM chapters c JOIN books b ON b.id = c.book_id WHERE c.id = ?", [cid]).fetchone()
+        if row is None or row["mode"] == "read" or row["study_completed_at"] is not None or not _all_read(con, cid):
+            continue
+        in_arm = con.execute(
+            "SELECT 1 FROM experiment_units u JOIN experiments e ON e.id = u.experiment_id WHERE e.status = 'registered' AND u.condition IS NOT NULL AND u.chapter_id = ?", [cid]
+        ).fetchone()
+        if in_arm is None:
+            done += complete_chapters(con, [cid])
+    return done
+
+
+def mark_read(db: DB, book_id: int, chapter_ids: list[int] | None = None, unit_ids: list[int] | None = None, dry_run: bool = False) -> dict:
+    """Mark sections read: whole chapters (`chapter_ids`) or sections (`unit_ids`). Sections are
+    marked now; chapters not yet cut into sections are returned in `to_prepare` for a job to cut
+    and mark. The report says what is (or, for a dry run, would be) done; see docs/api.md."""
     book = _check_book(db, book_id)
     study = book["mode"] != "read"
-    sc = _read_scope(db, book_id, chapter_ids, through_unit_id)
+    sc = _scope(db, book_id, chapter_ids, unit_ids)
     units = _units_of(db, sc.whole)
     cut = {u["chapter_id"] for u in units}
     to_prepare = [c for c in sc.whole if c not in cut]
     whole_cut = [c for c in sc.whole if c in cut]
-    scope_units = [u["id"] for u in units] + sc.partial_units
-    unread = [u["id"] for u in units if u["read_at"] is None]
-    if sc.partial_units:
-        unread += [r["id"] for r in db.all(f"SELECT id FROM reader_units WHERE id IN ({_marks(sc.partial_units)}) AND read_at IS NULL", sc.partial_units)]
+    scope_units = [u["id"] for u in units] + sc.units
+    unread = [r["id"] for r in db.all(f"SELECT id FROM reader_units WHERE id IN ({_marks(scope_units)}) AND read_at IS NULL", scope_units)] if scope_units else []
+    touched = list(dict.fromkeys([*whole_cut, *_chapters_of(db, sc.units)]))
 
     # The concepts that count as studied: those anchored to the sections, and in a Study book
     # every concept of a whole chapter (of the chapters still to be cut, those already found).
@@ -254,13 +284,16 @@ def mark_read(db: DB, book_id: int, chapter_ids: list[int] | None = None, throug
         "prepare_job_id": None,
     }
     if study:
-        complete = [c for c in sc.whole if db.val("SELECT study_completed_at FROM chapters WHERE id = ?", [c]) is None]
+        # Chapters whose every section is read once these are: their reading is complete.
+        now_read = set(scope_units)
+        complete = [c for c in touched if db.val("SELECT study_completed_at FROM chapters WHERE id = ?", [c]) is None and _all_read(db, c, now_read)]
+        complete += [c for c in to_prepare if db.val("SELECT study_completed_at FROM chapters WHERE id = ?", [c]) is None]
         report["completed"] = [{**_chapter_ref(db, c), "test_days": _test_delays(db, c)} for c in complete]
         # Chapters whose practice is still to be written: concepts with none, the once-only
         # material of a chapter read (its unseen tests, its exercises as practice), or a chapter
         # not cut yet whose concepts are still to be found.
         need = {db.val("SELECT chapter_id FROM nodes WHERE id = ?", [n]) for n in no_practice}
-        need |= {c for c in [*sc.whole, *([sc.partial] if sc.partial else [])] if c not in to_prepare and ahead.chapter_material_missing(db, c, placement=False)}
+        need |= {c for c in touched if ahead.chapter_material_missing(db, c, placement=False)}
         need |= set(unmapped)
         need |= {c for c in to_prepare if c not in unmapped and _chapter_concepts(db, [c]) and ahead.chapter_material_missing(db, c, placement=False)}
         report["practice"] = {"concepts": len(no_practice), "chapters": len(need), "minutes": PRACTICE_MINUTES_PER_CHAPTER * len(need)}
@@ -271,8 +304,9 @@ def mark_read(db: DB, book_id: int, chapter_ids: list[int] | None = None, throug
 
 
 def _apply(db: DB, book_id: int, whole: list[int], unit_ids: list[int], study: bool) -> None:
-    """Sections read (as `reading.mark_read` with no time), their anchored concepts studied, and in
-    a Study book each whole chapter's every concept studied and its reading complete."""
+    """Sections read (as `reading.mark_read` with no time), their anchored concepts studied, in a
+    Study book each whole chapter's every concept studied, and every chapter now read through
+    complete (`complete_if_read`)."""
     stamp = now().isoformat(timespec="seconds")
     with db.tx() as con:
         if unit_ids:
@@ -281,8 +315,8 @@ def _apply(db: DB, book_id: int, whole: list[int], unit_ids: list[int], study: b
         if concepts:
             ids = sorted(concepts)
             con.execute(f"UPDATE nodes SET studied_at = COALESCE(studied_at, ?) WHERE id IN ({_marks(ids)})", [stamp, *ids])
-        if study and whole:
-            complete_chapters(con, whole)
+        if study:
+            complete_if_read(con, list(dict.fromkeys([*whole, *_chapters_of(con, unit_ids)])))
 
 
 def mark_whole(db: DB, book_id: int, chapter_ids: list[int]) -> int:
@@ -300,29 +334,14 @@ def mark_whole(db: DB, book_id: int, chapter_ids: list[int]) -> int:
 
 
 def mark_unread(db: DB, book_id: int, chapter_ids: list[int] | None = None, unit_ids: list[int] | None = None, dry_run: bool = False) -> dict:
-    """Mark sections unread: the whole book (neither given), whole chapters, or these sections.
-    See the module's docstring for what goes and what stays; the report is in docs/api.md."""
+    """Mark sections unread: whole chapters (`chapter_ids`) or sections (`unit_ids`). See the
+    module's docstring for what goes and what stays; the report is in docs/api.md."""
     book = _check_book(db, book_id)
     study = book["mode"] != "read"
-    if chapter_ids is not None:
-        whole = _check_chapters(db, book_id, chapter_ids)
-    elif unit_ids is None:
-        whole = [r["id"] for r in db.all("SELECT id FROM chapters WHERE book_id = ? ORDER BY ord, id", [book_id])]
-    else:
-        whole = []
-    sections: list[Any] = []
-    if unit_ids is not None:
-        ids = list(dict.fromkeys(int(u) for u in unit_ids))
-        sections = db.all(f"SELECT id, chapter_id, book_id FROM reader_units WHERE id IN ({_marks(ids)})", ids)
-        if len(sections) != len(ids) or any(u["book_id"] != book_id for u in sections):
-            raise MarkError("section not found in this book", 404)
-    running = in_experiment(db, book_id)
-    asked = set(whole) | {u["chapter_id"] for u in sections}
-    left_out = sorted(c for c in asked if c in running)
-    whole = [c for c in whole if c not in running]
-    units = [u["id"] for u in _units_of(db, whole)] + [u["id"] for u in sections if u["chapter_id"] not in running]
-    if left_out and not whole and not units:
-        _refuse_experiment(db, left_out)
+    sc = _scope(db, book_id, chapter_ids, unit_ids)
+    whole, left_out = sc.whole, sc.left_out
+    units = [u["id"] for u in _units_of(db, whole)] + sc.units
+    touched = list(dict.fromkeys([*whole, *_chapters_of(db, sc.units)]))
 
     def work(con: sqlite3.Connection) -> dict:
         out: dict[str, Any] = {"book_id": book_id, "mode": book["mode"], "dry_run": dry_run}
@@ -337,8 +356,8 @@ def mark_unread(db: DB, book_id: int, chapter_ids: list[int] | None = None, unit
         out["concepts_out"], out["concepts_kept"] = (len(out_), len(kept)) if study else (0, 0)
         reopened: list[int] = []
         tests_kept: list[int] = []
-        if study and whole:
-            done = _ids(con, f"SELECT id FROM chapters WHERE id IN ({_marks(whole)}) AND study_completed_at IS NOT NULL", whole)
+        if study and touched:
+            done = _ids(con, f"SELECT id FROM chapters WHERE id IN ({_marks(touched)}) AND study_completed_at IS NOT NULL", touched)
             taken = set(_ids(con, f"SELECT DISTINCT chapter_id FROM sealed_tests WHERE kind = 'chapter' AND taken_at IS NOT NULL AND chapter_id IN ({_marks(done)})", done)) if done else set()
             reopened = [c for c in done if c not in taken]
             tests_kept = [c for c in done if c in taken]

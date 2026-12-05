@@ -21,7 +21,7 @@ from ..learner import model as lm
 from ..learner import reading
 from ..pipeline import reader
 from ..util import jdump, jload, now_iso
-from .common import grade, graph_reveal, item_view, need, option_order
+from .common import chapter_refs, grade, graph_reveal, item_view, need, option_order
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("margin.reader")
@@ -207,7 +207,8 @@ async def chapter_reader(chapter_id: int, request: Request) -> dict:
     from ..learner.marking import in_experiment
 
     experiment = chapter_id in in_experiment(d, ch["book_id"])
-    return {"chapter_id": chapter_id, "book_id": ch["book_id"], "title": ch["title"], "plain": plain, "job_id": job_id, "experiment": experiment, "units": units}
+    after = chapter_refs(d, ahead.standing(d, ch["book_id"]).after(chapter_id))
+    return {"chapter_id": chapter_id, "book_id": ch["book_id"], "title": ch["title"], "plain": plain, "job_id": job_id, "experiment": experiment, "after": after, "units": units}
 
 
 @router.get("/reader/units/{unit_id}")

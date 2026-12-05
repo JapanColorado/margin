@@ -21,6 +21,7 @@ import {
   Figure,
   Graph,
   GraphAnswer,
+  GraphChapter,
   GraphReveal,
   GraphSpec,
   GraphEdge,
@@ -38,6 +39,7 @@ import {
   Weather,
 } from "./types";
 import { graphCorrect, graphMarked, isCorrect, parseAnswer as parseTyped } from "../lib/grading";
+import { readingOrder } from "../components/chapterLinks";
 import { moreJobFor, placeCitations, unitFor } from "./mock_reader";
 import { CROSS_FIGURE, ELASTIC_FIGURE, PLACE_REVEAL, POINTS_FIGURE, SHIFT_REVEAL, TAX_FIGURE } from "./mock_figures";
 
@@ -331,6 +333,13 @@ chapters[1].study = { total_seconds: 3120, completed_at: iso(-6 * DAY) };
 chapters[3].stage0 = { status: "error", n_concepts: 0, n_items: 0, n_rejected: 0 };
 // Two more chapters prepared.
 for (const i of [5, 6]) chapters[i].stage0 = { status: "ready", n_concepts: 4, n_items: 14, n_rejected: 0 };
+// Chapters 1, 4 and 5 complete too (4 and 5 never prepared here; the first five chapters'
+// concepts are learned: seedLearners). The map's arrows run 1 → 2, 1 → 3 → 4 → 5 → 6 → 7 → … → 12,
+// so chapters 3 and 6 are open to read and 7 onwards each wait for the one before
+// (mock_reader.ts, `standing`): reading picks up in chapter 6.
+chapters[0].study = { total_seconds: 1260, completed_at: iso(-4 * DAY) };
+chapters[3].study = { total_seconds: 0, completed_at: iso(-12 * DAY) };
+chapters[4].study = { total_seconds: 0, completed_at: iso(-10 * DAY) };
 
 const bigChapters: ChapterSummary[] = Array.from({ length: 20 }, (_v, i) => ({ ...mkChapter(100 + i, i + 1, `Part ${i + 1}`, 1 + i * 25), graph: { status: "ready" as const, n_nodes: 20 } }));
 
@@ -405,7 +414,7 @@ const concepts: Record<number, ConceptSummary[]> = {
 };
 
 export const sealedTests: (SealedTestSummary & { items: number[]; delay_days?: number })[] = [
-  { id: 1, kind: "chapter", book_id: 1, book_title: "Odds & Ends", chapter_id: 1, chapter_title: chapterTitles[0], experiment_id: null, condition: null, label: "+7d", n_items: 5, available_at: null, status: "locked", score: null, n_correct: null, taken_at: null, items: [2001, 2002, 2003, 2004, 2005] },
+  { id: 1, kind: "chapter", book_id: 1, book_title: "Odds & Ends", chapter_id: 1, chapter_title: chapterTitles[0], experiment_id: null, condition: null, label: "+7d", n_items: 5, available_at: iso(3 * DAY), status: "locked", score: null, n_correct: null, taken_at: null, items: [2001, 2002, 2003, 2004, 2005] },
   { id: 2, kind: "chapter", book_id: 1, book_title: "Odds & Ends", chapter_id: 2, chapter_title: chapterTitles[1], experiment_id: null, condition: null, label: "+7d", n_items: 2, available_at: iso(DAY), status: "locked", score: null, n_correct: null, taken_at: null, items: [2101, 2102] },
 ];
 
@@ -529,7 +538,16 @@ function graphView(bookId: number): Graph {
   const g = graphs[bookId] ?? fail(404, "No graph for this book");
   const by_type: Record<EdgeType, number> = { prerequisite: 0, part_of: 0, contrasts_with: 0, confused_with: 0 };
   for (const e of g.edges) by_type[e.type]++;
-  return { nodes: g.nodes.map(withLearner), edges: g.edges, stats: { n_nodes: g.nodes.length, n_edges: g.edges.length, by_type } };
+  return { nodes: g.nodes.map(withLearner), edges: g.edges, stats: { n_nodes: g.nodes.length, n_edges: g.edges.length, by_type }, chapters: chapterOrder(bookId) };
+}
+
+/** Graph.chapters: every chapter in book order (matter left out) and what it comes after (learner/ahead.py::chapter_links). */
+export function chapterOrder(bookId: number): GraphChapter[] {
+  const b = books.find((x) => x.id === bookId);
+  if (!b) return [];
+  const g = graphs[bookId];
+  const map: Graph = { nodes: g?.nodes ?? [], edges: g?.edges ?? [], stats: { n_nodes: 0, n_edges: 0, by_type: { prerequisite: 0, part_of: 0, contrasts_with: 0, confused_with: 0 } } };
+  return readingOrder(map, b.chapters.filter((c) => !isMatter(c)).map((c) => c.id));
 }
 function nodeDetail(id: number): NodeDetail {
   const g = graphOfNode(id);
@@ -561,11 +579,8 @@ export const materialOf: { brief: (kind: "apprentice" | "mission", nodeId: numbe
 /** Set by mock_learn.ts: start the background prepare when the reading has used up the material. A
  * hook rather than an import, because mock_reader.ts is loaded while this module is. */
 export const preparing: { maybe: (bookId: number) => void } = { maybe: () => {} };
-/** A chapter's sections and how many are read, and where "Continue reading" goes: mock_reader.ts knows the sections. */
-export const reading: { counts: (chapterId: number) => { n_units: number; n_read: number }; resume: (b: Book) => Book["resume"] } = {
-  counts: () => ({ n_units: 0, n_read: 0 }),
-  resume: (b) => b.resume,
-};
+/** Each chapter's sections, how many are read and what it waits for, and where "Continue reading" goes: mock_reader.ts knows the sections. */
+export const reading: { fill: (b: Book) => void } = { fill: () => {} };
 function wouldCycle(g: MockGraph, src: number, dst: number): boolean {
   // adding src -> dst closes a cycle if src is reachable from dst
   const seen = new Set<number>();
@@ -1128,8 +1143,7 @@ export function deriveBook(b: Book): Book {
     topup_chapter_ids: topup,
   };
   b.n_concepts_studied = b.chapters.filter((c) => st.studied.has(c.id)).reduce((k, c) => k + Math.max(1, nodesOf(b.id, c.id).filter((n) => n.studied_at !== null).length || 3), 0);
-  for (const c of b.chapters) c.reading = reading.counts(c.id);
-  b.resume = reading.resume(b);
+  reading.fill(b);
   return b;
 }
 
