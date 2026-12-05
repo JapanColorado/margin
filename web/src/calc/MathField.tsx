@@ -2,7 +2,7 @@
 // once and kept (React would only set its attributes); the callbacks are read from a ref, so a
 // parent can pass new ones on every render.
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
-import { configureMathField, makeMathField, type MathfieldElement, type Shortcuts } from "./mathlive";
+import { configureMathField, makeMathField, shortcutsFor, type MathfieldElement, type Shortcuts } from "./mathlive";
 import "../styles/mathfield.css";
 
 export interface MathFieldProps {
@@ -72,6 +72,16 @@ export default function MathField(props: MathFieldProps) {
       mfRef.current = null;
     };
   }, []);
+
+  // The calculator's field stays when it moves to an item that allows more (or less): its typing follows.
+  const shortcuts = props.shortcuts;
+  const configured = useRef(shortcuts);
+  useEffect(() => {
+    const mf = mfRef.current;
+    if (!mf || configured.current === shortcuts) return;
+    configured.current = shortcuts;
+    mf.inlineShortcuts = shortcutsFor(shortcuts);
+  }, [shortcuts]);
 
   useEffect(() => {
     const mf = mfRef.current;
