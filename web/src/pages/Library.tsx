@@ -13,7 +13,6 @@ import { bookState, byRecentlyRead, chapterLabel, jobWord, readingLink, whereLin
 import { BookUpload } from "../components/BookUpload";
 import { OpenWebPage } from "../components/OpenWebPage";
 import { Badge, ErrorNote, Modal, Spinner } from "../components/controls";
-import { ScreenIntro, Term } from "../components/help";
 import { isActive, JobCard } from "../components/JobCard";
 import { StarterShelf } from "../components/StarterShelf";
 import { errText } from "../lib/format";
@@ -52,7 +51,6 @@ export function LibraryPage() {
   const [choosing, setChoosing] = useState(false);
   // With books in the library, the shelf lists what is not in it yet (and any whose PDF is missing).
   const shelf = (starters.data ?? []).filter((s) => s.book_id === null || s.file_missing || imported.includes(s.slug));
-  const notYet = shelf.filter((s) => s.book_id === null).length;
   const shelfProps = {
     onImported: (_r: unknown, s: { slug: string }) => {
       setImported((x) => (x.includes(s.slug) ? x : [...x, s.slug]));
@@ -72,31 +70,19 @@ export function LibraryPage() {
   return (
     <>
       <div className="page-head library-head">
-        <div>
-          <h1>Library</h1>
-          <p className="muted">Your books, the one you read last first. Open one for its chapters and everything else about it.</p>
-        </div>
+        <h1>Library</h1>
         {!empty && books.data && (
           <button className="btn" onClick={() => setAdding((x) => !x)} aria-expanded={adding} data-testid="add-book">
             {adding ? "Close" : "Add book"}
           </button>
         )}
       </div>
-      <ScreenIntro id="library" title="Your books" help="prepared">
-        <p>
-          Margin teaches from each book you add here. A <Term k="study_mode">Study</Term> book has a <Term k="map" /> of its <Term k="concept">concepts</Term> and questions
-          between its paragraphs, <Term k="prepared" /> a section or two ahead of your reading, within a daily budget. A <Term k="read_only">Read-only</Term> book is its text,
-          with your notes, chats and cards.
-        </p>
-        <p>Each row says where you are and has one main button. Tap anywhere else on it for the book's page: its chapters, map, placement quiz, plan, and the switch between the two modes.</p>
-      </ScreenIntro>
 
       {(empty || adding) && (
         <div className="library-add" data-testid="library-add">
           <BookUpload
             onUploaded={refresh}
             primary={!empty}
-            hint={shelf.length > 0 ? "Drop a PDF or EPUB here; it is kept on your Margin server. Or pick a free starter textbook, which comes with its concept map, practice problems and unseen tests." : undefined}
             extra={
               <>
                 <OpenWebPage onOpened={refresh} />
@@ -113,23 +99,18 @@ export function LibraryPage() {
       {choosing && (
         <Modal title="Starter textbooks" onClose={() => setChoosing(false)} wide>
           <div data-testid="starter-more">
-            <p className="muted small" style={{ marginTop: 0 }}>
-              Free textbooks that come with their concept map, practice problems and unseen tests, so they can be studied straight away. The questions inside the reading are written on your machine as each chapter comes up, before you reach it.
-              {notYet > 0 ? ` ${notYet} not in your library yet.` : ""}
-            </p>
             {starters.error ? <ErrorNote error={starters.error} onRetry={starters.reload} /> : <StarterShelf starters={shelf} {...shelfProps} />}
           </div>
         </Modal>
       )}
 
       {(loose.length > 0 || recentFailed.length > 0) && (
-        <section className="section" style={{ marginTop: 20 }} data-testid="library-jobs">
-          <h4>
-            <Term k="job">{loose.length > 0 ? "Working in the background" : "Stopped by an error"}</Term>
-          </h4>
+        <section className="section library-jobs" data-testid="library-jobs">
+          {loose.length > 0 && <h4>Working in the background</h4>}
           {loose.map((j) => (
             <JobCard key={j.id} job={j} bookTitle={titleOf(j.book_id)} onChanged={refresh} />
           ))}
+          {recentFailed.length > 0 && <h4>Stopped by an error</h4>}
           {recentFailed.map((j) => (
             <JobCard key={j.id} job={j} bookTitle={titleOf(j.book_id)} chapters={chaptersOf(j.book_id)} onChanged={refresh} />
           ))}

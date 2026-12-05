@@ -110,9 +110,7 @@ function Guide({ initial }: { initial: Onboarding }) {
       </ol>
       <div className="page-head welcome-head">
         <div>
-          <div className="crumbs">
-            Setup guide · step {idx + 1} of {STEPS.length}
-          </div>
+          <div className="crumbs">Setup guide</div>
           <h1 ref={heading} tabIndex={-1}>
             {STEPS[idx].title}
           </h1>
@@ -186,11 +184,11 @@ function fixFor(c: HealthCheck, h: Health): { stops: string; fix: string } | nul
   const claude = "Needed before Margin can write or grade anything.";
   if (name === "auth" && h.auth_mode === "api_key") return { stops: claude, fix: "Margin is set to use an API key, and ANTHROPIC_API_KEY is not set. Set it in the environment that runs `margin serve`, then restart the server." };
   if (name.includes("claude") || name === "auth")
-    return { stops: claude, fix: "Margin reaches Claude through Claude Code. To sign in, run `claude` in a terminal on this machine, type `/login` and sign in with your Claude account, then reload this page." };
+    return { stops: claude, fix: "Run `claude` in a terminal on this machine, type `/login` and sign in with your Claude account, then reload this page." };
   if (name === "node")
     return {
       stops: "Needed before Margin can write questions with drawings.",
-      fix: "Install Node 20 or newer (from nodejs.org or your package manager) where `margin serve` can find it, then restart the server. Without it, no drawing Margin writes can be checked, so no question with one reaches you.",
+      fix: "Install Node 20 or newer (from nodejs.org or your package manager) where `margin serve` can find it, then restart the server.",
     };
   return null;
 }
@@ -214,26 +212,9 @@ function SetupStep() {
   const plan = h?.auth_mode === "api_key" ? "your API key (billed per token)" : "your Claude plan";
   return (
     <>
-      <section className="card welcome-how" aria-labelledby="welcome-how" data-testid="welcome-how">
-        <h2 id="welcome-how">How Margin works</h2>
-        <ul className="welcome-how-list">
-          <li>
-            It reads your book and draws a <Term k="map" /> of its <Term k="concept">concepts</Term>.
-          </li>
-          <li>
-            Every question is <Term k="checked" /> before you see it.
-          </li>
-          <li>
-            Each day you can read the next section of your book, and <Term k="practice">practise</Term>: <Term k="review">reviews</Term> of what you learned, and problems on what you have just read.
-          </li>
-          <li>
-            <Term k="unseen_test">Unseen tests</Term> measure what stuck.
-          </li>
-        </ul>
-        <p className="small">
-          <Link to="/help">More on how it works</Link>
-        </p>
-      </section>
+      <p className="welcome-lead" data-testid="welcome-how">
+        Starter textbooks come ready to study; anything new Margin writes uses {plan}. <Link to="/help">How Margin works</Link>
+      </p>
       <div className="card" data-testid="welcome-checks">
         <div className="card-head">
           <h2>Check this machine</h2>
@@ -269,14 +250,10 @@ function SetupStep() {
                 );
               })}
             </ul>
-            {failed.length > 0 && blocking.length === 0 && <p className="muted small">Nothing here stops you from studying. Settings has these checks too.</p>}
+            {failed.length > 0 && blocking.length === 0 && <p className="muted small">Nothing here stops you from studying.</p>}
           </>
         )}
       </div>
-      <p>
-        A starter textbook can be studied right away: its concept map, practice problems and unseen tests are already written and checked. The questions inside the reading are written on your machine as each chapter comes up, before you reach it. Anything new that Margin writes, for a book you add or for more of a starter, uses {plan}.
-      </p>
-      <p className="muted small">You can carry on whatever the checks say, and come back to them in Settings.</p>
     </>
   );
 }
@@ -290,7 +267,6 @@ function BookStep({ books, chosen, onChoose }: { books: Book[] | null; chosen: B
   const own = (books ?? []).filter((b) => !starterBooks.has(b.id));
   return (
     <>
-      <p className="welcome-lead">Pick what to study first. Other books can be added from the Library at any time.</p>
       {chosen && (
         <div className="note note-ok" role="status" data-testid="welcome-chosen">
           <span>
@@ -301,7 +277,6 @@ function BookStep({ books, chosen, onChoose }: { books: Book[] | null; chosen: B
 
       <section className="section" aria-labelledby="welcome-starters">
         <h2 id="welcome-starters">Starter textbooks</h2>
-        <p className="muted small">Free textbooks that come with their concept map, practice problems and unseen tests, so you can start straight away.</p>
         {starters.loading && !starters.data ? (
           <Spinner />
         ) : starters.error ? (
@@ -321,7 +296,7 @@ function BookStep({ books, chosen, onChoose }: { books: Book[] | null; chosen: B
 
       <section className="section" aria-labelledby="welcome-own">
         <h2 id="welcome-own">Or upload your own</h2>
-        <p className="muted small">A PDF or EPUB of your own. Margin then maps its concepts and prepares its chapters, which uses your Claude plan and takes a while.</p>
+        <p className="muted small">Mapping and preparing it uses your Claude plan and takes a while.</p>
         <BookUpload title="Add a textbook" primary={false} onUploaded={(b) => onChoose(b.id, b)} />
         {own.length > 0 && (
           <div className="welcome-own" role="radiogroup" aria-label="Books already in your library">
@@ -364,7 +339,7 @@ function YouStep({ onSaved }: { onSaved: () => void }) {
   return (
     <>
       <p className="welcome-lead">
-        Optional. <Term k="apply">Missions</Term>, which ask you to use an idea outside the textbook, are set in your own work and interests, so a few lines about you make them yours.
+        Optional. <Term k="apply">Missions</Term> are set in your own work and interests.
       </p>
       {settings.loading && !settings.data ? (
         <Spinner />
@@ -373,9 +348,7 @@ function YouStep({ onSaved }: { onSaved: () => void }) {
       ) : (
         <div className="card">
           <label className="field">
-            <span>
-              Your <Term k="interests" />
-            </span>
+            <span>Your interests</span>
             <textarea className="input" rows={4} maxLength={2000} value={value} placeholder="For example: I work in hospital logistics, and I follow football and cooking." data-testid="welcome-interests" onChange={(e) => setText(e.target.value)} />
           </label>
           {error ? <ErrorNote error={error} /> : null}
@@ -404,10 +377,7 @@ function PlanStep({ bookId, onSaved }: { bookId: number; onSaved: (p: Plan) => v
   const offered = offeredChapters(book.data);
   return (
     <>
-      <p className="welcome-lead">
-        How much time you give <b>{book.data.title}</b>, and what to aim for. You can change all of it later from Today.
-        {plan.data.is_default && offered && <> The goal starts with the chapters {offered.why}.</>}
-      </p>
+      {plan.data.is_default && offered && <p className="welcome-lead">The goal starts with the chapters {offered.why}.</p>}
       <PlanForm key={bookId} bookId={bookId} chapters={planChapters(book.data)} initial={plan.data} defaultChapterIds={offered?.ids} onSaved={onSaved} backLink={false} forecastAfterSave />
     </>
   );
@@ -435,8 +405,7 @@ function StartStep({ book, aboutSaved, plan, busy, onFinish }: { book: Book; abo
   return (
     <>
       <div className="card" data-testid="welcome-summary">
-        <h2>What is set up</h2>
-        <dl className="kv kv-stack">
+        <dl className="kv kv-stack" style={{ margin: 0 }}>
           <dt>Book</dt>
           <dd>
             <b>{book.title}</b>
@@ -447,18 +416,14 @@ function StartStep({ book, aboutSaved, plan, busy, onFinish }: { book: Book; abo
             {ready.length
               ? capitalise(chapterList(ready.map((c) => ({ number: c.number, title: c.title }))))
               : mapped
-                ? "Nothing yet. The first chapter is prepared when you ask for it on Today."
-                : "Nothing yet. Map the book’s concepts from its page in the Library first; that uses your Claude plan."}
+                ? "Nothing yet: prepare a chapter from the book's page."
+                : "Nothing yet: map its concepts from the book's page."}
           </dd>
           <dt>
             <Term k="placement">Placement quiz</Term>
           </dt>
           <dd data-testid="welcome-placement">
-            {diagnostic
-              ? book.diagnostic_bank.taken
-                ? "Taken."
-                : "Ready, and optional: take it below before you start reading, or skip it."
-              : "Not yet. Its questions are written with each chapter you prepare, and the book’s page offers the quiz once the first chapter is ready."}
+            {diagnostic ? (book.diagnostic_bank.taken ? "Taken" : "Ready, optional") : "Not yet"}
           </dd>
           <dt>Plan</dt>
           <dd>
@@ -475,15 +440,10 @@ function StartStep({ book, aboutSaved, plan, busy, onFinish }: { book: Book; abo
             )}
           </dd>
           <dt>Interests</dt>
-          <dd>{aboutSaved ? "Saved." : "Skipped. Add them in Settings whenever you like."}</dd>
+          <dd>{aboutSaved ? "Saved" : "Skipped"}</dd>
         </dl>
       </div>
 
-      <h2>Your first day</h2>
-      <p>
-        Today has two doors. <b>Continue reading</b> opens the next section of the book, in the author's own words, with questions between its paragraphs (<Term k="read_book">reading the book</Term>). <b>Start practice</b> asks
-        one question at a time on what you have read; from the next day on, <Term k="review">reviews</Term> of what you have learned come first.
-      </p>
       <div className="actions welcome-go">
         <button className="btn btn-primary btn-large" disabled={busy} onClick={() => onFinish("/today")}>
           Open Today
@@ -494,19 +454,19 @@ function StartStep({ book, aboutSaved, plan, busy, onFinish }: { book: Book; abo
           {diagnostic && (
             <button className="entry" disabled={busy} onClick={() => onFinish(`/books/${book.id}/diagnostic`)}>
               <span className="entry-title">Take the placement quiz</span>
-              <span className="entry-text">A short quiz that finds what you already know, so you are not taught it again.</span>
+              <span className="entry-text">Skip what you already know.</span>
             </button>
           )}
           {mapped && (
             <button className="entry" disabled={busy} onClick={() => onFinish(`/books/${book.id}/graph`)}>
               <span className="entry-title">Open the concept map</span>
-              <span className="entry-text">The book’s concepts and what each one needs first.</span>
+              <span className="entry-text">What each concept needs first.</span>
             </button>
           )}
         </div>
       )}
       <p className="muted small">
-        Margin can also be installed on your phone as an app: see “On your phone” in the README, and <Link to="/settings">Settings</Link> for notifications on that device.
+        Margin can be installed on your phone as an app: see “On your phone” in the README. Notifications are in <Link to="/settings">Settings</Link>.
       </p>
     </>
   );

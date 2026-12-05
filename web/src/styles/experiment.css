@@ -176,6 +176,27 @@ textarea.input.prereg-edit {
   font-weight: 600;
   min-width: 2.6em;
 }
+/* tests that all wait for the chapter to be marked complete: the delays in a row, said once */
+.unit-tests.is-waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.unit-tests.is-waiting .test-chip {
+  min-height: 30px;
+  padding: 2px 10px;
+}
+.unit-tests.is-waiting .test-delay {
+  min-width: 0;
+}
+.unit-tests-note {
+  margin-left: 4px;
+}
+.experiment > [data-testid="experiment-draft"] > .register-actions,
+.experiment [data-testid="experiment-withdraw"] {
+  margin-top: 18px;
+}
 .unit-next {
   display: flex;
   justify-content: space-between;
@@ -183,6 +204,12 @@ textarea.input.prereg-edit {
   gap: 10px;
   flex-wrap: wrap;
   margin-top: 10px;
+}
+.unit-next > span {
+  flex: 1 1 240px;
+}
+.experiment-builds {
+  margin: 16px 0;
 }
 .exclusion-list {
   margin: 0;
@@ -213,6 +240,9 @@ textarea.input.prereg-edit {
   }
   .unit-tests {
     grid-template-columns: 1fr;
+  }
+  .experiment [data-testid="by-delay"] {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

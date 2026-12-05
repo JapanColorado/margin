@@ -51,6 +51,22 @@ const QUESTIONS = /^\/questions(\/|$)/;
 const STATS = /^\/(stats$|progress$|experiments\/\d+$|tests(\/|$)|books\/\d+\/(progress|experiment)$)/;
 const SETTINGS = /^\/settings(\/|$)/;
 
+/** The margin mark: lines of text with a bracket in the margin (scripts/make-icons.cjs draws the same). */
+function BrandMark() {
+  return (
+    <svg className="brand-mark" viewBox="0 0 100 100" width="26" height="26" aria-hidden="true">
+      <rect width="100" height="100" rx="22" className="brand-mark-bg" />
+      <g className="brand-mark-lines">
+        <rect x="42" y="25" width="36" height="7" rx="3.5" />
+        <rect x="42" y="39" width="36" height="7" rx="3.5" />
+        <rect x="42" y="53" width="36" height="7" rx="3.5" />
+        <rect x="42" y="67" width="22" height="7" rx="3.5" />
+      </g>
+      <path d="M31 37.5H24.5V61.5H31" className="brand-mark-bracket" />
+    </svg>
+  );
+}
+
 /** One tap between light and dark. "Follow this device" is in Settings. */
 function ThemeToggle() {
   const [scheme, setScheme] = useState(shownScheme);
@@ -104,7 +120,7 @@ export function App() {
       <SignInGate />
       <header className="topbar">
         <Link to="/" className="brand">
-          <span className="brand-mark" aria-hidden="true" />
+          <BrandMark />
           <span className="brand-name">Margin</span>
         </Link>
         <nav className="nav" aria-label="Main">

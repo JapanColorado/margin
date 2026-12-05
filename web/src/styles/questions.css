@@ -148,13 +148,14 @@
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+/* all seven on one row, however narrow the sidebar */
 .qside-flags {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 2px;
 }
 .qside-flag {
-  width: 30px;
+  width: 100%;
   height: 30px;
   display: inline-flex;
   align-items: center;
@@ -243,8 +244,18 @@
   height: 42px;
 }
 .modal .qside-flag {
-  width: 42px;
   height: 42px;
+}
+/* A deck's ⋯ shows on hover or focus where there is a pointer that hovers. */
+@media (hover: hover) {
+  .qside-wrap .qside-more {
+    opacity: 0;
+  }
+  .qside-wrap .qside-deck:hover .qside-more,
+  .qside-wrap .qside-more:focus-visible,
+  .qside-wrap .qside-more.is-on {
+    opacity: 1;
+  }
 }
 
 /* search */
@@ -577,6 +588,11 @@ span.qth {
   height: 28px;
 }
 .qnotice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
   padding: 8px 12px;
   margin-bottom: 12px;
   border-radius: var(--radius-s);
@@ -586,8 +602,9 @@ span.qth {
 .qnotice.is-warn {
   background: var(--bad-soft);
 }
-.qnotice .btn {
-  margin-left: 4px;
+.qnotice > span {
+  flex: 1 1 200px;
+  min-width: 0;
 }
 .qhistory {
   list-style: none;

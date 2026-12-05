@@ -1,7 +1,7 @@
 /* The Reader (src/reader/): the book's own text, a section at a time, with the app's cards set
    between its paragraphs. The book's text is set like a page (a book face, a reading measure,
    page numbers at the margin) straight on the paper background; everything the app adds is a
-   card of its own with a named tag, so the author's words and the app's are never confused. */
+   card of its own, named, so the author's words and the app's are never confused. */
 
 .reader {
   /* A book face for the book's words only; system faces, so it works offline. */
@@ -14,20 +14,8 @@
 .reader-head {
   margin-bottom: 18px;
 }
-.reader-chapter {
-  font-size: 0.76rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  font-weight: 600;
-  color: var(--muted);
-  margin-bottom: 4px;
-}
 .reader-title {
-  margin: 0 0 6px;
-}
-.reader-block-head b {
-  color: var(--text);
-  font-weight: 600;
+  margin: 0 0 4px;
 }
 
 /* ---------- the book's text ---------- */
@@ -88,15 +76,18 @@
   font-size: 1rem;
 }
 
-/* Where a new page of the book begins. */
+/* Where a new page of the book begins (the measure at the text's size; the number small). */
 .reader-page {
   max-width: var(--reader-measure);
   margin: 14px 0 8px;
   padding-top: 4px;
-  border-top: 1px dashed var(--border-strong);
+  border-top: 1px dashed var(--border);
   text-align: right;
-  font-size: 0.75rem;
+  line-height: 1;
   color: var(--muted);
+}
+.reader-page > span {
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
 .reader-flow > .reader-page:first-child {
@@ -121,15 +112,16 @@
   line-height: 1.45;
 }
 .reader-fold-kind {
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  font-weight: 650;
+  font-weight: 600;
   margin-right: 8px;
 }
 .reader-fold-words {
   font-family: var(--font-book);
   font-style: italic;
+}
+/* Open, the passage itself follows: its first words are not repeated. */
+.reader-fold details[open] .reader-fold-words {
+  display: none;
 }
 .reader-fold .more-details-body {
   opacity: 0.92;
@@ -163,9 +155,6 @@
 .reader-figure.is-described figcaption {
   margin: 0 0 4px;
 }
-.reader-figure.is-described figcaption .muted {
-  font-weight: 400;
-}
 .reader-figure.is-described .prose {
   font-size: 1rem;
 }
@@ -175,6 +164,7 @@
 .reader-stop {
   --stop: var(--part-review);
   --stop-soft: var(--part-review-soft);
+  max-width: var(--reader-measure);
   background: var(--surface);
   border-radius: var(--radius-l);
   border-left: 4px solid var(--stop);
@@ -194,31 +184,23 @@
   --stop: var(--part-aloud);
   --stop-soft: var(--part-aloud-soft);
 }
-.reader-stop-head {
-  display: flex;
-  align-items: center;
-  margin-bottom: 10px;
-}
+/* The card's name, in its colour: the card's own edge already sets it apart from the book. */
 .reader-stop-tag {
-  display: inline-flex;
-  align-items: center;
-  font-size: 0.74rem;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  font-weight: 700;
+  font-size: 0.85rem;
+  font-weight: 650;
   color: var(--stop);
-  background: var(--stop-soft);
-  padding: 3px 10px;
-  border-radius: 999px;
+  margin-bottom: 6px;
 }
-.reader-stop-lead {
-  margin: 0 0 10px;
-  color: var(--muted);
-}
+/* The question is the card's text: no box of its own inside the card. */
 .reader-stop .item-question {
-  margin-top: 6px;
-  border-left-color: var(--stop);
-  background: var(--stop-soft);
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.reader-stop .item-question .prose {
+  font-weight: 600;
 }
 .reader-answer {
   margin-top: 12px;
@@ -236,8 +218,11 @@
 .reader-result .block {
   margin-top: 12px;
 }
-.reader-note .prose {
-  font-size: 1rem;
+.reader-note {
+  margin-top: 8px;
+}
+.reader-note .prose > :first-child {
+  margin-top: 0;
 }
 .reader-follows {
   margin: 12px 0 0;
@@ -282,15 +267,8 @@
   color: var(--muted);
 }
 .reader-step-name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 10px;
   font-weight: 600;
   margin-bottom: 4px;
-}
-.reader-step-name .muted {
-  font-weight: 400;
 }
 .reader-step .reader-question {
   margin-top: 6px;
@@ -302,16 +280,15 @@
 
 /* ---------- the end of the section ---------- */
 
-.reader-end {
+.reader-end,
+.reader-next {
+  max-width: var(--reader-measure);
   margin: 28px 0 10px;
   padding-top: 18px;
   border-top: 1px solid var(--border);
 }
-.reader-next {
-  margin-top: 18px;
-}
 .reader-next h2 {
-  margin: 0 0 6px;
+  margin: 0 0 12px;
 }
 
 /* ---------- a chapter's sections ---------- */
@@ -325,12 +302,14 @@
 }
 .reader-entry {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 16px;
+  padding: 10px 14px;
   min-height: 56px;
   border-radius: var(--radius);
+  border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
   text-decoration: none;
@@ -344,6 +323,9 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+}
+.reader-entry .badge {
+  flex: none;
 }
 .reader-entry-title {
   font-weight: 650;
@@ -360,7 +342,7 @@
 .reader-contents-item > .reader-entry {
   flex: 1 1 auto;
   min-width: 0;
-  /* Title and facts on the left, the read badge on the right (Today's .entry stacks them). */
+  /* Title and facts on the left, the read badge on the right. */
   flex-direction: row;
 }
 .reader-contents-item > .reader-mark {

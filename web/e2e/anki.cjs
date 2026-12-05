@@ -26,7 +26,6 @@ const { open } = require("./lib.cjs");
     await page.goto(BASE + "/questions/anki");
     await page.waitForSelector('[data-testid="anki-pick"]');
     await page.waitForSelector('[data-testid="anki-earlier"]');
-    check("the introduction", (await count('[data-intro="anki"]')) === 1);
     check("a way back to Questions", (await page.getAttribute('[data-testid="anki-back"]', "href")) === "/questions");
     check("Questions lit in the nav", (await text(".nav a.active")) === "Questions", await text(".nav a.active"));
     check("the earlier import listed", /Japanese\.apkg.*brought over, 820 cards/.test(await text('[data-testid="anki-earlier"]')), await text('[data-testid="anki-earlier"]'));

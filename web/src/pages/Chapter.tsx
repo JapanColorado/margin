@@ -2,8 +2,8 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, ChapterDetail, SealedTestSummary } from "../api";
 import { Badge, ErrorNote, Spinner } from "../components/controls";
-import { Hint, ScreenIntro, Term } from "../components/help";
-import { errText, fmtDate, fmtDuration, fmtPct, fmtUntil, plural } from "../lib/format";
+import { Term } from "../components/help";
+import { errText, fmtDate, fmtMinutes, fmtPct, fmtUntil, plural } from "../lib/format";
 import { useAsync, useInterval, useNow } from "../lib/hooks";
 import "../styles/library.css";
 
@@ -58,39 +58,21 @@ export function ChapterPage() {
             </p>
           )}
         </div>
-      </div>
-      <ScreenIntro id="chapter" title="One chapter of your book">
-        <p>
-          Here you can <Term k="read_book">read the chapter</Term> in the book's own words, a section at a time. Questions sit between the paragraphs, and the text goes on once you
-          answer. Below, each of its <Term k="concept">concepts</Term> says whether you know it, have read it, or have not read it yet. One you have read can be practised, argued over
-          with <Term k="spot_mistake">the apprentice</Term>, or tried in a <Term k="apply">mission</Term>; one you have not opens the section that introduces it.
-        </p>
-        <p>
-          When you feel ready to be tested, mark its reading complete. Its <Term k="unseen_test">unseen tests</Term> open some days later and show how much stayed with you.
-        </p>
-      </ScreenIntro>
-
-      {error && <ErrorNote error={error} />}
-
-      {(c.stage0.status === "ready" || !inExperiment) && (
-        <div className="card" data-testid="chapter-read">
-          <div className="card-head">
-            <div>
-              <h2>Read the chapter</h2>
-              <div className="muted small">{readingOnly ? "The book's own text, a section at a time. Its questions are off for your experiment." : "The book's own text, a section at a time, with questions as you go."}</div>
-            </div>
+        {(c.stage0.status === "ready" || !inExperiment) && (
+          <div data-testid="chapter-read">
             <Link className="btn btn-primary btn-large" to={`/chapters/${c.id}/read`}>
               Read the chapter
             </Link>
           </div>
-        </div>
-      )}
+        )}
+      </div>
+
+      {error && <ErrorNote error={error} />}
 
       {c.placement?.topup && (
         <p className="note note-info" data-testid="chapter-topup">
           <span>
-            {c.number !== null ? `Chapter ${c.number}` : "This chapter"} is ready. <Link to={`/books/${c.book_id}/diagnostic?chapters=${c.id}`}>Check what you already know in it</Link>,
-            so you are not taught it again.
+            {c.number !== null ? `Chapter ${c.number}` : "This chapter"} is ready. <Link to={`/books/${c.book_id}/diagnostic?chapters=${c.id}`}>Check what you already know in it</Link>.
           </span>
         </p>
       )}
@@ -101,21 +83,16 @@ export function ChapterPage() {
             {c.stage0.status === "building" ? "Being prepared" : c.stage0.status === "queued" ? "Waiting to prepare" : c.stage0.status === "error" ? "Preparing this chapter failed" : "Not prepared yet"}
           </h2>
           <p className="muted" style={{ marginTop: 8 }}>
-            {c.stage0.status === "building" ? (
-              "Its questions are being written and checked. The concepts appear here once they pass."
-            ) : c.stage0.status === "queued" ? (
-              "It is queued behind other work on this book, and starts by itself. Nothing more to do here."
-            ) : (
-              <>
-                This chapter has to be <Term k="prepared" /> before you can study it. Preparing writes and checks its questions
-                {c.placement?.status === "excluded" ? "" : ", with its placement questions"}. It uses model time and runs in the background, so you can leave this page.
-              </>
-            )}
+            {c.stage0.status === "building"
+              ? "Its questions are being written and checked."
+              : c.stage0.status === "queued"
+                ? "Queued behind other work on this book."
+                : "Preparing writes and checks its questions. Uses model time and runs in the background."}
           </p>
           {(c.stage0.status === "none" || c.stage0.status === "error") &&
             (inExperiment ? (
               <p className="small" data-testid="chapter-in-experiment">
-                It is part of your <Term k="experiment" />, which prepares what it needs. <Link to={`/books/${c.book_id}/experiment`}>Open the experiment</Link>.
+                Your experiment prepares it. <Link to={`/books/${c.book_id}/experiment`}>Open the experiment</Link>
               </p>
             ) : (
               <div className="actions">
@@ -128,10 +105,9 @@ export function ChapterPage() {
       ) : readingOnly ? (
         <>
           <div className="card" data-testid="chapter-reading-only">
-            <h2>Reading only</h2>
-            <p className="muted">
-              This chapter is <Term k="reading_only" /> in your <Term k="experiment" />. Read it in the Reader, where its questions and practice are off and your reading time is counted, as it is for the chapters with Margin. Make no cards
-              on it, and do not study it elsewhere, until its last unseen test. <Link to={`/books/${c.book_id}/experiment`}>Open the experiment</Link>.
+            <p className="muted" style={{ marginTop: 0 }}>
+              In your experiment, its questions and practice are off. Make no cards on it and do not study it elsewhere until its last unseen test.{" "}
+              <Link to={`/books/${c.book_id}/experiment`}>Open the experiment</Link>
             </p>
             <ChapterNumbers chapter={c} />
           </div>
@@ -217,7 +193,7 @@ function ConceptList({ chapter: c }: { chapter: ChapterDetail }) {
                 <div className="concept-side">
                   {st === "known" ? (
                     <Badge tone="ok">
-                      <Term k="known" />
+                      known
                     </Badge>
                   ) : st === "read" ? (
                     <Badge tone="info">read</Badge>
@@ -242,20 +218,23 @@ function ConceptList({ chapter: c }: { chapter: ChapterDetail }) {
 /** Pages, counts and time spent, under the concepts (each concept's own time is in its row). */
 function ChapterNumbers({ chapter: c }: { chapter: ChapterDetail }) {
   return (
-    <div className="block" data-testid="chapter-numbers">
-      <div className="block-label">About this chapter</div>
+    <div className="block chapter-numbers" data-testid="chapter-numbers">
       <dl className="kv">
         <dt>Pages</dt>
         <dd>
           {c.page_start}–{c.page_end}
         </dd>
-        <dt>Questions</dt>
-        <dd>
-          {plural(c.stage0.n_items, "checked question")}
-          {c.stage0.n_rejected > 0 && <span className="muted"> · {c.stage0.n_rejected} turned down by the checker</span>}
-        </dd>
+        {(c.stage0.n_items > 0 || c.stage0.n_rejected > 0) && (
+          <>
+            <dt>Questions</dt>
+            <dd>
+              {c.stage0.n_items}
+              {c.stage0.n_rejected > 0 && <span className="muted"> · {c.stage0.n_rejected} turned down</span>}
+            </dd>
+          </>
+        )}
         <dt>Time studied</dt>
-        <dd>{fmtDuration(c.study.total_seconds)} of active time</dd>
+        <dd>{c.study.total_seconds > 0 ? fmtMinutes(Math.max(1, Math.round(c.study.total_seconds / 60))) : "–"}</dd>
         {c.placement && (
           <>
             <dt>
@@ -264,22 +243,20 @@ function ChapterNumbers({ chapter: c }: { chapter: ChapterDetail }) {
             <dd data-testid="chapter-placement">
               {c.placement.status === "excluded"
                 ? c.placement.excluded_reason === "experiment"
-                  ? "not in it (part of the experiment)"
+                  ? "not in it (experiment)"
                   : "not in it"
                 : c.placement.status === "taken"
-                  ? "in it, taken"
+                  ? "taken"
                   : c.placement.status === "ready"
-                    ? "in it"
-                    : "no placement questions yet"}
+                    ? "ready"
+                    : "no questions yet"}
             </dd>
           </>
         )}
-        {c.condition && (
+        {c.condition === "margin" && (
           <>
-            <dt>
-              <Term k="experiment">Experiment</Term>
-            </dt>
-            <dd>{c.condition === "baseline" ? "reading only" : "read with Margin"}</dd>
+            <dt>Experiment</dt>
+            <dd>read with Margin</dd>
           </>
         )}
       </dl>
@@ -290,12 +267,13 @@ function ChapterNumbers({ chapter: c }: { chapter: ChapterDetail }) {
 function CompletePanel({ chapter: c, busy, run }: { chapter: ChapterDetail; busy: boolean; run: Run }) {
   if (c.study.completed_at) return null;
   return (
-    <div className="card card-flat">
-      <h3>Finished reading this chapter?</h3>
-      <p className="muted">
-        Mark it complete when you feel ready to be tested. That stops the chapter’s study clock, and its <Term k="unseen_test">unseen tests</Term> open after a delay.
-        <Hint text="Use the same rule for every chapter, whether you read it with Margin or reading only, so the experiment compares like with like." label="Why it matters for the experiment" />
-      </p>
+    <div className="card card-flat chapter-complete">
+      <div>
+        <h3>Finished reading?</h3>
+        <p className="muted small">
+          Stops its study clock; its <Term k="unseen_test">unseen tests</Term> open after a delay.
+        </p>
+      </div>
       <button className="btn" disabled={busy} onClick={() => run(() => api.studyComplete(c.id))}>
         Mark reading complete
       </button>
@@ -310,16 +288,15 @@ function SealedTests({ tests, completed }: { tests: SealedTestSummary[]; complet
   if (!tests.length) return null;
   return (
     <div className="card" data-testid="chapter-tests">
-      <h2>
-        <Term k="unseen_test">Unseen tests</Term>
-      </h2>
-      <p className="muted small">Questions kept out of practice, to measure what stayed with you. You see only your score.</p>
-      <table className="stack">
+      <h2>Unseen tests</h2>
+      <table className="stack chapter-tests">
         <tbody>
           {tests.map((t) => (
             <tr key={t.id}>
               <td className="stack-head">
-                <b>{t.label}</b>&nbsp;<span className="muted">· {plural(t.n_items, "question")}</span>
+                <span>
+                  <b>{t.label}</b>&nbsp;<span className="muted">· {plural(t.n_items, "question")}</span>
+                </span>
               </td>
               <td className="stack-wide">
                 {t.status === "taken" ? (
@@ -331,12 +308,9 @@ function SealedTests({ tests, completed }: { tests: SealedTestSummary[]; complet
                   </>
                 ) : t.status === "available" ? (
                   <Badge tone="info">{TEST_STATUS.available}</Badge>
-                ) : (
-                  <span className="muted">
-                    <Badge>{TEST_STATUS.locked}</Badge>{" "}
-                    {t.available_at ? `opens ${fmtDate(t.available_at)} (${fmtUntil(t.available_at, now) || "now"})` : completed ? "" : "opens after reading is marked complete"}
-                  </span>
-                )}
+                ) : t.available_at || completed ? (
+                  <span className="muted">{t.available_at ? `opens ${fmtDate(t.available_at)} (${fmtUntil(t.available_at, now) || "now"})` : TEST_STATUS.locked}</span>
+                ) : null}
               </td>
               <td className="right">
                 {t.status !== "taken" && (

@@ -6,7 +6,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, CardType, DeckDraft, DraftCard, DraftItem } from "../api";
 import { ErrorNote, Modal, Spinner } from "../components/controls";
-import { ScreenIntro, Term } from "../components/help";
 import { JobCard } from "../components/JobCard";
 import { plural } from "../lib/format";
 import { CardFieldsEditor, draftOf, FieldDraft, fieldsOf, FIELD_SPECS } from "./CardEditor";
@@ -113,12 +112,12 @@ function ItemEditor({ item, onSave, onCancel }: { item: DraftItem; onSave: (part
           </label>
           {parts.length > 1 && (
             <button type="button" className="btn btn-small btn-ghost" onClick={() => setParts((ps) => ps.filter((_, j) => j !== i))}>
-              Leave this card out
+              Leave out
             </button>
           )}
         </fieldset>
       ))}
-      <p className="muted small">A card you change is saved as you wrote it: the check above was of Claude's version.</p>
+      <p className="muted small">Your version is saved as written, without a new check.</p>
       {error !== null && <ErrorNote error={error} />}
       <div className="actions">
         <button className="btn btn-primary" type="submit" disabled={busy || !parts.length} data-testid="draft-item-save">
@@ -159,7 +158,7 @@ function ItemCard({ item, draft, busy, onChange }: { item: DraftItem; draft: Dec
         ) : (
           <b className="ditem-num">#{item.number}</b>
         )}
-        <span className={`dstatus is-${item.status}`}>{label}</span>
+        {!(draft.mode === "new" && label === "New card") && <span className={`dstatus is-${item.status}`}>{label}</span>}
         {item.flagged && (
           <span className="dflag" data-testid="draft-flagged">
             Failed the check
@@ -209,7 +208,7 @@ function ItemCard({ item, draft, busy, onChange }: { item: DraftItem; draft: Dec
             </button>
           )}
           <button type="button" className="btn btn-small btn-ghost" disabled={busy} onClick={() => void onChange({ drop: true })} data-testid="draft-drop">
-            {rewrite ? "Keep the card as it is" : "Drop"}
+            {rewrite ? "Keep as it is" : "Drop"}
           </button>
         </div>
       )}
@@ -310,27 +309,15 @@ export function DraftPage() {
       <div className="page-head">
         <div>
           <h1>{draft.title}</h1>
-          <p className="muted">
-            {draft.mode === "new"
-              ? `A new deck, written by Claude${draft.request.source_title ? `, from ${draft.request.source_title}` : ""}.`
-              : draft.request.instructions
-                ? `You asked: “${draft.request.instructions}”.`
-                : "Claude's own reading of them."}{" "}
-            Nothing changes in your cards until you save.
-          </p>
+          {(draft.mode === "new" ? draft.request.source_title : draft.request.instructions) && (
+            <p className="muted">{draft.mode === "new" ? `From ${draft.request.source_title}` : `You asked: “${draft.request.instructions}”`}</p>
+          )}
         </div>
       </div>
-      <ScreenIntro id="draft" title="Look the draft over">
-        <p>
-          Tick the cards to keep, change any of them, or drop them. Calculation and multiple-choice cards were <Term k="checked" />: one that failed is marked and left unticked, with what went wrong.
-        </p>
-        <p>You can also ask Claude for changes, referring to cards by number (drop #4, make #2 harder). Saving adds the ticked cards; a rewritten card keeps its schedule and past attempts.</p>
-      </ScreenIntro>
 
       {writing && draft.job && (
         <div className="dwriting" data-testid="draft-writing">
           <JobCard job={draft.job} onChanged={() => void load()} />
-          <p className="muted small">Claude is writing. This page updates by itself, and you can leave it: the draft waits under Questions.</p>
         </div>
       )}
       {writing && !draft.job && <Spinner label="Claude is writing…" />}
@@ -379,7 +366,7 @@ export function DraftPage() {
           </div>
           {hasNew && (
             <label className="field ddeck">
-              <span>New cards go into the deck</span>
+              <span>{draft.mode === "new" ? "Deck" : "Deck for new cards"}</span>
               <input
                 className="input"
                 value={deck}
@@ -439,7 +426,7 @@ export function DraftPage() {
             {draft.counts.ticked === 0 ? "Nothing ticked" : saveLabel(draft)}
           </button>
           <button type="button" className="btn" disabled={busy} onClick={() => setConfirm(true)} data-testid="draft-discard">
-            Discard the draft
+            Discard
           </button>
         </div>
       )}

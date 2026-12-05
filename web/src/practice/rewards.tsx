@@ -3,7 +3,6 @@
 // earned. No confetti: a short note in the corner and a "+15 XP" that fades.
 import { type ReactElement, useCallback, useEffect, useRef, useState } from "react";
 import type { Achievement, PracticeForecastDay, RewardEvent, Rewards } from "../api";
-import { Hint } from "../components/help";
 import { plural } from "../lib/format";
 
 /** The icons rewards.py names, drawn as emoji. */
@@ -15,9 +14,9 @@ const ICONS: Record<string, string> = {
 export const iconOf = (name: string) => ICONS[name] ?? "🏅";
 
 /**
- * Level and XP, the streak with its freezes, and today against the daily goal. `compact` (Today):
- * one row on a phone too, with shorter second lines (the freezes left out while the streak waits
- * for today's practice) and no XP bar or explanation.
+ * Level and XP, the streak with its freezes, and today against the daily goal. `compact` (Today and
+ * Practice): one row on a phone too, with shorter second lines (the freezes left out while the
+ * streak waits for today's practice) and no XP bar; the full bar is on Stats.
  */
 export function PlayerBar({ r, compact }: { r: Rewards; compact?: boolean }) {
   if (!r.enabled) return null;
@@ -47,7 +46,6 @@ export function PlayerBar({ r, compact }: { r: Rewards; compact?: boolean }) {
             {r.freezes && !(compact && r.at_risk) ? ` · ${r.freezes} ❄` : ""}
           </span>
         </span>
-        {!compact && <Hint text={`Days in a row with some practice. A streak freeze is earned every ${r.freeze_every} streak days (at most ${r.max_freezes} held) and covers a missed day by itself.`} />}
       </div>
       <GoalRing today={r.today} goal={r.goal} met={r.goal_met} />
     </div>
@@ -167,23 +165,23 @@ function noteOf(e: RewardEvent): Omit<Note, "id"> | null {
     case "level":
       return { icon: "⭐", title: `Level ${e.level}`, detail: e.title };
     case "goal":
-      return { icon: "🎯", title: "Daily goal reached", detail: "Anything more is a bonus." };
+      return { icon: "🎯", title: "Daily goal reached" };
     case "freeze":
-      return { icon: "❄️", title: "Streak freeze earned", detail: `You have ${e.freezes}. Each one covers a missed day.` };
+      return { icon: "❄️", title: "Streak freeze earned", detail: `It covers a missed day. You have ${e.freezes}.` };
     case "freeze_spent":
       return { icon: "❄️", title: "A streak freeze covered a missed day", detail: `${plural(e.freezes, "freeze")} left.` };
     case "achievement":
       return { icon: iconOf(e.icon), title: e.name, detail: e.desc };
     case "welcome":
-      return { icon: "🤝", title: "Welcome back", detail: "Every question counts. Start small." };
+      return { icon: "🤝", title: "Welcome back" };
     case "milestone":
-      return { icon: "📈", title: `${e.n} questions in this sitting`, detail: "Keep going, or stop here: both are fine." };
+      return { icon: "📈", title: `${e.n} questions in this sitting` };
     default:
       return null;
   }
 }
 
-/** Notes in the corner for what was earned, and the XP floating up; `celebrate` takes the events. */
+/** Notes in the corner for what was earned, and the XP fading under them; `celebrate` takes the events. */
 export function useCelebrations(): { celebrate: (events: RewardEvent[]) => void; view: ReactElement } {
   const [notes, setNotes] = useState<Note[]>([]);
   const [xp, setXp] = useState<{ id: number; n: number } | null>(null);
@@ -205,27 +203,26 @@ export function useCelebrations(): { celebrate: (events: RewardEvent[]) => void;
       timers.current.push(window.setTimeout(() => setNotes((list) => list.filter((x) => x.id !== id)), 4200));
     }
   }, []);
+  // In the corner with the notes, never over the question.
   const view = (
-    <>
+    <div className="toasts" role="status" aria-live="polite" data-testid="toasts">
+      {notes.map((n) => (
+        <div className="toast" key={n.id}>
+          <span className="toast-icon" aria-hidden="true">
+            {n.icon}
+          </span>
+          <span>
+            <b>{n.title}</b>
+            {n.detail && <span className="toast-detail">{n.detail}</span>}
+          </span>
+        </div>
+      ))}
       {xp && (
         <div className="xp-float" key={xp.id} aria-hidden="true" data-testid="xp-float">
           +{xp.n} XP
         </div>
       )}
-      <div className="toasts" role="status" aria-live="polite" data-testid="toasts">
-        {notes.map((n) => (
-          <div className="toast" key={n.id}>
-            <span className="toast-icon" aria-hidden="true">
-              {n.icon}
-            </span>
-            <span>
-              <b>{n.title}</b>
-              {n.detail && <span className="toast-detail">{n.detail}</span>}
-            </span>
-          </div>
-        ))}
-      </div>
-    </>
+    </div>
   );
   return { celebrate, view };
 }

@@ -9,7 +9,6 @@ import { api, BookMode, Experiment, ExperimentBrief } from "../api";
 import { errText, fmtDay, plural } from "../lib/format";
 import { useAsync } from "../lib/hooks";
 import { ErrorNote, Modal, Spinner } from "./controls";
-import { Term } from "./help";
 import "../styles/experiment.css";
 
 const isLive = (e: ExperimentBrief) => e.status === "draft" || e.status === "registered";
@@ -35,11 +34,7 @@ export function BookExperiment({ bookId }: { bookId: number }) {
   const line = list.data ? stateLine(mine) : list.error ? "Could not be loaded." : "…";
   return (
     <div className="card" data-testid="book-experiment" data-status={mine.find(isLive)?.status ?? "none"}>
-      <h2>Do the questions and practice help you?</h2>
-      <p>
-        The <Term k="experiment" /> reads matched chapters of this book one each way, <Term k="pair">in pairs</Term>: one with Margin's questions and practice, one <Term k="reading_only" />. They are compared on{" "}
-        <Term k="unseen_test">unseen tests</Term> 1, 7 and 28 days later. It is optional, and costs the reading time for every chapter in it.
-      </p>
+      <h2>Self-experiment</h2>
       <p className="answer" data-testid="book-experiment-state">
         {line}
       </p>
@@ -65,10 +60,10 @@ export function BookExperimentControls({ bookId, onChanged }: { bookId: number; 
   const taken = tests.filter((t) => t.status === "taken").length;
   const line =
     e === null
-      ? `None running. Any ${plural(d.chapters.filter((c) => c.problem === null).length, "chapter")} of this book not read yet can join one.`
+      ? "None running"
       : e.status === "draft"
-        ? `${e.name}: drafted with ${plural(e.pairs.length, "pair")}, not registered yet.`
-        : `${e.name}: running since ${fmtDay(e.registered_at, false)}, ${plural(e.pairs.length, "pair")}, ${taken} of ${plural(tests.length, "unseen test")} taken.`;
+        ? `${e.name} · draft, ${plural(e.pairs.length, "pair")}`
+        : `${e.name} · running since ${fmtDay(e.registered_at, false)} · ${plural(e.pairs.length, "pair")} · ${taken} of ${plural(tests.length, "unseen test")} taken`;
   return (
     <div className="book-experiment-controls" data-testid="book-experiment-controls" data-status={e?.status ?? "none"}>
       <div className="book-control">
@@ -91,9 +86,7 @@ export function BookExperimentControls({ bookId, onChanged }: { bookId: number; 
           {d.past.map((p) => (
             <li key={p.id}>
               <Link to={`/experiments/${p.id}`}>{p.name}</Link>
-              <span className="muted small">
-                withdrawn {fmtDay(p.withdrawn_at, false)}, kept as the record
-              </span>
+              <span className="muted small">withdrawn {fmtDay(p.withdrawn_at, false)}</span>
             </li>
           ))}
         </ul>
@@ -195,9 +188,6 @@ export function ExperimentPicker() {
   return (
     <section className="stats-section" data-testid="stats-experiment">
       <h2>Self-experiment</h2>
-      <p className="muted">
-        Whether Margin's questions and practice teach you more per hour than reading alone, tested on matched chapters of one book. It is optional; each book has its own.
-      </p>
       {all.length > 0 && (
         <ul className="past-list" data-testid="experiment-list">
           {all.map((e) => (

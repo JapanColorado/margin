@@ -57,11 +57,11 @@ export interface FigureViewProps {
 }
 
 const HOW: Record<GraphSpec["mode"], string> = {
-  regions: "Tap every shaded area that answers the question. Tap one again to take it back.",
-  point: "Tap the marked point that answers the question.",
-  curve: "Tap the curve that answers the question.",
-  shift: "Tap the curve that moves, then choose which way it moves.",
-  place: "Tap the plot to put your point, drag it to move it, or type its coordinates.",
+  regions: "Tap every shaded area that answers it.",
+  point: "Tap the point that answers it.",
+  curve: "Tap the curve that answers it.",
+  shift: "Tap the curve that moves, then pick which way.",
+  place: "Tap the plot to put your point, or type its coordinates.",
 };
 const DIRECTION_WORD: Record<GraphDirection, string> = { left: "Moves left", right: "Moves right", up: "Moves up", down: "Moves down" };
 const DIRECTION_SHORT: Record<GraphDirection, string> = { left: "to the left", right: "to the right", up: "up", down: "down" };

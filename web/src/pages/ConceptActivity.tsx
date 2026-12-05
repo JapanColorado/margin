@@ -5,7 +5,6 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api, ApiError, Job, OpenMaterial } from "../api";
 import { ErrorNote, Spinner } from "../components/controls";
-import { ScreenIntro, Term } from "../components/help";
 import { JobCard } from "../components/JobCard";
 import { errText } from "../lib/format";
 import { useAsync, useInterval } from "../lib/hooks";
@@ -16,9 +15,9 @@ import "../styles/session.css";
 
 type Kind = "apprentice" | "mission";
 
-const WORDS: Record<Kind, { title: string; writing: string; another: string }> = {
-  apprentice: { title: "Argue with the apprentice", writing: "A worked solution for the apprentice is being written and checked.", another: "Another exchange" },
-  mission: { title: "Try a mission", writing: "A mission is being written and checked: two situations from your own field, and a question on where the idea stops applying.", another: "Another mission" },
+const WORDS: Record<Kind, { title: string; another: string }> = {
+  apprentice: { title: "Argue with the apprentice", another: "Another exchange" },
+  mission: { title: "Try a mission", another: "Another mission" },
 };
 
 /** Opens the concept's episode or mission: {id} once there is one, with the job writing it meanwhile. */
@@ -71,7 +70,7 @@ function useOpened(kind: Kind, nodeId: number) {
 function ConceptActivity({ kind }: { kind: Kind }) {
   const nodeId = Number(useParams().nodeId);
   const detail = useAsync(() => api.node(nodeId), [nodeId]);
-  const { opened, job, error, busy, open, writing } = useOpened(kind, nodeId);
+  const { opened, job, error, busy, open } = useOpened(kind, nodeId);
   const [finished, setFinished] = useState(false);
   const words = WORDS[kind];
   const name = detail.data?.node.name ?? null;
@@ -103,9 +102,11 @@ function ConceptActivity({ kind }: { kind: Kind }) {
   } else if (opened.id === null) {
     const failed = job?.status === "error" || job?.status === "cancelled";
     body = (
-      <div className="card" data-testid="activity-writing" aria-live="polite">
-        <h2 style={{ marginTop: 0 }}>{failed ? "It could not be written" : "Being written"}</h2>
-        <p className="muted">{failed ? "The job stopped before it was done." : `${words.writing} This takes a minute or two; it opens here when it is ready, and later it opens straight away.`}</p>
+      // No card around the job's own card: the line says what is happening, the job says how far.
+      <div data-testid="activity-writing" aria-live="polite">
+        <p className="muted" style={{ marginTop: 0 }}>
+          {failed ? "It could not be written: the job stopped before it was done." : "Being written · a minute or two, it opens here when ready"}
+        </p>
         {job && <JobCard job={job} onChanged={() => void open(false)} />}
         {failed && (
           <div className="actions">
@@ -119,7 +120,7 @@ function ConceptActivity({ kind }: { kind: Kind }) {
   } else if (finished) {
     body = (
       <div className="card" data-testid="activity-done">
-        <p style={{ marginTop: 0 }}>Done. What you argued or answered counts towards {name ?? "this concept"} on your map.</p>
+        <p style={{ marginTop: 0 }}>Done. Counted towards {name ?? "this concept"}.</p>
         <div className="actions">
           <button className="btn btn-primary" disabled={busy} onClick={another} data-testid="activity-another">
             {words.another}
@@ -138,9 +139,9 @@ function ConceptActivity({ kind }: { kind: Kind }) {
   } else {
     body =
       kind === "apprentice" ? (
-        <ApprenticeView key={opened.id} episodeId={opened.id} nodeName={name} onFinished={() => setFinished(true)} />
+        <ApprenticeView key={opened.id} episodeId={opened.id} onFinished={() => setFinished(true)} />
       ) : (
-        <MissionView key={opened.id} missionId={opened.id} nodeName={name} onFinished={() => setFinished(true)} />
+        <MissionView key={opened.id} missionId={opened.id} onFinished={() => setFinished(true)} />
       );
   }
 
@@ -152,23 +153,8 @@ function ConceptActivity({ kind }: { kind: Kind }) {
       <div className="page-head">
         <div>
           <h1>{words.title}</h1>
-          {/* The concept is not named above the apprentice's solution: it would point at the error. */}
-          {kind === "mission" && name && !writing && <p className="muted">{name}</p>}
         </div>
       </div>
-      {kind === "apprentice" ? (
-        <ScreenIntro id="apprentice" title="Find the mistake, and argue it">
-          <p>
-            A student works a problem in numbered steps. The solution may contain mistakes of understanding, or none. Tap the step you think is wrong and say why; a separate checker decides whether your argument holds. See <Term k="spot_mistake">the apprentice</Term>.
-          </p>
-        </ScreenIntro>
-      ) : (
-        <ScreenIntro id="mission" title="Use the idea somewhere new">
-          <p>
-            Two situations that do not name the concept. For each, pick the tool that applies and use it; then say when the idea would not apply. See <Term k="apply">missions</Term>.
-          </p>
-        </ScreenIntro>
-      )}
       {body}
     </div>
   );

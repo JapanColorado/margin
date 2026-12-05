@@ -6,7 +6,6 @@ import { useEffect, useState } from "react";
 import { api, ApiError, ApprenticeEpisode, ApprenticeTurn, ApprenticeTurnResult, ApprenticeVerdict, Confidence, LearnerDelta } from "../api";
 import { LearnerNote } from "../components/answer";
 import { ConfidenceTap, ItemPrompt, Spinner } from "../components/controls";
-import { Hint } from "../components/help";
 import { Markdown } from "../components/Markdown";
 import { errText, fmtNum, fmtPct, plural } from "../lib/format";
 import { useActiveTimer, useAsync } from "../lib/hooks";
@@ -26,7 +25,7 @@ const VERDICT: Record<ApprenticeVerdict, { tone: "ok" | "warn" | "bad"; text: st
  * One exchange, opened from a concept ("Argue with the apprentice"). Answers go to the day's
  * ambient session. `onFinished` is the "Continue" after the reveal.
  */
-export function ApprenticeView({ episodeId, nodeName, onFinished }: { episodeId: number; nodeName: string | null; onFinished: () => void }) {
+export function ApprenticeView({ episodeId, onFinished }: { episodeId: number; onFinished: () => void }) {
   const loaded = useAsync(() => api.apprentice(episodeId), [episodeId]);
   const [episode, setEpisode] = useState<ApprenticeEpisode | null>(null);
   const [flagged, setFlagged] = useState<number[]>([]);
@@ -97,11 +96,11 @@ export function ApprenticeView({ episodeId, nodeName, onFinished }: { episodeId:
   return (
     <>
       {/* The concept's name would point at the planted error, so it is shown only afterwards. */}
-      <BlockHead detail={ep.done ? `exchange over${nodeName ? ` · ${nodeName}` : ""}` : `${plural(ep.turns_left, "turn")} left`} />
+      <BlockHead detail={ep.done ? "exchange over" : `${plural(ep.turns_left, "turn")} left`} />
       <div className="card apprentice" data-testid="apprentice" data-done={ep.done}>
         <ItemPrompt item={ep} />
         <p className="muted small apprentice-brief">
-          A student worked this problem. It may contain mistakes, or none. {ep.done ? "" : "Tap the step you think is wrong and say why, or accept the solution if it is sound."}
+          A student's solution: it may contain mistakes, or none.{ep.done ? "" : " Tap a wrong step and say why, or accept it."}
         </p>
 
         <div className="thread">
@@ -142,7 +141,7 @@ export function ApprenticeView({ episodeId, nodeName, onFinished }: { episodeId:
           <div className="commit composer">
             <div className="block-label">Your turn</div>
             <p className="composer-flagged" data-testid="flagged">
-              {flagged.length ? `Flagged: ${flagged.map((n) => `step ${n}`).join(", ")}.` : "No step flagged yet. Tap a step above to point at it."}
+              {flagged.length ? `Flagged: ${flagged.map((n) => `step ${n}`).join(", ")}` : "No step flagged yet"}
             </p>
             <textarea
               className="input"
@@ -155,7 +154,7 @@ export function ApprenticeView({ episodeId, nodeName, onFinished }: { episodeId:
                 setError(null);
               }}
             />
-            <div className="field-hint">At least four words: the student only changes its mind for a reason.{words > 0 && words < 4 ? ` (${words} so far)` : ""}</div>
+            <div className="field-hint">At least four words{words > 0 && words < 4 ? ` (${words} so far)` : ""}</div>
             <ConfidenceTap value={confidence} onChange={setConfidence} disabled={busy} />
             {error && (
               <div className="field-error" role="alert" data-testid="apprentice-error">
@@ -219,7 +218,6 @@ function Reveal({ episode: ep, learner, busy, error, onContinue }: { episode: Ap
             {ep.score !== null && (
               <span className="muted">
                 Your score: <b>{fmtPct(ep.score)}</b>
-                <Hint text={r.clean ? "Full credit for accepting a correct solution; half if you first attacked a step that was fine." : "The share of the planted errors the student gave up."} label="How is this scored?" />
               </span>
             )}
           </p>

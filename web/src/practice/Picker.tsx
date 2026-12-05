@@ -174,7 +174,10 @@ export function Picker({ scopes, picks, onPick }: { scopes: PracticeScopes; pick
           );
         })}
       </div>
-      <p className="muted small picker-hint">Ctrl+click to pick more than one, Shift+click for a range; on a phone, a long press.</p>
+      <p className="muted small picker-hint">
+        <span className="keys-hint">Ctrl+click to pick several, Shift+click for a range</span>
+        <span className="touch-hint">Long press to pick several</span>
+      </p>
     </section>
   );
 }

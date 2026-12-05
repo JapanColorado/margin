@@ -142,17 +142,16 @@ export function ConfigCard({
         {shown.map((s) => {
           const f = config.fields[s.key];
           const ui = uiOf(s);
-          const current = draft[s.key] === "default" ? f.default : f.value;
           const atDefault = draft[s.key] === "default" || (draft[s.key] === undefined ? same(f.value, f.default) : same(fromUi(f, s, ui), f.default));
           return (
             <div className="field config-field" key={s.key} data-key={s.key}>
-              <span>{s.label}</span>
+              <span className="config-label">{s.label}</span>
               <FieldInput f={f} s={s} ui={ui} onChange={(v) => set(s.key, v)} disabled={!!f.locked || busy} />
               {problems[s.key] && <div className="field-error">{problems[s.key]}</div>}
               {s.hint && <div className="field-hint">{s.hint}</div>}
               {f.locked ? (
                 <div className="field-hint config-locked" data-testid="config-locked">
-                  Set by <span className="mono">{f.locked}</span> where Margin was started, which wins over the configuration file. Unset it there to change this here.
+                  Set by <span className="mono">{f.locked}</span> where Margin was started; change it there.
                 </div>
               ) : (
                 !atDefault && (
@@ -161,7 +160,6 @@ export function ConfigCard({
                   </button>
                 )
               )}
-              {draft[s.key] === "default" && !same(current, f.value) && <div className="field-hint">The default applies once saved.</div>}
             </div>
           );
         })}
@@ -177,10 +175,10 @@ export function ConfigCard({
         </button>
         {dirty && (
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setDraft({})}>
-            Undo changes
+            Undo
           </button>
         )}
-        {saved && !dirty && <span className="muted small">Saved. It applies from now on.</span>}
+        {saved && !dirty && <span className="muted small">Saved.</span>}
       </div>
     </div>
   );

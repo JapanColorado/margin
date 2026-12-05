@@ -107,39 +107,6 @@
 .help-pop-title::first-letter {
   text-transform: uppercase;
 }
-/* ---------- first visit to a screen ---------- */
-
-.intro {
-  margin: 0 0 18px;
-  padding: 14px 16px;
-  background: var(--info-soft);
-  border: 1px solid color-mix(in srgb, var(--info) 30%, transparent);
-  border-radius: var(--radius);
-}
-.intro-title {
-  font-size: 1rem;
-  margin: 0 0 4px;
-}
-.intro-body {
-  max-width: 68ch;
-}
-.intro-body p {
-  margin: 0 0 6px;
-}
-.intro-body ul,
-.intro-body ol {
-  margin: 4px 0 6px;
-  padding-left: 1.2em;
-}
-.intro-body li {
-  margin: 2px 0;
-}
-.intro-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 10px;
-}
 /* ---------- folded detail ---------- */
 
 details.more-details {

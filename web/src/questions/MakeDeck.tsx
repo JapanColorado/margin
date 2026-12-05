@@ -5,7 +5,6 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, DraftSourceBook } from "../api";
 import { ErrorNote, Modal } from "../components/controls";
-import { Term } from "../components/help";
 import { plural } from "../lib/format";
 
 const MAX_IMPROVE = 400;
@@ -67,9 +66,6 @@ export function MakeDeckDialog({ onClose, parent: startParent = "" }: { onClose:
         }}
         data-testid="make-deck"
       >
-        <p className="muted">
-          Claude writes the cards into a draft. You look over each one, keep, change or drop it, and only then are they added. Calculation and multiple-choice cards are <Term k="checked" /> first, and one that fails is marked and left unticked.
-        </p>
         <label className="field">
           <span>What do you want to learn?</span>
           <textarea className="input" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. The main results of chapter 4, with calculations on each; or: Spanish verbs in the past tense" data-testid="make-description" />
@@ -80,8 +76,8 @@ export function MakeDeckDialog({ onClose, parent: startParent = "" }: { onClose:
             {(
               [
                 ["none", "None"],
-                ["text", "Text I paste"],
-                ["book", "A book in the library"],
+                ["text", "Pasted text"],
+                ["book", "A book"],
               ] as const
             ).map(([v, label]) => (
               <label key={v} className="check-row">
@@ -95,7 +91,7 @@ export function MakeDeckDialog({ onClose, parent: startParent = "" }: { onClose:
             (books === null ? (
               <p className="muted small">Loading the library…</p>
             ) : books.length === 0 ? (
-              <p className="muted small">There are no books in the library yet.</p>
+              <p className="muted small">No books yet.</p>
             ) : (
               <div className="qsource">
                 <label className="field">
@@ -133,12 +129,11 @@ export function MakeDeckDialog({ onClose, parent: startParent = "" }: { onClose:
                     </select>
                   </label>
                 )}
-                <p className="muted small">The cards are linked to the book, with the section's tag, so they can be practised with it.</p>
               </div>
             ))}
         </fieldset>
         <label className="field">
-          <span>Put the deck under (optional)</span>
+          <span>Parent deck (optional)</span>
           <input className="input" list="make-decks" value={parent} onChange={(e) => setParent(e.target.value)} placeholder="Claude names the deck itself" data-testid="make-parent" />
           <datalist id="make-decks">
             {decks.map((d) => (
@@ -184,9 +179,6 @@ export function ImproveDialog({ cardIds, onClose }: { cardIds: number[]; onClose
         }}
         data-testid="improve"
       >
-        <p className="muted">
-          Claude proposes a better type for each card (a calculation for a number to work out, a choice between ideas easily confused), splits cards that ask several things, and keeps those that already work. A rewritten card keeps its deck, schedule and past attempts, and a rewrite can be undone from the card.
-        </p>
         <label className="field">
           <span>Anything Claude should know (optional)</span>
           <textarea className="input" rows={3} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="e.g. make them harder; keep the Japanese cards as they are; add a few on the cases they miss" data-testid="improve-instructions" />

@@ -278,13 +278,8 @@ export function AnswerInput({
         {spec?.unit && <span className="answer-unit">{spec.unit}</span>}
         {site && <CalculatorButton site={{ current: site }} />}
       </div>
-      {error ? (
-        <div className="field-error">{error}</div>
-      ) : (
-        <div className="field-hint">
-          {spec?.hint ?? (isProb ? "A probability between 0 and 1. Fractions and percentages are fine." : "Decimals, fractions and expressions such as 1 - exp(-0.6) are fine.")}
-        </div>
-      )}
+      {/* The placeholder shows the usual forms; the server's hint is shown only when it narrows them (a whole number). */}
+      {error ? <div className="field-error">{error}</div> : spec?.hint && /whole number/i.test(spec.hint) && <div className="field-hint">{spec.hint}</div>}
     </div>
   );
 }
@@ -378,7 +373,7 @@ export function Citations({ citations, bookId, label = "From the textbook" }: { 
   if (!citations?.length) return null;
   return (
     <div className="citations">
-      <span className="citations-label">{label}</span>
+      {label && <span className="citations-label">{label}</span>}
       {citations.map((c, i) => (
         <button key={`${c.chunk_id}-${i}`} type="button" className="cite" onClick={() => setOpen(c)} title={c.quote}>
           {c.page !== null ? `p. ${c.page}` : "source"}
@@ -402,7 +397,7 @@ export function BookPassage({ citations, bookId, label = "From the book" }: { ci
       <blockquote className="book-quote">
         <Markdown>{citations[0].quote}</Markdown>
       </blockquote>
-      <Citations citations={citations} bookId={bookId} label={citations.length > 1 ? "The pages" : "The page"} />
+      <Citations citations={citations} bookId={bookId} label="" />
     </div>
   );
 }

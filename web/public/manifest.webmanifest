@@ -1,7 +1,7 @@
 {
   "name": "Margin",
   "short_name": "Margin",
-  "description": "A personal study tool: predict, collide, explain, remember.",
+  "description": "Read your textbooks with questions in the margin, and practise what you read.",
   "id": "/",
   "start_url": "/today",
   "scope": "/",

@@ -26,13 +26,11 @@ const { open } = require("./lib.cjs");
       history.pushState({}, "", u);
       dispatchEvent(new PopStateEvent("popstate"));
     }, url);
-  const dismissIntros = () => page.evaluate(() => localStorage.setItem("margin.intro.*all", "1"));
 
   await step("library: twelve books on about one screen", async () => {
     // The flag is read when the mock loads: wait for it before loading again.
     await page.goto(BASE + "/?mocklibrary=full");
     await page.waitForSelector(row(29));
-    await dismissIntros();
     await page.goto(BASE + "/");
     await page.waitForSelector(row(29));
     check("twelve rows", (await count(".lib-row")) === 12, String(await count(".lib-row")));
@@ -122,7 +120,7 @@ const { open } = require("./lib.cjs");
     check("header: the next step, Map and Progress", /Study today/.test(await text('[data-testid="book-next"] .btn-primary')) && (await count('[data-testid="book-next"] a:has-text("Map")')) >= 1 && (await count('[data-testid="book-next"] a:has-text("Progress")')) === 1);
     check("one chapter table", (await count('[data-testid="book-chapters"] table')) === 1);
     const head = await page.evaluate(() => [...document.querySelectorAll('[data-testid="book-chapters"] th')].map((th) => th.textContent.trim()));
-    check("its columns", head.join("|") === "Chapter|Pages|Status|Concepts|Questions|Placement quiz|Time|", head.join("|"));
+    check("its columns", head.join("|") === "Chapter|Pages|Concepts|Questions|Time|", head.join("|"));
     check("the chapter being read is marked", (await count('[data-testid="book-chapters"] tr[data-chapter-id="6"] .badge:has-text("reading")')) === 1);
     check("a chapter not prepared has Prepare", (await count('[data-testid="book-chapters"] tr[data-chapter-id="3"] button:has-text("Prepare")')) === 1);
     check("a failed one has Try again", (await count('[data-testid="book-chapters"] tr[data-chapter-id="4"] button:has-text("Try again")')) === 1);

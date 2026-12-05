@@ -457,16 +457,14 @@ export default function CalculatorPanel() {
         {entries.length === 0 ? (
           <div className="calc-empty">
             <div>
-              Type an expression below, e.g.
-              <br />
               <Tex tex="\frac{\sqrt{2}}{3}\sin\left(\frac{\pi}{4}\right)+3^2" />
               <br />
-              Type <b>/</b> for a fraction, <b>^</b> for a power, <b>sqrt</b> for a root; → steps out of them.
+              <b>/</b> for a fraction, <b>^</b> a power, <b>sqrt</b> a root; → steps out.
               <br />
-              Define functions: <Tex tex="f(x)=x^3+2x" />, then <Tex tex="f(2)" />
+              <Tex tex="f(x)=x^3+2x" />, then <Tex tex="f(2)" />
               {full ? (
                 <>
-                  , <Tex tex="f^{\prime}(2)" />, <b>ddx</b> for <Tex tex="\frac{d}{dx}" />, <b>int</b> for <Tex tex="\int" />.
+                  , <Tex tex="f^{\prime}(2)" />; <b>ddx</b> for <Tex tex="\frac{d}{dx}" />, <b>int</b> for <Tex tex="\int" />.
                 </>
               ) : (
                 "."
@@ -617,7 +615,7 @@ export default function CalculatorPanel() {
           ) : null}
         </div>
       </div>
-      <div className="calc-hint">Enter to calculate · / for a fraction · ↑ for earlier · x = … to store · f(x) = … to define</div>
+      <div className="calc-hint">Enter to calculate · ↑ for earlier lines</div>
 
       {answer && lastText && (
         <div className="calc-use">
@@ -630,9 +628,9 @@ export default function CalculatorPanel() {
               setPlaced(lastText);
             }}
           >
-            Put {lastText} in the answer box
+            Use {lastText} as the answer
           </button>
-          {placed === lastText && <span className="muted small">Placed. Check it, then submit.</span>}
+          {placed === lastText && <span className="muted small">Placed.</span>}
         </div>
       )}
 

@@ -113,7 +113,7 @@ function firstOnScreen(n: UnitNarration, unitId: number): number {
   return 0;
 }
 
-const STOPPED_AT_QUESTION = "Paused at a question. Answer it, then press play to read on.";
+const STOPPED_AT_QUESTION = "Paused at a question. Answer it, then play.";
 
 // ---------- settings ----------
 
@@ -399,7 +399,7 @@ async function startSpeech(k: number, play: boolean): Promise<void> {
   }
   const mode = await deviceVoice();
   if (!mode) {
-    set({ phase: "error", mode: null, error: "This section has no rendered audio, and this device has no voice of its own to read it with. Render the book on Colab from its page." });
+    set({ phase: "error", mode: null, error: "No audio for this section, and this device has no voice. Render the book on Colab from its page." });
     return;
   }
   set({ mode, sentence: k, word: -1 });
@@ -529,7 +529,7 @@ async function unitEnded(): Promise<void> {
   }
   if (mine !== seq) return;
   if (unit.next_unit_id === null) {
-    set({ phase: "paused", note: "That was the last section of the chapter." });
+    set({ phase: "paused", note: "End of the chapter." });
     return;
   }
   let next: ReaderUnit;

@@ -45,8 +45,11 @@
   white-space: nowrap;
   font-size: 0.92rem;
 }
-.book-row-next .btn {
-  margin-left: 4px;
+/* Prepare now reads as a link in the line, not a second button beside ▶ */
+.book-row-next .book-row-prepare {
+  padding: 2px 4px;
+  color: var(--accent);
+  font-size: inherit;
 }
 .book-row-count {
   grid-area: count;

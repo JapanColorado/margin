@@ -2,7 +2,9 @@
 <!-- The margin mark alone, white (the web's badge-96.png): the status bar icon. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <group android:translateX="0.600" android:translateY="0.244" android:scaleX="0.7125" android:scaleY="0.7125">
-        <path android:fillColor="#FFFFFFFF" android:pathData="M6,8h20l-3,14a4,4 0,0 1,-4 3h-6a4,4 0,0 1,-4 -3z" />
+    <group android:translateX="-5.4" android:translateY="-5.3" android:scaleX="0.35" android:scaleY="0.35">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M45.5,25H74.5A3.5,3.5 0,0 1 74.5,32H45.5A3.5,3.5 0,0 1 45.5,25ZM45.5,39H74.5A3.5,3.5 0,0 1 74.5,46H45.5A3.5,3.5 0,0 1 45.5,39ZM45.5,53H74.5A3.5,3.5 0,0 1 74.5,60H45.5A3.5,3.5 0,0 1 45.5,53ZM45.5,67H60.5A3.5,3.5 0,0 1 60.5,74H45.5A3.5,3.5 0,0 1 45.5,67Z" />
+        <path android:strokeColor="#FFFFFFFF" android:strokeWidth="6" android:strokeLineCap="round"
+            android:strokeLineJoin="round" android:pathData="M31,37.5H24.5V61.5H31" />
     </group>
 </vector>

@@ -119,27 +119,14 @@
   overflow: hidden;
   padding-bottom: 0;
 }
-.chat-title-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
 .chat-title {
   font-size: 1.02rem;
   margin: 0;
-  flex: 1;
-  min-width: 0;
   overflow-wrap: anywhere;
-}
-.chat-title-actions {
-  display: flex;
-  gap: 2px;
 }
 .chat-rename {
   display: flex;
   gap: 6px;
-  flex: 1;
   min-width: 0;
 }
 .chat-rename .input {
@@ -151,8 +138,15 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 4px 6px;
+  margin-top: -4px;
 }
-.chat-facts .btn {
+.chat-about {
+  min-width: 0;
+}
+.chat-facts-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
   margin-left: auto;
 }
 .chat-confirm {
@@ -170,28 +164,37 @@
   gap: 10px;
   padding: 4px 2px 8px;
 }
-.chat-empty {
-  margin: 6px 0;
-}
+/* Your messages in a bubble on the right; Claude's replies as plain text across the panel;
+   each one's actions small, under it. */
 .chat-msg {
-  border-radius: var(--radius);
-  padding: 8px 11px;
   overflow-wrap: anywhere;
 }
 .chat-msg-user {
   align-self: flex-end;
   max-width: 92%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.chat-bubble,
+.chat-edit {
+  border-radius: var(--radius);
+  padding: 8px 11px;
   background: var(--accent-soft);
   border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.chat-bubble {
+  max-width: 100%;
 }
 .chat-msg-text {
   white-space: pre-wrap;
 }
 .chat-msg-assistant {
-  background: var(--surface);
-  border: 1px solid var(--border);
+  padding: 0 2px;
 }
 .chat-msg-error {
+  border-radius: var(--radius);
+  padding: 8px 11px;
   background: var(--bad-soft);
   border: 1px solid color-mix(in srgb, var(--bad) 30%, transparent);
 }
@@ -210,10 +213,14 @@
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 4px;
-  margin-top: 4px;
+  margin-top: 2px;
 }
 .chat-msg-actions .btn-ghost {
   color: var(--muted);
+}
+.chat-msg .chat-msg-actions .btn-small {
+  padding: 2px 6px;
+  font-size: 0.8rem;
 }
 .chat-reply .prose > :first-child {
   margin-top: 0;
@@ -358,9 +365,11 @@
 .chat-edit {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 6px;
   width: 100%;
   max-width: 100%;
+  box-sizing: border-box;
 }
 
 /* the list */
@@ -419,6 +428,8 @@
 .notes-unit {
   margin: 4px 0 2px;
   font-weight: 600;
+  text-transform: none;
+  letter-spacing: normal;
 }
 .note-item {
   padding: 8px 10px;
@@ -445,15 +456,13 @@
 
 /* ---------- the Reader ---------- */
 
+/* The row under the section's title: quiet, the first button's text in line with the title. */
 .reader-tools {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
-  margin: 0 0 12px;
-}
-.reader-tools-tip {
-  margin-left: 4px;
+  gap: 2px;
+  margin: 8px 0 0 -9px;
 }
 .chat-open-btn svg {
   flex: none;
@@ -563,7 +572,12 @@
   .chat-chip {
     padding: 0 0 0 8px;
   }
-  .reader-tools-tip {
-    display: none;
+  .reader-tools {
+    gap: 0;
+    margin-left: -8px;
+  }
+  .reader-tools .btn-small {
+    padding-left: 8px;
+    padding-right: 8px;
   }
 }

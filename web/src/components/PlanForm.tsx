@@ -6,8 +6,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api, Book, Plan } from "../api";
 import { PlanForecastLine } from "./summary";
-import { Term } from "./help";
-import { errText, fmtMinutes } from "../lib/format";
+import { errText, fmtMinutes, plural } from "../lib/format";
 import "../styles/today.css";
 
 export type PlanChapter = { id: number; number: number | null; title: string; n: number };
@@ -91,11 +90,7 @@ export function PlanForm({
           <label className="check-row">
             <input type="radio" name="goal" checked={!whole} onChange={() => setWhole(false)} />
             <span>
-              Selected chapters
-              <span className="muted small">
-                {" "}
-                · with everything they <Term k="prerequisite">need</Term>
-              </span>
+              Selected chapters <span className="muted small">· with what they need</span>
             </span>
           </label>
         </div>
@@ -123,7 +118,7 @@ export function PlanForm({
                 </li>
               ))}
             </ul>
-            {initial.goal_node_ids.length > 0 && <p className="muted small">This plan also names {initial.goal_node_ids.length} single concepts as goals; they are kept.</p>}
+            {initial.goal_node_ids.length > 0 && <p className="muted small">Also {plural(initial.goal_node_ids.length, "single concept")}, kept as goals.</p>}
           </>
         )}
       </div>
@@ -177,7 +172,7 @@ export function PlanForm({
       {(saved || !forecastAfterSave) && (
         <div className="card" data-testid="plan-result">
           <div className="card-head">
-            <h2>{saved ? "When you will finish, with this plan" : plan.is_default ? "When you will finish, with the default plan" : "When you will finish"}</h2>
+            <h2>When you will finish</h2>
           </div>
           {saved && (
             <div className="note note-ok">
@@ -185,27 +180,25 @@ export function PlanForm({
             </div>
           )}
           <PlanForecastLine forecast={f} examDate={plan.exam_date} />
-          <div className="block">
-            <div className="block-label">How this is worked out</div>
-            <dl className="kv">
-              <dt>Your goal</dt>
-              <dd>
-                {f.n_path} concepts{plan.path_node_ids ? " (the chapters chosen and what they need)" : " (the whole book)"}
-              </dd>
-              <dt>Learned</dt>
-              <dd>
-                {f.n_learned} · {f.n_mastered} mastered
-              </dd>
-              <dt>Still to learn</dt>
-              <dd>{f.n_remaining}</dd>
-              <dt>Your pace</dt>
-              <dd>{f.minutes_per_concept.toFixed(1)} min of reading per new concept (your median so far)</dd>
-              <dt>Time left</dt>
-              <dd>
-                {fmtMinutes(f.minutes_left)} of new material, plus about {fmtMinutes(f.review_minutes_per_session)} of review on each study day
-              </dd>
-            </dl>
-          </div>
+          <dl className="kv" style={{ marginTop: 12 }}>
+            <dt>Goal</dt>
+            <dd>
+              {plural(f.n_path, "concept")}
+              {plan.path_node_ids ? ", from the chapters chosen" : ", the whole book"}
+            </dd>
+            <dt>Learned</dt>
+            <dd>
+              {f.n_learned} ({f.n_mastered} mastered)
+            </dd>
+            <dt>Still to learn</dt>
+            <dd>{f.n_remaining}</dd>
+            <dt>Your pace</dt>
+            <dd>{f.minutes_per_concept.toFixed(1)} min per new concept</dd>
+            <dt>Time left</dt>
+            <dd>
+              {fmtMinutes(f.minutes_left)} new, plus about {fmtMinutes(f.review_minutes_per_session)} of review a study day
+            </dd>
+          </dl>
         </div>
       )}
     </>

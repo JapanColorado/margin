@@ -7,7 +7,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, CardBulkBody, CardDeck, CardListPage, CardRow, DeckDraft } from "../api";
 import { ErrorNote, Modal, Spinner } from "../components/controls";
-import { ScreenIntro, Term } from "../components/help";
 import { plural } from "../lib/format";
 import { FLAG_COLORS, FLAG_NAMES } from "../practice/CardAnswer";
 import { CardEditorPanel, NewCardPanel } from "../questions/CardEditor";
@@ -19,7 +18,7 @@ import { combine, Sidebar } from "../questions/Sidebar";
 import "../styles/questions.css";
 
 const PAGE = 100;
-const PLACEHOLDER = 'Search: words, deck:Physics, tag:exam, is:due, -is:suspended, "a phrase", prop:ivl>30 …';
+const PLACEHOLDER = "Search: words, deck:Physics, tag:exam, is:due …";
 const PLACEHOLDER_SHORT = "deck:Physics, tag:exam, is:due …";
 
 function useMedia(query: string): boolean {
@@ -38,7 +37,7 @@ function DraftsLine({ drafts }: { drafts: DeckDraft[] }) {
   if (!drafts.length) return null;
   return (
     <section className="qdrafts" aria-label="Drafts" data-testid="drafts-line">
-      <span className="field-label">Drafts not saved yet</span>
+      <span className="field-label">Drafts</span>
       {drafts.map((d) => (
         <Link key={d.id} className="qdraft-chip" to={`/questions/drafts/${d.id}`} data-testid={`draft-link-${d.id}`}>
           <span className={`qdot is-${d.status}`} aria-hidden="true" />
@@ -140,7 +139,7 @@ function BulkBar({ ids, total, allSelected, onSelectAll, onClear, onDone }: { id
           Forget
         </button>
         <button type="button" className="btn btn-small" onClick={() => open("improve")} data-testid="bulk-improve">
-          Improve with Claude
+          Improve
         </button>
         <button type="button" className="btn btn-small btn-danger" onClick={() => open("delete")} data-testid="bulk-delete">
           Delete
@@ -163,8 +162,8 @@ function BulkBar({ ids, total, allSelected, onSelectAll, onClear, onDone }: { id
             data-testid="bulk-dialog"
           >
             <label className="field">
-              <span>{dialog === "move" ? "To the deck (a new name makes it; Parent::Child nests it)" : "Tags, separated by spaces"}</span>
-              <input className="input" list={dialog === "move" ? "bulk-decks" : undefined} value={text} onChange={(e) => setText(e.target.value)} autoFocus data-testid="bulk-text" />
+              <span>{dialog === "move" ? "Deck" : "Tags"}</span>
+              <input className="input" list={dialog === "move" ? "bulk-decks" : undefined} value={text} onChange={(e) => setText(e.target.value)} placeholder={dialog === "move" ? "A new name makes a deck; Parent::Child nests it" : "Separated by spaces"} autoFocus data-testid="bulk-text" />
               {dialog === "move" && (
                 <datalist id="bulk-decks">
                   {decks.map((d) => (
@@ -190,7 +189,7 @@ function BulkBar({ ids, total, allSelected, onSelectAll, onClear, onDone }: { id
       {dialog === "improve" && <ImproveDialog cardIds={ids} onClose={() => setDialog(null)} />}
       {dialog === "delete" && (
         <Modal title={`Delete ${plural(n, "card")}`} onClose={() => setDialog(null)}>
-          <p>Delete {n === 1 ? "this card" : `these ${n} cards`} and their past attempts? This can't be undone (Suspend keeps a card out of practice instead).</p>
+          <p>Delete {n === 1 ? "this card" : `these ${n} cards`} and their past attempts? This can't be undone.</p>
           {error !== null && <ErrorNote error={error} />}
           <div className="actions">
             <button type="button" className="btn btn-danger" disabled={busy} onClick={() => quiet(run({ action: "delete" }, (c) => `${plural(c, "card")} deleted.`))} data-testid="bulk-delete-ok">
@@ -226,7 +225,7 @@ function ColumnsMenu({ shown, setShown }: { shown: ColumnKey[]; setShown: (c: Co
           </label>
         ))}
         <button type="button" className="btn btn-ghost btn-small" onClick={() => setShown(DEFAULT_COLUMNS)}>
-          The usual columns
+          Default columns
         </button>
       </div>
     </details>
@@ -407,26 +406,19 @@ export function QuestionsPage() {
       <div className="page-head">
         <div>
           <h1>Questions</h1>
-          <p className="muted">Every card you practise: find, edit and organise them, or make new ones.</p>
         </div>
         <div className="actions qhead-actions">
           <button type="button" className="btn btn-primary" onClick={() => setAdding(true)} data-testid="add-card">
             Add card
           </button>
           <button type="button" className="btn" onClick={() => setMaking(true)} data-testid="make-deck-open">
-            Make a deck with Claude
+            Make a deck
           </button>
           <Link className="btn" to="/questions/anki" data-testid="anki-open">
             Migrate from Anki
           </Link>
         </div>
       </div>
-      <ScreenIntro id="questions" title="Your cards" help="card">
-        <p>
-          Every <Term k="card" /> in every <Term k="deck" />, however it was made. Search the way Anki does, or pick an entry in the list of decks and tags; tap a card to edit it. Select several to move, tag, reschedule or improve them together.
-        </p>
-        <p>A card you report in Practice (Report error) is taken out of practice and listed under Reported until you mark it fixed.</p>
-      </ScreenIntro>
       <DraftsLine drafts={drafts} />
 
       <div className={`qbrowser${open && roomy ? " has-editor" : ""}${phone ? " is-phone" : ""}`}>
@@ -447,7 +439,7 @@ export function QuestionsPage() {
               </button>
             )}
             <input className="input qsearch-input" type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={phone ? PLACEHOLDER_SHORT : PLACEHOLDER} aria-label="Search cards" spellCheck={false} autoCapitalize="off" data-testid="card-search" />
-            <button type="button" className={`btn btn-ghost${help ? " is-on" : ""}`} aria-expanded={help} onClick={() => setHelp((h) => !h)} data-testid="search-help-toggle">
+            <button type="button" className="btn btn-ghost" aria-expanded={help} onClick={() => setHelp((h) => !h)} data-testid="search-help-toggle">
               {phone ? "Help" : "Search help"}
             </button>
           </form>
@@ -498,7 +490,7 @@ export function QuestionsPage() {
           </div>
           {selected.size > 0 && <BulkBar ids={[...selected]} total={total} allSelected={allSelected} onSelectAll={() => void selectAll()} onClear={() => (setSelected(new Set()), setAllSelected(false))} onDone={after} />}
           {error !== null && <ErrorNote error={error} onRetry={() => setTick((t) => t + 1)} />}
-          {page && rows.length === 0 && !loading && error === null && <div className="empty">{query ? "No card matches this search." : "No cards yet. Add one, make a deck with Claude, or bring your cards over from Anki."}</div>}
+          {page && rows.length === 0 && !loading && error === null && <div className="empty">{query ? "No card matches this search." : "No cards yet."}</div>}
           {rows.length > 0 &&
             (phone ? (
               <ul className="qlist" data-testid="card-list">

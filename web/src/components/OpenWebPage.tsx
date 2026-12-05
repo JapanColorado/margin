@@ -7,7 +7,6 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { errText } from "../lib/format";
 import { Modal } from "./controls";
-import { Term } from "./help";
 
 export function OpenWebPage({ onOpened }: { onOpened?: () => void }) {
   const [asking, setAsking] = useState(false);
@@ -39,10 +38,6 @@ export function OpenWebPage({ onOpened }: { onOpened?: () => void }) {
       {asking && (
         <Modal title="Open a web page" onClose={() => !busy && setAsking(false)}>
           <form onSubmit={(e) => void open(e)} data-testid="web-page-form">
-            <p className="muted small" style={{ marginTop: 0 }}>
-              The page is kept as a <Term k="web_book">web page</Term> in your library, to read in the Reader with notes, chats and cards. A LessWrong, Alignment Forum or EA
-              Forum post comes with its best comments; a sequence comes whole, a post to a chapter.
-            </p>
             <label className="field">
               <span>Address</span>
               <input

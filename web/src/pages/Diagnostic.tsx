@@ -4,8 +4,7 @@ import { api, ChapterSummary, Confidence, DiagnosticNext, DiagnosticProgress, Gr
 import { AnswerInput, ChoiceList, ConfidenceTap, ErrorNote, ItemPrompt, Spinner, Stat } from "../components/controls";
 import { GraphField } from "../components/FigureView";
 import { graphMarked } from "../lib/grading";
-import { ScreenIntro, Term } from "../components/help";
-import { STATUS_NAME, STATUS_TERM } from "../lib/glossary";
+import { STATUS_NAME } from "../lib/glossary";
 import { errText, fmtClock, plural } from "../lib/format";
 import { useAsync, useInterval, useKey, useNow } from "../lib/hooks";
 
@@ -84,21 +83,9 @@ export function DiagnosticPage() {
           <h1>{title}</h1>
         </div>
       </div>
-      <ScreenIntro id="placement" title="Find out where to start" help="placement">
-        <p>
-          A short quiz that works out what you already know in this book, so you are not taught it again. It takes as long as you choose below, 10 to 40 minutes, and you
-          can finish early.
-        </p>
-        <ul>
-          <li>Each question is picked to tell the most: getting an advanced idea right also counts for the ideas it builds on.</li>
-          <li>You are not told whether each answer was right. A wrong answer costs nothing; the quiz only decides where you start.</li>
-          <li>If you do not know, say so. A lucky guess only puts you in the wrong place.</li>
-        </ul>
-      </ScreenIntro>
       {scoped.length > 0 && (
         <p className="muted" data-testid="placement-scope">
-          A short top-up for {chapterList(scoped)}, prepared after you took the placement quiz. It asks only about {scoped.length === 1 ? "this chapter" : "these chapters"} and
-          keeps what the earlier quiz found for the rest of the book.
+          Only {scoped.length === 1 ? "this chapter" : "these chapters"}; it keeps what the earlier quiz found for the rest of the book.
         </p>
       )}
     </>
@@ -164,20 +151,14 @@ export function DiagnosticPage() {
         </div>
       ) : preparing ? (
         <div className="note note-info" data-testid="placement-preparing">
-          <span>
-            The placement questions {scoped.length ? `for ${chapterList(scoped)}` : "for this book"} are being written and checked now. This page looks again every few seconds,
-            and Begin turns on when they are ready.
-          </span>
+          <span>The placement questions are being written. Begin turns on when they are ready.</span>
         </div>
       ) : !hasQuestions ? (
         <div className="card" data-testid="placement-none">
           <h2>No placement questions yet</h2>
           {firstUnprepared && !canWriteBank ? (
             <>
-              <p className="muted">
-                Placement questions are written when a chapter is prepared. Preparing {chapterLabel(firstUnprepared)} writes its study questions and its placement questions. It uses
-                model time and runs in the background, so you can leave this page.
-              </p>
+              <p className="muted">They are written when a chapter is prepared. Uses model time and runs in the background.</p>
               <div className="actions">
                 <button className="btn btn-primary" disabled={busy} onClick={() => void build({ kind: "chapter", chapter_ids: [firstUnprepared.id] })}>
                   Prepare {chapterLabel(firstUnprepared)}
@@ -186,10 +167,7 @@ export function DiagnosticPage() {
             </>
           ) : canWriteBank ? (
             <>
-              <p className="muted">
-                This book’s concepts are mapped, but no placement questions have been written for them. Writing them uses model time and runs in the background, so you can leave
-                this page.
-              </p>
+              <p className="muted">Writing them uses model time and runs in the background.</p>
               <div className="actions">
                 <button className="btn btn-primary" disabled={busy} onClick={() => void build({ kind: "diagnostic_bank" })}>
                   Write the placement questions
@@ -198,7 +176,7 @@ export function DiagnosticPage() {
             </>
           ) : (
             <p className="muted">
-              Its concepts have to be mapped first: <Link to={`/books/${bookId}`}>the book's page</Link> maps them.
+              Map the book's concepts first, from <Link to={`/books/${bookId}`}>its page</Link>.
             </p>
           )}
         </div>
@@ -206,10 +184,10 @@ export function DiagnosticPage() {
 
       {inProgress ? (
         <div className="card" data-testid="placement-in-progress">
-          <h2>A placement quiz is in progress</h2>
+          <h2>In progress</h2>
           <p className="muted">
-            {inProgress.chapter_ids?.length && b ? `${chapterList(b.chapters.filter((c) => inProgress.chapter_ids?.includes(c.id)))} only. ` : ""}
-            {inProgress.n_answered} answered, {fmtClock(inProgress.elapsed_seconds)} used of {fmtClock(inProgress.time_budget_seconds)}.
+            {inProgress.chapter_ids?.length && b ? `${chapterList(b.chapters.filter((c) => inProgress.chapter_ids?.includes(c.id)))} only · ` : ""}
+            {inProgress.n_answered} answered · {fmtClock(inProgress.elapsed_seconds)} of {fmtClock(inProgress.time_budget_seconds)}
           </p>
           <div className="actions">
             <button className="btn btn-primary btn-large" onClick={() => setProgress(inProgress)}>
@@ -221,7 +199,6 @@ export function DiagnosticPage() {
               </button>
             )}
           </div>
-          {hasQuestions && excluded.length === 0 && <p className="muted small">Starting again sets this one aside: nothing it found so far is kept.</p>}
         </div>
       ) : (
         <>
@@ -238,8 +215,10 @@ export function DiagnosticPage() {
           )}
           {excluded.length === 0 && (
             <div className="card">
-              <h2>{prior && prior.status === "finished" && sameScope(prior.chapter_ids, scope) ? "Take the placement quiz again" : "Start the placement quiz"}</h2>
-              <p className="muted">Answer without notes or tools. “I don't know” tells Margin more than a guess.</p>
+              {prior && prior.status === "finished" && sameScope(prior.chapter_ids, scope) && <h2>Take it again</h2>}
+              <p className="muted" style={{ marginTop: 0 }}>
+                Answer without notes or tools. “I don't know” tells Margin more than a guess.
+              </p>
               <label className="field" style={{ maxWidth: 260 }}>
                 <span>How long, at most</span>
                 <select className="input" value={budget} onChange={(e) => setBudget(Number(e.target.value))}>
@@ -279,7 +258,7 @@ function StateSummary({ progress }: { progress: DiagnosticProgress }) {
         {shown.map((s) => (
           <span key={s}>
             <i className={`legend-dot state-${s}`} />
-            <Term k={STATUS_TERM[s]} /> <b>{progress.counts[s] ?? 0}</b>
+            {STATUS_NAME[s]} <b>{progress.counts[s] ?? 0}</b>
           </span>
         ))}
       </div>
@@ -404,7 +383,7 @@ function Runner({ initial, onFinished }: { initial: DiagnosticProgress; onFinish
         <Stat label={`of ${fmtClock(progress.time_budget_seconds)}`} value={fmtClock(elapsed)} sub={overBudget ? "time is up: finish when ready" : undefined} />
         <div className="stat" style={{ gridColumn: "span 2" }}>
           <div className="stat-label" style={{ marginBottom: 8 }}>
-            What Margin thinks you know so far
+            So far
           </div>
           <StateSummary progress={progress} />
         </div>
@@ -479,12 +458,11 @@ function Summary({ bookId, finish, onBack }: { bookId: number; finish: Finish; o
   const known = progress.counts.cleared ?? 0;
   // What daily sessions will not teach: the concepts placed as known (the server's count).
   const notTaught = progress.n_not_taught ?? known;
-  const shaky = progress.counts.borderline ?? 0;
   return (
     <div className="card" data-testid="diagnostic-summary">
-      <h2>Placement quiz finished</h2>
+      <h2>Finished</h2>
       <p className="muted">
-        {plural(progress.n_answered, "question")} in {fmtClock(progress.elapsed_seconds)}. The concept map now shows what you know.
+        {plural(progress.n_answered, "question")} in {fmtClock(progress.elapsed_seconds)}
       </p>
       <StateSummary progress={progress} />
       <p style={{ marginTop: 14 }} data-testid="not-taught">
@@ -492,22 +470,11 @@ function Summary({ bookId, finish, onBack }: { bookId: number; finish: Finish; o
           "Every concept will be taught, starting where you are."
         ) : (
           <>
-            Today will not ask you to read for the {notTaught === 1 ? "concept" : `${notTaught} concepts`} marked <Term k="known" />.
-          </>
-        )}
-        {shaky > 0 && (
-          <>
-            {" "}
-            {shaky === 1 ? "The one marked" : "Those marked"} <Term k="shaky" /> {shaky === 1 ? "gets" : "get"} two questions in Practice first, or {shaky === 1 ? "is" : "are"} taught,
-            and nothing that builds on {shaky === 1 ? "it" : "them"} opens until then.
+            Today will not ask you to read for the {notTaught === 1 ? "concept" : `${notTaught} concepts`} marked known.
           </>
         )}
       </p>
-      <p className="muted">
-        {checkTestId !== null
-          ? "A short placement check, on questions you have not seen, measures how accurate this placement was. Its result changes nothing about what you are taught."
-          : "There was no spare unseen question for a placement check this time."}
-      </p>
+      {checkTestId !== null && <p className="muted">The placement check measures how accurate this was; it changes nothing about what you are taught.</p>}
       <div className="actions">
         <Link className="btn btn-primary" to={`/books/${bookId}/today`}>
           Open Today

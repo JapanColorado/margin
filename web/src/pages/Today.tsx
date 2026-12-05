@@ -12,14 +12,13 @@ import { Link, Navigate } from "react-router-dom";
 import { api, PracticeScopes, TodayBook, TodayRead, TodayView } from "../api";
 import { blockedOnPreparing, usePrepare } from "../components/BookStanding";
 import { ErrorNote, Spinner } from "../components/controls";
-import { Hint, ScreenIntro, Term } from "../components/help";
 import { lastBook, rememberBook } from "../lib/book";
 import { fmtDay } from "../lib/format";
 import { useAsync } from "../lib/hooks";
 import { unreachable, useOnline } from "../lib/online";
-import { OfflineHome, OfflineKeep } from "../offline/OfflinePanel";
+import { OFFLINE, OfflineHome, OfflineKeep } from "../offline/OfflinePanel";
 import { isEmpty, rememberedScope } from "../practice/scope";
-import { countsLine, practiceUrl, waitingTotal } from "./Practice";
+import { practiceUrl, waitingTotal } from "./Practice";
 import { PlayerBar } from "../practice/rewards";
 import "../styles/learn.css";
 import "../styles/today.css";
@@ -40,7 +39,7 @@ export function TodayPage() {
   const scopes = useAsync(() => api.practiceScopes().catch(() => null), []);
   if (today.loading && !today.data) return <Spinner />;
   // No connection, or no answer from the server: what is stored on the device is what there is.
-  if (!online || (today.error && unreachable(today.error))) return <OfflineHome title="Today" error={today.error ?? "This device is offline."} onRetry={today.reload} />;
+  if (!online || (today.error && unreachable(today.error))) return <OfflineHome title="Today" error={today.error ?? OFFLINE} onRetry={today.reload} />;
   if (today.error || !today.data) return <ErrorNote error={today.error ?? "Not found"} onRetry={today.reload} />;
   const t = today.data;
 
@@ -52,12 +51,6 @@ export function TodayPage() {
           <p className="muted">{fmtDay(t.day)}</p>
         </div>
       </div>
-      <ScreenIntro id="today" title="Read, or practise">
-        <p>
-          <b>Read</b> opens the next section of your book, in the author's own words, with questions between its paragraphs. <b>Practice</b> asks one question at a time: whatever is <Term k="due">due</Term>, from your concepts and your{" "}
-          <Term k="card">cards</Term>, then problems on what you have just read, then a few <Term k="new_card">new cards</Term>. Do either, both, or neither; a missed day is simply planned around.
-        </p>
-      </ScreenIntro>
       <TodayPractice t={t} />
       {rewards.data?.enabled && <PlayerBar r={rewards.data} compact />}
       {t.books.length > 0 ? (
@@ -65,7 +58,7 @@ export function TodayPage() {
       ) : (
         !scopes.data?.decks.length && (
           <div className="empty" data-testid="today-empty">
-            No book is ready to read yet. Add a textbook in the <Link to="/">Library</Link>, or pick one from its shelf of starters.
+            Nothing to read yet. Add a book in the <Link to="/">Library</Link>.
           </div>
         )
       )}
@@ -102,9 +95,6 @@ function TodayPractice({ t }: { t: TodayView }) {
           <span className="big-l">new cards</span>
         </div>
       </div>
-      <p className="muted small" data-testid="today-counts">
-        {countsLine(c)}
-      </p>
       <div className="hero-actions">
         <Link className={`btn btn-large${total ? " btn-primary" : ""}`} to={practiceUrl({})} data-testid="today-start">
           Start practice
@@ -115,13 +105,6 @@ function TodayPractice({ t }: { t: TodayView }) {
           </Link>
         )}
       </div>
-      {reading?.read && (
-        <p className="muted small" style={{ margin: "8px 0 0" }}>
-          Next to read: {t.books.length > 1 ? `${reading.title}, ` : ""}
-          {namesChapter(reading.read) ? "" : `chapter ${reading.read.chapter_number}, `}
-          {reading.read.unit_title}
-        </p>
-      )}
     </section>
   );
 }
@@ -168,7 +151,7 @@ function BookRow({ book: b, onChanged }: { book: TodayBook; onChanged: () => voi
             {plain && (
               <span className="muted small" data-testid="book-read-only">
                 {" "}
-                · <Term k="read_only">read only</Term>
+                · read only
               </span>
             )}
           </>
@@ -176,24 +159,19 @@ function BookRow({ book: b, onChanged }: { book: TodayBook; onChanged: () => voi
           <span className="muted">Every section is read</span>
         ) : prep.running ? (
           <span className="muted" data-testid="book-preparing">
-            Next: being <Term k="prepared">prepared</Term>…
+            Next: being prepared…
           </span>
         ) : blocked ? (
           <>
-            <span className="muted">
-              Next: not <Term k="prepared">prepared</Term> yet{" "}
-            </span>
-            <button className="btn btn-small" disabled={prep.busy} onClick={() => void prep.prepare()} data-testid="book-prepare">
+            <span className="muted">Next: not prepared yet · </span>
+            <button className="btn btn-small btn-ghost book-row-prepare" disabled={prep.busy} onClick={() => void prep.prepare()} data-testid="book-prepare">
               Prepare now
             </button>
           </>
         ) : allRead ? (
           <span className="muted">Everything in your goal is read</span>
         ) : (
-          <span className="muted">
-            Nothing ready to read
-            <Hint text="What comes next needs a concept you have not learned yet, or its chapter is not prepared. The book's page lists its chapters; any chapter prepared can be read from there." />
-          </span>
+          <span className="muted">Nothing ready to read</span>
         )}
         {prep.note && <span className="field-hint"> {prep.note}</span>}
         {prep.error && <span className="field-error"> {prep.error}</span>}
@@ -240,18 +218,14 @@ function DeckList({ scopes }: { scopes: PracticeScopes }) {
   add(null, 0);
   return (
     <div className="card card-flat deck-list" data-testid="today-decks">
-      <div className="today-line-head">
-        <h3>
-          <Term k="deck">Decks</Term>
-        </h3>
-        <Link className="btn btn-small" to="/practice">
-          Pick what to practise
-        </Link>
-      </div>
-      <div className="picker-head" aria-hidden="true">
-        <span className="picker-name">Deck</span>
-        <span className="picker-n">Due</span>
-        <span className="picker-n">New</span>
+      <div className="picker-head deck-head">
+        <h3>Decks</h3>
+        <span className="picker-n" aria-hidden="true">
+          Due
+        </span>
+        <span className="picker-n" aria-hidden="true">
+          New
+        </span>
         <span />
       </div>
       {rows.map(({ d, depth }) => {
@@ -355,12 +329,12 @@ export function ReaderRedirect() {
       </div>
       {books.length === 0 ? (
         <div className="empty" data-testid="reader-empty">
-          Add a textbook in the <Link to="/">Library</Link> first, or pick one from its shelf of starters.
+          Add a book in the <Link to="/">Library</Link> first.
         </div>
       ) : (
         <>
           <p className="muted" data-testid="reader-empty">
-            What comes next needs a concept you have not learned yet, or its chapter is not prepared. A book's page lists its chapters; any chapter prepared can be read from there.
+            A book's page has every prepared chapter.
           </p>
           <div className="entries">
             {books.map((b) => (

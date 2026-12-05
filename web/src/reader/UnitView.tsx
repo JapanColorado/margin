@@ -6,7 +6,7 @@
 // (its page numbers in the margin), and everything the app adds is a card of its own, named.
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { FigureAsk } from "../chat/ReaderTools";
-import { Hint, MoreDetails } from "../components/help";
+import { MoreDetails } from "../components/help";
 import { Markdown } from "../components/Markdown";
 import { errText, plural } from "../lib/format";
 import { useActiveTimer } from "../lib/hooks";
@@ -24,6 +24,10 @@ export interface UnitViewProps {
   finishLabel: string;
   /** Active seconds spent on the unit; a rejected promise is shown under the button. */
   onFinish: (seconds: number) => void | Promise<void>;
+  /** Finished: the button at the end has done its work and is gone. */
+  finished?: boolean;
+  /** A row of tools under the section's title (chats, notes, read aloud). */
+  tools?: ReactNode;
 }
 
 // ---------- which questions are dealt with ----------
@@ -53,7 +57,7 @@ export function stopDealt(s: ReaderStop, passed: ReadonlySet<string>): boolean {
 
 // ---------- the unit ----------
 
-export function UnitView({ unit, onUnit, bookId, finishLabel, onFinish }: UnitViewProps) {
+export function UnitView({ unit, onUnit, bookId, finishLabel, onFinish, finished, tools }: UnitViewProps) {
   const timer = useActiveTimer();
   const [passed, setPassed] = useState<Set<string>>(() => readPassed(unit.id));
   const [finishing, setFinishing] = useState(false);
@@ -103,7 +107,7 @@ export function UnitView({ unit, onUnit, bookId, finishLabel, onFinish }: UnitVi
       if (unit.paged && b.page !== null && b.page !== lastPage) {
         parts.push(
           <div key={`page-${b.i}`} className="reader-page" aria-label={`Page ${b.page}`}>
-            p. {b.page}
+            <span>p. {b.page}</span>
           </div>,
         );
         lastPage = b.page;
@@ -132,21 +136,20 @@ export function UnitView({ unit, onUnit, bookId, finishLabel, onFinish }: UnitVi
   return (
     <article className="reader" data-unit={unit.id} data-testid="reader-unit">
       <header className="reader-head">
-        <div className="reader-chapter">{unit.chapter_title}</div>
         <h1 className="reader-title">{unit.title}</h1>
-        <div className="muted small">{unitFacts(unit)}</div>
-      </header>
-      {unit.status === "text" && !unit.plain && (
-        <div className="note note-info" data-testid="reader-plain" data-writing={unit.writing ? "1" : "0"}>
-          <span>
-            {unit.writing
-              ? "Its questions are being written now. Until they are ready, this section is the book's text alone."
-              : "This section is the book's text alone: its questions have not been written yet."}
-          </span>
+        <div className="muted small">
+          {unitFacts(unit)}
+          {unit.status === "text" && !unit.plain && (
+            <span data-testid="reader-plain" data-writing={unit.writing ? "1" : "0"}>
+              {" · "}
+              {unit.writing ? "questions being written" : "no questions yet"}
+            </span>
+          )}
         </div>
-      )}
+        {tools}
+      </header>
       <div className="reader-flow">{parts}</div>
-      {open === null && (
+      {open === null && !finished && (
         <div className="reader-end" data-testid="reader-end">
           <button type="button" className="btn btn-primary btn-large" disabled={finishing} onClick={() => void finish()}>
             {finishLabel}
@@ -158,11 +161,11 @@ export function UnitView({ unit, onUnit, bookId, finishLabel, onFinish }: UnitVi
   );
 }
 
-/** "pages 59–61 · about 9 min · 3 questions on the way" */
+/** "pp. 59–61 · 9 min · 3 questions" */
 export function unitFacts(unit: Pick<ReaderUnit, "page_start" | "page_end" | "paged" | "est_minutes" | "n_stops">): string {
-  const pages = unit.page_start !== null && unit.paged ? (unit.page_end !== null && unit.page_end !== unit.page_start ? `pages ${unit.page_start}–${unit.page_end}` : `page ${unit.page_start}`) : null;
-  const questions = unit.n_stops > 0 ? `${plural(unit.n_stops, "question")} on the way` : null;
-  return [pages, `about ${Math.max(1, Math.round(unit.est_minutes))} min`, questions].filter(Boolean).join(" · ");
+  const pages = unit.page_start !== null && unit.paged ? (unit.page_end !== null && unit.page_end !== unit.page_start ? `pp. ${unit.page_start}–${unit.page_end}` : `p. ${unit.page_start}`) : null;
+  const questions = unit.n_stops > 0 ? plural(unit.n_stops, "question") : null;
+  return [pages, `${Math.max(1, Math.round(unit.est_minutes))} min`, questions].filter(Boolean).join(" · ");
 }
 
 const norm = (s: string) =>
@@ -179,7 +182,7 @@ function BookBlock({ block, unitId, answer }: { block: ReaderTextBlock; unitId: 
   // A description of a figure whose own drawing is shown: redundant, and not the book's words.
   if (block.role === "described") return null;
   if (block.role === "cut" || block.role === "aside") {
-    const kind = block.role === "cut" ? "Left out as filler" : "Aside";
+    const kind = block.role === "cut" ? "Filler" : "Aside";
     return (
       <div className={`${cls} reader-fold`} data-role={block.role} data-i={block.i}>
         <MoreDetails
@@ -230,9 +233,7 @@ function BookFigure({ block, unitId }: { block: ReaderTextBlock; unitId: number 
   }
   return (
     <figure className="reader-figure is-described">
-      <figcaption>
-        {block.label ?? "Figure"} <span className="muted">(described in words)</span>
-      </figcaption>
+      <figcaption>{block.label ?? "Figure"}</figcaption>
       <Markdown className="reader-prose">{text}</Markdown>
       <FigureAsk unitId={unitId} block={block} />
     </figure>
@@ -273,10 +274,7 @@ function StopCard(props: StopCardProps) {
   const { stop } = props;
   return (
     <section className={`reader-stop reader-stop-${stop.kind}${props.dealt ? " is-dealt" : ""}`} data-testid="reader-stop" data-kind={stop.kind} data-dealt={props.dealt ? "1" : "0"} aria-label={STOP_NAME[stop.kind]}>
-      <div className="reader-stop-head">
-        <span className="reader-stop-tag">{STOP_NAME[stop.kind]}</span>
-        <Hint text={STOP_WHY[stop.kind]} label={`Why ${STOP_NAME[stop.kind].toLowerCase()}?`} />
-      </div>
+      <div className="reader-stop-tag">{STOP_NAME[stop.kind]}</div>
       {isQuestion(stop) ? (
         <QuestionStop {...props} stop={stop} />
       ) : (
@@ -292,12 +290,6 @@ const STOP_NAME: Record<ReaderStop["kind"], string> = {
   ladder: "Your turn",
 };
 
-const STOP_WHY: Record<ReaderStop["kind"], string> = {
-  recall: "A question from Margin, not the book, on what you have just read. Looking back at the text is fine.",
-  predict: "The book is about to give this result. Say what you expect first: the passage that gives it is held back until you answer, and a guess is fine.",
-  ladder: "Problems built like the book's example. Each one leaves more of the working to you; the steps not asked for are worked for you.",
-};
-
 function QuestionStop({ stop, dealt, onAnswered }: StopCardProps & { stop: ReaderQuestionStop }) {
   return <ReaderQuestion item={stop.item} result={stop.result} predict={stop.kind === "predict"} active={!dealt} onAnswered={onAnswered} />;
 }
@@ -310,24 +302,22 @@ function LadderStopCard({ stop, dealt, passed, onAnswered, onPass }: StopCardPro
   const shown = firstOpen === -1 ? stop.rungs : passed ? stop.rungs.slice(0, firstOpen) : stop.rungs.slice(0, firstOpen + 1);
   return (
     <div className="reader-ladder">
-      <p className="reader-stop-lead">The same steps as the example, with less done for you each time.</p>
       {shown.map((rung, r) => (
         <div className="reader-rung" key={r} data-testid="reader-rung" data-rung={r}>
           <div className="reader-rung-head">
-            <span className="muted small">
-              Problem {r + 1} of {n}
-            </span>
             <b>{rung.title}</b>
+            {n > 1 && (
+              <span className="muted small">
+                {r + 1} of {n}
+              </span>
+            )}
           </div>
           <Markdown>{rung.setup_md}</Markdown>
           <ol className="reader-steps">
             {rung.steps.map((st, k) => (
               <li key={k} className={`reader-step is-${st.state}`} data-state={st.state}>
                 <div className="reader-step-name">
-                  <span>
-                    Step {k + 1}: {st.name}
-                  </span>
-                  <span className="muted small">{st.state === "shown" ? "worked for you" : st.state === "ask" ? "your turn" : st.state === "locked" ? "after the step before" : ""}</span>
+                  {k + 1}. {st.name}
                 </div>
                 {st.state === "shown" && st.work_md && <Markdown>{st.work_md}</Markdown>}
                 {(st.state === "ask" || st.state === "done") && st.item && (
@@ -340,7 +330,7 @@ function LadderStopCard({ stop, dealt, passed, onAnswered, onPass }: StopCardPro
       ))}
       {passed && firstOpen !== -1 ? (
         <p className="muted small" data-testid="reader-ladder-skipped">
-          You skipped {firstOpen === 0 ? "these problems" : "the rest of these problems"}.
+          Skipped
         </p>
       ) : (
         !dealt && (

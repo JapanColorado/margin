@@ -6,10 +6,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, PracticeCounts, PracticeScope, serverApi } from "../api";
 import { ErrorNote, Spinner } from "../components/controls";
-import { Hint, Term } from "../components/help";
 import { errText, fmtDate, fmtPct, plural } from "../lib/format";
 import { useAsync } from "../lib/hooks";
-import { isEmpty, scopeKey, tidy } from "../practice/scope";
+import { scopeKey, tidy } from "../practice/scope";
 import { getBatch, leftIn, onChanged, queued, removeBatch, saveBatch, StoredBatch } from "./store";
 import { lastReport, syncNow, SyncReport } from "./sync";
 import "../styles/offline.css";
@@ -73,24 +72,22 @@ async function keepMedia(urls: string[]): Promise<void> {
   );
 }
 
-/** "40 questions kept on this device, Dec 3, 10:12; 28 left." */
+/** "40 questions kept on this device · Dec 3, 10:12 · 28 left". */
 function KeptLine({ b }: { b: StoredBatch }) {
   const n = b.batch.batch.length;
   const k = leftIn(b).length;
-  const cards = b.batch.batch.filter((e) => e.kind === "card").length;
   return (
     <p data-testid="offline-stored">
-      <b>{plural(n, "question")} kept on this device</b>
-      {cards > 0 && cards < n ? ` (${plural(n - cards, "problem")}, ${plural(cards, "card")})` : ""}, {fmtDate(b.stored_at)}
-      {isEmpty(b.batch.scope as PracticeScope) ? "" : ", from what you had picked"}. {k < n ? (k > 0 ? `${k} of them ${k === 1 ? "is" : "are"} left.` : "All of them have been answered.") : ""}
+      <b>{plural(n, "question")} kept on this device</b> · {fmtDate(b.stored_at)}
+      {k < n ? (k > 0 ? ` · ${k} left` : " · all answered") : ""}
     </p>
   );
 }
 
 /**
  * The control on Practice (for the scope picked there) and on Today (for the scope Practice
- * remembers). `compact` (Today): the heading and the buttons share a line (on a phone, the buttons
- * alone), and Keep is a plain button: Start practice and Continue reading are the page's main ones.
+ * remembers). `compact` (Today): no heading, the buttons alone (their labels say offline).
+ * Keep is never the page's main button: Start practice is.
  */
 export function OfflineKeep({ scope, counts, onSynced, compact }: { scope: PracticeScope; counts?: PracticeCounts | null; onSynced?: () => void; compact?: boolean }) {
   const { held, error: storeError } = useHeld();
@@ -143,21 +140,16 @@ export function OfflineKeep({ scope, counts, onSynced, compact }: { scope: Pract
     });
 
   return (
-    <section className={`card card-flat offline-keep${compact ? " offline-keep-compact" : ""}`} data-testid="offline-keep">
-      <h3>
-        <Term k="offline">Offline practice</Term>
-      </h3>
+    <section className={compact ? "offline-keep offline-keep-compact" : "card card-flat offline-keep"} data-testid="offline-keep">
+      {!compact && <h3>Offline practice</h3>}
       {held.waiting > 0 && (
         <div className="note note-info" data-testid="offline-to-sync">
-          <span>
-            <b>{held.answers ? `${plural(held.answers, "offline answer")} to sync.` : "Offline ratings to sync."}</b> They are sent by themselves once the server can be reached; written answers are graded then.
-          </span>
+          <b>{held.answers ? `${plural(held.answers, "offline answer")} to sync` : "Offline ratings to sync"}</b>
           <button className="btn btn-primary" disabled={busy !== null} onClick={() => void sync()} data-testid="offline-sync">
             {busy === "sync" ? "Syncing…" : "Sync now"}
           </button>
         </div>
       )}
-      {busy === "sync" && <Spinner label="Sending the answers and grading the written ones…" />}
       {report && <SyncReportView report={report} />}
       {b && <KeptLine b={b} />}
       <div className="row offline-actions">
@@ -167,12 +159,12 @@ export function OfflineKeep({ scope, counts, onSynced, compact }: { scope: Pract
           </Link>
         )}
         {c && n > 0 ? (
-          <button className={`btn btn-small${b || compact ? "" : " btn-primary"}`} disabled={busy !== null} onClick={() => void download()} data-testid="offline-download" title="Download the questions waiting in what you picked, so they can be answered without a connection">
+          <button className="btn btn-small" disabled={busy !== null} onClick={() => void download()} data-testid="offline-download" title="Download the questions waiting in what you picked, to answer without a connection">
             {busy === "download" ? "Keeping…" : b ? `Replace them with ${plural(n, "question")}` : `Keep ${plural(n, "question")} for offline`}
           </button>
         ) : c ? (
           <span className="muted small" data-testid="offline-nothing-waiting">
-            Nothing is waiting in what you picked, so there is nothing to keep.
+            Nothing waiting to keep offline
           </span>
         ) : null}
         {b && (
@@ -180,7 +172,6 @@ export function OfflineKeep({ scope, counts, onSynced, compact }: { scope: Pract
             Remove
           </button>
         )}
-        <Hint text="The questions waiting in what you picked in Practice (enough for a day), kept on this device with their answers in encoded form, so that numbers, choices and cards can be checked without a connection. Written answers are graded when you sync. Keeping them again replaces the ones kept before." label="About offline practice" />
       </div>
       {(error || storeError) && (
         <div className="field-error" role="alert" data-testid="offline-error">
@@ -237,6 +228,9 @@ function SyncReportView({ report: r }: { report: SyncReport }) {
   );
 }
 
+/** What Today and Practice pass as the error when the device itself has no connection. */
+export const OFFLINE = "This device is offline.";
+
 /** Today or Practice without the server: the questions kept on this device. */
 export function OfflineHome({ title, error, onRetry }: { title: string; error: unknown; onRetry: () => void }) {
   const { held, error: storeError } = useHeld();
@@ -248,7 +242,7 @@ export function OfflineHome({ title, error, onRetry }: { title: string; error: u
       <div className="page-head">
         <div>
           <h1>{title}</h1>
-          <p className="muted">The server cannot be reached. {errText(error)}</p>
+          <p className="muted">The server cannot be reached{errText(error) === OFFLINE ? "" : `: ${errText(error)}`}</p>
         </div>
         <div className="linkrow">
           <button className="btn btn-small" onClick={onRetry}>
@@ -258,9 +252,8 @@ export function OfflineHome({ title, error, onRetry }: { title: string; error: u
       </div>
       {b && left > 0 ? (
         <div className="card door" data-part="apply" data-testid="offline-kept">
-          <h2>Practice kept on this device</h2>
+          <h2>Offline practice</h2>
           <KeptLine b={b} />
-          <p className="muted small">Numbers, choices and cards are checked on this device. Written answers get their grade when you sync. Nothing is lost if the app is closed.</p>
           <div className="actions">
             <Link className="btn btn-primary btn-large" to="/practice/offline" data-testid="offline-start">
               Start practice
@@ -269,18 +262,15 @@ export function OfflineHome({ title, error, onRetry }: { title: string; error: u
         </div>
       ) : (
         <div className="card">
-          <h2>Nothing is kept for offline practice</h2>
+          <h2>{b ? "Every question kept offline is answered" : "Nothing kept for offline practice"}</h2>
           <p className="muted" style={{ marginBottom: 0 }} data-testid="offline-nothing">
-            {b ? "Every question kept on this device has been answered. " : "No practice is kept on this device. "}
-            With a connection, Practice can keep the questions waiting in what you picked there for offline use.
+            Keep more from Practice when you are back online.
           </p>
         </div>
       )}
       {held.answers > 0 && (
         <div className="note note-info" data-testid="offline-waiting">
-          <span>
-            {plural(held.answers, "offline answer")} {held.answers === 1 ? "waits" : "wait"} on this device. They are synced as soon as the server can be reached.
-          </span>
+          <span>{plural(held.answers, "offline answer")} to sync once the server can be reached</span>
         </div>
       )}
       {storeError && <ErrorNote error={storeError} />}

@@ -14,12 +14,11 @@ import { api, PracticeCounts, PracticeNext, PracticeScope, PracticeScopes, Rewar
 import { ItemAnswer } from "../components/answer";
 import { PracticeChatButton, usePracticeChat } from "../chat/PracticeChat";
 import { ErrorNote, ReportButton, Spinner } from "../components/controls";
-import { Hint, ScreenIntro, Term } from "../components/help";
 import { fmtClock, plural } from "../lib/format";
 import { useAsync, useKey } from "../lib/hooks";
 import { useOfflineMode } from "../lib/mode";
 import { unreachable, useOnline } from "../lib/online";
-import { OfflineHome, OfflineKeep } from "../offline/OfflinePanel";
+import { OFFLINE, OfflineHome, OfflineKeep } from "../offline/OfflinePanel";
 import { CardAnswer } from "../practice/CardAnswer";
 import { Picker } from "../practice/Picker";
 import { PlayerBar, useCelebrations } from "../practice/rewards";
@@ -107,7 +106,7 @@ function PracticeOverview() {
   );
 
   // No connection, or no answer from the server: what is kept on the device is what there is.
-  if (!online || (counts.error && unreachable(counts.error))) return <OfflineHome title="Practice" error={counts.error ?? "This device is offline."} onRetry={counts.reload} />;
+  if (!online || (counts.error && unreachable(counts.error))) return <OfflineHome title="Practice" error={counts.error ?? OFFLINE} onRetry={counts.reload} />;
 
   return (
     <div className="page-narrow practice" style={{ margin: "0 auto" }}>
@@ -119,12 +118,6 @@ function PracticeOverview() {
           </p>
         </div>
       </div>
-      <ScreenIntro id="practice" title="One question at a time">
-        <p>
-          Problems on your books' <Term k="concept">concepts</Term> and your <Term k="card">cards</Term>, in one line: whatever is <Term k="due">due</Term> first, the least likely to be remembered first, then problems on what you have just read,
-          then <Term k="new_card">new cards</Term>. Pick decks, books, chapters or sections below to practise only those.
-        </p>
-      </ScreenIntro>
       <section className="card practice-hero" data-testid="practice-hero">
         {counts.error ? (
           <ErrorNote error={counts.error} onRetry={counts.reload} />
@@ -146,9 +139,6 @@ function PracticeOverview() {
                 <span className="big-l">new cards</span>
               </div>
             </div>
-            <p className="muted small" data-testid="practice-counts">
-              {countsLine(c)}
-            </p>
             {total > 0 ? (
               <>
                 <div className="hero-actions">
@@ -156,7 +146,7 @@ function PracticeOverview() {
                     {c.answered_today ? "Keep going" : "Start practice"}
                   </button>
                   <button className="btn" onClick={() => go("questions")} title={`A short session: ${QUICK_QUESTIONS} questions`} data-testid="practice-quick">
-                    Just {QUICK_QUESTIONS} questions
+                    {QUICK_QUESTIONS} questions
                   </button>
                   <button className="btn" onClick={() => go("time")} title={`A short session: as many questions as fit in ${QUICK_MINUTES} minutes`} data-testid="practice-minutes">
                     {QUICK_MINUTES} minutes
@@ -166,12 +156,10 @@ function PracticeOverview() {
               </>
             ) : (
               <div className="hero-done" data-testid="practice-caught-up">
-                <p>
-                  All caught up in {isEmpty(scope) ? "everything" : "what you picked"}.{c.extra ? ` ${plural(c.extra, "more problem")} can be practised if you like.` : ""}
-                </p>
+                <p>All caught up.</p>
                 {c.extra > 0 && (
                   <button className="btn" onClick={() => go()} data-testid="practice-extra">
-                    Practise more
+                    Practise {c.extra} more
                   </button>
                 )}
               </div>
@@ -179,7 +167,7 @@ function PracticeOverview() {
           </>
         )}
       </section>
-      {rewards.data && <PlayerBar r={rewards.data} />}
+      {rewards.data && <PlayerBar r={rewards.data} compact />}
       {scopes.error ? <ErrorNote error={scopes.error} onRetry={scopes.reload} /> : !scopes.data ? <Spinner /> : <Picker scopes={scopes.data} picks={picksOf(scope)} onPick={pick} />}
       <OfflineKeep
         scope={scope}
@@ -199,18 +187,6 @@ function PracticeOverview() {
       ) : null}
     </div>
   );
-}
-
-export function countsLine(c: PracticeCounts): string {
-  const parts = [
-    c.due ? `${plural(c.due, "concept")} due` : "",
-    c.cards_due ? `${plural(c.cards_due, "card")} due` : "",
-    c.practice ? `${c.practice} just read` : "",
-    c.prove ? `${c.prove} to confirm` : "",
-    c.cards_new ? plural(c.cards_new, "new card") : "",
-  ].filter(Boolean);
-  const today = c.answered_today ? ` ${plural(c.answered_today, "question")} answered today.` : "";
-  return (parts.length ? `${parts.join(" · ")}.` : "Nothing waiting.") + today;
 }
 
 /** What a scope is called on screen. */
@@ -355,7 +331,7 @@ export function PracticeView({
 
   const c = state?.counts;
   const due = c ? c.due + c.cards_due : 0;
-  const waiting = c ? [due ? `${due} due` : "", c.practice ? `${c.practice} to practise` : "", c.prove ? `${c.prove} to confirm` : "", c.cards_new ? plural(c.cards_new, "new card") : "", c.extra ? plural(c.extra, "more problem") : ""].filter(Boolean) : [];
+  const waiting = c ? [due ? `${due} due` : "", c.practice ? `${c.practice} just read` : "", c.prove ? `${c.prove} to confirm` : "", c.cards_new ? `${c.cards_new} new` : "", c.extra ? `${c.extra} extra` : ""].filter(Boolean) : [];
   const left = deadline !== null ? Math.max(0, (deadline - now) / 1000) : null;
   const seconds = Math.round(((endedAt || Date.now()) - started.current) / 1000);
   const summary = <SummaryGrid tally={tally} seconds={seconds} rewards={!offline && !!player?.enabled} />;
@@ -363,15 +339,12 @@ export function PracticeView({
   return (
     <div className="page-narrow practice" style={{ margin: "0 auto" }}>
       {celebrations}
-      <div className="crumbs">
-        <Link to={backTo}>{backLabel}</Link> / Session
-      </div>
-      <div className="page-head">
+      <div className="page-head session-head">
         <div>
           <h1>Practice{what ? <span className="muted"> · {what}</span> : null}</h1>
-          {c && !ended && (
+          {c && !ended && entry && (
             <p className="muted" data-testid="practice-counts">
-              {waiting.length ? `Waiting: ${waiting.join(", ")}.` : "Nothing else waiting."} {c.answered_today ? `${plural(c.answered_today, "question")} answered today.` : ""}
+              {waiting.length ? waiting.join(" · ") : "nothing else waiting"}
             </p>
           )}
         </div>
@@ -428,16 +401,7 @@ export function PracticeView({
         <div className="card" data-testid="practice-done">
           <h2 style={{ marginTop: 0 }}>{tally.answered ? "That is everything for now" : "Nothing to practise right now"}</h2>
           {tally.answered > 0 && summary}
-          <p className="muted">
-            {tally.answered ? `You answered ${plural(tally.answered, "question")}. ` : ""}
-            {offline
-              ? "Every question kept on this device has been answered. Your answers are synced as soon as the server can be reached."
-              : what
-              ? `No problem on ${what} is waiting.`
-              : isEmpty(scope) || scope.decks?.length || scope.tags?.length
-                ? "Nothing is due, no new card is left for today, and nothing you have read is waiting for practice."
-                : "Nothing is due here, and nothing you have read is waiting for practice. Read on, and the problems on what you read come here."}
-          </p>
+          {offline && <p className="muted">Every question kept on this device has been answered.</p>}
           <div className="actions">
             <Link className="btn btn-primary" to={backTo}>
               Back to {backLabel}
@@ -497,13 +461,10 @@ export function PracticeView({
 }
 
 function CardReason({ reason }: { reason: "due" | "new" | "ahead" }) {
-  const r = { due: ["card due", "", "Its recall chance has fallen to your desired retention: reviewing it now does the most good."], new: ["new card", "accent", "A card you have not practised yet, within today's allowance of new cards."], ahead: ["again soon", "info", "A card you are still learning, due within the next few minutes. Nothing else is waiting, so it comes a little early."] }[reason];
+  const [label, tone] = { due: ["card due", ""], new: ["new card", "accent"], ahead: ["again soon", "info"] }[reason];
   return (
-    <span className="reason">
-      <span className={`tag${r[1] ? ` tag-${r[1]}` : ""}`} data-testid="card-reason">
-        {r[0]}
-      </span>
-      <Hint text={r[2]} label={`Why "${r[0]}"?`} />
+    <span className={`tag${tone ? ` tag-${tone}` : ""}`} data-testid="card-reason">
+      {label}
     </span>
   );
 }

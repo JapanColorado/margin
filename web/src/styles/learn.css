@@ -125,30 +125,6 @@
   color: var(--text);
   font-weight: 600;
 }
-.learner-bar {
-  position: relative;
-  display: inline-block;
-  width: 64px;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  overflow: hidden;
-}
-.learner-bar i {
-  display: block;
-  height: 100%;
-  background: var(--chart-bar);
-}
-/* where the belief stood before this answer */
-.learner-bar b {
-  position: absolute;
-  top: -1px;
-  bottom: -1px;
-  width: 2px;
-  margin-left: -1px;
-  background: var(--text);
-}
 
 /* ---------- a model-graded answer ---------- */
 

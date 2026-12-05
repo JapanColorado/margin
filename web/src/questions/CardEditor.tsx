@@ -5,7 +5,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, CardDetail, CardFields, CardType } from "../api";
 import { ErrorNote, Modal, Spinner } from "../components/controls";
-import { Hint } from "../components/help";
 import { errText, fmtDate, fmtDue, plural } from "../lib/format";
 import { FLAG_COLORS, FLAG_NAMES, RATING_LABELS } from "../practice/CardAnswer";
 import { cardsOf, nextBlank, TYPE_LABELS, WRITABLE } from "./cardData";
@@ -17,17 +16,17 @@ import "../styles/questions.css";
 export type FieldDraft = Record<string, string>;
 
 type Spec = [field: string, label: string, rows: number, placeholder?: string];
-const EXTRA: Spec = ["extra", "Extra (shown with the answer)", 2];
-const EXPLAIN: Spec = ["explanation", "Explanation (shown after answering)", 2];
+const EXTRA: Spec = ["extra", "Extra", 2, "Shown with the answer"];
+const EXPLAIN: Spec = ["explanation", "Explanation", 2, "Shown after answering"];
 export const FIELD_SPECS: Record<CardType, Spec[]> = {
   self_check: [["front", "Front", 3], ["back", "Back", 3], EXTRA],
   both_ways: [["front", "Front", 3], ["back", "Back", 3], EXTRA],
-  fill_in: [["text", "Text, with blanks as {{c1::answer}} or {{c1::answer::hint}}", 4], EXTRA],
+  fill_in: [["text", "Text", 4, "Paris is the {{c1::capital}} of France. With a hint: {{c1::capital::city}}"], EXTRA],
   image_labels: [["header", "Question", 2], EXTRA],
   choice: [["question", "Question", 3], ["choices", "Choices, one a line", 4], EXPLAIN],
-  truefalse: [["question", "Question (a claim that is true or false)", 3], EXPLAIN],
-  calculation: [["question", "Question", 3], ["answer", "Answer", 1, "e.g. 0.25, 3/8 or sqrt(2)/2"], ["unit", "Unit", 1, "shown beside the answer box"], ["tolerance", "Tolerance", 1, "1% of the answer when empty"], EXPLAIN],
-  short_answer: [["question", "Question", 3], ["answer", "Model answer", 3], ["rubric", "What a full answer covers, a point a line", 3], EXPLAIN],
+  truefalse: [["question", "Statement", 3, "A claim that is true or false"], EXPLAIN],
+  calculation: [["question", "Question", 3], ["answer", "Answer", 1, "e.g. 0.25, 3/8 or sqrt(2)/2"], ["unit", "Unit", 1], ["tolerance", "Tolerance", 1, "1% of the answer when empty"], EXPLAIN],
+  short_answer: [["question", "Question", 3], ["answer", "Model answer", 3], ["rubric", "Rubric, a point a line", 3], EXPLAIN],
 };
 const MARKDOWN = new Set(["front", "back", "extra", "text", "header", "question", "explanation", "rubric", "choices"]);
 
@@ -173,12 +172,11 @@ export function CardFieldsEditor({ type, draft, setDraft, base, preview = true }
           <label className="check-row">
             <input type="checkbox" checked={draft.varies !== "false"} onChange={(e) => setDraft({ ...draft, varies: e.target.checked ? "true" : "false" })} data-field="varies" />
             <span>
-              {type === "choice" ? "New choices after each attempt" : "New numbers after each attempt"}{" "}
-              <Hint text="Claude writes a fresh version for the next time it comes up, and the Verifier checks it before it is shown. Turn this off to see the card as written every time." />
+              {type === "choice" ? "New choices after each attempt" : "New numbers after each attempt"}
             </span>
           </label>
         )}
-        {type === "image_labels" && <p className="muted small">The image and its labels came from Anki or Study Reader and are not changed here.</p>}
+        {type === "image_labels" && <p className="muted small">The image and its labels can't be edited here.</p>}
       </div>
       {preview && (
         <div className="qeditor-preview" aria-live="polite">
@@ -194,7 +192,7 @@ export function CardFieldsEditor({ type, draft, setDraft, base, preview = true }
               </span>
             )}
           </div>
-          {cards.length ? <CardPreview data={cards[at]} /> : <p className="muted small">{type === "fill_in" ? "Make a blank to see the card: select words and press Blank." : "Fill in the fields to see the card."}</p>}
+          {cards.length ? <CardPreview data={cards[at]} /> : <p className="muted small">{type === "fill_in" ? "Select words and press Blank." : "Nothing to show yet."}</p>}
         </div>
       )}
     </div>
@@ -217,7 +215,7 @@ function PlaceFields({ deck, setDeck, tags, setTags, decks }: { deck: string; se
         </datalist>
       </label>
       <label className="field">
-        <span className="field-label">Tags, separated by spaces</span>
+        <span className="field-label">Tags</span>
         <input className="input" value={tags} onChange={(e) => setTags(e.target.value)} data-field="tags" placeholder="exam chapter_2" />
       </label>
     </div>
@@ -310,13 +308,15 @@ export function CardEditorPanel({ cardId, onChanged, onSaved, onClose, onDeleted
       </div>
       {card.reports.length > 0 && (
         <div className="qnotice is-warn" data-testid="card-reports">
-          <b>Reported:</b>{" "}
-          {card.reports.map((r) => (
-            <span key={r.id}>
-              {REPORT_NAMES[r.reason]}
-              {r.note ? `: “${r.note}”` : ""} ({fmtDate(r.created_at)}){" "}
-            </span>
-          ))}
+          <span>
+            <b>Reported:</b>{" "}
+            {card.reports.map((r) => (
+              <span key={r.id}>
+                {REPORT_NAMES[r.reason]}
+                {r.note ? `: “${r.note}”` : ""} ({fmtDate(r.created_at)}){" "}
+              </span>
+            ))}
+          </span>
           <button type="button" className="btn btn-small" disabled={busy} onClick={() => void act(() => api.resolveCardReports(card.id))} data-testid="resolve-report">
             Mark fixed
           </button>
@@ -324,9 +324,9 @@ export function CardEditorPanel({ cardId, onChanged, onSaved, onClose, onDeleted
       )}
       {card.rewritten_at && (
         <div className="qnotice" data-testid="card-rewritten">
-          Rewritten with Claude on {fmtDate(card.rewritten_at)}.{" "}
+          <span>Rewritten with Claude on {fmtDate(card.rewritten_at)}.</span>
           <button type="button" className="btn btn-small" disabled={busy} onClick={() => void act(() => api.undoRewrite(card.id))} data-testid="undo-rewrite">
-            Undo the rewrite
+            Undo rewrite
           </button>
         </div>
       )}
@@ -393,7 +393,7 @@ export function CardEditorPanel({ cardId, onChanged, onSaved, onClose, onDeleted
       {dialog === "forget" && <ForgetDialog count={1} onClose={() => setDialog(null)} onForget={async () => (await api.bulkCards({ ids: [card.id], action: "forget" }), act(() => api.card(card.id)))} />}
       {dialog === "delete" && (
         <Modal title="Delete this card" onClose={() => setDialog(null)}>
-          <p>{card.siblings.length ? `This deletes this card, not the ${plural(card.siblings.length, "other card")} made from the same fields. ` : ""}This can't be undone (Suspend keeps a card out of practice instead).</p>
+          <p>{card.siblings.length ? `Only this card, not the ${plural(card.siblings.length, "other card")} made from the same fields. ` : ""}This can't be undone.</p>
           <div className="actions">
             <button
               type="button"
@@ -450,14 +450,14 @@ export function NewCardPanel({ deck: startDeck, onAdded, onClose }: { deck?: str
   };
   return (
     <div className="qpanel" data-testid="new-card">
-      <div className="qpanel-head">
-        <div className="qpanel-title">New card</div>
-        {onClose && (
+      {onClose && (
+        <div className="qpanel-head">
+          <div className="qpanel-title">New card</div>
           <button type="button" className="btn btn-ghost btn-small" onClick={onClose}>
             Close
           </button>
-        )}
-      </div>
+        </div>
+      )}
       <form
         className="stack"
         onSubmit={(e) => {

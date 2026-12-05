@@ -49,7 +49,6 @@ const { open } = require("./lib.cjs");
     await page.goto(BASE + "/questions");
     await page.waitForSelector(rows);
     await settle();
-    check("the introduction", (await count('[data-intro="questions"]')) === 1);
     check("Questions lit in the nav", (await text(".nav a.active")) === "Questions", await text(".nav a.active"));
     check("every card counted", (await total()) === (await mock(async () => (await window.__marginMock.cards({ limit: 1 })).total)));
     check("the search box shows Anki's syntax", /deck:Physics, tag:exam, is:due/.test(await page.getAttribute('[data-testid="card-search"]', "placeholder")));

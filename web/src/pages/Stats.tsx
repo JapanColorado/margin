@@ -11,7 +11,7 @@ import { Link } from "react-router-dom";
 import { api, CardScope, CardStats, PracticeForecastDay, PracticeScope, PracticeScopes, Rewards } from "../api";
 import { ExperimentPicker } from "../components/BookExperiment";
 import { ErrorNote, Spinner } from "../components/controls";
-import { Hint, ScreenIntro, Term } from "../components/help";
+import { Hint } from "../components/help";
 import { BarChart } from "../components/plots";
 import { fmtPct, plural } from "../lib/format";
 import { useAsync } from "../lib/hooks";
@@ -58,15 +58,8 @@ export function StatsPage() {
       <div className="page-head">
         <div>
           <h1>Stats</h1>
-          <p className="muted">How your cards are doing, and what you have earned.</p>
         </div>
       </div>
-      <ScreenIntro id="stats" title="Your cards in numbers">
-        <p>
-          What your <Term k="card">cards</Term> show: how many you answered, how many you remembered when they came back (true retention), and when they come back next. Pick a <Term k="deck">deck</Term> or a book to see only its cards.
-          The coming week and the calendar count your concepts too; for the rest on concepts, each book has its Progress page.
-        </p>
-      </ScreenIntro>
       <div className="stats-scope">
         <label className="field">
           <span className="field-label">Cards in</span>
@@ -119,15 +112,16 @@ function CardStatsView({ s, week, rewards }: { s: CardStats; week: PracticeForec
       <section className="stats-section" data-testid="stats-today">
         <h2>Today</h2>
         <p className="stats-today">
-          {t.reviews ? (
-            <>
-              {plural(t.reviews, "card")} answered in {t.minutes < 1 ? "under a minute" : plural(Math.round(t.minutes), "minute")}
-              {t.new ? `, ${t.new} of them new` : ""}. {t.missed ? `${t.missed} missed` : "None missed"}
-              {t.pass_rate !== null ? `: ${fmtPct(t.pass_rate)} remembered.` : "."}
-            </>
-          ) : (
-            "No cards answered yet today."
-          )}
+          {t.reviews
+            ? [
+                `${plural(t.reviews, "card")} in ${t.minutes < 1 ? "under a minute" : plural(Math.round(t.minutes), "minute")}`,
+                t.new ? `${t.new} new` : "",
+                `${t.missed || "none"} missed`,
+                t.pass_rate !== null ? `${fmtPct(t.pass_rate)} remembered` : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            : "No cards answered yet"}
         </p>
         <div className="stat-tiles" data-testid="stats-counts">
           {(
@@ -146,18 +140,16 @@ function CardStatsView({ s, week, rewards }: { s: CardStats; week: PracticeForec
             </div>
           ))}
         </div>
-        <p className="muted small">
-          Young cards come back within three weeks; mature ones are three weeks or more apart.
-          {s.estimated.average_retrievability !== null ? ` On average a card would be remembered today with a chance of ${fmtPct(s.estimated.average_retrievability)}: about ${s.estimated.remembered.toLocaleString()} of ${s.estimated.scheduled.toLocaleString()}.` : ""}
-        </p>
+        {s.estimated.average_retrievability !== null && (
+          <p className="muted small">
+            Average recall chance today {fmtPct(s.estimated.average_retrievability)} · about {s.estimated.remembered.toLocaleString()} of {s.estimated.scheduled.toLocaleString()} remembered
+          </p>
+        )}
       </section>
 
       {week && week.length > 0 && (
         <section className="stats-section" data-testid="stats-week">
-          <h2>
-            The coming week
-            <Hint text="Concepts and cards falling due on each day, in what is picked above; today's bar includes anything overdue. A day you skip is not lost: what was due waits in Practice." />
-          </h2>
+          <h2>The coming week</h2>
           <ForecastStrip days={week} />
         </section>
       )}
@@ -216,23 +208,23 @@ function CardStatsView({ s, week, rewards }: { s: CardStats; week: PracticeForec
             </tbody>
           </table>
         </div>
-        <p className="muted small">Desired retention: {fmtPct(s.settings.desired_retention)}{s.settings.custom_parameters ? " · memory model fitted to your answers" : ""}.</p>
+        <p className="muted small">Desired retention {fmtPct(s.settings.desired_retention)}{s.settings.custom_parameters ? " · memory model fitted to your answers" : ""}</p>
       </section>
 
       <section className="stats-section stats-dists" data-testid="stats-distributions">
         <h2>How your cards are spread</h2>
         {(
           [
-            ["interval", "Interval", "Days between a card's last answer and when it comes back."],
+            ["interval", "Interval", null],
             ["stability", "Stability", "How many days until the chance of remembering a card falls to 90%."],
-            ["difficulty", "Difficulty", "How hard the memory model finds each card, from 1 (easy) to 10."],
-            ["retrievability", "Recall chance", "The chance of remembering each card if it were asked today."],
+            ["difficulty", "Difficulty", null],
+            ["retrievability", "Recall chance", null],
           ] as const
         ).map(([k, title, hint]) => (
           <div key={k} className="stats-dist">
             <h3>
               {title}
-              <Hint text={hint} />
+              {hint && <Hint text={hint} />}
             </h3>
             <BarChart labels={s.distributions[k].map((b) => b.label)} series={[{ label: title, tone: "accent", values: s.distributions[k].map((b) => b.count) }]} label={`${title}: ${s.distributions[k].map((b) => `${b.label} ${b.count}`).join(", ")}`} height={150} />
           </div>
@@ -252,10 +244,7 @@ function Calendar({ s, rewards: r }: { s: CardStats; rewards: Rewards | null }) 
     const span = Math.round((Date.parse(`${r.heat.end}T12:00:00`) - Date.parse(`${r.heat.start}T12:00:00`)) / 86_400_000) + 1;
     return (
       <section className="stats-section" data-testid="stats-calendar" data-source="rewards">
-        <h2>
-          Calendar
-          <Hint text="Every question you answered, concepts and cards, in every deck and book whatever is picked above. Each square is a day, a column a week: the darker, the more questions. A day a streak freeze covered is outlined." />
-        </h2>
+        <h2>Calendar</h2>
         <p className="muted small">
           Practised on {plural(studied, "day")} of {span} ({fmtPct(studied / span)}) · current run {plural(r.streak, "day")} · longest {plural(r.longest_streak, "day")}
         </p>
@@ -293,10 +282,6 @@ function MoreMeasures({ scopes }: { scopes: PracticeScopes | null }) {
   return (
     <section className="stats-section" data-testid="stats-more">
       <h2>Concepts and tests</h2>
-      <p className="muted">
-        Calibration (how sure you said you were against how often you were right), how well the memory model predicts you, and your concepts' progress are on each book's Progress page. Unseen tests have their
-        own page.
-      </p>
       <div className="actions">
         {books.map((b) => (
           <Link key={b.id} className="btn btn-small" to={`/books/${b.id}/progress`}>

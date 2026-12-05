@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { PracticeScope, setApiOverride } from "../api";
 import { ErrorNote, Spinner } from "../components/controls";
-import { Term } from "../components/help";
 import { errText } from "../lib/format";
 import { OfflineMode } from "../lib/mode";
 import { forgetSettings } from "../lib/settings";
@@ -76,10 +75,7 @@ export function OfflinePracticePage() {
   return (
     <OfflineMode.Provider value={true}>
       <div className="offline-banner" data-testid="offline-banner">
-        <b>
-          <Term k="offline">Offline practice.</Term>
-        </b>{" "}
-        Numbers, choices and cards are checked on this device; written answers get their grade when you sync.
+        <b>Offline practice.</b> Written answers are graded when you sync.
       </div>
       <PracticeView scope={scope} backTo="/practice" backLabel="Practice" />
     </OfflineMode.Provider>

@@ -26,16 +26,17 @@ export function PartIcon({ part }: { part: Part }) {
   );
 }
 
-const REASON: Record<PracticeReason, { label: string; tone: "" | "warn" | "info" | "accent"; why: string }> = {
-  due: { label: "due", tone: "", why: "Your recall chance on this concept has dropped to the point where a review does the most good." },
-  shaky: { label: "shaky", tone: "warn", why: "You missed this recently, so it comes back sooner." },
+// Only the reasons a word cannot carry get a "?".
+const REASON: Record<PracticeReason, { label: string; tone: "" | "warn" | "info" | "accent"; why?: string }> = {
+  due: { label: "due", tone: "" },
+  shaky: { label: "shaky", tone: "warn" },
   overconfident: { label: "overconfident", tone: "warn", why: "You have been more sure of this concept than your results support, so it comes up sooner." },
   borderline: { label: "confirm", tone: "info", why: "The placement quiz could not tell whether you know this one. Two questions settle it." },
-  new: { label: "new", tone: "accent", why: "Practice on a concept you have just read about, so it holds until its first review." },
-  extra: { label: "extra", tone: "", why: "Nothing else is waiting here, so this is more practice on what you chose." },
+  new: { label: "new", tone: "accent" },
+  extra: { label: "extra", tone: "" },
 };
 
-/** Why a question is in Practice: a tag, and a "?" that explains it. */
+/** Why a question is in Practice: a tag, with a "?" where the word alone does not say. */
 export function ReasonTag({ reason }: { reason: PracticeReason }) {
   const r = REASON[reason] ?? { label: reason, tone: "", why: "" };
   return (
@@ -50,12 +51,7 @@ export function ReasonTag({ reason }: { reason: PracticeReason }) {
 
 /** A question shown again because no unseen version was left. */
 export function RepeatTag() {
-  return (
-    <span className="reason">
-      <span className="tag">seen before</span>
-      <Hint text="No new version of this question was left, so this is one you have seen." label="Why seen before?" />
-    </span>
-  );
+  return <span className="tag">seen before</span>;
 }
 
 /** The line above a card: a detail (turns left, the mission's theme) and the card's own tools. */

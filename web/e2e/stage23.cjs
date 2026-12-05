@@ -90,7 +90,7 @@ const { open } = require("./lib.cjs");
     check("book page: the plan's finish date and pace", /reach your goal on/.test(await text('[data-testid="plan-card"]')) && /45 min a day, 5 days a week/.test(await text('[data-testid="plan-details"]')), await text('[data-testid="plan-card"]'));
     check(
       "book page: preparing ahead, with what is still needed, Prepare now and the budget",
-      /Still needed: practice problems on 2 concepts to come, new review problems for 4 concepts/.test(await text('[data-testid="material-card"]')) && (await count('[data-testid="material-card"] [data-testid="prepare-now"]')) === 1 && /daily budget \(\$0\.420 used today\)/.test(await text('[data-testid="material-card"]')),
+      /Still to write: practice on 2 concepts · reviews for 4 concepts/.test(await text('[data-testid="material-card"]')) && (await count('[data-testid="material-card"] [data-testid="prepare-now"]')) === 1 && /\$0\.420 used today/.test(await text('[data-testid="material-card"]')),
       await text('[data-testid="material-card"]'),
     );
     await shot("book-page");
@@ -191,7 +191,7 @@ const { open } = require("./lib.cjs");
   await step("settings", async () => {
     await page.click('[data-testid="nav-settings"]');
     await page.waitForSelector('[data-testid="settings-card"]');
-    check("settings: points to where the configuration is changed", (await count('[data-testid="settings-more"] a[href="/settings/studying"]')) === 1 && (await count('[data-testid="settings-more"] a[href="/settings/claude"]')) === 1);
+    check("settings: the tabs lead to where the configuration is changed", (await count('[data-testid="settings-tabs"] a[href="/settings/studying"]')) === 1 && (await count('[data-testid="settings-tabs"] a[href="/settings/claude"]')) === 1);
     await page.locator('button:has-text("Use this browser\'s zone")').click();
     const zone = await page.inputValue('input[aria-label="Time zone"]');
     check("settings: interests, said what they are for", /Missions are set in situations from them/.test(await text('[data-testid="settings-card"]')));
@@ -222,7 +222,6 @@ const { open } = require("./lib.cjs");
     await page.waitForTimeout(300);
     const tiles = await cy(() => document.querySelector('[data-testid="graph-canvas"]').__cy.nodes().length);
     check("map: opens on one tile per chapter, not on every concept", tiles === 12 && (await count('[data-testid="chapter-list"] .chapter-row')) === 12, `${tiles} boxes`);
-    check("map: introduces itself on a first visit", (await count('[data-testid="screen-intro"][data-intro="map"]')) === 1);
     const plain = await text('[data-testid="graph-legend"]');
     check("map: legend in plain words", /known \d+/.test(plain) && /shaky \d+/.test(plain) && /not seen yet \d+/.test(plain) && !/fog|cleared|borderline/.test(plain), plain);
     await shot("map-chapters", false);
@@ -301,7 +300,7 @@ const { open } = require("./lib.cjs");
     await page.click(`${book2} .book-row-title`);
     await page.waitForURL(/\/books\/2$/);
     await page.waitForSelector('[data-testid="material-card"]');
-    check("book page: nothing new to read until the questions are prepared", /nothing new to read/.test(await text('[data-testid="material-card"]')) && /btn-primary/.test(await page.getAttribute('[data-testid="prepare-now"]', "class")), await text('[data-testid="material-card"]'));
+    check("book page: nothing new to read until the questions are prepared", /nothing new to read/i.test(await text('[data-testid="material-card"]')) && /btn-primary/.test(await page.getAttribute('[data-testid="prepare-now"]', "class")), await text('[data-testid="material-card"]'));
     await shot("book-page-waiting");
     await nav("Today");
     await page.waitForSelector(`${book2} [data-testid="book-prepare"]`);
@@ -357,7 +356,7 @@ const { open } = require("./lib.cjs");
     await page.goto(BASE + "/books/1/progress?tab=calibration");
     await page.waitForSelector('[data-testid="grading-card"]');
     const g = await text('[data-testid="grading-card"]');
-    check("grading: counts, agreement, difference, self-graded, and what it means", /41\s*answers graded by the model/.test(g) && /You checked 12 of them/.test(g) && /83%\s*agreement/.test(g) && /10 of the 12 grades you checked looked right/.test(g) && /4 pts\s*average difference/.test(g) && /2\s*self-graded/.test(g) && /treat its scores with more caution/.test(g), g.slice(0, 300));
+    check("grading: counts, agreement, difference, self-graded, over all books", /41\s*answers graded by the model/.test(g) && /You checked 12 of them/.test(g) && /83%\s*agreement/.test(g) && /10 of the 12 grades you checked looked right/.test(g) && /4 pts\s*average difference/.test(g) && /2\s*self-graded/.test(g) && /over all books/.test(g), g.slice(0, 300));
     await shot("progress-grading");
   });
 

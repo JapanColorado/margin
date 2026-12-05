@@ -7,7 +7,6 @@ import { FormEvent, KeyboardEvent, ReactNode, useCallback, useEffect, useRef, us
 import { Link } from "react-router-dom";
 import { api, ApiError, type ChatDetail, type ChatEvent, type ChatMessage, type ChatPassage, type ChatQuestion, type ChatSummary, type ChatUsage } from "../api";
 import { Badge, ErrorNote, Spinner } from "../components/controls";
-import { Hint } from "../components/help";
 import { Markdown } from "../components/Markdown";
 import { fmtDate, fmtUsd } from "../lib/format";
 import { NotesPanel } from "./NotesPanel";
@@ -80,14 +79,13 @@ function ChatList({ place }: { place: ChatPlace }) {
         <button type="button" className="btn btn-small" onClick={() => newChat({ throwaway: true })} data-testid="chat-new-throwaway">
           New throwaway chat
         </button>
-        <Hint text="A throwaway chat is deleted as soon as you leave it, unless you save it. Use it for a quick question you will not want to find again." label="What is a throwaway chat?" />
       </div>
       {error ? (
         <ErrorNote error={error} onRetry={load} />
       ) : !list ? (
         <Spinner />
       ) : !list.length ? (
-        <p className="muted small">No chats {place.bookId !== null ? "about this book" : ""} yet. Select a passage in the Reader and choose "Ask in new chat", or start one here.</p>
+        <p className="muted small">No chats yet.</p>
       ) : (
         <ul className="chat-list">
           {list.map((c) => (
@@ -135,12 +133,6 @@ export function QuestionIcon() {
 interface Live {
   text: string;
 }
-
-const CONTEXT_HINT: Record<ChatSummary["context"], string> = {
-  chapter: "Claude has been given this chapter's text, without the passages still held back, and the book's concept map in brief.",
-  book: "Claude has the book's contents and concept map, not its text: what you select is sent with your message.",
-  none: "This chat is not about a book: Claude sees only what you send.",
-};
 
 function ChatView({ place, chatId, throwaway }: { place: ChatPlace; chatId: number | null; throwaway: boolean }) {
   const s = useChatState();
@@ -370,44 +362,31 @@ function ChatView({ place, chatId, throwaway }: { place: ChatPlace; chatId: numb
 
   return (
     <div className="chat-body chat-view" data-testid="chat-view" data-chat={chat?.id ?? ""}>
-      <div className="chat-title-row">
-        {renaming && chat ? (
-          <RenameForm title={chat.title} onSave={rename} onCancel={() => setRenaming(false)} />
-        ) : (
-          <>
-            <h2 className="chat-title" data-testid="chat-title">
-              {chat ? chat.title : isThrowaway ? "New throwaway chat" : "New chat"}
-            </h2>
-            {chat && (
-              <div className="chat-title-actions">
-                <button type="button" className="btn btn-small btn-ghost" onClick={() => setRenaming(true)} data-testid="chat-rename">
-                  Rename
-                </button>
-                <button type="button" className="btn btn-small btn-ghost" onClick={() => setConfirmDelete(true)} data-testid="chat-delete">
-                  Delete
-                </button>
-              </div>
-            )}
-          </>
-        )}
-      </div>
+      {renaming && chat ? (
+        <RenameForm title={chat.title} onSave={rename} onCancel={() => setRenaming(false)} />
+      ) : (
+        <h2 className="chat-title" data-testid="chat-title">
+          {chat ? chat.title : isThrowaway ? "New throwaway chat" : "New chat"}
+        </h2>
+      )}
       <div className="chat-facts muted small">
-        {isThrowaway && (
-          <>
-            <Badge tone="warn">throwaway</Badge>{" "}
-          </>
-        )}
-        {chat?.imported && (
-          <>
-            <Badge>from Study Reader</Badge>{" "}
-          </>
-        )}
-        {chat ? (chat.chapter_title ?? chat.book_title ?? "Not about a book") : place.unitId ? "About this chapter" : question ? "About this question" : "About this book"}
-        <Hint text={CONTEXT_HINT[chat?.context ?? (place.unitId ? "chapter" : place.bookId !== null || question ? "book" : "none")]} label="What does Claude see?" />
-        {isThrowaway && chat && (
-          <button type="button" className="btn btn-small" onClick={() => void save()} data-testid="chat-save">
-            Save chat
-          </button>
+        {isThrowaway && <Badge tone="warn">throwaway</Badge>}
+        {chat?.imported && <Badge>from Study Reader</Badge>}
+        <span className="chat-about">{chat ? (chat.chapter_title ?? chat.book_title ?? "Not about a book") : place.unitId ? "About this chapter" : question ? "About this question" : "About this book"}</span>
+        {chat && (
+          <span className="chat-facts-actions">
+            {isThrowaway && (
+              <button type="button" className="btn btn-small" onClick={() => void save()} data-testid="chat-save">
+                Save chat
+              </button>
+            )}
+            <button type="button" className="btn btn-small btn-ghost" onClick={() => setRenaming(true)} data-testid="chat-rename">
+              Rename
+            </button>
+            <button type="button" className="btn btn-small btn-ghost" onClick={() => setConfirmDelete(true)} data-testid="chat-delete">
+              Delete
+            </button>
+          </span>
         )}
       </div>
       {confirmDelete && (
@@ -422,11 +401,6 @@ function ChatView({ place, chatId, throwaway }: { place: ChatPlace; chatId: numb
         </div>
       )}
       <div className="chat-messages" aria-live="polite">
-        {!messages.length && !live && (
-          <p className="muted small chat-empty">
-            {question ? "Ask about the question on screen: until you have answered it, Claude helps you get there without giving the answer away." : "Ask about the passage you chose, or anything in the book. Claude can also draw an interactive picture: ask it to."}
-          </p>
-        )}
         {messages.map((m) =>
           editing === m.id ? (
             <EditForm key={m.id} message={m} onSave={(t, r) => saveEdit(m, t, r)} onCancel={() => setEditing(null)} />
@@ -507,8 +481,7 @@ function ChatGate({ usage }: { usage: ChatUsage }) {
     return (
       <div className="note note-warn chat-gate" role="status" data-testid="chat-needs-key">
         <span>
-          Chats need an API key, and Margin has none yet. Add one on the <Link to="/settings/claude">Claude tab of Settings</Link>: a key from the Claude Console organization linked to your plan,
-          whose monthly API credits pay for chats. Everything else works without it.
+          Chats need an API key. Add one in <Link to="/settings/claude">Settings</Link>.
         </span>
       </div>
     );
@@ -517,8 +490,7 @@ function ChatGate({ usage }: { usage: ChatUsage }) {
   return (
     <div className="note note-warn chat-gate" role="status" data-testid="chat-limit">
       <span>
-        This month&apos;s chats have cost {fmtUsd(usage.spent_usd)}, which reaches their limit of {fmtUsd(usage.limit_usd)}. They start again on {day}, when the month turns. The limit is on the{" "}
-        <Link to="/settings/claude">Claude tab of Settings</Link>.
+        This month&apos;s chats have reached their limit: {fmtUsd(usage.spent_usd)} of {fmtUsd(usage.limit_usd)}. They start again on {day}. <Link to="/settings/claude">Change the limit</Link>.
       </span>
     </div>
   );
@@ -551,15 +523,17 @@ function Message({ m, unitId, busy, last, onEdit, onRegenerate }: { m: ChatMessa
   if (m.role === "user") {
     return (
       <div className="chat-msg chat-msg-user" data-testid="chat-msg" data-role="user">
-        {m.question && (
-          <div className="chat-msg-q muted small">
-            <QuestionIcon /> {m.question.answered ? "With the question, answered" : "With the question, not answered yet"}
-          </div>
-        )}
-        {m.passages.map((p) => (
-          <PassageView key={p.id} p={p} unitId={unitId} />
-        ))}
-        <div className="chat-msg-text">{m.text}</div>
+        <div className="chat-bubble">
+          {m.question && (
+            <div className="chat-msg-q muted small">
+              <QuestionIcon /> {m.question.answered ? "With the question, answered" : "With the question, not answered yet"}
+            </div>
+          )}
+          {m.passages.map((p) => (
+            <PassageView key={p.id} p={p} unitId={unitId} />
+          ))}
+          {m.text && <div className="chat-msg-text">{m.text}</div>}
+        </div>
         <div className="chat-msg-actions">
           <button type="button" className="btn btn-small btn-ghost" onClick={onEdit} disabled={busy} data-testid="chat-edit">
             Edit

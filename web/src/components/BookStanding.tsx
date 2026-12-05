@@ -10,7 +10,6 @@ import { Link } from "react-router-dom";
 import { api, TodayBook } from "../api";
 import { errText, fmtDay, fmtUsd, plural } from "../lib/format";
 import { useAsync, useInterval } from "../lib/hooks";
-import { Term } from "./help";
 import { isActive, JobCard } from "./JobCard";
 import { PlanForecastLine } from "./summary";
 import "../styles/today.css";
@@ -62,13 +61,15 @@ export function usePrepare(b: TodayBook, onSettled: () => void, watch = true) {
 /** The plan: its finish date and pace, with Edit plan (Set a plan while it is the default). */
 export function PlanLine({ book: b }: { book: TodayBook }) {
   const p = b.plan;
+  // The forecast names the exam when it can say whether the plan is in time for it.
+  const examSaid = p.forecast.n_remaining > 0 && p.forecast.date !== null && p.forecast.on_track !== null;
   return (
     <div className="standing-row" data-testid="plan-card">
       <div className="standing-body">
         <PlanForecastLine forecast={p.forecast} examDate={p.exam_date} />
         <p className="muted small" data-testid="plan-details">
-          {plural(b.concepts.learned, "concept")} learned of {b.concepts.total} · {p.daily_minutes} min a day, {p.days_per_week} {p.days_per_week === 1 ? "day" : "days"} a week
-          {p.exam_date ? ` · exam ${fmtDay(p.exam_date, false)}` : ""}.
+          {b.concepts.learned} of {plural(b.concepts.total, "concept")} learned · {p.daily_minutes} min a day, {p.days_per_week} {p.days_per_week === 1 ? "day" : "days"} a week
+          {p.exam_date && !examSaid ? ` · exam ${fmtDay(p.exam_date, false)}` : ""}
         </p>
       </div>
       <Link className="btn btn-small" to={`/books/${b.book_id}/plan`}>
@@ -80,11 +81,11 @@ export function PlanLine({ book: b }: { book: TodayBook }) {
 
 function stillNeeded(b: TodayBook): string {
   const parts: string[] = [];
-  if (b.stock.text_needed > 0) parts.push(`the text of the next ${b.stock.text_needed === 1 ? "chapter" : `${b.stock.text_needed} chapters`}`);
-  if (b.stock.units_needed > 0) parts.push(`the questions for your next ${b.stock.units_needed === 1 ? "section" : `${b.stock.units_needed} sections`}`);
-  if (b.stock.pools_needed > 0) parts.push(`practice problems on ${plural(b.stock.pools_needed, "concept")} to come`);
-  if (b.stock.review_needed > 0) parts.push(`new review problems for ${plural(b.stock.review_needed, "concept")}`);
-  return parts.join(", ");
+  if (b.stock.text_needed > 0) parts.push(b.stock.text_needed === 1 ? "the next chapter's text" : `the text of ${b.stock.text_needed} chapters`);
+  if (b.stock.units_needed > 0) parts.push(`questions for ${plural(b.stock.units_needed, "section")}`);
+  if (b.stock.pools_needed > 0) parts.push(`practice on ${plural(b.stock.pools_needed, "concept")}`);
+  if (b.stock.review_needed > 0) parts.push(`reviews for ${plural(b.stock.review_needed, "concept")}`);
+  return parts.join(" · ");
 }
 
 /** Preparing ahead: what is still needed, the job while it runs, Prepare now and the daily budget. */
@@ -92,27 +93,29 @@ export function MaterialCard({ book: b, onChanged }: { book: TodayBook; onChange
   const prep = usePrepare(b, onChanged);
   const blocked = blockedOnPreparing(b);
   const needed = stillToWrite(b);
+  const offer = !prep.running && needed > 0;
+  // A few facts in fragments: the switch when off, what was spent, and the button's cost.
+  const facts = [
+    !b.stock.auto ? "Automatic preparing is off" : null,
+    b.stock.spent_today_usd > 0 ? `${fmtUsd(b.stock.spent_today_usd)} used today` : null,
+    offer && b.stock.auto ? "Prepare now ignores the daily budget" : null,
+  ].filter((x): x is string => x !== null);
   return (
     <div className="standing-row" data-testid="material-card">
       <div className="standing-body">
         {blocked ? (
-          <p>
-            The next chapter is not <Term k="prepared">prepared</Term> yet: until its text is, there is nothing new to read.
-          </p>
+          <p>Nothing new to read until the next chapter is prepared.</p>
         ) : needed > 0 ? (
-          <p>Still needed: {stillNeeded(b)}.</p>
+          <p>Still to write: {stillNeeded(b)}</p>
         ) : (
-          <p>Nothing is waiting to be written: the questions for your next sections are ready.</p>
+          <p>Your next sections are ready.</p>
         )}
         {prep.job && <JobCard job={prep.job} onChanged={prep.reloadJob} />}
         {prep.note && <div className="field-hint">{prep.note}</div>}
         {prep.error && <div className="field-error">{prep.error}</div>}
-        <p className="muted small">
-          {b.stock.auto ? "Preparing happens by itself a section or two ahead of your reading, within a daily budget" : "Automatic preparing is switched off in the configuration"}
-          {b.stock.spent_today_usd > 0 ? ` (${fmtUsd(b.stock.spent_today_usd)} used today)` : ""}. Prepare now starts straight away, ignoring the budget: it takes a few minutes and uses your Claude access.
-        </p>
+        {facts.length > 0 && <p className="muted small">{facts.join(" · ")}</p>}
       </div>
-      {!prep.running && needed > 0 && (
+      {offer && (
         <button className={`btn btn-small${blocked ? " btn-primary" : ""}`} disabled={prep.busy} onClick={() => void prep.prepare()} data-testid="prepare-now">
           Prepare now
         </button>

@@ -40,6 +40,9 @@ h3 {
 .btn:hover:not(:disabled) {
   background: color-mix(in srgb, var(--surface-2) 86%, var(--text));
 }
+.btn.is-on:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 88%, var(--bg));
+}
 .btn-ghost {
   background: transparent;
 }
@@ -64,14 +67,6 @@ h3 {
   background: color-mix(in srgb, var(--accent-fill) 88%, black);
 }
 
-/* The first-visit note on a screen: a quiet panel, not a second accent colour. */
-.intro {
-  background: var(--surface-2);
-  border: 0;
-  border-radius: var(--radius-l);
-  padding: 16px 18px;
-}
-
 /* ---------- shell ---------- */
 
 .topbar {
@@ -84,20 +79,19 @@ h3 {
   font-size: 1.2rem;
   letter-spacing: -0.02em;
 }
-.brand-mark {
-  width: 26px;
-  height: 26px;
-  clip-path: none;
-  border-radius: 9px;
-  background: var(--text);
-  position: relative;
+/* The app icon's colours in both schemes (scripts/make-icons.cjs). */
+.brand-mark-bg {
+  fill: #15171c;
 }
-.brand-mark::after {
-  content: "";
-  position: absolute;
-  inset: 8px 6px 6px;
-  background: var(--accent-fill);
-  clip-path: polygon(0 0, 100% 0, 82% 100%, 18% 100%);
+.brand-mark-lines {
+  fill: #f4f3ee;
+}
+.brand-mark-bracket {
+  fill: none;
+  stroke: #ff8a3c;
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .nav a {
   padding: 7px 14px;

@@ -342,10 +342,8 @@ pre {
   text-decoration: none;
 }
 .brand-mark {
-  width: 16px;
-  height: 14px;
-  background: var(--accent-fill);
-  clip-path: polygon(0 0, 100% 0, 84% 100%, 16% 100%);
+  flex-shrink: 0;
+  display: block;
 }
 .brand {
   flex-shrink: 0;
@@ -1961,6 +1959,19 @@ details[open] > summary {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* The map's title: a long book title is cut short, never "Concept map". */
+.graph-toolbar h1.graph-title {
+  display: flex;
+  min-width: 0;
+}
+.graph-title-book {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.graph-title-name {
+  flex: none;
 }
 .graph-toolbar .input {
   width: 180px;

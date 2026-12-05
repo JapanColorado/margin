@@ -1,17 +1,17 @@
 // /read/:unitId — one sitting of the book read outside a daily session. Next, at its end, marks it
 // read (and its concepts studied) and opens the chapter's next section; after the chapter's last
-// section it says so, with the chapter's sections and More practice on what that one introduced. A section whose questions are being written is read as plain text, with an offer to
+// section it says so, with the chapter's sections and More practice on what that one introduced.
+// A section whose questions are being written is read as plain text, with an offer to
 // show them once they are ready (nothing is replaced while it is being read).
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ErrorNote, Spinner } from "../components/controls";
-import { ScreenIntro } from "../components/help";
 import { MorePractice } from "../components/MorePractice";
 import { useAsync, useInterval } from "../lib/hooks";
 import { api, type ReaderUnit } from "../api";
-import { ReaderTools } from "../chat/ReaderTools";
+import { ReaderChatButtons, ReaderTools } from "../chat/ReaderTools";
 import { UnitView } from "./UnitView";
-import { ReadAloud } from "./ReadAloud";
+import { ReadAloud, ReadAloudButton } from "./ReadAloud";
 
 export function ReaderPage() {
   const unitId = Number(useParams().unitId);
@@ -49,10 +49,9 @@ function ReaderUnitScreen({ unitId }: { unitId: number }) {
       <div className="crumbs">
         <Link to="/">Library</Link> / <Link to={`/chapters/${unit.chapter_id}/read`}>{unit.chapter_title}</Link>
       </div>
-      <ReaderIntro />
       {ready && (
         <div className="note note-info" role="status" data-testid="reader-questions-ready">
-          <span>This section's questions are ready.</span>
+          <span>Questions ready.</span>
           <button
             className="btn btn-small"
             onClick={() => {
@@ -70,6 +69,13 @@ function ReaderUnitScreen({ unitId }: { unitId: number }) {
         unit={unit}
         onUnit={setUnit}
         bookId={unit.book_id}
+        tools={
+          <div className="reader-tools" data-testid="reader-tools">
+            <ReaderChatButtons />
+            <ReadAloudButton unit={unit} />
+          </div>
+        }
+        finished={finished}
         finishLabel="Next"
         onFinish={async (seconds) => {
           const done = await api.readerDone(unit.id, seconds);
@@ -82,19 +88,16 @@ function ReaderUnitScreen({ unitId }: { unitId: number }) {
         }}
       />
       {finished && (
-        <div className="card reader-next" data-testid="reader-next" role="status">
-          <h2>Marked as read</h2>
-          {unit.concepts.length > 0 && <p className="muted">The concepts it introduces count as studied, and come back as reviews.</p>}
+        <div className="reader-next" data-testid="reader-next" role="status">
+          <h2>{unit.next_unit_id !== null ? "Marked as read" : "End of the chapter"}</h2>
           <div className="actions">
-            {unit.next_unit_id !== null ? (
+            {unit.next_unit_id !== null && (
               <Link className="btn btn-primary btn-large" to={`/read/${unit.next_unit_id}`}>
-                Read the next section
+                Next section
               </Link>
-            ) : (
-              <span className="muted">That was the last section of the chapter.</span>
             )}
             <Link className="btn" to={`/chapters/${unit.chapter_id}/read`}>
-              All sections of the chapter
+              All sections
             </Link>
           </div>
           {!unit.plain && unit.concepts.length > 0 && <MorePractice start={() => api.moreForUnit(unit.id)} jobId={unit.more_job_id} nodeIds={unit.concepts.map((c) => c.node_id)} />}
@@ -104,11 +107,3 @@ function ReaderUnitScreen({ unitId }: { unitId: number }) {
   );
 }
 
-export function ReaderIntro() {
-  return (
-    <ScreenIntro id="reader" title="Reading the book">
-      <p>This is your book's own text, one section at a time. Margin writes none of it. What it adds are the cards between the paragraphs: a question on what you have just read, a guess before the book gives a result, problems worked in the book's own steps.</p>
-      <p>The text pauses at each card until you answer, and "I have no idea" always counts as an answer. Passages the section can do without are folded away; open them if you like.</p>
-    </ScreenIntro>
-  );
-}

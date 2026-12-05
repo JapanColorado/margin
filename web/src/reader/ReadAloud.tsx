@@ -1,4 +1,4 @@
-// The Reader's read-aloud (the player is readAloud.ts): a Read aloud button above the text, and
+// The Reader's read-aloud (the player is readAloud.ts): a Read aloud button under the title, and
 // while reading, a bar at the foot of the screen (play and pause, the sentence before and after,
 // the speed, Skip silence, close), the sentence and the word being read highlighted in the book's
 // text (the CSS Custom Highlight API, so the text is never rewritten), and the page kept on the
@@ -6,12 +6,22 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { type NarrationSentence, type ReaderTextBlock, type ReaderUnit } from "../api";
-import { Hint } from "../components/help";
 import { indexBlocks, reduce } from "../chat/text";
 import { jumpTo, openingUnit, pause, readState, readUnit, resume, setReadNavigate, setSkip, setSpeed, skipSentence, stopReading, useReadAloud } from "./readAloud";
 import "../styles/readaloud.css";
 
-/** The Read aloud button, and everything else while this unit is being read. */
+/** The Read aloud button, for the row under the section's title; gone while this unit is being read. */
+export function ReadAloudButton({ unit }: { unit: ReaderUnit }) {
+  const st = useReadAloud();
+  if (st.phase !== "idle" && st.unit?.id === unit.id) return null;
+  return (
+    <button type="button" className="btn btn-small btn-ghost read-aloud-btn" onClick={() => void readUnit(unit)} data-testid="read-aloud">
+      <SpeakerIcon /> Read aloud
+    </button>
+  );
+}
+
+/** Everything else while this unit is being read: the highlight and the bar. */
 export function ReadAloud({ unit }: { unit: ReaderUnit }) {
   const st = useReadAloud();
   const navigate = useNavigate();
@@ -41,14 +51,6 @@ export function ReadAloud({ unit }: { unit: ReaderUnit }) {
 
   return (
     <>
-      {!mine && (
-        <div className="read-aloud-start">
-          <button type="button" className="btn btn-small" onClick={() => void readUnit(unit)} data-testid="read-aloud">
-            <SpeakerIcon /> Read aloud
-          </button>
-          <Hint text="Reads this section to you, from the first sentence on screen, and turns to the next section by itself. With the book rendered on Colab it is Kokoro's voice; otherwise this device's own." label="About reading aloud" />
-        </div>
-      )}
       {mine && <ReadMarks unit={unit} />}
       {st.phase !== "idle" && st.unit && <ReadBar />}
     </>
@@ -62,7 +64,9 @@ function ReadBar() {
   const playing = st.phase === "playing";
   const n = st.narration;
   const count = n?.sentences.length ?? 0;
-  const who = st.mode === "audio" ? `Kokoro, ${VOICE_NAME[n?.audio?.voice ?? st.voice] ?? n?.audio?.voice}` : st.mode ? "this device's voice" : "";
+  // The voice by its name alone ("Heart", not "Heart (US)"): the bar is narrow on a phone.
+  const voice = n?.audio?.voice ?? st.voice;
+  const who = st.mode === "audio" ? `Kokoro, ${(VOICE_NAME[voice] ?? voice).replace(/ \(.*\)$/, "")}` : st.mode ? "this device's voice" : "";
   return (
     <div className="read-bar" role="region" aria-label="Reading aloud" data-testid="read-bar" data-phase={st.phase} data-mode={st.mode ?? ""} data-sentence={st.sentence} data-word={st.word}>
       <div className="read-bar-inner">
@@ -70,7 +74,7 @@ function ReadBar() {
           <span className="read-bar-title">{st.unit?.title}</span>
           <span className="muted small" data-testid="read-bar-status">
             {st.phase === "loading"
-              ? "Getting it ready…"
+              ? "Loading…"
               : st.error
                 ? st.error
                 : st.note
@@ -111,6 +115,8 @@ function ReadBar() {
               +
             </button>
           </span>
+        </div>
+        <div className="read-bar-extra">
           {st.mode === "audio" && (
             <button type="button" className={`read-btn read-btn-text read-skip${st.skip ? " is-on" : ""}`} aria-pressed={st.skip} onClick={() => setSkip(!st.skip)} data-testid="read-skip">
               Skip silence

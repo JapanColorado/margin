@@ -61,6 +61,21 @@ BASE=http://127.0.0.1:8000 CHAPTER=<id> pixi run node web/e2e/real.cjs   # UI ag
 The full pytest run is slow; prefer the narrowest test file while iterating. `asyncio_mode = "auto"`,
 so async tests need no decorator.
 
+**Testing policy (the owner's, 4 December 2026): test in proportion to the change.** Waiting on test
+runs costs the owner time, so:
+
+- Before a deploy, a small change gets the type check (`cd web && npx tsc --noEmit -p .`) plus the
+  Python tests and e2e scripts for what it touches, and nothing else. The full pytest suite and every
+  e2e script run only when merging an agent's branch, changing the database schema, or finishing a
+  big phase.
+- An e2e script runs in two looks by default: phone-dark (`VIEW=phone SCHEME=dark`) and
+  desktop-light (`VIEW=desktop SCHEME=light`). All four looks only before merging a big branch.
+- Don't rerun what has already passed: once a script has passed on the current code, run again only
+  the scripts whose screens changed after that run (for a change spread over several agents, the
+  scripts each one left untested). Say which were run and which were skipped, and why.
+- Several sessions may be running tests on this machine at once, each on its own port. Stop only your
+  own processes, by PID; never `pkill -f` a pattern such as `run.cjs` or `vite`.
+
 UI development:
 
 ```bash
@@ -316,10 +331,12 @@ browser console errors.
 
 Interface copy uses the plain names in `web/src/lib/glossary.ts` (unseen test, concept map, recall
 chance, known / shaky / not seen yet, practice, …), never the server's own vocabulary
-(sealed, weather, fog, cleared, transfer). A specialised word is wrapped in `<Term>` or followed
-by a `<Hint>` (`components/help.tsx`), each screen opens with a `<ScreenIntro>`, and folds
-(`<MoreDetails>`) are kept to what is long and rarely needed: show a number outright or leave it
-out. The concept map never draws a whole book: chapter
+(sealed, weather, fog, cleared, transfer). Copy is short: no intro cards, no paragraphs explaining
+how a feature works (that is the About page's job, `pages/Help.tsx` and the glossary), at most a
+one-line subtitle, each fact said once. Only a genuinely specialised word (unseen test, recall
+chance, placement quiz, …) gets a `<Term>` popover, at its first use on a screen; a `<Hint>` "?"
+is rare; folds (`<MoreDetails>`) are kept to what is long and rarely needed: show a number
+outright or leave it out. The concept map never draws a whole book: chapter
 tiles first, then one chapter's concepts (see `web/README.md`).
 
 `public/sw.js` is plain JS with no build step; bump `VERSION` in it when cached assets of earlier
