@@ -14,7 +14,7 @@
 // two sittings per chapter, shown without stops, as is any book switched to Read only. A Study
 // unit whose questions a prepare job is writing says so (`writing`); More practice at a section's
 // end starts a job of kind "more" (mockReader.moreForUnit).
-import type { Api, Book, ChapterRef, ChapterSummary, ItemView, MarkReadReport, MarkUnreadReport, ReaderAnswerBody, ReaderAnswerKey, ReaderContents, ReaderResult, ReaderTextBlock, ReaderUnit } from "./types";
+import type { Api, Book, ChapterRef, ChapterSummary, Citation, ItemView, MarkReadReport, MarkUnreadReport, ReaderAnswerBody, ReaderAnswerKey, ReaderContents, ReaderExcerpt, ReaderPlace, ReaderResult, ReaderTextBlock, ReaderUnit } from "./types";
 import { books, DAY, delay, fail, graphs, iso, items, jobs, learners, newId, preparing, READ_ONLY_BOOK, reading, recordLearner, sealedTests, startJob, tickJobs } from "./mock";
 import { askable, FullStop, FullUnit, gradeReaderAnswer, questionsOf, ReaderAnswerError, viewOf } from "../reader/engine";
 
@@ -534,6 +534,34 @@ export function unitFor(nodeId: number): { unit_id: number; unit_title: string; 
   return { unit_id: v.id, unit_title: v.title, minutes: v.est_minutes, plain: v.status === "text" };
 }
 
+/**
+ * Where a concept's citations are in the Reader (anchors.place_citation on the server, which finds
+ * the quote): here, the block after which the sitting that introduces the concept has introduced it.
+ */
+export function placeCitations(cites: Citation[], nodeId: number | null): Citation[] {
+  const n =
+    nodeId === null
+      ? undefined
+      : Object.values(graphs)
+          .flatMap((g) => g.nodes)
+          .find((x) => x.id === nodeId);
+  const u = n ? chapterUnits(n.chapter_id).find((x) => x.full.base.concepts.some((c) => c.node_id === nodeId)) : undefined;
+  const block = u?.full.base.concepts.find((c) => c.node_id === nodeId)?.after_block ?? null;
+  return cites.map((c) => ({ ...c, unit_id: u ? u.full.base.id : null, block: u ? block : null }));
+}
+
+/** The first block on a page of a book (1-based), in its sections. */
+function pagePlace(bookId: number, page: number): ReaderPlace {
+  const book = books.find((b) => b.id === bookId) ?? fail(404, "Book not found");
+  for (const ch of book.chapters.filter((c) => c.page_start <= page && page <= c.page_end)) {
+    for (const u of chapterUnits(ch.id)) {
+      const b = u.full.blocks.find((x) => x.page === page);
+      if (b) return { unit_id: u.full.base.id, block: b.i };
+    }
+  }
+  return { unit_id: null, block: null };
+}
+
 /** "Continue reading" in a Read-only book: the unit opened last if unread, else the next unread one (sections marked read passed over). */
 export function nextPlainUnit(bookId: number): ReaderUnit | null {
   const book = books.find((b) => b.id === bookId);
@@ -553,6 +581,8 @@ export function nextPlainUnit(bookId: number): ReaderUnit | null {
 
 /** The unit opened last in each book: its reading position. */
 const opened = new Map<number, number>();
+/** Every unit ever opened (`reader_units.opened_at` set): reached, so an excerpt of it may be shown. */
+const everOpened = new Set<number>();
 /** The chapter a book's reading starts in with nothing opened (its fixture's `resume`). */
 const startChapters = new Map<number, number | null>();
 const startChapter = (b: Book): number | null => {
@@ -758,7 +788,7 @@ export const mockMarking: MarkApi = {
 
 // ---------- the API ----------
 
-type ReaderApi = Pick<Api, "readerContents" | "readerUnit" | "readerFigureUrl" | "readerAnswer" | "readerDone" | "moreForUnit">;
+type ReaderApi = Pick<Api, "readerContents" | "readerUnit" | "readerExcerpt" | "pagePlace" | "readerFigureUrl" | "readerAnswer" | "readerDone" | "moreForUnit">;
 
 export const mockReader: ReaderApi = {
   readerContents: (chapterId) => {
@@ -786,10 +816,34 @@ export const mockReader: ReaderApi = {
     if (book) {
       startChapter(book);
       opened.set(book.id, unitId);
+      everOpened.add(unitId);
       Object.assign(book, { resume: { chapter_id: u.full.base.chapter_id, unit_id: unitId }, last_read_at: iso() });
     }
     return delay(view(u));
   },
+
+  // Beside a citation: the text alone, opening nothing (api/reader.py's get_excerpt).
+  readerExcerpt: (unitId) => {
+    const u = unitOf(unitId);
+    const v = view(u);
+    if (!v.plain && v.status === "text" && u.read_at === null && !everOpened.has(unitId)) fail(403, "This section has not been reached yet: open it in the Reader.");
+    const pages = new Map(u.full.blocks.map((b) => [b.i, b.page]));
+    const out: ReaderExcerpt = {
+      id: v.id,
+      book_id: v.book_id,
+      chapter_id: v.chapter_id,
+      title: v.title,
+      chapter_title: v.chapter_title,
+      page_start: v.page_start,
+      page_end: v.page_end,
+      paged: v.paged,
+      plain: v.plain,
+      blocks: v.blocks.map((b) => (b.type === "hidden" ? { ...b, page: pages.get(b.i) ?? null } : b)),
+    };
+    return delay(out);
+  },
+
+  pagePlace: (bookId, page) => delay(pagePlace(bookId, page)),
 
   // The fixture's drawing: a small picture in place of a page of the book.
   readerFigureUrl: () => FIGURE_URL,

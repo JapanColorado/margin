@@ -1279,6 +1279,43 @@ th.num {
   max-height: 50vh;
   overflow: auto;
 }
+/* A citation's section, as the Reader sets it, scrolled in its own box to the cited block. */
+.cite-excerpt {
+  position: relative;
+  max-height: 55vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 4px 14px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.cite-excerpt [data-at] {
+  border-radius: 4px;
+}
+.cite-excerpt [data-at].is-flash {
+  animation: cite-flash 1.6s ease-out;
+}
+@keyframes cite-flash {
+  0%,
+  40% {
+    background: var(--mark-note, rgba(44, 120, 220, 0.2));
+  }
+  100% {
+    background: transparent;
+  }
+}
+.cite-held {
+  margin: 6px 0;
+  padding: 8px 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 4px;
+}
+.cite-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
 
 .rating {
   display: flex;

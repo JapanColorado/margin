@@ -266,6 +266,7 @@ export const httpApi: Api = {
   cancelJob: (id) => post(`/api/jobs/${id}/cancel`),
   resumeJob: (id) => post(`/api/jobs/${id}/resume`),
   pageImageUrl: (bookId, page) => `/api/books/${bookId}/pages/${page}/image`,
+  pagePlace: (bookId, page) => get(`/api/books/${bookId}/pages/${page}/place`),
   chunk: (id) => get(`/api/chunks/${id}`),
 
   chapter: (id) => get(`/api/chapters/${id}`),
@@ -274,6 +275,7 @@ export const httpApi: Api = {
 
   readerContents: (chapterId) => get(`/api/chapters/${chapterId}/reader`),
   readerUnit: (unitId) => get(`/api/reader/units/${unitId}`),
+  readerExcerpt: (unitId) => get(`/api/reader/units/${unitId}/excerpt`),
   readerFigureUrl: (unitId, block) => `/api/reader/units/${unitId}/figures/${block}`,
   readerAnswer: (itemId, body) => post(`/api/reader/items/${itemId}/answer`, body),
   readerDone: (unitId, seconds) => post(`/api/reader/units/${unitId}/done`, { seconds }),

@@ -63,8 +63,9 @@ fs.mkdirSync(OUT, { recursive: true });
   console.log("reached the end of the section:", (await page.locator('[data-testid="reader-end"]').count()) === 1);
   if (await page.locator(".cite").count()) {
     await page.click(".cite");
-    const img = await page.waitForSelector(".cite-page", { timeout: 15000 }).then(() => true, () => false);
-    console.log("citation page image shown:", img);
+    // The Reader's text of the cited section (or, with no units or not reached yet, the page).
+    const shown = await page.waitForSelector('[data-testid="cite-excerpt"], .cite-page, .cite-chunk', { timeout: 15000 }).then((el) => el.evaluate((e) => (e.matches('[data-testid="cite-excerpt"]') ? "excerpt" : e.className)), () => null);
+    console.log("citation shown as:", shown, "| cited block:", await page.locator('[data-testid="cite-excerpt"] [data-cited="1"]').count());
     await page.keyboard.press("Escape");
   }
 
