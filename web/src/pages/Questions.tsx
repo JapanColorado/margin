@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, CardBulkBody, CardDeck, CardListPage, CardRow, DeckDraft } from "../api";
 import { ErrorNote, Modal, Spinner } from "../components/controls";
+import { MathText, mathSource } from "../components/MathText";
 import { plural } from "../lib/format";
 import { FLAG_COLORS, FLAG_NAMES } from "../practice/CardAnswer";
 import { CardEditorPanel, NewCardPanel } from "../questions/CardEditor";
@@ -497,14 +498,18 @@ export function QuestionsPage() {
                 {rows.map((r, i) => (
                   <li key={r.id} className={`qlist-item${open === r.id ? " is-open" : ""}${selected.has(r.id) ? " is-selected" : ""}${rowTone(r)}`}>
                     <label className="qlist-check">
-                      <input type="checkbox" checked={selected.has(r.id)} onChange={(e) => toggle(i, (e.nativeEvent as MouseEvent).shiftKey)} aria-label={`Select: ${r.question.slice(0, 60)}`} />
+                      <input type="checkbox" checked={selected.has(r.id)} onChange={(e) => toggle(i, (e.nativeEvent as MouseEvent).shiftKey)} aria-label={`Select: ${mathSource(r.question).slice(0, 60)}`} />
                     </label>
                     <button type="button" className="qlist-body" onClick={() => setOpen(r.id)} data-testid={`card-row-${r.id}`}>
                       <span className="qlist-q">
                         {r.flag > 0 && <span className="flag-dot" style={{ background: FLAG_COLORS[r.flag] }} aria-label={`${FLAG_NAMES[r.flag]} flag`} />}
-                        {r.question || "(no text)"}
+                        {r.question ? <MathText text={r.question} /> : "(no text)"}
                       </span>
-                      {r.answer && <span className="qlist-a">{r.answer}</span>}
+                      {r.answer && (
+                        <span className="qlist-a">
+                          <MathText text={r.answer} />
+                        </span>
+                      )}
                       <span className="qlist-meta">
                         {r.deck.name} · {dueText(r)}
                         {r.reported ? " · reported" : r.suspended ? " · suspended" : ""}
@@ -539,14 +544,14 @@ export function QuestionsPage() {
                     {rows.map((r, i) => (
                       <tr key={r.id} className={`${open === r.id ? "is-open" : ""}${selected.has(r.id) ? " is-selected" : ""}${rowTone(r)}`} onClick={() => setOpen(r.id)} data-testid={`card-row-${r.id}`}>
                         <td className="qcheck" onClick={(e) => e.stopPropagation()}>
-                          <input type="checkbox" checked={selected.has(r.id)} onChange={(e) => toggle(i, (e.nativeEvent as MouseEvent).shiftKey)} aria-label={`Select: ${r.question.slice(0, 60)}`} />
+                          <input type="checkbox" checked={selected.has(r.id)} onChange={(e) => toggle(i, (e.nativeEvent as MouseEvent).shiftKey)} aria-label={`Select: ${mathSource(r.question).slice(0, 60)}`} />
                         </td>
                         {columns.map((c) => (
                           <td key={c.key} className={`${c.num ? "num" : ""}${c.wide ? " wide" : ""}`}>
                             {c.wide ? (
                               <div className="qclamp">
                                 {c.key === "question" && r.flag > 0 && <span className="flag-dot" style={{ background: FLAG_COLORS[r.flag] }} aria-label={`${FLAG_NAMES[r.flag]} flag`} />}
-                                {c.text(r)}
+                                <MathText text={c.text(r)} />
                               </div>
                             ) : (
                               c.text(r)

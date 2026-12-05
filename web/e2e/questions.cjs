@@ -60,6 +60,10 @@ const { open } = require("./lib.cjs");
       check("newest first", (await page.getAttribute('th[aria-sort]', "aria-sort")) === "descending" && /Created/.test(await text("th[aria-sort]")));
       check("the sidebar's decks", (await count('[data-testid^="side-deck-"]')) >= 6);
     }
+    // Coulomb's law: a formula in the question of its reverse side and in the answer of its front.
+    const formulas = await page.locator(`${rows} .math-inline .katex`).count();
+    const raw = await page.locator(rows).evaluateAll((els) => els.filter((el) => /\\dfrac|\$F =/.test(el.innerText)).length);
+    check("formulas in a row are drawn, not shown as TeX", formulas >= 2 && raw === 0, `${formulas} drawn, ${raw} rows with TeX`);
     await shot("questions-browser");
   });
 
@@ -122,7 +126,8 @@ const { open } = require("./lib.cjs");
       check("columns follow the choice, in the table's order", (await heads()) === "|Question|Deck|Due|Interval|Recall chance|Attempts|Tags|Created", await heads());
       await page.click('th button[data-sort="question"]');
       await settle();
-      const qs = await page.locator('[data-testid="card-table"] tbody tr td:nth-child(2)').allTextContents();
+      // A formula's row sorts by the formula as written: leave those out of the comparison.
+      const qs = await page.locator('[data-testid="card-table"] tbody tr td:nth-child(2)').evaluateAll((tds) => tds.filter((td) => !td.querySelector(".math-inline")).map((td) => td.textContent));
       const sorted = [...qs].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
       check("sorted by the question, A to Z", (await page.getAttribute("th[aria-sort]", "aria-sort")) === "ascending" && qs.slice(0, 5).join("|").toLowerCase() === sorted.slice(0, 5).join("|").toLowerCase(), qs.slice(0, 4).join(" | "));
       await page.reload();

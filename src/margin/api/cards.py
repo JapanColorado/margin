@@ -54,7 +54,8 @@ def _deck_names(d) -> dict[int, str]:
 
 
 def card_row(d, row, group=None, decks: dict[int, str] | None = None, now: float | None = None, decay: float | None = None, reported: bool | None = None) -> dict:
-    """A card as the browser lists it. decay (FSRS's, schedule.decay) and reported (an open error
+    """A card as the browser lists it, its question and answer as one line with each formula as
+    \\(…\\) (the page draws them). decay (FSRS's, schedule.decay) and reported (an open error
     report, api/questions.py) are looked up when not given: a page of rows passes them in."""
     now = clock() if now is None else now
     group = group or store.group(d, row["group_id"])
@@ -68,7 +69,7 @@ def card_row(d, row, group=None, decks: dict[int, str] | None = None, now: float
         "id": row["id"], "group_id": row["group_id"], "ord": row["ord"], "type": group["kind"],
         "deck": {"id": row["deck_id"], "name": decks.get(row["deck_id"], "")},
         "book_id": row["book_id"], "node_id": row["node_id"], "page": row["page"],
-        "question": group["sort_text"], "answer": model.answer_text(data), "tags": group["tags"].split(),
+        "question": model.sort_text(group["kind"], json.loads(group["fields"]), math=True), "answer": model.answer_text(data, math=True), "tags": group["tags"].split(),
         "state": ("new", "learning", "learned", "relearning")[row["stage"]], "due": iso(row["due"]) if row["stage"] else None,
         "interval_days": round(interval, 2) if interval is not None else None,
         "stability": row["stability"], "difficulty": row["difficulty"], "retrievability": schedule.recall(row["stability"], row["last_review"], now, decay),

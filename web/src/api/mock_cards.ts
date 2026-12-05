@@ -180,19 +180,33 @@ function answerOf(data: Record<string, unknown>): CardShownAnswer {
   return out;
 }
 
-const plain = (s: unknown) =>
-  String(s ?? "")
-    .replace(FILL_IN, "$2")
+// cards/model.py's MATH: $$…$$, \[…\], \(…\), and $…$ by pandoc's rules.
+const MATH = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|(?<!\\)\$(?!\s)((?:\\.|[^$\\\n])+?)(?<![\s\\])\$(?!\d)/g;
+
+/** cards/model.py's plain: one line of text. With math (a browser row), each formula is kept as
+ * written and comes back as \(…\), as the server's rows give it. */
+const plain = (s: unknown, math = false) => {
+  const kept: string[] = [];
+  let text = String(s ?? "").replace(FILL_IN, "$2");
+  if (math)
+    text = text.replace(MATH, (_m, a?: string, b?: string, c?: string, d?: string) => {
+      kept.push(String(a ?? b ?? c ?? d).replace(/\s+/g, " ").trim());
+      return `\ue000${kept.length - 1}\ue001`;
+    });
+  text = text
     .replace(/<[^>]*>/g, "")
+    .replace(/(?<![\\\w])(\*\*|__|\*|~~)(?=\S)(.+?)(?<=\S)\1(?!\w)/g, "$2")
     .replace(/\s+/g, " ")
     .trim();
+  return text.replace(/\ue000(\d+)\ue001/g, (_m, i: string) => `\\(${kept[Number(i)]}\\)`);
+};
 
 function answerText(data: Record<string, unknown>): string {
-  if (data.type === "choice") return plain((data.choices as string[])[data.answer as number]);
+  if (data.type === "choice") return plain((data.choices as string[])[data.answer as number], true);
   if (data.type === "truefalse") return data.answer ? "True" : "False";
   if (data.type === "image_labels") return `shape ${data.active}`;
-  if (data.type === "fill_in") return [...String(data.answer).matchAll(/<span class="cloze">(.*?)<\/span>/g)].map((m) => plain(m[1])).join(" … ");
-  return plain(data.answer);
+  if (data.type === "fill_in") return [...String(data.answer).matchAll(/<span class="cloze">(.*?)<\/span>/g)].map((m) => plain(m[1], true)).join(" … ");
+  return plain(data.answer, true);
 }
 
 // ---------------------------------------------------------------- scheduling (a stand-in for FSRS)
@@ -283,7 +297,7 @@ function row(c: MockCard): CardRow {
     book_id: c.book_id,
     node_id: c.node_id,
     page: c.page,
-    question: plain(data.question || ("front" in c.fields ? c.fields.front : "") || "(image)"),
+    question: plain(data.question || ("front" in c.fields ? c.fields.front : "") || "(image)", true),
     answer: answerText(data),
     tags: [...c.tags],
     state: STATES[c.stage],

@@ -312,10 +312,23 @@ def _validate_question(q: dict) -> dict:
 
 
 # -- text ----------------------------------------------------------------------------------
-def plain(text: str) -> str:
+def plain(text: str, *, math: bool = False) -> str:
     """Readable plain text of a field: blanks filled in, tags, entities and Markdown marks gone
-    (math stays as written), one line."""
+    (math stays as written), one line. With math (the browser's rows, which draw formulas), each
+    formula is set aside first, so nothing in it is taken for a tag, an escape or a Markdown mark,
+    and comes back as \\(…\\) on one line whatever its delimiters were."""
     text = _sub_fill_ins(text or "", lambda m: m.group(2))
+    kept: list[str] = []
+    if math:
+
+        def keep(m: re.Match) -> str:
+            body = " ".join(html.unescape(next(g for g in m.groups() if g is not None)).split())
+            if not body:
+                return " "
+            kept.append(body)
+            return f"\ue000{len(kept) - 1}\ue001"
+
+        text = MATH.sub(keep, text)
     text = re.sub(r"<br\s*/?>|</(div|p|li|tr|h\d)>", " ", text, flags=re.I)
     text = html.unescape(TAG.sub("", text))
     text = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", text)  # images
@@ -324,7 +337,8 @@ def plain(text: str) -> str:
     text = re.sub(r"(?<!\\)`([^`]*)`", r"\1", text)
     text = re.sub(r"^\s{0,3}(#{1,6}\s+|>\s?|[-+*]\s+(?=\S))", "", text, flags=re.M)
     text = re.sub(r"\\([*_`$#\\~\[\]-])", r"\1", text)
-    return " ".join(text.split())
+    text = " ".join(text.split())
+    return re.sub("\ue000(\\d+)\ue001", lambda m: "\\(" + kept[int(m.group(1))] + "\\)", text) if kept else text
 
 
 def text_fields(kind: str, fields: dict) -> list[str]:
@@ -342,30 +356,62 @@ def text_fields(kind: str, fields: dict) -> list[str]:
     return [str(fields.get(k, "")) for k in TEXT_FIELDS.get(kind, ())]
 
 
-def sort_text(kind: str, fields: dict) -> str:
-    """What the browser shows (and sorts by) for a card: its first field as plain text."""
-    texts = [plain(t) for t in text_fields(kind, fields)]
+def sort_text(kind: str, fields: dict, *, math: bool = False) -> str:
+    """What the browser sorts by (stored in card_groups) for a card: its first field as plain
+    text. With math, what its row shows: the same, formulas as plain(math=True) gives them."""
+    texts = [plain(t, math=math) for t in text_fields(kind, fields)]
     if kind == "image_labels":  # the header, else whatever text it has, else the image
-        return next((t for t in texts if t), f"(image) {media_name(fields.get('image', ''))}")[:300]
-    return texts[0][:300] if texts else ""
+        text = next((t for t in texts if t), f"(image) {media_name(fields.get('image', ''))}")
+    else:
+        text = texts[0] if texts else ""
+    return _cut(text, 300) if math else text[:300]
 
 
-def answer_text(data: dict) -> str:
-    """A card's answer as plain text, for the browser's Answer column."""
+def _cut(text: str, n: int) -> str:
+    """text's first n characters, never ending inside a formula (\\(…\\)): one the cut would split
+    is left out, or kept whole when the text starts with it."""
+    if len(text) <= n:
+        return text
+    start = text.rfind("\\(", 0, n)
+    end = text.find("\\)", start) + 2 if start != -1 else -1
+    if start == -1 or end <= n:
+        return text[:n]
+    return text[:start].rstrip() if start > 0 else text[:end]
+
+
+def answer_text(data: dict, *, math: bool = False) -> str:
+    """A card's answer as plain text, for the browser's Answer column (math: as plain's)."""
     kind = data.get("type")
     if kind == "choice":
         try:
-            return plain(data["choices"][data["answer"]])
+            return plain(data["choices"][data["answer"]], math=math)
         except (IndexError, KeyError, TypeError):
             return ""
     if kind == "truefalse":
         return "True" if data.get("answer") else "False"
     if kind == "fill_in":
-        found = re.findall(r'<span class="cloze">(.*?)</span>|\\htmlClass\{cloze\}\{(.*?)\}', data.get("answer", ""), re.S)
-        return plain(" … ".join(a or b for a, b in found))
+        # A blank inside a formula holds TeX: with math, it is a formula of its own.
+        found = [rf"\({t}\)" if math and tex and t else t for t, tex in _revealed_blanks(data.get("answer", ""))]
+        return plain(" … ".join(found), math=math)
     if kind == "image_labels":
         return f"shape {data.get('active')}"
-    return plain(str(data.get("answer", "")))
+    return plain(str(data.get("answer", "")), math=math)
+
+
+def _revealed_blanks(side: str) -> list[tuple[str, bool]]:
+    """The blanks a fill-in answer side marks (fill_in_side), in order: (text, inside a formula).
+    A formula's blank, \\htmlClass{cloze}{…}, ends at its matching brace."""
+    out = []
+    for m in re.finditer(r'<span class="cloze">(.*?)</span>|\\htmlClass\{cloze\}\{', side, re.S):
+        if m.group(1) is not None:
+            out.append((m.group(1), False))
+            continue
+        depth, i = 1, m.end()
+        while i < len(side) and depth:
+            depth += {"{": 1, "}": -1}.get(side[i], 0) if side[i - 1] != "\\" else 0
+            i += 1
+        out.append((side[m.end() : i - 1] if not depth else side[m.end() :], True))
+    return out
 
 
 def search_text(kind: str, fields: dict) -> str:
