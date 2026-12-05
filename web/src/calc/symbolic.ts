@@ -10,6 +10,7 @@
 // Angles: in degrees, sin(u) is converted as sin(πu/180) and asin(u) as 180·asin(u)/π, so what comes
 // back is in radians throughout and is evaluated with degrees off (`Fn.radians`).
 import type { Calculator, Fn, Scope } from "./engine.ts";
+import { greekLatex } from "./latex.ts";
 import { BY_LENGTH, PRIME, label } from "./names.ts";
 import { PyError, PyRecursion, Q, type Num, babs, bitLength, decimalQ, floatOf, isQ } from "./num.ts";
 import { type Node, unparse, walk } from "./parse.ts";
@@ -685,7 +686,7 @@ export function tex(s: S): string {
 export function formulaLatex(s: S): string {
   const text = tex(s);
   if (text.length > MAX_FORMULA_CHARS) throw new SymbolicError("That formula is too long to show");
-  return text;
+  return greekLatex(text);
 }
 
 // ---------------------------------------------------------------- exact integrals of polynomials

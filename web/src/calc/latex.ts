@@ -39,24 +39,54 @@ const BARE_STOP = new Set(["+", "-", "=", ",", ")", "]", "}", "|", "*", "/", "\\
 const TERM_STOP = new Set(["+", "-", "=", ",", ")", "]", "}", "|", "\\right"]);
 const PRIME_TOKENS: Record<string, number> = { "\\prime": 1, "'": 1, "\\doubleprime": 2, "\\tripleprime": 3 };
 const OPERATORS = new Set(["+", "-", "*", "/", "^", "%", "=", ",", ")", "]", "|"]);
+// Greek letters, each a name of one letter (λ, σ_1) wherever a Latin letter may stand, but never part of a
+// longer name: \lambda t is λ·t. Upper-case ones that look Latin (A, B, E, …) are left out, and \pi and \tau
+// stay the constants. A variant is the same letter (Python folds ϑ into θ in a name anyway), so the first
+// command for a letter is the one it is written back as.
+export const GREEK: Record<string, string> = {
+  alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", varepsilon: "ε", zeta: "ζ", eta: "η", theta: "θ", vartheta: "θ",
+  iota: "ι", kappa: "κ", lambda: "λ", mu: "μ", nu: "ν", xi: "ξ", rho: "ρ", varrho: "ρ", sigma: "σ", varsigma: "ς", upsilon: "υ",
+  phi: "φ", varphi: "φ", chi: "χ", psi: "ψ", omega: "ω", Gamma: "Γ", Delta: "Δ", Theta: "Θ", Lambda: "Λ", Xi: "Ξ", Pi: "Π",
+  Sigma: "Σ", Upsilon: "Υ", Phi: "Φ", Psi: "Ψ", Omega: "Ω",
+}; // prettier-ignore
+const GREEK_LETTERS = new Set(Object.values(GREEK));
+const GREEK_COMMANDS = new Map<string, string>();
+for (const [cmd, letter] of Object.entries(GREEK)) if (!GREEK_COMMANDS.has(letter)) GREEK_COMMANDS.set(letter, cmd);
+const GREEK_CONSTANTS: Record<string, string> = { "π": "\\pi", "τ": "\\tau" }; // the letters typed as such, which are the constants
+const GREEK_CHAR = new RegExp(`[${[...GREEK_LETTERS].join("")}]`, "gu");
+/** A name's first letter, as the engine's ASSIGNMENT and DEFINITION read it. */
+export const NAME_START = "A-Za-z_\\u0391-\\u03a9\\u03b1-\\u03c9";
 
 export class LatexError extends Error {}
 
 // Python's str predicates, on one token (a code point or a command).
-const isAlpha = (t: string) => /^\p{L}+$/u.test(t);
-const isAscii = (t: string) => /^[\x00-\x7f]*$/.test(t);
 const asciiLetter = (t: string) => t.length === 1 && /^[A-Za-z]$/.test(t);
 const DIGIT = /^[\p{Nd}²³¹⁰⁴-⁹₀-₉①-⑨⑴-⑼⒈-⒐⓪⓵-⓽⓿❶-❾➀-➈➊-➒]+$/u;
 const isDigit = (t: string) => DIGIT.test(t);
 const isAlnum = (t: string) => /^[\p{L}\p{N}]+$/u.test(t);
-const IDENT = /^[A-Za-z_][\p{L}\p{N}_]*$/u;
+const IDENT = new RegExp(`^[${NAME_START}][\\p{L}\\p{N}_]*$`, "u");
+const greek = (t: string | null | undefined): boolean => t != null && GREEK_LETTERS.has(t);
+/** A letter a name is made of: a Latin one, or a Greek one (a name by itself). */
+const letter = (t: string | null | undefined): boolean => t != null && (asciiLetter(t) || GREEK_LETTERS.has(t));
+
+/** A character typed as itself: a Greek letter in its plain form (ϑ is θ, µ is μ), π and τ the constants. */
+function charToken(ch: string): string {
+  const plain = ch.normalize("NFKC");
+  if (GREEK_LETTERS.has(plain)) return plain;
+  return Object.hasOwn(GREEK_CONSTANTS, plain) ? GREEK_CONSTANTS[plain] : ch;
+}
+
+/** LaTeX with the Greek letters in names written as commands: λ_{1}t → \lambda_{1}t, σx → \sigma x. */
+export function greekLatex(text: string): string {
+  return text.replace(GREEK_CHAR, (c, at: number) => `\\${GREEK_COMMANDS.get(c)}${asciiLetter(text.charAt(at + c.length)) ? " " : ""}`);
+}
 
 function tokenize(latex: string): string[] {
   const toks: string[] = [];
   const re = /\\([A-Za-z]+|[\s\S])|(\s+)|([\s\S])/gu;
   for (const m of latex.matchAll(re)) {
-    if (m[1] !== undefined) toks.push("\\" + m[1]);
-    else if (m[3] !== undefined) toks.push(m[3]);
+    if (m[1] !== undefined) toks.push(Object.hasOwn(GREEK, m[1]) ? GREEK[m[1]] : "\\" + m[1]);
+    else if (m[3] !== undefined) toks.push(charToken(m[3]));
   }
   return toks;
 }
@@ -73,7 +103,7 @@ export function latexToExpr(latex: string, functions: Iterable<string> | null = 
 /** Rough LaTeX for a plain expression, enough for the math field to show and edit it. */
 export function exprToLatex(expr: string): string {
   expr = expr.replace(/(\*\*|\^)\s*(-?[\p{L}\p{N}_.]+)/gu, (_m, _op, p) => `^{${p}}`);
-  return expr.replaceAll("**", "^").replaceAll("%", "\\%");
+  return greekLatex(expr.replaceAll("**", "^").replaceAll("%", "\\%"));
 }
 
 function join(items: string[]): string {
@@ -127,7 +157,8 @@ class Parser {
     const toks = this.toks;
     let j = 0;
     let name = "";
-    while (j < toks.length && asciiLetter(toks[j])) name += toks[j++];
+    if (greek(toks[0])) name = toks[j++];
+    while (!greek(name.slice(0, 1)) && j < toks.length && asciiLetter(toks[j])) name += toks[j++];
     if (!name) return "";
     if (j + 1 < toks.length && toks[j] === "_") {
       const [sub, j2] = this.raw(j + 1);
@@ -142,7 +173,7 @@ class Parser {
     let current = "";
     while (j < toks.length && toks[j] !== ")" && toks[j] !== "\\right") {
       const t = toks[j];
-      if (asciiLetter(t)) current += t;
+      if ((greek(t) && !current) || (asciiLetter(t) && !greek(current.slice(0, 1)))) current += t;
       else if (t === "," && current) {
         params.push(current);
         current = "";
@@ -269,7 +300,7 @@ class Parser {
     const tok = this.take();
     if (this.calculus && CURRENCY.has(tok)) return;
     if (isDigit(tok) || tok === ".") out.push(this.number(tok));
-    else if (isAlpha(tok) && isAscii(tok)) this.name(out, tok);
+    else if (letter(tok)) this.name(out, tok);
     else if (Object.hasOwn(DELIMITERS, tok)) {
       const [func, closer] = DELIMITERS[tok];
       out.push(`${func}(${this.group(closer)})`);
@@ -324,7 +355,7 @@ class Parser {
   name(out: string[], first: string): void {
     let name = first;
     let tok: string | null;
-    while ((tok = this.peek()) !== null && isAlpha(tok) && isAscii(tok)) name += this.take();
+    while (!greek(first) && asciiLetter((tok = this.peek()) ?? "")) name += this.take();
     let digits = "";
     let count = 0;
     while ((tok = this.peek(count)) !== null && isDigit(tok)) {
@@ -451,7 +482,7 @@ class Parser {
       order = parseInt(digits, 10);
       rest = rest.slice(1 + digits.length);
     }
-    if (!rest.every((t) => asciiLetter(t) || t === "_" || isDigit(t))) return false;
+    if (!rest.every((t) => letter(t) || t === "_" || isDigit(t))) return false;
     const target = rest.join("");
     const variables: string[] = [];
     let d = 0;
@@ -459,7 +490,8 @@ class Parser {
       if (den[d] !== "d" && den[d] !== "\\partial") return false;
       d++;
       let name = "";
-      while (d < den.length && asciiLetter(den[d]) && den[d] !== "d") name += den[d++];
+      if (d < den.length && greek(den[d])) name = den[d++];
+      while (!greek(name.slice(0, 1)) && d < den.length && asciiLetter(den[d]) && den[d] !== "d") name += den[d++];
       if (d + 1 < den.length && den[d] === "_") {
         name += "_" + den[d + 1];
         d += 2;
@@ -528,7 +560,7 @@ class Parser {
     else if (toks[j] === "\\mathrm" && toks[j + 1] === "{" && toks[j + 2] === "d" && toks[j + 3] === "}") k = j + 4;
     else return null;
     while (k < toks.length && ["\\,", "\\ ", "\\;", "\\:", "\\!"].includes(toks[k])) k++;
-    if (k >= toks.length || !asciiLetter(toks[k])) return null;
+    if (k >= toks.length || !letter(toks[k])) return null;
     let variable = toks[k];
     k++;
     if (k + 1 < toks.length && toks[k] === "_") {
@@ -553,7 +585,7 @@ class Parser {
     }
     const eq = sub.indexOf("=");
     const variable = sub.slice(0, eq).join("");
-    if (!/^[A-Za-z][\p{L}\p{N}_]*$/u.test(variable)) throw new LatexError("The variable below the sign must be a name, as in n=1");
+    if (!new RegExp(`^[${NAME_START.replace("_", "")}][\\p{L}\\p{N}_]*$`, "u").test(variable)) throw new LatexError("The variable below the sign must be a name, as in n=1");
     const lower = this.sub(sub.slice(eq + 1));
     const name = cmd === "sum" ? "sum" : "prod";
     out.push(`${name}(${this.term()}, ${variable}, ${lower}, ${upper})`);

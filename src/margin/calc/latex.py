@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from fractions import Fraction
 
 # Calculator functions, so names can be told apart from variables.
@@ -44,8 +45,51 @@ BARE_STOP = {"+", "-", "=", ",", ")", "]", "}", "|", "*", "/", "\\right", "\\cdo
 # Where what a sum, a product or d/dx applies to stops (\sum_{n=1}^{5} n/2 is the sum of n/2).
 TERM_STOP = {"+", "-", "=", ",", ")", "]", "}", "|", "\\right"}
 PRIME_TOKENS = {"\\prime": 1, "'": 1, "\\doubleprime": 2, "\\tripleprime": 3}
+# Greek letters, each a name of one letter (λ, σ_1) wherever a Latin letter may stand, but never part of a
+# longer name: \lambda t is λ·t. Upper-case ones that look Latin (A, B, E, …) are left out, and \pi and \tau
+# stay the constants. A variant is the same letter (Python folds ϑ into θ in a name anyway), so the first
+# command for a letter is the one it is written back as.
+GREEK = {
+    "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε", "varepsilon": "ε", "zeta": "ζ",
+    "eta": "η", "theta": "θ", "vartheta": "θ", "iota": "ι", "kappa": "κ", "lambda": "λ", "mu": "μ", "nu": "ν",
+    "xi": "ξ", "rho": "ρ", "varrho": "ρ", "sigma": "σ", "varsigma": "ς", "upsilon": "υ", "phi": "φ",
+    "varphi": "φ", "chi": "χ", "psi": "ψ", "omega": "ω", "Gamma": "Γ", "Delta": "Δ", "Theta": "Θ",
+    "Lambda": "Λ", "Xi": "Ξ", "Pi": "Π", "Sigma": "Σ", "Upsilon": "Υ", "Phi": "Φ", "Psi": "Ψ", "Omega": "Ω",
+}
+GREEK_LETTERS = set(GREEK.values())
+GREEK_COMMANDS: dict[str, str] = {}
+for _cmd, _letter in GREEK.items():
+    GREEK_COMMANDS.setdefault(_letter, _cmd)
+GREEK_CONSTANTS = {"π": "\\pi", "τ": "\\tau"}  # the letters typed as such, which are the constants
+# A name's first letter, as the engine's ASSIGNMENT and DEFINITION read it.
+NAME_START = "A-Za-z_\u0391-\u03a9\u03b1-\u03c9"
 
 TOKEN = re.compile(r"\\([A-Za-z]+|.)|(\s+)|(.)", re.DOTALL)
+
+
+def _char_token(ch: str) -> str:
+    """A character typed as itself: a Greek letter in its plain form (ϑ is θ, µ is μ), π and τ the constants."""
+    plain = unicodedata.normalize("NFKC", ch)
+    if plain in GREEK_LETTERS:
+        return plain
+    return GREEK_CONSTANTS.get(plain, ch)
+
+
+def _greek(tok: str | None) -> bool:
+    return tok is not None and tok in GREEK_LETTERS
+
+
+def _letter(tok: str | None) -> bool:
+    """A letter a name is made of: a Latin one, or a Greek one (a name by itself)."""
+    return tok is not None and len(tok) == 1 and (tok.isalpha() and tok.isascii() or tok in GREEK_LETTERS)
+
+
+def greek_latex(text: str) -> str:
+    """LaTeX with the Greek letters in names written as commands: λ_{1}t → \\lambda_{1}t, σx → \\sigma x."""
+    def command(m: re.Match) -> str:
+        after = m.string[m.end():m.end() + 1]
+        return "\\" + GREEK_COMMANDS[m.group()] + (" " if after.isascii() and after.isalpha() else "")
+    return _GREEK_CHAR.sub(command, text)
 
 
 class LatexError(Exception):
@@ -64,7 +108,7 @@ def latex_to_expr(latex: str, functions=None) -> str:
 def expr_to_latex(expr: str) -> str:
     """Rough LaTeX for a plain expression, enough for the math field to show and edit it."""
     expr = re.sub(r"(\*\*|\^)\s*(-?[\w.]+)", r"^{\2}", expr)
-    return expr.replace("**", "^").replace("%", "\\%")
+    return greek_latex(expr.replace("**", "^").replace("%", "\\%"))
 
 
 class _Parser:
@@ -76,9 +120,9 @@ class _Parser:
         if toks is None:
             for m in TOKEN.finditer(latex):
                 if m.group(1) is not None:
-                    self.toks.append("\\" + m.group(1))
+                    self.toks.append(GREEK.get(m.group(1)) or "\\" + m.group(1))
                 elif m.group(3) is not None:
-                    self.toks.append(m.group(3))
+                    self.toks.append(_char_token(m.group(3)))
         self.i = 0
 
     def sub(self, toks: list[str]) -> str:
@@ -97,7 +141,9 @@ class _Parser:
         """`f(x, y) =` at the start, as `f(x,y)=`, with f taken as a function from then on."""
         toks, j = self.toks, 0
         name = ""
-        while j < len(toks) and len(toks[j]) == 1 and toks[j].isalpha() and toks[j].isascii():
+        if toks and _greek(toks[0]):
+            name, j = toks[0], 1
+        while not _greek(name[:1]) and j < len(toks) and _letter(toks[j]) and not _greek(toks[j]):
             name += toks[j]
             j += 1
         if not name:
@@ -116,7 +162,7 @@ class _Parser:
         params, current = [], ""
         while j < len(toks) and toks[j] not in (")", "\\right"):
             t = toks[j]
-            if len(t) == 1 and t.isalpha() and t.isascii():
+            if _greek(t) and not current or _letter(t) and not _greek(t) and not _greek(current[:1]):
                 current += t
             elif t == "," and current:
                 params.append(current)
@@ -243,7 +289,7 @@ class _Parser:
             return
         if tok.isdigit() or tok == ".":
             out.append(self.number(tok))
-        elif tok.isalpha() and tok.isascii():
+        elif _letter(tok):
             self.name(out, tok)
         elif tok in DELIMITERS:
             func, closer = DELIMITERS[tok]
@@ -299,7 +345,7 @@ class _Parser:
 
     def name(self, out: list[str], first: str) -> None:
         name = first
-        while (tok := self.peek()) is not None and tok.isalpha() and tok.isascii():
+        while not _greek(first) and _letter(tok := self.peek()) and not _greek(tok):
             name += self.take()
         digits = ""
         while (tok := self.peek(len(digits))) is not None and tok.isdigit():
@@ -398,7 +444,7 @@ class _Parser:
             self.function(out, COMMAND_FUNCTIONS[cmd])
         elif cmd in NAME_COMMANDS:
             text = self.raw_arg()
-            if not re.fullmatch(r"[A-Za-z_]\w*", text):
+            if not re.fullmatch(f"[{NAME_START}]\\w*", text):
                 raise LatexError(f"Unknown name {text!r}")
             if text in self.names:
                 self.function(out, text)
@@ -424,7 +470,7 @@ class _Parser:
             if not digits or rest[1:1 + len(digits)] != list(digits):
                 return False
             order, rest = int(digits), rest[1 + len(digits):]
-        if not all(len(t) == 1 and t.isalpha() and t.isascii() or t == "_" or t.isdigit() for t in rest):
+        if not all(_letter(t) or t == "_" or t.isdigit() for t in rest):
             return False
         target = "".join(rest)
         variables: list[str] = []
@@ -434,7 +480,10 @@ class _Parser:
                 return False
             d += 1
             name = ""
-            while d < len(den) and len(den[d]) == 1 and den[d].isalpha() and den[d].isascii() and den[d] != "d":
+            if d < len(den) and _greek(den[d]):
+                name = den[d]
+                d += 1
+            while not _greek(name[:1]) and d < len(den) and _letter(den[d]) and not _greek(den[d]) and den[d] != "d":
                 name += den[d]
                 d += 1
             if d + 1 < len(den) and den[d] == "_":
@@ -507,7 +556,7 @@ class _Parser:
             return None
         while k < len(toks) and toks[k] in ("\\,", "\\ ", "\\;", "\\:", "\\!"):
             k += 1
-        if k >= len(toks) or not (len(toks[k]) == 1 and toks[k].isalpha() and toks[k].isascii()):
+        if k >= len(toks) or not _letter(toks[k]):
             return None
         var, k = toks[k], k + 1
         if k + 1 < len(toks) and toks[k] == "_":
@@ -529,7 +578,7 @@ class _Parser:
             raise LatexError(f"Give the {'sum' if cmd == 'sum' else 'product'} its limits, as in n=1 below and 10 above")
         eq = sub.index("=")
         var = "".join(sub[:eq])
-        if not re.fullmatch(r"[A-Za-z]\w*", var):
+        if not re.fullmatch(f"[{NAME_START.replace('_', '')}]\\w*", var):
             raise LatexError("The variable below the sign must be a name, as in n=1")
         lower = self.sub(sub[eq + 1:])
         name = "sum" if cmd == "sum" else "prod"
@@ -564,6 +613,7 @@ class _Parser:
 
 OPERATORS = {"+", "-", "*", "/", "^", "%", "=", ",", ")", "]", "|"}
 IGNORED_TOKENS = {"\\" + c for c in IGNORED}
+_GREEK_CHAR = re.compile("[" + "".join(sorted(GREEK_LETTERS)) + "]")
 
 
 def _plain_tokens(toks: list[str]) -> list[str]:

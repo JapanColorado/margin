@@ -427,7 +427,15 @@ SESSIONS: list[tuple[bool, list[str]]] = [
              "diff(f(x), x)", "diff(f(x)^2, x)", "diff(g(x, 2), x)", "p(t) = q(t)", "p(1)", "q(t) = t", "p(1)", "p'(1)",
              "diff(sum(x^n, n, 1, 3), x)", "diff(prod(x+n, n, 1, 2), x)", "diff(integral(x*t, t, 0, 1), x)",
              "diff(sum(x^n, n, 1, 300), x)", "diff(max(x, 2), x)", "diff(abs(x), x)", "diff(sign(x), x)", "diff(factorial(x), x)",
-             "diff(round(x), x)", "diff(x^2, x)(2)", "diff(sin, x)", "diff(sinx, x)", "diff(xy, x)", "y = 3", "diff(xy, x)"]),
+             "diff(round(x), x)", "diff(x^2, x)(2)", "diff(sin, x)", "diff(sinx, x)", "diff(xy, x)", "y = 3", "diff(xy, x)"]),    # Greek letters as names (what the math field's \lambda, \sigma_1 … become)
+    (False, ["λ = 0.5", "t = 2", "λ*t", "λt", "2*pi*λ", "g(t) = λ*e^(-λ*t)", "g(1)", "g'(1)", "g''(1)", "g'(t)", "diff(g, t)(1)",
+             "λ = 2", "g(1)", "σ_1 = 3", "2*pi*σ_1", "f(θ) = sin(θ)*cos(θ)", "f'(0)", "f'(θ)", "θ = 1", "f'(θ)", "f''(θ)",
+             "h(μ, σ) = exp(-(t-μ)^2/(2*σ^2))", "h(1, 2)", "diff(h, μ)(1, 2)", "diff(h, σ)(1, 2)", "diff(h, μ, σ)(1, 2)",
+             "φ(x) = x^2", "φ(3)", "φ'(3)", "Δ = 4", "Δ*t", "Δt", "integral(θ^2, θ, 0, 1)", "integral(exp(-λ*u), u, 0, inf)",
+             "sum(ν, ν, 1, 4)", "prod(κ, κ, 1, 5)", "solve(ω^2 = 2, ω, 1)", "solve(ω^2 = 2, ω)", "ε = 0.01", "ε", "ς = 2", "ς*ε",
+             "Ω = 10", "Γ = 2", "Ω/Γ", "diff(α^2*β, α)", "α = 3", "diff(α^2*β, α)", "β = 2", "diff(α^2*β, α)", "sin = λ",
+             "π = 3", "λ(x) = 1", "λ(2)", "λ", "ψ(ψ) = 1", "χ(x, x) = 1", "ρ_a = 1.5", "ρ_a^2"]),
+    (True, ["θ = 30", "sin(θ)", "f(θ) = sin(θ)", "f'(θ)", "f'(90)", "solve(sin(φ) = 0.5, φ, 0, 90)"]),
 ]
 
 
@@ -485,6 +493,17 @@ def main() -> None:
         r"\int_{-1}^{1}\left|x\right|dx", r"\sum_{n=1}^{10}n^2", r"\sum_{n=1}^{10}\frac{1}{n}+1", r"\prod_{k=1}^{5}k",
         r"\sum_{n=1}^{}n", r"\sum n", r"\sum_{1}^{2}n", r"\operatorname{solve}\left(x^2=2,x\right)", r"\operatorname{sign}(-2)",
         r"af\left(x\right)", r"2f(3)", r"\frac{d}{dt}\left(t^3\right)", r"\frac{d}{dx}", r"\int_0^1", r"x^{\prime}",
+        # Greek letters: one-letter names, never part of a longer one; \pi and \tau stay the constants
+        r"\lambda=0.5", r"\lambda t", r"2\pi\sigma", r"\Delta t", r"\Delta t=0.1", r"\sigma_1", r"\sigma_{x}^2", r"x\lambda",
+        r"\lambda e^{-\lambda t}", r"g\left(t\right)=\lambda e^{-\lambda t}", r"f(\lambda)=\lambda^2", r"\phi\left(x\right)=x^2",
+        r"\phi'(2)", r"f\left(x,\theta\right)=x\theta", r"f(\theta x)=1", r"f(x\theta)=1", r"\frac{d}{d\theta}\sin\theta",
+        r"\frac{d\phi}{dx}", r"\frac{\partial^2 g}{\partial\mu\partial\sigma}", r"\int_0^{\pi}\sin\theta\,d\theta",
+        r"\int_0^1\theta^2d\theta", r"\sum_{\nu=1}^{3}\nu", "λ+μ", "ϑ", "µ", "ϕ", "ϖ", "2τ", "Α", r"\vartheta+\theta",
+        r"\varepsilon\epsilon", r"\varsigma", r"\varphi\phi", r"\varrho", r"\mathrm{\lambda}", r"\operatorname{\Delta t}",
+        r"\Alpha", r"\omicron", r"\varpi", r"x_{\lambda}", r"\Gamma\Omega", r"\Pi", r"\Sigma", r"\sin\theta",
+        r"\sin^2\theta", r"2\theta^2", r"\lambda2", r"\mu_{1}-\mu_{2}", r"\frac{x-\mu}{\sigma}", r"\lambda!",
+        r"\sqrt{\lambda}", r"\left|\Delta\right|", r"1{,}200\lambda", r"\alpha\beta\gamma\delta\zeta\eta\iota\kappa",
+        r"\xi\rho\upsilon\chi\psi\omega\Theta\Lambda\Xi\Upsilon\Phi\Psi",
     ]
     latex += [gen_latex(rng) for _ in range(500 * SCALE)]
     latex += [fuzz_latex_tokens(rng) for _ in range(500 * SCALE)]
