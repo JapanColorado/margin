@@ -391,13 +391,19 @@ async def test_last_read_at_is_the_latest_reading_note_or_chat_on_the_text(plain
         assert (await done(client, first["job_id"]))["status"] == "done"
     unit = client.get(f"/api/chapters/{ch1}/reader").json()["units"][0]["id"]
     assert client.get(f"/api/books/{book_id}").json()["last_read_at"] is None, "listing a chapter's sections is not reading it"
-    client.get(f"/api/reader/units/{unit}")
-    opened = util.now_iso()
-    assert client.get(f"/api/books/{book_id}").json()["last_read_at"] == opened
+
+    def stamped_during(action) -> bool:
+        # The server stamps the time to the second, so on a busy machine the second may tick between
+        # the request and this check: the stamp only has to fall within the request.
+        before = util.now_iso()
+        action()
+        after = util.now_iso()
+        return before <= client.get(f"/api/books/{book_id}").json()["last_read_at"] <= after
+
+    assert stamped_during(lambda: client.get(f"/api/reader/units/{unit}")), "opening a section"
 
     util.shift_clock(timedelta(hours=2))
-    client.post(f"/api/reader/units/{unit}/done", json={"seconds": 30})
-    assert client.get(f"/api/books/{book_id}").json()["last_read_at"] == util.now_iso(), "finishing a section"
+    assert stamped_during(lambda: client.post(f"/api/reader/units/{unit}/done", json={"seconds": 30})), "finishing a section"
 
     util.shift_clock(timedelta(days=1))
     noted = util.now_iso()
