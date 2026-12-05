@@ -147,7 +147,8 @@ const { open, fillAnswer, answerOf } = require("./lib.cjs");
     const row = `${card()} tr[data-chapter-id]:has-text("Chapter two")`;
     await page.click(`${row} button:has-text("Prepare")`);
     await page.waitForSelector(`${row}[data-chapter-state="queued"]`, { timeout: 8000 });
-    check("row: waiting to start, no button", /Waiting to prepare/.test(await text(row)) && (await count(`${row} button`)) === 0);
+    // Its Mark read stays: only Prepare goes.
+    check("row: waiting to start, no Prepare", /Waiting to prepare/.test(await text(row)) && (await count(`${row} button:not([data-testid^="chapter-mark"])`)) === 0);
     const chId = await page.getAttribute(row, "data-chapter-id");
     const before = await page.evaluate(() => window.__marginMock.jobs().then((js) => js.length));
     const again = await page.evaluate((id) => window.__marginMock.build(Number(id) > 0 ? Number(document.querySelector(`[data-chapter-id="${id}"]`).closest("[data-book-id]").dataset.bookId) : 0, { kind: "chapter", chapter_ids: [Number(id)] }), chId);

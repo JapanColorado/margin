@@ -260,10 +260,13 @@ async def test_read_up_to_here(graph_book):
     anchored = {r["node_id"] for r in db.all("SELECT node_id FROM reader_anchors WHERE unit_id = ?", [first["id"]])}
     assert {n["id"] for n in concepts(db, ch2) if n["studied_at"]} == anchored
     assert db.val("SELECT study_completed_at FROM chapters WHERE id = ?", [ch2]) is None
-    # The reading picks up just after it: on the book's page, and on Today.
+    # The reading picks up just after it on the book's page. Today never offers a section marked
+    # read; within the chapter left part read it offers the next one when the learning frontier
+    # does, as after reading the first section in the Reader (here its concepts, read but not yet
+    # practised, hold back those that build on them).
     assert book_view(client, book_id)["resume"] == {"chapter_id": ch2, "unit_id": None}
     read = today_read(client, book_id)
-    assert read is not None and read["unit_id"] in {u["id"] for u in rest}
+    assert read is None or read["unit_id"] in {u["id"] for u in rest}
     # Up to the last section: the chapter is whole, and complete.
     rep = mark(client, book_id, through_unit_id=rest[-1]["id"])
     assert rep["sections"] == len(rest) and [c["id"] for c in rep["completed"]] == [ch2]
