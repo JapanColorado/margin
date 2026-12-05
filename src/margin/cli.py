@@ -8,6 +8,7 @@
     margin build graph 1               Stage 1: knowledge graph for the whole book
     margin build diagnostic 1          Stage 1: placement items for every node
     margin prepare 1                   write what the next sections need (their questions and practice)
+    margin recheck-figures 2 --dry-run  questions naming a figure of book 2: link it, or retire them; --dry-run first
     margin today 1                     what is due and what comes next
     margin fit                         fit the memory model to your reviews (--reset: back to the defaults)
     margin resume 3                    continue a paused / failed job
@@ -313,6 +314,31 @@ def prepare(book_id: int) -> None:
     from .jobs import create_job
 
     _run_job(create_job(get_db(), "prepare", book_id, force=True))
+
+
+@app.command("recheck-figures")
+def recheck_figures(
+    book_id: int,
+    dry_run: bool = typer.Option(False, "--dry-run", help="Say what would change, and change nothing."),
+) -> None:
+    """Hold a book's questions written before the figure rule to it: a question that names a
+    figure of the book gets the link that shows the figure above it; one that names a figure the
+    book has no picture of, or points at one without its number, is retired (as a deleted
+    concept's questions are; a Reader stop with it). Unseen-test questions, faded problems' steps
+    and Reader stops already answered are only reported. Safe to run again."""
+    from .db import get_db
+    from .pipeline import bookfig
+
+    d = get_db()
+    if d.one("SELECT id FROM books WHERE id = ?", [book_id]) is None:
+        raise typer.BadParameter(f"no book {book_id}; see `margin books`")
+    actions = bookfig.recheck(d, book_id, apply=not dry_run)
+    verb = {"link": "would link" if dry_run else "linked", "retire": "would retire" if dry_run else "retired", "report": "kept, cannot be shown"}
+    for a in actions:
+        what = ", ".join(f["label"] for f in a.get("links") or []) or a.get("reason") or "its links dropped (the figure is in the section just read)"
+        typer.echo(f"item {a['item_id']} ({a['role']}{', sealed' if a['sealed'] else ''}): {verb[a['action']]}: {what}")
+    counts = {k: sum(1 for a in actions if a["action"] == k) for k in ("link", "retire", "report")}
+    typer.echo(f"{'dry run: ' if dry_run else ''}{counts['link']} linked, {counts['retire']} retired, {counts['report']} reported")
 
 
 @app.command()

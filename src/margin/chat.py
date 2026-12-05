@@ -622,6 +622,8 @@ def _item_context(d: DB, item_id: int, answered: bool) -> str:
             lines.append(str(part).strip())
     opts = v.get("options_md") or []
     lines += [f"{chr(65 + k)}. {o}" for k, o in enumerate(opts)]
+    if v.get("book_figures"):
+        lines.append("Shown with it: the book's " + ", ".join(f["label"] for f in v["book_figures"]) + ".")
     if v.get("answer") and v["answer"].get("unit"):
         lines.append(f"(The answer is in {v['answer']['unit']}.)")
     if row["kind"] == "graph":

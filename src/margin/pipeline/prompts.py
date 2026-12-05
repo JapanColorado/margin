@@ -200,6 +200,18 @@ description of a figure or equation for the situation at all. The checker reject
 the book does have one.
 Set `diagram` to null when the item draws nothing (no `figure_js`).
 
+## The book's own figures
+
+You may name a figure of the book by its number ("Figure 9.2", "panel a of Figure 9.2") when \
+that figure is in the text you were given. The learner is then shown the book's own picture of \
+it, cut from the page, above the question, and so is the independent solver. So name only a \
+figure the text has; describe it as the book draws it, never as a different picture; and ask \
+something the figure does not already show (a question whose answer is labelled on the figure is \
+rejected). Never point at a figure without its number ("the textbook's diagram", "the figure \
+above", "as in the figure"): the learner would see nothing, and the question is rejected. Where \
+a question needs a picture the book does not have, draw one with `figure_js` (below) or say in \
+words what it shows.
+
 ## Figures with questions, and questions answered on a figure
 
 Any problem may carry `figure_js`: JavaScript defining `function figure(params) { ... }` that \
@@ -508,6 +520,10 @@ For a problem answered on its figure (it ends with "Answer by ..."), set `solve_
 `choice_index` to null and answer as that line says, in `marks` (ids from the figure listing), \
 `direction` or `xy`. Leave `marks`, `direction` and `xy` null for the other kinds of problem.
 A problem may come with a listing of its figure: that is the diagram the learner sees; use it.
+A problem may also come with pictures of the book's own figures (attached images, named in the \
+problem): the learner sees them with the problem; use them. Set `figure_gives_answer` to true \
+when such a picture itself shows the answer asked for (the value, point or area asked for is \
+labelled on it), so that the problem asks for nothing but reading it off; otherwise false.
 If a problem is ambiguous or cannot be answered from its text, set `ambiguous` to true and say \
 why in `note`; otherwise `ambiguous` is false and `note` is a one-line summary of your method.
 
@@ -521,7 +537,7 @@ SOLVER_SCHEMA = _obj(
                 {
                     "id": INT, "solve_py": NSTR, "choice_index": {"type": ["integer", "null"]},
                     "marks": {"anyOf": [_arr(STR), {"type": "null"}]}, "direction": NSTR, "xy": {"anyOf": [_arr(NUM), {"type": "null"}]},
-                    "ambiguous": BOOL, "note": STR,
+                    "ambiguous": BOOL, "note": STR, "figure_gives_answer": BOOL,
                 }
             )
         )
@@ -860,6 +876,9 @@ READER_PROBLEM_RULES = """\
 Rules for a question asked during the reading (they take precedence over the fields below)
 - The learner has the text in front of them: `setup_md` holds only what the question needs \
 beyond what they have read, and may be empty. Do not restate the passage.
+- A figure among the blocks before the stop is in front of the learner too, and the question may \
+refer to it. A figure from elsewhere in the book is shown above the question when the question \
+names it by its number; one that comes later in this section may not be used.
 - `solution_md` of at most 60 words.
 """
 

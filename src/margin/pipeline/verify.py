@@ -9,6 +9,9 @@ geometry of the figure (pipeline/figure.py) and the blind solver, given the figu
 marks the same thing.
 Every figure must also be the textbook's own diagram: `check_diagrams` has a model compare each
 with the chapter.
+A question that names a figure of the book is kept only if the learner will see that figure
+(`check_book_figures`, pipeline/bookfig.py): it is linked and shown above the question, and the
+blind solver sees its picture too.
 """
 
 from __future__ import annotations
@@ -16,11 +19,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ..grading import graph_correct
-from ..llm import LLM
+from ..llm import LLM, Doc
 from ..sandbox.pyrunner import run_calls, run_exact
 from ..util import markdown_problem, quote_in_text
+from . import bookfig, prompts
 from . import figure as figures
-from . import prompts
 
 
 @dataclass
@@ -138,10 +141,13 @@ def check_citations(citations: list[dict], chunks_by_id: dict[int, str], rep: Re
 # ------------------------------------------------------------------ blind solver
 
 
-def solver_view(p: dict, facts: dict | None = None) -> str:
+def solver_view(p: dict, facts: dict | None = None, images: list[str] | None = None) -> str:
     """The problem exactly as a learner sees it. `facts` (from the local checks) supplies the
-    figure, which is given in words."""
+    figure, which is given in words; `images` names the attached pictures of the book's figures
+    the learner sees with it."""
     parts = [p.get("setup_md") or "", "", p.get("question_md") or ""]
+    if images:
+        parts += ["", "The book's figure(s) the learner sees with the problem: " + "; ".join(images) + "."]
     fig = (facts or {}).get("figure")
     if fig:
         parts += ["", "Figure shown with the problem:", figures.describe(fig)]
@@ -167,8 +173,16 @@ async def blind_solve(llm: LLM, problems: list[dict], job_id: int | None = None,
     if not problems:
         return []
     facts = facts or [{} for _ in problems]
-    body = "\n\n".join(f"### Problem {i}\n{solver_view(p, f)}" for i, (p, f) in enumerate(zip(problems, facts)))
-    out = await llm.structured("solver", prompts.SOLVER_SYSTEM, prompts.SOLVER_TASK.format(problems=body), prompts.SOLVER_SCHEMA, job_id=job_id)
+    docs: list[Doc] = []
+    views = []
+    for i, (p, f) in enumerate(zip(problems, facts)):
+        names = []
+        for label, data, kind in f.get("book_figure_images") or []:
+            docs.append(Doc(data, kind))
+            names.append(f"{label} (image {len(docs)})")
+        views.append(f"### Problem {i}\n{solver_view(p, f, names)}")
+    body = "\n\n".join(views)
+    out = await llm.structured("solver", prompts.SOLVER_SYSTEM, prompts.SOLVER_TASK.format(problems=body), prompts.SOLVER_SCHEMA, job_id=job_id, docs=docs or None)
     by_id = {int(a["id"]): a for a in out.get("answers", [])}
     results: list[dict] = []
     for i, p in enumerate(problems):
@@ -195,10 +209,14 @@ async def blind_solve(llm: LLM, problems: list[dict], job_id: int | None = None,
         else:
             r = (await run_calls(a["solve_py"], [("solve", [])]))[0]
             results.append({"ok": r.ok, "value": r.value, "note": a.get("note", ""), "code": a["solve_py"], "error": None if r.ok else f"solver code failed: {r.error}"})
+        if a is not None and a.get("figure_gives_answer") and facts[i].get("book_figure_images"):
+            results[-1]["figure_gives_answer"] = True
     return results
 
 
 def judge_solver(p: dict, exact: float | None, solved: dict, rep: Report, model: str, facts: dict | None = None) -> bool:
+    if solved.get("figure_gives_answer"):
+        rep.add("book_figure", False, f"{model} finds the answer shown in the book's figure that comes with the question: ask something the figure does not show")
     if not solved.get("ok"):
         return rep.add("independent_solver", False, solved.get("error") or "no answer")
     if p.get("kind") == "graph":
@@ -235,10 +253,28 @@ def _graph_text(a: dict) -> str:
     return "nothing"
 
 
-async def verify_local(p: dict) -> tuple[Report, dict]:
+def check_book_figures(p: dict, rep: Report, facts: dict, figs: bookfig.BookFigures, at: tuple[int, int] | None = None) -> bool:
+    """A question that names a figure of the book (or points at one) must leave the learner
+    seeing it: the figure is linked (`facts["book_figures"]`, stored in the payload) and its
+    picture goes to the blind solver (`facts["book_figure_images"]`); one that cannot be shown
+    rejects the question. `at`: a Reader stop's (unit id, block it comes after), where a figure
+    just read past needs no link. Adds no check to a question that names none."""
+    links, shown, problem = figs.check(p, own_figure=bool(facts.get("figure")), at=at)
+    if problem:
+        return rep.add("book_figure", False, problem)
+    if not links and not shown:
+        return True
+    facts["book_figures"] = links
+    facts["book_figure_images"] = [img for img in (figs.image(f) for f in shown) if img]
+    said = ", ".join(f["label"] for f in links)
+    return rep.add("book_figure", True, (f"{said} shown with the question" if said else "the figure is in the section just read"))
+
+
+async def verify_local(p: dict, figs: bookfig.BookFigures | None = None, at: tuple[int, int] | None = None) -> tuple[Report, dict]:
     """Every check that needs no model, for a problem of any kind: the answer's computations
-    (numeric), the options (choice), and the figure with its key (graph, or any problem that
-    carries a figure)."""
+    (numeric), the options (choice), the figure with its key (graph, or any problem that
+    carries a figure), and with `figs` (the book's figures) the book's figures it names (`at`:
+    a Reader stop's place)."""
     kind = p.get("kind")
     if kind == "choice":
         rep, facts = check_choice_static(p), {"correct_index": p.get("correct_index")}
@@ -249,6 +285,8 @@ async def verify_local(p: dict) -> tuple[Report, dict]:
         rep, facts = await verify_numeric_local(p)
     if rep.ok:
         await figures.verify_figure(p, rep, facts)
+    if rep.ok and figs is not None:
+        check_book_figures(p, rep, facts, figs, at)
     return rep, facts
 
 
@@ -313,15 +351,22 @@ async def check_diagrams(llm: LLM, system: str | None, items: list[tuple[dict, R
 
 
 async def verify_problems(
-    llm: LLM, problems: list[dict], *, solver_model: str, job_id: int | None = None, system: str | None = None, chunks_by_id: dict[int, str] | None = None
+    llm: LLM,
+    problems: list[dict],
+    *,
+    solver_model: str,
+    job_id: int | None = None,
+    system: str | None = None,
+    chunks_by_id: dict[int, str] | None = None,
+    figs: bookfig.BookFigures | None = None,
 ) -> list[tuple[Report, dict]]:
     """Verify a batch of standalone problems (variants, sealed items, diagnostic items).
     Returns (report, facts) per problem; facts has exact / correct_index / figure etc.
     `system` is the chapter prompt and `chunks_by_id` its chunks: with them, drawings are
-    checked against the book."""
+    checked against the book. `figs`: the book's figures, which a question may name."""
     import asyncio
 
-    locals_ = await asyncio.gather(*(verify_local(p) for p in problems))
+    locals_ = await asyncio.gather(*(verify_local(p, figs) for p in problems))
     passing = [i for i, (rep, _) in enumerate(locals_) if rep.ok]
     solved = await blind_solve(llm, [problems[i] for i in passing], job_id=job_id, facts=[locals_[i][1] for i in passing])
     for i, s in zip(passing, solved):

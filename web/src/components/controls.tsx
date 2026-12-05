@@ -5,6 +5,7 @@ import { useKey } from "../lib/hooks";
 import { useSettings } from "../lib/settings";
 import { setLastMarked, useLastMarked } from "../lib/unknown";
 import { CalculatorSiteContext, useAnswerSite, useButtonBesideAnswer, useCalculatorAnswer, useCalculatorSite } from "../calc/store";
+import { BookFigures } from "./BookFigure";
 import { CalculatorButton } from "./Calculator";
 import { FigureView } from "./FigureView";
 import { Markdown } from "./Markdown";
@@ -332,15 +333,16 @@ export function ChoiceList({
 /**
  * An item's text, with the calculator's button under it when the item allows one
  * (`item.calculator`; missing means the full calculator). `calculator={false}` leaves the button
- * out where nobody is answering (the question check). An item's figure is drawn under the setup
- * text, except on a graph item: there the figure is the answer field (`GraphField` in answer.tsx).
+ * out where nobody is answering (the question check). The book's figures the question names
+ * (`book_figures`) and the item's own figure are shown under the setup text, except an own figure
+ * on a graph item: there the figure is the answer field (`GraphField` in answer.tsx).
  */
 export function ItemPrompt({
   item,
   showTitle = true,
   calculator = true,
 }: {
-  item: Pick<ItemView, "title" | "setup_md" | "question_md"> & Partial<Pick<ItemView, "calculator" | "kind" | "figure" | "book_id">>;
+  item: Pick<ItemView, "title" | "setup_md" | "question_md"> & Partial<Pick<ItemView, "calculator" | "kind" | "figure" | "book_id" | "book_figures">>;
   showTitle?: boolean;
   calculator?: boolean;
 }) {
@@ -353,6 +355,7 @@ export function ItemPrompt({
       {showTitle && item.title && <h2 className="item-title">{item.title}</h2>}
       <CalculatorSiteContext.Provider value={level === "none" ? null : ref}>
         <Markdown>{item.setup_md}</Markdown>
+        <BookFigures figures={item.book_figures} />
         {item.figure && item.kind !== "graph" && <FigureView figure={item.figure} />}
         <div className="item-question">
           <Markdown>{item.question_md}</Markdown>

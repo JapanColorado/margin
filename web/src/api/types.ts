@@ -63,6 +63,12 @@ export interface ItemView {
   /** Graph items: how the learner answers on the figure. Missing means none. */
   graph?: GraphSpec | null;
   /**
+   * The book's own figures the question names ("Figure 9.2"), shown above it: each a Reader
+   * figure block, its picture at `api.readerFigureUrl(unit_id, block)`. Missing (older bundles,
+   * fixtures) means none.
+   */
+  book_figures?: BookFigureRef[];
+  /**
    * What the calculator may do while this item is answered: "arithmetic" leaves out derivatives,
    * integrals and equation solving. Missing (older bundles, fixtures) means "full".
    */
@@ -78,6 +84,14 @@ export interface ItemView {
 }
 
 export type CalculatorLevel = "none" | "arithmetic" | "full";
+
+/** A figure of the book shown with a question: the Reader's figure block with that label. */
+export interface BookFigureRef {
+  unit_id: number;
+  block: number;
+  /** "Figure 9.2" */
+  label: string;
+}
 
 // ---- figures and graph questions ----
 
@@ -1172,7 +1186,7 @@ export interface OfflineBatch {
   calibration_levels: [number, number, number];
   /** In the order Practice would serve them if every answer were right; no question twice. */
   batch: OfflineBatchEntry[];
-  /** The images its cards show (/api/media/...), for the page to keep. */
+  /** The images to keep with it: its cards' (/api/media/...) and the book's figures its questions show (/api/reader/units/.../figures/...). */
   media: string[];
 }
 /** sealed: base64(JSON) of the answer; decode it only after the attempt is recorded on the device. */

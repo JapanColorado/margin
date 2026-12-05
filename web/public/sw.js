@@ -8,9 +8,10 @@
  *     once it has been opened online.
  *   - /assets/*, /icons/*, the manifest: cache first. Asset names carry a content hash, so a
  *     cached copy is never stale.
- *   - /api/media/* (card images): network first; when the network fails, the copy the page kept
- *     in the cache "margin-media" when it kept questions for offline practice (offline/OfflinePanel.tsx).
- *     That cache is the page's: a new VERSION does not drop it.
+ *   - /api/media/* (card images) and /api/reader/units/<id>/figures/<block> (the book's figures,
+ *     shown with a question that names one): network first; when the network fails, the copy the
+ *     page kept in the cache "margin-media" when it kept questions for offline practice
+ *     (offline/OfflinePanel.tsx). That cache is the page's: a new VERSION does not drop it.
  *   - The rest of /api/*: never touched and never cached. Offline practice keeps its questions and
  *     answers in IndexedDB, through the page, not here.
  *   - /cdn-cgi/*: never touched. Behind Cloudflare Access these are its login's own steps.
@@ -117,7 +118,7 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith("/api/media/")) {
+  if (url.pathname.startsWith("/api/media/") || /^\/api\/reader\/units\/\d+\/figures\/\d+$/.test(url.pathname)) {
     event.respondWith(media(req));
     return;
   }
@@ -146,7 +147,7 @@ async function navigation(req) {
   }
 }
 
-/** A card image: from the network, else the copy kept for offline practice. */
+/** A card image or a book's figure: from the network, else the copy kept for offline practice. */
 async function media(req) {
   try {
     return await fetch(req);

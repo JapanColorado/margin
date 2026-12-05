@@ -608,12 +608,17 @@ async def layout_unit(b, unit_id: int, system: str, chunk_text: dict[int, str]) 
     out = await b.llm.structured("smith", system, task, prompts.READER_SCHEMA, job_id=b.job_id)
     protected = {n["after_block"] for n in anchored}
     cut, asides, stops, examples, notes = clean_layout(out, blocks, protected)
-    ladders = [lad for lad in await asyncio.gather(*(write_ladder(b, blocks, e, by_key.get(e.get("concept") or ""), system, chunk_text) for e in examples)) if lad]
+    from .bookfig import BookFigures
+
+    figs = BookFigures(b.db, u["book_id"], u["chapter_id"])
+    ladders = [lad for lad in await asyncio.gather(*(write_ladder(b, blocks, e, by_key.get(e.get("concept") or ""), system, chunk_text, figs, unit_id) for e in examples)) if lad]
 
     # Verify the problems: the author's code locally, then a blind solver who has read exactly
     # what the learner has read when the stop comes (and, for a hidden passage, nothing of it).
+    # A figure of the book the question names is shown with it unless the learner has just read
+    # past it in this unit (bookfig.py).
     problems = [dict(s["problem"]) for s in stops]
-    locals_ = list(await asyncio.gather(*(verify.verify_local(p) for p in problems)))
+    locals_ = list(await asyncio.gather(*(verify.verify_local(p, figs, (unit_id, s["after_block"])) for s, p in zip(stops, problems))))
 
     def as_read(s: dict, p: dict) -> dict:
         passage = "\n\n".join(x["md"] for x in blocks[: s["after_block"] + 1] if x["i"] not in cut and x.get("role") != "described")
@@ -671,10 +676,12 @@ async def layout_unit(b, unit_id: int, system: str, chunk_text: dict[int, str]) 
     return {"stops": n_ok, "rejected": len(stops) - n_ok, "cut": len(cut), "ladders": len(ladders)}
 
 
-async def write_ladder(b, blocks: list[dict], example: dict, node, system: str, chunk_text: dict[int, str]) -> dict | None:
+async def write_ladder(b, blocks: list[dict], example: dict, node, system: str, chunk_text: dict[int, str], figs=None, unit_id: int | None = None) -> dict | None:
     """A faded sequence of problems modelled on one worked example of the book. Every step a
     problem asks for is verified like any other problem, by a solver who sees the problem and
-    the working of the steps before it; a problem with a step that fails is left out."""
+    the working of the steps before it; a problem with a step that fails is left out. `figs`
+    (bookfig.BookFigures) and `unit_id`: the book's figures its questions may name, as a stop
+    after the example."""
     text = "\n\n".join(x["md"] for x in blocks[example["from_block"] : example["to_block"] + 1])
     task = prompts.LADDER_TASK.format(
         n_rungs=N_RUNGS,
@@ -711,7 +718,8 @@ async def write_ladder(b, blocks: list[dict], example: dict, node, system: str, 
             shown = "\n\n".join(f"**{names[i]}.** {rung['steps'][i].get('work_md') or ''}" for i in range(j))
             asks.append((r, j, p, {**p, "setup_md": rung.get("setup_md", "") + (f"\n\nWorking so far:\n\n{shown}" if shown else "")}))
     real = [a for a in asks if a[2]]
-    locals_ = list(await asyncio.gather(*(verify.verify_local(a[2]) for a in real)))
+    at = (unit_id, example["to_block"]) if unit_id is not None else None
+    locals_ = list(await asyncio.gather(*(verify.verify_local(a[2], figs, at) for a in real)))
     passing = [i for i, (rep, _) in enumerate(locals_) if rep.ok]
     solver_model = b.s.models["solver"]
     solved = await verify.blind_solve(b.llm, [real[i][3] for i in passing], job_id=b.job_id, facts=[locals_[i][1] for i in passing])

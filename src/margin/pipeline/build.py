@@ -50,7 +50,7 @@ from ..ingest.chunk import chunk_chapter, render_for_prompt
 from ..ingest.structure import detect_chapters_with_model
 from ..llm import LLM, get_llm
 from ..util import jdump, jload, now_iso, parse_iso
-from . import graphops, prompts, reader, verify
+from . import bookfig, graphops, prompts, reader, verify
 
 SEALED_TRANSFER_ROUNDS = 4  # rounds of far-transfer items a chapter with several unseen-test forms may get
 
@@ -84,6 +84,10 @@ class Builder:
         self.llm = llm or get_llm()
         self.s = settings or get_settings()
         self.job_id = ctx.job_id
+
+    def figures(self, chapter_id: int) -> bookfig.BookFigures:
+        """The book's figures a question of this chapter may name (pipeline/bookfig.py)."""
+        return bookfig.BookFigures(self.db, self.db.val("SELECT book_id FROM chapters WHERE id = ?", [chapter_id]), chapter_id)
 
     # ================================================================== text
 
@@ -267,14 +271,15 @@ class Builder:
             problem_fields=prompts.PROBLEM_FIELDS,
         )
         mat = await self.llm.structured("smith", system, task, prompts.CONCEPT_SCHEMA, job_id=self.job_id)
-        res = await self._verify_material(mat, system, chunk_text)
+        figs = self.figures(node["chapter_id"])
+        res = await self._verify_material(mat, system, chunk_text, figs)
         repaired = False
         if not res["all_ok"]:
             report = "\n".join(res["report_lines"])
             fix_task = task + "\n\n---\n\n" + prompts.REPAIR_TASK.format(name=node["name"], original=json.dumps(mat, ensure_ascii=False), report=report)
             try:
                 mat2 = await self.llm.structured("smith", system, fix_task, prompts.CONCEPT_SCHEMA, job_id=self.job_id)
-                res2 = await self._verify_material(mat2, system, chunk_text)
+                res2 = await self._verify_material(mat2, system, chunk_text, figs)
                 if res2["n_ok"] >= res["n_ok"]:
                     mat, res, repaired = mat2, res2, True
             except Exception as e:  # a failed repair must not lose the parts that passed
@@ -282,10 +287,10 @@ class Builder:
         self._store_material(node, mat, res, repaired)
         return {"variants_ok": sum(1 for r, _ in res["variants"] if r.ok), "misconception": res["misconception"] is not None, "repaired": repaired}
 
-    async def _verify_material(self, mat: dict, system: str | None = None, chunk_text: dict[int, str] | None = None) -> dict:
+    async def _verify_material(self, mat: dict, system: str | None = None, chunk_text: dict[int, str] | None = None, figs: bookfig.BookFigures | None = None) -> dict:
         variants = [dict(v) for v in mat.get("variants") or []]
         solver_model = self.s.models["solver"]
-        var_res = list(await asyncio.gather(*(verify.verify_local(v) for v in variants)))
+        var_res = list(await asyncio.gather(*(verify.verify_local(v, figs) for v in variants)))
 
         # One blind-solver call for everything that passed locally.
         where = [i for i, (rep, _) in enumerate(var_res) if rep.ok]
@@ -360,6 +365,7 @@ class Builder:
         rnd = random.Random(f"sealed-{chapter_id}")
         solver_model = self.s.models["solver"]
         chunk_text = self.chapter_context(chapter_id)[3]
+        figs = self.figures(chapter_id)
 
         # 1. Hold out a share of the textbook's own end-of-chapter problems.
         has_ex = self.db.val("SELECT COUNT(*) FROM chunks WHERE chapter_id = ? AND kind = 'exercises'", [chapter_id], 0) > 0
@@ -391,7 +397,7 @@ class Builder:
             task = prompts.EXERCISE_ITEMS_TASK.format(exercises=listing, code_rules=prompts.CODE_RULES, problem_fields=prompts.PROBLEM_FIELDS)
             out = await self.llm.structured("smith", system, task, prompts.EXERCISE_ITEMS_SCHEMA, job_id=self.job_id)
             got = [(it, it["problem"]) for it in out.get("items", []) if it.get("convertible") and it.get("problem")]
-            checked = await verify.verify_problems(self.llm, [p for _, p in got], solver_model=solver_model, job_id=self.job_id, system=system, chunks_by_id=chunk_text)
+            checked = await verify.verify_problems(self.llm, [p for _, p in got], solver_model=solver_model, job_id=self.job_id, system=system, chunks_by_id=chunk_text, figs=figs)
             concept_of = {_label(e["label"]): next((by_key[k] for k in e.get("concepts", []) if k in by_key), None) for e in group}
             with self.db.tx() as con:
                 for (it, p), (rep, facts) in zip(got, checked):
@@ -418,7 +424,7 @@ class Builder:
                 task += prompts.TRANSFER_MORE.format(round=round_no, existing="\n".join(have) or "- (none kept)")
             out = await self.llm.structured("smith", system, task, prompts.NODE_ITEMS_SCHEMA, job_id=self.job_id)
             got = [(by_key[it["node"]], it["problem"]) for it in out.get("items", []) if it.get("node") in by_key]
-            checked = await verify.verify_problems(self.llm, [p for _, p in got], solver_model=solver_model, job_id=self.job_id, system=system, chunks_by_id=chunk_text)
+            checked = await verify.verify_problems(self.llm, [p for _, p in got], solver_model=solver_model, job_id=self.job_id, system=system, chunks_by_id=chunk_text, figs=figs)
             with self.db.tx() as con:
                 for (node, p), (rep, facts) in zip(got, checked):
                     _insert_item(con, node, "sealed_test", p.get("kind", "numeric"), "far_transfer", 1, rep.ok, _problem_payload(p, facts), facts.get("exact"), facts.get("correct_index"), rep.as_json())
@@ -495,6 +501,7 @@ class Builder:
         if not nodes or not chunk_text:
             return {"variants": 0, "free": 0}
         by_key = {n["key"]: n for n in nodes}
+        figs = self.figures(chapter_id)
         listing = "\n".join(f"- {n['key']}: {n['name']} ({n['kind']}). {n['description']}\n  existing problems:\n{self._surfaces(n['id'])}" for n in nodes)
         task = prompts.REVIEW_STOCK_TASK.format(
             n_variants=max(1, self.s.review_stock), nodes=listing, free_rules=prompts.FREE_RULES, code_rules=prompts.CODE_RULES, problem_fields=prompts.PROBLEM_FIELDS
@@ -511,7 +518,7 @@ class Builder:
             if entry.get("recall"):
                 frees.append((node, entry["recall"]))
         checked, free_checked = await asyncio.gather(
-            verify.verify_problems(self.llm, [p for _, p in probs], solver_model=solver_model, job_id=self.job_id, system=system, chunks_by_id=chunk_text),
+            verify.verify_problems(self.llm, [p for _, p in probs], solver_model=solver_model, job_id=self.job_id, system=system, chunks_by_id=chunk_text, figs=figs),
             verify.verify_free(self.llm, [f for _, f in frees], chunk_text, job_id=self.job_id),
         )
         n = {"variants": 0, "free": 0}
@@ -584,6 +591,7 @@ class Builder:
         self.ctx.log(f"{ch['title']}: {len(exercises)} exercise part(s); {len(held)} held out for the unseen tests; {len(todo)} to become practice")
         kept: list[str] = []
         solver_model = self.s.models["solver"]
+        figs = self.figures(chapter_id)
 
         async def convert(group: list[tuple[dict, Any]]) -> None:
             listing = "\n\n".join(f"Exercise {_label(e['label'])} (chunk {e.get('chunk')}):\n{e['statement']}" for e, _ in group)
@@ -591,7 +599,7 @@ class Builder:
             out = await self.llm.structured("smith", system, task, prompts.EXERCISE_ITEMS_SCHEMA, job_id=self.job_id)
             node_of = {_label(e["label"]): node for e, node in group}
             got = [(it, it["problem"]) for it in out.get("items", []) if it.get("convertible") and it.get("problem") and _label(it.get("label") or "") in node_of]
-            checked = await verify.verify_problems(self.llm, [p for _, p in got], solver_model=solver_model, job_id=self.job_id, system=system, chunks_by_id=chunk_text)
+            checked = await verify.verify_problems(self.llm, [p for _, p in got], solver_model=solver_model, job_id=self.job_id, system=system, chunks_by_id=chunk_text, figs=figs)
             with self.db.tx() as con:
                 for (it, p), (rep, facts) in zip(got, checked):
                     lab = _label(it["label"])
@@ -1092,7 +1100,7 @@ class Builder:
             salt = f"try{retry}" if retry else ""
             out = await self.llm.structured("smith", systems[ch["id"]], task, prompts.NODE_ITEMS_SCHEMA, job_id=self.job_id, salt=salt)
             got = [(by_key[it["node"]], it["problem"]) for it in out.get("items", []) if it.get("node") in by_key]
-            checked = await verify.verify_problems(self.llm, [p for _, p in got], solver_model=solver_model, job_id=self.job_id, system=systems[ch["id"]], chunks_by_id=chunks[ch["id"]])
+            checked = await verify.verify_problems(self.llm, [p for _, p in got], solver_model=solver_model, job_id=self.job_id, system=systems[ch["id"]], chunks_by_id=chunks[ch["id"]], figs=self.figures(ch["id"]))
             n_ok: dict[int, int] = {}
             with self.db.tx() as con:
                 for (node, p), (rep, facts) in zip(got, checked):
@@ -1186,6 +1194,8 @@ def _problem_payload(p: dict, facts: dict) -> dict:
         "graph_key": facts.get("graph_key"),
         "figure_after": facts.get("figure_after"),
         "diagram": p.get("diagram"),
+        # The book's own figures the question names, shown above it (pipeline/bookfig.py).
+        "book_figures": facts.get("book_figures") or None,
     }
 
 
