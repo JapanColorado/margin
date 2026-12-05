@@ -151,17 +151,28 @@ def grade_lenient(row, text: str | None, choice_index: int | None, graph: dict |
 # ---------------------------------------------------------------- citations
 
 
-def citation_views(d: DB, cites: list[dict], is_epub: bool) -> list[dict]:
+def citation_views(d: DB, cites: list[dict], is_epub: bool, place: bool = True) -> list[dict]:
+    """Each citation with its page and section, and where it is in the Reader (`unit_id`, `block`:
+    anchors.place_citation; None while its chapter has no units, and with place=False)."""
+    from ..anchors import place_citation
+
     out = []
     for c in cites or []:
         ch = d.one("SELECT page_start, section FROM chunks WHERE id = ?", [c["chunk_id"]])
         if ch is None:
             continue
-        out.append({"chunk_id": c["chunk_id"], "page": None if is_epub else ch["page_start"], "quote": c["quote"], "section": ch["section"]})
+        at = place_citation(d, c["chunk_id"], c["quote"]) if place else None
+        out.append(
+            {
+                "chunk_id": c["chunk_id"], "page": None if is_epub else ch["page_start"], "quote": c["quote"], "section": ch["section"],
+                "unit_id": at[0] if at else None, "block": at[1] if at else None,
+            }
+        )  # fmt: skip
     return out
 
 
-def node_citations(d: DB, node_id: int | None) -> list[dict]:
+def node_citations(d: DB, node_id: int | None, place: bool = True) -> list[dict]:
+    """place=False: without a Reader place (offline bundles, read where the Reader is not)."""
     if node_id is None:
         return []
     rows = d.all(
@@ -171,7 +182,7 @@ def node_citations(d: DB, node_id: int | None) -> list[dict]:
     )
     if not rows:
         return []
-    return citation_views(d, [{"chunk_id": r["chunk_id"], "quote": r["quote"]} for r in rows], rows[0]["format"] == "epub")
+    return citation_views(d, [{"chunk_id": r["chunk_id"], "quote": r["quote"]} for r in rows], rows[0]["format"] == "epub", place)
 
 
 # ---------------------------------------------------------------- chapters / books

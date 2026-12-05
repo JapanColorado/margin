@@ -89,6 +89,9 @@ export function useActiveTimer(): { read: () => number; reset: () => void } {
 export function useKey(handler: (e: KeyboardEvent) => void, deps: DependencyList, inFields = false): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // A dialog over the page (a citation's text, say) keeps the page's keys: no rating or
+      // answering behind it.
+      if (document.querySelector(".modal-backdrop")) return;
       const t = e.target as HTMLElement | null;
       const typing =
         !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.tagName === "MATH-FIELD" || t.isContentEditable);

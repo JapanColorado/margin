@@ -10,6 +10,7 @@ import { RubricMarks } from "../components/answer";
 import { CalculatorButton } from "../components/Calculator";
 import { AnswerInput, ConfidenceTap, ErrorNote } from "../components/controls";
 import { Markdown, mediaUrl } from "../components/Markdown";
+import { SourceModal } from "../components/SourceModal";
 import { CalculatorSiteContext, useButtonBesideAnswer, useCalculatorSite } from "../calc/store";
 import { useKey } from "../lib/hooks";
 import { useOfflineMode } from "../lib/mode";
@@ -175,7 +176,7 @@ export function CardAnswer({ card, head, onAnswered, onDone, onSkip }: { card: P
       <div className="item-head">
         <span className="row">
           {head}
-          <CardMeta card={card} />
+          <CardMeta card={card} answered={!!result} />
         </span>
         {!offline && <CardActions card={card} onChanged={onSkip} answered={!!result} />}
       </div>
@@ -351,13 +352,25 @@ function texAnswer(a: unknown): string {
   return s.startsWith("$") ? s : `$${s}$`;
 }
 
-function CardMeta({ card }: { card: PracticeCard }) {
+/** Answered and online, the card's page opens in place (SourceModal): before, it could give the answer away. */
+function CardMeta({ card, answered }: { card: PracticeCard; answered: boolean }) {
   const deck = card.deck.name.split("::").pop() ?? card.deck.name;
+  const offline = useOfflineMode();
+  const [open, setOpen] = useState(false);
+  const page = card.page !== null && card.book_id !== null ? card.page + 1 : null;
   return (
     <span className="card-meta muted small">
       {card.varied && <span className="card-tag">{card.type === "choice" ? "New choices" : "New numbers"}</span>}
       <span title={card.deck.name}>{deck}</span>
-      {card.page !== null && card.book_id !== null && <span>p. {card.page + 1}</span>}
+      {page !== null &&
+        (answered && !offline ? (
+          <button type="button" className="cite" onClick={() => setOpen(true)} data-testid="card-page">
+            p. {page}
+          </button>
+        ) : (
+          <span>p. {page}</span>
+        ))}
+      {open && page !== null && <SourceModal source={{ page, quote: null, section: null, chunkId: null }} bookId={card.book_id} onClose={() => setOpen(false)} />}
     </span>
   );
 }

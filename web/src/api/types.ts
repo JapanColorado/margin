@@ -14,6 +14,15 @@ export interface Citation {
   page: number | null;
   quote: string;
   section: string | null;
+  /** Where the quote is in the Reader (the unit, and the block it starts in); null while the chapter has no units, and offline. */
+  unit_id: number | null;
+  block: number | null;
+}
+
+/** Where something is in the Reader: a unit and a block of it (nulls: nowhere yet). */
+export interface ReaderPlace {
+  unit_id: number | null;
+  block: number | null;
 }
 
 export interface AnswerSpec {
@@ -1367,6 +1376,8 @@ export interface Api {
   cancelJob(id: number): Promise<Job>;
   resumeJob(id: number): Promise<Job>;
   pageImageUrl(bookId: number, page: number): string;
+  /** Where page `page` (1-based) is in the Reader: the first block on it. */
+  pagePlace(bookId: number, page: number): Promise<ReaderPlace>;
   chunk(id: number): Promise<ChunkView>;
 
   chapter(id: number): Promise<ChapterDetail>;
@@ -1377,6 +1388,8 @@ export interface Api {
   // the Reader
   readerContents(chapterId: number): Promise<ReaderContents>;
   readerUnit(unitId: number): Promise<ReaderUnit>;
+  /** A unit's text beside a citation, without moving the reading position (403: a Study section not reached yet). */
+  readerExcerpt(unitId: number): Promise<ReaderExcerpt>;
   /** Builds a URL, no request: the book's own drawing for a figure block with `image: true`. */
   readerFigureUrl(unitId: number, block: number): string;
   readerAnswer(itemId: number, body: ReaderAnswerBody): Promise<ReaderAnswerResponse>;
@@ -1631,6 +1644,20 @@ export interface ReaderLadderStop {
 }
 
 export type ReaderStop = ReaderQuestionStop | ReaderLadderStop;
+
+/** A unit's text to read beside a citation (Api.readerExcerpt): the book's blocks alone, held-back ones still hidden (with their page). */
+export interface ReaderExcerpt {
+  id: number;
+  book_id: number;
+  chapter_id: number;
+  title: string;
+  chapter_title: string;
+  page_start: number | null;
+  page_end: number | null;
+  paged: boolean;
+  plain: boolean;
+  blocks: (ReaderTextBlock | (ReaderHiddenBlock & { page?: number | null }))[];
+}
 
 export interface ReaderUnit extends ReaderUnitSummary {
   book_id: number;

@@ -38,7 +38,7 @@ import {
   Weather,
 } from "./types";
 import { graphCorrect, graphMarked, isCorrect, parseAnswer as parseTyped } from "../lib/grading";
-import { moreJobFor, unitFor } from "./mock_reader";
+import { moreJobFor, placeCitations, unitFor } from "./mock_reader";
 import { CROSS_FIGURE, ELASTIC_FIGURE, PLACE_REVEAL, POINTS_FIGURE, SHIFT_REVEAL, TAX_FIGURE } from "./mock_figures";
 
 /** 0 while offline answers are being replayed (mock_offline.ts): their many calls should not each wait. */
@@ -73,7 +73,8 @@ export function wilson(k: number, n: number): [number, number] | [null, null] {
 
 // ---------- fixtures: items ----------
 
-export const cite = (chunk_id: number, page: number, section: string, quote: string): Citation => ({ chunk_id, page, section, quote });
+/** A citation as stored; its place in the Reader is added when it is served (mock_reader.ts's placeCitations). */
+export const cite = (chunk_id: number, page: number, section: string, quote: string): Citation => ({ chunk_id, page, section, quote, unit_id: null, block: null });
 
 /** What the stand-in grader looks for in a free-text answer: a key point is "met" when its pattern matches. */
 export interface MockRubric {
@@ -531,7 +532,7 @@ function nodeDetail(id: number): NodeDetail {
     node: withLearner(node),
     can_mark_unknown: canMarkUnknown(id),
     marked_unknown: isMarkedUnknown(id),
-    citations: g.citations[id] ?? [],
+    citations: placeCitations(g.citations[id] ?? [], id),
     edges_in: g.edges.filter((e) => e.dst === id),
     edges_out: g.edges.filter((e) => e.src === id),
     // The sitting that introduces it (mock_reader.ts; asked at call time, the modules import each other).
@@ -1419,7 +1420,7 @@ export const mockCore = {
         exact: null,
         correct_index: null,
         solution_md: it.solution_md,
-        citations: it.citations,
+        citations: placeCitations(it.citations, it.view.node_id),
         learner: g.pending ? null : recordLearner(it.view.node_id, source, g.score, { confidence }),
         score: g.score,
         points: g.points,
@@ -1440,7 +1441,7 @@ export const mockCore = {
       correct_index: it.correctIndex ?? null,
       ...(it.view.kind === "graph" ? { graph: it.graphKey ?? null } : {}),
       solution_md: it.solution_md,
-      citations: it.citations,
+      citations: placeCitations(it.citations, it.view.node_id),
       learner: recordLearner(it.view.node_id, source, g.correct, { confidence: body.unknown && confidence !== undefined ? 1 : confidence }),
       note_md: body.unknown ? null : noteFor(it, g.correct, g.value, body.choice_index),
     };

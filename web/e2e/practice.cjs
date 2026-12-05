@@ -35,6 +35,14 @@ const { open, fillAnswer } = require("./lib.cjs");
         await page.click('[data-testid="card-check"]');
       }
       await page.waitForSelector('[data-testid="card-result"]');
+      if (!cards && (await count('[data-testid="card-page"]'))) {
+        // Answered, a card's page opens in place too (the Reader's text, or the printed page).
+        await page.click('[data-testid="card-page"]');
+        await page.waitForSelector('.modal [data-testid="cite-excerpt"], .modal .cite-page');
+        check("card: its page opens in place", (await count(".modal")) === 1);
+        await page.keyboard.press("Escape");
+        await page.waitForSelector(".modal", { state: "detached" });
+      }
       await page.click('[data-testid="rate-4"]');
       cards++;
       await page.waitForFunction((cid) => document.querySelector('[data-testid="card"]')?.getAttribute("data-card-id") !== cid, id);
@@ -128,6 +136,20 @@ const { open, fillAnswer } = require("./lib.cjs");
     check("choice: a note on this foreseen mistake", /About this answer/.test(await text('[data-testid="answer-note"]')));
     check("choice: the book's passage quoted", (await count('[data-testid="book-passage"] .cite')) === 1);
     await shot("practice-02-choice");
+    // Its chip opens the Reader's text of that section in place, at the cited block, flashed.
+    await page.click('[data-testid="book-passage"] .cite');
+    await page.waitForSelector('[data-testid="cite-excerpt"] [data-cited="1"]');
+    check("choice: the cited block flashes", (await count('[data-testid="cite-excerpt"] [data-cited="1"].is-flash')) === 1);
+    check("choice: the excerpt is the book's text", (await count('[data-testid="cite-excerpt"] .reader-block')) > 0 && (await count(".modal .cite-page")) === 0);
+    const href = await page.getAttribute('[data-testid="cite-open-reader"]', "href");
+    check("choice: Open in the Reader goes to the block", /^\/read\/\d+#b\d+$/.test(href || ""), href);
+    await shot("practice-02b-citation");
+    await page.click('[data-testid="cite-show-page"]');
+    await page.waitForSelector(".modal .cite-page");
+    check("choice: Show the page shows the printed page", (await count('[data-testid="cite-excerpt"]')) === 0);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector(".modal", { state: "detached" });
+    check("choice: Practice is not left", (await count('.item-answer[data-item-id="5202"]')) === 1);
     await clickText("Next question");
   });
 

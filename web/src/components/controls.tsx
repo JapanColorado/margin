@@ -8,6 +8,7 @@ import { CalculatorSiteContext, useAnswerSite, useButtonBesideAnswer, useCalcula
 import { CalculatorButton } from "./Calculator";
 import { FigureView } from "./FigureView";
 import { Markdown } from "./Markdown";
+import { SourceModal } from "./SourceModal";
 import "../styles/calculator.css";
 
 // ---------- small building blocks ----------
@@ -387,7 +388,7 @@ export function Citations({ citations, bookId, label = "From the textbook" }: { 
 
 /**
  * The book's own words beside an answer: the first passage quoted in full (not behind a tap),
- * and every source as a chip that opens its page.
+ * and every source as a chip that opens it in place (SourceModal: the Reader's text, or the page).
  */
 export function BookPassage({ citations, bookId, label = "From the book" }: { citations: Citation[] | null | undefined; bookId: number | null; label?: string }) {
   if (!citations?.length) return null;
@@ -403,39 +404,8 @@ export function BookPassage({ citations, bookId, label = "From the book" }: { ci
 }
 
 function CitationModal({ citation, bookId, onClose }: { citation: Citation; bookId: number | null; onClose: () => void }) {
-  const [imgFailed, setImgFailed] = useState(false);
-  const [chunk, setChunk] = useState<string | null>(null);
-  const showImage = citation.page !== null && bookId !== null && !imgFailed;
-  // When there is no page image (EPUB, or the render failed) show the surrounding text instead.
-  useEffect(() => {
-    if (showImage) return;
-    let live = true;
-    api.chunk(citation.chunk_id).then(
-      (c) => live && setChunk(c.text_md),
-      () => undefined,
-    );
-    return () => {
-      live = false;
-    };
-  }, [showImage, citation.chunk_id]);
-  const title = `${citation.section ?? "Source"}${citation.page !== null ? ` — page ${citation.page}` : ""}`;
-  return (
-    <Modal title={title} onClose={onClose} wide>
-      <blockquote className="cite-quote">{citation.quote}</blockquote>
-      {showImage ? (
-        <img
-          className="cite-page"
-          src={api.pageImageUrl(bookId as number, citation.page as number)}
-          alt={`Textbook page ${citation.page}`}
-          onError={() => setImgFailed(true)}
-        />
-      ) : chunk ? (
-        <div className="cite-chunk">
-          <Markdown>{chunk}</Markdown>
-        </div>
-      ) : null}
-    </Modal>
-  );
+  const source = { page: citation.page, quote: citation.quote, section: citation.section, chunkId: citation.chunk_id, place: { unit_id: citation.unit_id ?? null, block: citation.block ?? null } };
+  return <SourceModal source={source} bookId={bookId} onClose={onClose} />;
 }
 
 // ---------- report error ----------

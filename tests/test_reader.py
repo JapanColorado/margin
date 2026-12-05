@@ -191,3 +191,78 @@ def test_a_figure_shown_as_a_picture_drops_its_description(tmp_path):
     assert "figure" not in blocks[4]  # no drawing found: its description stays as text
     assert reader.words(blocks[1]) == 0
     assert reader.render_clip_png(path, 1, fig["figure"]["clip"])[:4] == b"\x89PNG"
+
+
+# ---------------------------------------------------------------------- citations in the Reader
+
+
+def test_a_citation_carries_its_place_in_the_reader(graph_book):
+    from margin.anchors import reduced
+
+    client, db, book_id, _ch1, ch2, _script = graph_book
+    cite = db.one(
+        "SELECT nc.node_id, nc.quote, k.page_start FROM node_citations nc JOIN chunks k ON k.id = nc.chunk_id JOIN nodes n ON n.id = nc.node_id "
+        "WHERE n.chapter_id = ? AND n.status = 'active' ORDER BY nc.id LIMIT 1",
+        [ch2],
+    )
+    got = client.get(f"/api/nodes/{cite['node_id']}").json()["citations"]
+    c = next(x for x in got if x["quote"] == cite["quote"])
+    u = db.one("SELECT * FROM reader_units WHERE id = ?", [c["unit_id"]])
+    assert u is not None and u["chapter_id"] == ch2
+    # The block it names is where the quote begins.
+    block = next(b for b in jload(u["blocks"], []) if b["i"] == c["block"])
+    assert reduced(cite["quote"])[:24] in reduced(block["md"])
+
+    # An answer's citations carry it too.
+    it = db.one("SELECT * FROM items WHERE node_id = ? AND role = 'variant' AND status = 'verified' LIMIT 1", [cite["node_id"]])
+    if it is not None:
+        r = client.post(f"/api/items/{it['id']}/answer", json={"unknown": True, "context": "practice"}).json()
+        assert any(x["unit_id"] == c["unit_id"] and x["block"] == c["block"] for x in r["citations"])
+
+    # A card's page: the first block on it, in the book's units.
+    p = client.get(f"/api/books/{book_id}/pages/{block['page']}/place").json()
+    first = next(b for b in jload(db.val("SELECT blocks FROM reader_units WHERE id = ?", [p["unit_id"]]), []) if b["i"] == p["block"])
+    assert first["page"] == block["page"]
+    assert client.get(f"/api/books/{book_id}/pages/9999/place").json() == {"unit_id": None, "block": None}
+
+    # A chapter with no units yet: no place (the page or the chunk is shown instead).
+    db.run("DELETE FROM reader_units WHERE chapter_id = ?", [ch2])
+    got = client.get(f"/api/nodes/{cite['node_id']}").json()["citations"]
+    assert got and all(x["unit_id"] is None and x["block"] is None for x in got)
+
+
+def test_an_excerpt_moves_nothing_and_shows_only_what_the_reader_does(graph_book):
+    client, db, book_id, _ch1, ch2, _script = graph_book
+    u = _unit(db, ch2)
+    n_jobs = db.val("SELECT COUNT(*) FROM jobs", [], 0)
+    opened = u["opened_at"]
+    ex = client.get(f"/api/reader/units/{u['id']}/excerpt").json()
+    # Nothing moves: not the reading position, and no job starts.
+    assert db.val("SELECT opened_at FROM reader_units WHERE id = ?", [u["id"]]) == opened
+    assert db.val("SELECT COUNT(*) FROM jobs", [], 0) == n_jobs
+    # The book's blocks alone, those a predict stop keeps back still hidden (no text, a page).
+    assert "stops" not in ex and "concepts" not in ex and ex["book_id"] == book_id and ex["paged"] is True
+    predict = db.one("SELECT * FROM reader_stops WHERE unit_id = ? AND kind = 'predict'", [u["id"]])
+    held = [b for b in ex["blocks"] if b["type"] == "hidden"]
+    assert [b["i"] for b in held] == list(range(predict["after_block"] + 1, predict["reveal_to"] + 1))
+    assert all("md" not in b and b["page"] is not None for b in held)
+    hidden_md = {b["i"]: b["md"] for b in jload(u["blocks"], [])}
+    assert not any(hidden_md[b["i"]] in str(ex) for b in held)
+    # A faded problem's working is in its stop, never in the excerpt.
+    ladder = jload(db.val("SELECT payload FROM reader_stops WHERE unit_id = ? AND kind = 'ladder'", [u["id"]]), {})
+    works = [st["work_md"] for r in ladder["rungs"] for st in r["steps"] if st["item_id"] is not None]
+    assert works and not any(w in str(ex) for w in works)
+
+    # Once the predict stop is answered, its blocks are shown, as in the Reader.
+    client.post(f"/api/reader/items/{predict['item_id']}/answer", json={"unknown": True})
+    ex = client.get(f"/api/reader/units/{u['id']}/excerpt").json()
+    assert not [b for b in ex["blocks"] if b["type"] == "hidden"]
+
+    # A Study section not reached (plain text, neither opened nor read) is not shown: its stops,
+    # and what they will keep back, are not written yet.
+    db.run("UPDATE reader_units SET status = 'text', opened_at = NULL, read_at = NULL WHERE id = ?", [u["id"]])
+    assert client.get(f"/api/reader/units/{u['id']}/excerpt").status_code == 403
+    # Opened in the Reader, it is reached.
+    db.run("UPDATE reader_units SET opened_at = ? WHERE id = ?", ["2026-01-01T00:00:00+00:00", u["id"]])
+    assert client.get(f"/api/reader/units/{u['id']}/excerpt").status_code == 200
+    assert client.get("/api/reader/units/999999/excerpt").status_code == 404

@@ -228,6 +228,27 @@ async def get_unit(unit_id: int, request: Request) -> dict:
     return await run_in_threadpool(unit_view, d, unit_id)
 
 
+@router.get("/reader/units/{unit_id}/excerpt")
+async def get_excerpt(unit_id: int) -> dict:
+    """A unit's text as the Reader shows it, to read beside a citation: the book's blocks alone (no
+    stops), each block a stop keeps back still `hidden` (with its page). Opening it changes nothing:
+    the reading position stays and no job starts. A Study section not reached yet (still plain text,
+    neither opened nor read: what its stops will keep back is not known) is refused (403), as a chat
+    is refused it (chat.reached)."""
+    from ..chat import reached
+    from ..learner import ahead
+
+    d = db()
+    u = need(d.one("SELECT id, chapter_id, blocks, status, read_at, opened_at FROM reader_units WHERE id = ?", [unit_id]), "unit")
+    if not reached(u, ahead.plain_chapter(d, u["chapter_id"])):
+        raise HTTPException(403, "This section has not been reached yet: open it in the Reader.")
+    v = await run_in_threadpool(unit_view, d, unit_id)
+    pages = {b["i"]: b.get("page") for b in jload(u["blocks"], [])}
+    blocks = [{**b, "page": pages.get(b["i"])} if b["type"] == "hidden" else b for b in v["blocks"]]
+    keep = ("id", "book_id", "chapter_id", "title", "chapter_title", "page_start", "page_end", "paged", "plain")
+    return {**{k: v[k] for k in keep}, "blocks": blocks}
+
+
 @router.get("/reader/units/{unit_id}/figures/{block}")
 def unit_figure(unit_id: int, block: int) -> Response:
     """The book's own drawing for a figure block, cut from its page."""
