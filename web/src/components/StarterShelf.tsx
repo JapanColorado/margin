@@ -152,8 +152,8 @@ function StarterCard({ starter: s, onImported, chosenBookId, onChoose }: { start
                 {chosen ? "Chosen" : "Choose this book"}
               </button>
             ) : (
-              <Link className="btn btn-primary" to={`/books/${bookId}/today`}>
-                Study today
+              <Link className="btn btn-primary" to={`/books/${bookId}`}>
+                Open
               </Link>
             )}
             {missing && (

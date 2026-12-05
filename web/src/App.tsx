@@ -3,6 +3,8 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { api, MOCK } from "./api";
 import { ChatDock } from "./chat/ChatPanel";
+import { ContextMenuHost } from "./components/ContextMenu";
+import "./styles/contextmenu.css";
 import { CalculatorHost } from "./components/Calculator";
 import { Badge, Spinner } from "./components/controls";
 import "./styles/help.css";
@@ -222,6 +224,7 @@ export function App() {
         <ChatDock />
       </main>
       <CalculatorHost />
+      <ContextMenuHost />
     </div>
   );
 }

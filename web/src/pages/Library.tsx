@@ -1,14 +1,17 @@
 // The Library: one short row per book, the book read last first (books never opened after, the
 // one added last first). A row says where the owner is with the book, a job's state in a word or
-// two, and has one main button (Study today, Continue reading, Open, or a new book's next step);
+// two, and has one main button (Continue or Start reading, Open, or a new book's next step);
 // tapping it anywhere else opens the book's page (pages/Book.tsx), where every control for the
-// book is. Adding a book is a button at the top that opens the drop zone and the starters (the
+// book is. Its right-click menu (a long press on a phone) has Open, reading, the map, Progress
+// and Delete. Adding a book is a button at the top that opens the drop zone and the starters (the
 // drop zone itself while the library is empty). Jobs that belong to no book, and recent
 // failures, are listed above the books.
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api, Book, BuildRequest, Job } from "../api";
 import { MODE_NAME } from "../components/BookMode";
+import { useContextMenu } from "../components/ContextMenu";
+import { useDeleteBook } from "../components/DeleteBook";
 import { bookState, byRecentlyRead, chapterLabel, jobWord, readingLink, whereLine } from "../components/bookState";
 import { BookUpload } from "../components/BookUpload";
 import { OpenWebPage } from "../components/OpenWebPage";
@@ -138,7 +141,7 @@ export function LibraryPage() {
  * A book in the Library: its title (author muted) and mode, where the owner is, a running job in
  * a word or two, and one main button (filled on the first row, the book read last, so that a long
  * list stays calm). The title's link covers the row, so a tap anywhere but the button opens the
- * book's page.
+ * book's page; the row's menu has the rest.
  */
 function BookRow({ book: b, jobs, first, onChanged }: { book: Book; jobs: Job[]; first: boolean; onChanged: () => void }) {
   const s = bookState(b, jobs);
@@ -159,6 +162,8 @@ function BookRow({ book: b, jobs, first, onChanged }: { book: Book; jobs: Job[];
     }
   };
   const reading = readingLink(b);
+  const navigate = useNavigate();
+  const del = useDeleteBook(b, onChanged);
   let kind: string;
   let action: ReactNode = null;
   if (b.mode === "read") {
@@ -200,15 +205,26 @@ function BookRow({ book: b, jobs, first, onChanged }: { book: Book; jobs: Job[];
           Take the placement quiz
         </Link>
       );
-    else if (next.kind === "study")
+    else if (next.kind === "study" && reading)
       action = (
-        <Link className={btn} to={`/books/${b.id}/today`}>
-          Study today
+        <Link className={btn} to={reading}>
+          {s.started ? "Continue reading" : "Start reading"}
         </Link>
       );
   }
+  const menu = useContextMenu(
+    () => [
+      { label: "Open", onSelect: () => navigate(`/books/${b.id}`) },
+      reading && b.chapters.length > 0 && { label: s.started ? "Continue reading" : "Start reading", onSelect: () => navigate(reading) },
+      b.mode === "study" && b.graph.n_nodes > 0 && { label: "Concept map", onSelect: () => navigate(`/books/${b.id}/graph`) },
+      b.mode === "study" && { label: "Progress", onSelect: () => navigate(`/books/${b.id}/progress`) },
+      "-",
+      { label: "Delete…", danger: true, onSelect: del.ask, testid: "book-delete" },
+    ],
+    { title: b.title },
+  );
   return (
-    <li className="lib-row" data-book-id={b.id} data-mode={b.mode}>
+    <li className="lib-row" data-book-id={b.id} data-mode={b.mode} {...menu}>
       <div className="lib-row-main">
         <div className="lib-row-title">
           <Link className="lib-row-link" to={`/books/${b.id}`} title={b.title} data-testid="book-open">
@@ -232,6 +248,7 @@ function BookRow({ book: b, jobs, first, onChanged }: { book: Book; jobs: Job[];
       <div className="lib-row-action" data-testid="book-next" data-next={kind}>
         {action}
       </div>
+      {del.dialog}
     </li>
   );
 }

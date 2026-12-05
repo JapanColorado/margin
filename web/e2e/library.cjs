@@ -6,8 +6,10 @@
 // the drop zone. With twelve books (`?mocklibrary=full`, as the owner's library is) it fits about
 // one desktop screen. The book's page: a Study book's every section (setting up, jobs, chapters in
 // one table, the concept map, the placement quiz, the plan, preparing ahead, the experiment,
-// Delete), a Read-only book's (Continue reading, its chapters with Open, Find the chapters when it
-// has none), no "Manage this book" fold anywhere; the map's back link to the book.
+// Delete), a Read-only book's (Continue reading, its chapters opened from their titles, Find the
+// chapters when it has none), no "Manage this book" fold anywhere; the map's back link to the book.
+// Right-click menus (a long press on a phone): a Library row's (Open, reading, the map, Progress,
+// Delete behind its confirmation) and a chapter's (Open, Read, Prepare, Mark read or unread).
 //
 //   VIEW=phone|desktop  SCHEME=light|dark
 //
@@ -51,7 +53,7 @@ const { open } = require("./lib.cjs");
     const buttons = await page.evaluate(() => [...document.querySelectorAll(".lib-row")].map((r) => r.querySelectorAll('[data-testid="book-next"] .btn').length));
     check("at most one button a row", buttons.every((n) => n <= 1), buttons.join(","));
     check("one filled button, on the book read last", (await count(".lib-row .btn-primary")) === 1 && (await count(`${row(1)} .btn-primary`)) === 1);
-    check("the main buttons", /Study today/.test(await text(`${row(1)} [data-testid="book-next"]`)) && /Continue reading/.test(await text(`${row(21)} [data-testid="book-next"]`)) && /^Open$/.test(await text(`${row(25)} [data-testid="book-next"]`)));
+    check("the main buttons", /Continue reading/.test(await text(`${row(1)} [data-testid="book-next"]`)) && /Continue reading/.test(await text(`${row(21)} [data-testid="book-next"]`)) && /^Open$/.test(await text(`${row(25)} [data-testid="book-next"]`)));
     check("no chapter tables, trails or folds in the list", (await count("[data-testid='book-list'] :is(table, details, [data-testid='book-trail'])")) === 0);
     // Measured without the jobs and failures above the list, which come and go.
     const fit = await page.evaluate(() => {
@@ -76,6 +78,25 @@ const { open } = require("./lib.cjs");
     await page.click(`${row(21)} [data-testid="book-next"] a`);
     await page.waitForURL(/\/chapters\/2101\/read$/);
     check("Continue reading goes where reading stopped", true);
+  });
+
+  await step("library: a row's menu (right-click, or a long press on a phone)", async () => {
+    await page.goBack();
+    await page.waitForSelector(row(21));
+    const m = await t.openMenu(row(1));
+    const labels = (await m.getByRole("menuitem").allTextContents()).map((x) => x.trim());
+    check("a Study book's menu", labels.join("|") === "Open|Continue reading|Concept map|Progress|Delete…", labels.join("|"));
+    check("headed by the book's title", /\S/.test(await text('[data-testid="context-menu"] .ctx-menu-title')));
+    await shot("library-01b-row-menu", false);
+    await page.keyboard.press("Escape");
+    await m.waitFor({ state: "detached" });
+    const read = await t.menuLabels(row(21));
+    check("a Read-only book's menu: no map, no Progress", read.join("|") === "Open|Continue reading|Delete…", read.join("|"));
+    await t.menu(row(21), "Open");
+    await page.waitForSelector('[data-testid="book-page"][data-book-id="21"]');
+    check("Open goes to the book's page, not where the press was", new URL(page.url()).pathname === "/books/21");
+    await page.goBack();
+    await page.waitForSelector(row(21));
   });
 
   await step("read-only book without chapters: they are being found", async () => {
@@ -117,14 +138,18 @@ const { open } = require("./lib.cjs");
     for (const s of ["book-chapters", "book-map", "book-placement", "book-plan", "book-preparing", "book-experiment", "book-delete"]) check(`section ${s}`, (await count(`[data-testid="${s}"]`)) === 1);
     check("no fold", (await count("main details")) === 0 && (await count('main summary:has-text("Manage this book")')) === 0);
     check("header: the mode and its switch", (await page.getAttribute('[data-testid="book-mode-line"] [data-testid="book-mode"]', "data-mode")) === "study" && /Switch to Read only/.test(await text('[data-testid="mode-switch"]')));
-    check("header: the next step, Map and Progress", /Study today/.test(await text('[data-testid="book-next"] .btn-primary')) && (await count('[data-testid="book-next"] a:has-text("Map")')) >= 1 && (await count('[data-testid="book-next"] a:has-text("Progress")')) === 1);
+    check("header: Continue reading, Map and Progress", /Continue reading/.test(await text('[data-testid="book-next"] .btn-primary')) && (await count('[data-testid="book-next"] a:has-text("Map")')) >= 1 && (await count('[data-testid="book-next"] a:has-text("Progress")')) === 1);
     check("one chapter table", (await count('[data-testid="book-chapters"] table')) === 1);
     const head = await page.evaluate(() => [...document.querySelectorAll('[data-testid="book-chapters"] th')].map((th) => th.textContent.trim()));
     check("its columns", head.join("|") === "Chapter|Pages|Concepts|Questions|Time|", head.join("|"));
     check("the chapter being read is marked", (await count('[data-testid="book-chapters"] tr[data-chapter-id="6"] .badge:has-text("reading")')) === 1);
     check("a chapter not prepared has Prepare", (await count('[data-testid="book-chapters"] tr[data-chapter-id="3"] button:has-text("Prepare")')) === 1);
     check("a failed one has Try again", (await count('[data-testid="book-chapters"] tr[data-chapter-id="4"] button:has-text("Try again")')) === 1);
-    check("a ready one has Open", (await count('[data-testid="book-chapters"] tr[data-chapter-id="1"] a:has-text("Open")')) === 1);
+    check("a ready one opens from its title, with no Open button", (await count('[data-testid="book-chapters"] tr[data-chapter-id="1"] a[href="/chapters/1"]')) === 1 && (await count('[data-testid="book-chapters"] tr[data-chapter-id="1"] .btn')) === 0);
+    const ready = await t.menuLabels('[data-testid="book-chapters"] tr[data-chapter-id="1"]');
+    check("a ready chapter's menu: Open, Read, Mark read or unread", ready[0] === "Open" && ready[1] === "Read" && /^Mark (un)?read$/.test(ready[ready.length - 1]), ready.join("|"));
+    const unprepared = await t.menuLabels('[data-testid="book-chapters"] tr[data-chapter-id="3"]');
+    check("an unprepared chapter's menu has Prepare", unprepared.includes("Prepare") && !unprepared.includes("Read"), unprepared.join("|"));
     check("rejected questions counted apart", /1 turned down/.test(await text('[data-testid="book-chapters"] tr[data-chapter-id="1"]')));
     check("map: counts and Map again", /concepts · \d+ links/.test(await text('[data-testid="map-state"]')) && /Map the book again/.test(await text('[data-testid="map-build"]')));
     check("placement: its state and Take it", /of \d+ concepts have placement questions/.test(await text('[data-testid="placement-state"]')) && (await count('[data-testid="book-placement"] a:has-text("Take it")')) === 1);
@@ -144,7 +169,9 @@ const { open } = require("./lib.cjs");
     await go("/books/3");
     await page.waitForSelector('[data-testid="book-page"][data-book-id="3"]');
     check("Continue reading", (await count('[data-testid="book-continue"]')) === 1 && /Continue reading/.test(await text('[data-testid="book-continue"]')));
-    check("its chapters, each with Open", (await count('[data-testid="book-chapters"] tr[data-chapter-id]')) === 3 && (await count('[data-testid="book-chapters"] tr[data-chapter-id] a:has-text("Open")')) === 3);
+    check("its chapters, each opened from its title", (await count('[data-testid="book-chapters"] tr[data-chapter-id]')) === 3 && (await count('[data-testid="book-chapters"] tr[data-chapter-id] a[href$="/read"]')) === 3);
+    const labels = await t.menuLabels('[data-testid="book-chapters"] tr[data-chapter-id]');
+    check("a chapter's menu: Open and Mark read or unread", labels[0] === "Open" && /^Mark (un)?read$/.test(labels[1]) && labels.length === 2, labels.join("|"));
     check("only what applies", (await count('[data-testid="book-map"], [data-testid="book-placement"], [data-testid="book-plan"], [data-testid="book-preparing"], [data-testid="book-setup"]')) === 0);
     check("a Read-only book can have a self-experiment too", (await count('[data-testid="book-experiment"] a[href="/books/3/experiment"]')) === 1);
     check("the switch to Study and Delete", /Switch to Study/.test(await text('[data-testid="mode-switch"]')) && (await count('[data-testid="book-delete"] button')) === 1);
@@ -196,6 +223,21 @@ const { open } = require("./lib.cjs");
     await page.click('[data-testid="delete-confirm"]');
     await page.waitForSelector('[data-testid="book-list"]');
     check("gone from the Library", (await count(row(2))) === 0 && new URL(page.url()).pathname === "/");
+  });
+
+  await step("delete: from a row's menu, behind the same confirmation", async () => {
+    const n = await count(".lib-row");
+    const id = await page.getAttribute(".lib-row >> nth=-1", "data-book-id");
+    await t.menu(row(id), "Delete…");
+    await page.waitForSelector(".modal");
+    check("the confirmation names the book", /Delete “/.test(await text(".modal h3")));
+    await page.click(".modal button:has-text('Keep it')");
+    await page.waitForSelector(".modal", { state: "detached" });
+    check("Keep it keeps it", (await count(".lib-row")) === n);
+    await t.menu(row(id), "Delete…");
+    await page.click('[data-testid="delete-confirm"]');
+    await page.waitForFunction((k) => document.querySelectorAll(".lib-row").length === k, n - 1);
+    check("gone, and the Library stays", (await count(row(id))) === 0 && new URL(page.url()).pathname === "/");
   });
 
   await t.finish("library");
