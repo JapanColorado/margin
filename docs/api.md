@@ -1296,7 +1296,7 @@ interface CardRow {                            // as the browser lists it
   id: number; group_id: number; ord: number; type: CardType;
   deck: { id: number; name: string };
   book_id: number | null; node_id: number | null; page: number | null;   // page: 0-based page of the book
-  question: string; answer: string;            // plain text of the first field, and of the answer
+  question: string; answer: string;            // plain text of the first field, and of the answer: one line, each formula as \(…\) whatever its delimiters
   tags: string[]; state: CardState; due: string | null;
   interval_days: number | null; stability: number | null; difficulty: number | null; retrievability: number | null;
   reps: number; lapses: number; suspended: boolean; flag: number;        // flag 0 none, 1-7 Anki's colours

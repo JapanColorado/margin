@@ -402,6 +402,12 @@
   -webkit-box-orient: vertical;
   overflow-wrap: anywhere;
 }
+/* A formula in a row (components/MathText.tsx): at the text's size, never split across lines. */
+.qclamp .katex,
+.qlist-body .katex {
+  font-size: 1.04em;
+  white-space: nowrap;
+}
 .qtable .num {
   text-align: right;
   font-variant-numeric: tabular-nums;

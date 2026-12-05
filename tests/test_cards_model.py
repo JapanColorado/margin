@@ -55,6 +55,22 @@ def test_math_spans_hold_escaped_dollars():
     assert [text[a:b] for a, b in model.math_spans(text)] == ["$q_1$", r"$p_1 = \$1$", r"$Y = \$50$"]
 
 
+def test_rows_keep_formulas_for_the_page_to_draw():
+    # Every delimiter comes back as \(…\); inside a formula nothing is a tag, an escape or a mark.
+    text = r"**Find** $a<b$ and \(c > d\), then $$x^2 *y* z$$ or \[\frac{a}{b} \\ c\] for \$5 <i>now</i>"
+    assert model.plain(text, math=True) == r"Find \(a<b\) and \(c > d\), then \(x^2 *y* z\) or \(\frac{a}{b} \\ c\) for $5 now"
+    assert model.plain(r"**Find** \(x\) or $y$") == r"Find \(x\) or $y$"  # without math (stored sort text): as before
+    assert model.plain("$x$ &amp; $a &lt; b$", math=True) == r"\(x\) & \(a < b\)"
+    # A blank inside a formula is a formula of its own in the Answer column.
+    data = model.card_data("fill_in", {"text": r"So \(\omega = {{c1::\sqrt{k}}}\), the {{c2::rate}}"}, 0)
+    assert model.answer_text(data, math=True) == r"\(\sqrt{k}\)" and model.answer_text(data) == r"\sqrt{k}"
+    # A long row is never cut inside a formula.
+    long = "x" * 290 + r" $\frac{1}{2} + \frac{1}{3}$ end"
+    assert model.sort_text("self_check", {"front": long}, math=True) == "x" * 290
+    assert model.sort_text("self_check", {"front": "$" + "y" * 400 + "$"}, math=True) == r"\(" + "y" * 400 + r"\)"
+    assert model.sort_text("self_check", {"front": long}) == model.plain(long)[:300]
+
+
 def test_both_ways_image_labels_tags_and_media():
     assert model.card_ords("both_ways", {"front": "a", "back": "b"}) == [0, 1]
     back = model.card_data("both_ways", {"front": "a", "back": "b"}, 1)
