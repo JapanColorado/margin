@@ -172,6 +172,24 @@ require("fs").mkdirSync(OUT, { recursive: true });
     await page.waitForSelector('[data-testid="graph-canvas"] canvas');
     await mapReady("book");
     must((await mapCount("*")) === 20, "400 concepts are drawn as 20 chapter tiles");
+    // Its last four chapters have no links yet: each hangs under the one before it, and no
+    // chapter but the first is in the top row, so the map grows down rather than sideways.
+    const shape = await page.evaluate(() => {
+      const cy = document.querySelector('[data-testid="graph-canvas"]').__cy;
+      const tiles = cy.nodes(".chapter").map((n) => ({ id: n.id(), y: n.position("y") }));
+      const rows = new Map();
+      for (const t of tiles) rows.set(Math.round(t.y), (rows.get(Math.round(t.y)) ?? 0) + 1);
+      const bb = cy.nodes(".chapter").boundingBox();
+      return {
+        top: tiles.filter((t) => t.y <= tiles[0].y + 1).map((t) => t.id),
+        chain: cy.edges(".chain").map((e) => e.target().position("y") > e.source().position("y")),
+        widest: Math.max(...rows.values()),
+        size: `${Math.round(bb.w)} x ${Math.round(bb.h)}`,
+      };
+    });
+    must(shape.top.length === 1 && shape.top[0] === "c100", `only the first chapter in the top row: ${shape.top}`);
+    must(shape.chain.length === 4 && shape.chain.every(Boolean), `an unlinked chapter hangs under the one before it: ${shape.chain}`);
+    console.log(`    book view ${shape.size}, at most ${shape.widest} tiles in a row`);
     console.log("    400 concepts, 20 tiles ready in", Date.now() - t0, "ms; zoom", await page.evaluate(() => document.querySelector('[data-testid="graph-canvas"]').__cy.zoom().toFixed(3)));
     await shot("graph-400-chapters", false);
     // hover says what a tile is; a click opens the chapter

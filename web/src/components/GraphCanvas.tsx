@@ -2,7 +2,8 @@
 // once, so the map is drawn at two levels and never shows more than a few dozen boxes:
 //
 //   book view      one tile per chapter with a bar of what you know in it, and arrows for the
-//                  chapters it mainly builds on
+//                  chapters it mainly builds on; a chapter with no link found yet hangs under the
+//                  one before it by a faint dashed line, and a full row wraps, so it grows down
 //   chapter view   that chapter's concepts, layered by what needs what; the other chapters it
 //                  touches are stubs in a row above (it builds on them) and below (they build on it)
 import { onSchemeChange } from "../lib/theme";
@@ -11,6 +12,10 @@ import dagre from "cytoscape-dagre";
 import { useEffect, useRef, useState } from "react";
 import type { EdgeType, Graph, GraphNode, MasteryState, Weather } from "../api";
 import { RECALL_NAME, STATUS_NAME } from "../lib/glossary";
+import { type ChapterInfo, layoutLinks, recallOf } from "./chapterLinks";
+
+export { chaptersOf, recallOf } from "./chapterLinks";
+export type { ChapterInfo } from "./chapterLinks";
 
 let registered = false;
 function ensureRegistered() {
@@ -27,83 +32,6 @@ export type GraphView = { kind: "book" } | { kind: "chapter"; chapterId: number 
 
 export const STATUS_ORDER: MasteryState[] = ["cleared", "borderline", "not_mastered", "unknown"];
 export const RECALL_ORDER: Weather[] = ["clear", "cloudy", "rain", "storm", "fog"];
-
-export function recallOf(n: GraphNode): Weather {
-  return n.learner ? n.learner.weather : "fog";
-}
-
-// ---------- chapters and the links between them ----------
-
-export interface ChapterInfo {
-  id: number;
-  number: number | null;
-  nodes: GraphNode[];
-  status: Record<MasteryState, number>;
-  recall: Record<Weather, number>;
-  /** Chapters this one builds on, strongest first: how many of its concepts need one of theirs. */
-  from: { id: number; n: number }[];
-  /** Chapters that build on this one. */
-  to: { id: number; n: number }[];
-  /** The few `from` links worth an arrow in the book view. */
-  main: number[];
-}
-
-/** Chapters in book order, with what you know in each and how they lean on each other. */
-export function chaptersOf(graph: Graph): ChapterInfo[] {
-  const by = new Map<number, ChapterInfo>();
-  for (const n of graph.nodes) {
-    let c = by.get(n.chapter_id);
-    if (!c) {
-      c = { id: n.chapter_id, number: n.chapter_number, nodes: [], status: { unknown: 0, cleared: 0, borderline: 0, not_mastered: 0 }, recall: { clear: 0, cloudy: 0, rain: 0, storm: 0, fog: 0 }, from: [], to: [], main: [] };
-      by.set(n.chapter_id, c);
-    }
-    c.nodes.push(n);
-    c.status[n.state]++;
-    c.recall[recallOf(n)]++;
-  }
-  const list = Array.from(by.values()).sort((a, b) => (a.number ?? Number.MAX_SAFE_INTEGER) - (b.number ?? Number.MAX_SAFE_INTEGER) || a.id - b.id);
-  const order = new Map(list.map((c, i) => [c.id, i]));
-  const chapterOf = new Map(graph.nodes.map((n) => [n.id, n.chapter_id]));
-  const weight = new Map<string, number>();
-  for (const e of graph.edges) {
-    if (e.type !== "prerequisite") continue;
-    const a = chapterOf.get(e.src);
-    const b = chapterOf.get(e.dst);
-    if (a === undefined || b === undefined || a === b) continue;
-    weight.set(`${a}>${b}`, (weight.get(`${a}>${b}`) ?? 0) + 1);
-  }
-  for (const [key, n] of weight) {
-    const [a, b] = key.split(">").map(Number);
-    by.get(b)?.from.push({ id: a, n });
-    by.get(a)?.to.push({ id: b, n });
-  }
-  const strongest = (x: { id: number; n: number }, y: { id: number; n: number }) => y.n - x.n || (order.get(x.id) ?? 0) - (order.get(y.id) ?? 0);
-  for (const c of list) {
-    c.from.sort(strongest);
-    c.to.sort(strongest);
-    // An arrow only for earlier chapters (a link back from a later chapter is a quirk of the
-    // extraction, and would make a cycle), and only for the two it leans on most.
-    const earlier = c.from.filter((f) => (order.get(f.id) ?? 0) < (order.get(c.id) ?? 0));
-    const strong = earlier.filter((f) => f.n >= 2);
-    c.main = (strong.length ? strong : earlier).slice(0, 2).map((f) => f.id);
-  }
-  // Drop an arrow A → C when A → B → C is already drawn: it says nothing new.
-  const mains = new Map(list.map((c) => [c.id, new Set(c.main)]));
-  const reaches = (from: number, target: number, skipDirect: boolean, seen = new Set<number>()): boolean => {
-    for (const p of mains.get(from) ?? []) {
-      if (p === target) {
-        if (!skipDirect) return true;
-        continue;
-      }
-      if (seen.has(p)) continue;
-      seen.add(p);
-      if (reaches(p, target, false, seen)) return true;
-    }
-    return false;
-  };
-  for (const c of list) c.main = c.main.filter((p) => !reaches(c.id, p, true));
-  return list;
-}
 
 // ---------- colours ----------
 
@@ -272,6 +200,9 @@ function buildStyle(p: Palette): StylesheetJson {
       },
     },
     { selector: "edge.strong", style: { width: 2.6 } },
+    // No link found yet: the chapter is placed under the one before it, by a faint dashed line.
+    { selector: "edge.chain", style: { width: 1.2, "line-style": "dashed", "line-dash-pattern": [4, 5], "target-arrow-shape": "none", opacity: 0.35, events: "no" } },
+    { selector: "edge.wrap", style: { visibility: "hidden", events: "no" } },
     { selector: 'edge[type = "part_of"]', style: { "line-style": "dashed", "target-arrow-shape": "diamond" } },
     { selector: 'edge[type = "contrasts_with"]', style: { "line-style": "dotted", "line-color": p.info, "target-arrow-shape": "none", width: 2, opacity: 0.8 } },
     { selector: 'edge[type = "confused_with"]', style: { "line-style": "dotted", "line-color": p.bad, "target-arrow-shape": "none", width: 2, opacity: 0.8 } },
@@ -347,6 +278,10 @@ export function GraphCanvas({ graph, chapters, view, selectedId, colorMode, edge
           elements.push({ group: "edges", classes: n >= 4 ? "strong" : "", data: { id: `ce${from}-${c.id}`, source: `c${from}`, target: `c${c.id}`, type: "prerequisite" } });
         }
       }
+      // Lines that only place the tiles (see layoutLinks): they shape the layout, and claim nothing.
+      const { chain, wrap } = layoutLinks(chapters);
+      for (const [a, b] of chain) elements.push({ group: "edges", classes: "chain", data: { id: `cc${a}-${b}`, source: `c${a}`, target: `c${b}`, type: "layout" } });
+      for (const [a, b] of wrap) elements.push({ group: "edges", classes: "wrap", data: { id: `cw${a}-${b}`, source: `c${a}`, target: `c${b}`, type: "layout" } });
     } else {
       const chapter = chapters.find((c) => c.id === view.chapterId);
       const inside = new Set((chapter?.nodes ?? []).map((n) => n.id));
@@ -471,7 +406,7 @@ export function GraphCanvas({ graph, chapters, view, selectedId, colorMode, edge
     };
     const layout = cy
       .elements()
-      .filter((ele) => (ele.isNode() && !ele.hasClass("stub") && !ele.hasClass("caption")) || ele.data("type") === "prerequisite")
+      .filter((ele) => (ele.isNode() && !ele.hasClass("stub") && !ele.hasClass("caption")) || ele.data("type") === "prerequisite" || ele.data("type") === "layout")
       .layout({ name: "dagre", rankDir: "TB", nodeSep: view.kind === "book" ? 16 : 18, rankSep: view.kind === "book" ? 46 : 48, edgeSep: 8, ranker: "network-simplex", animate: false, fit: false } as cytoscape.LayoutOptions);
     layout.one("layoutstop", () => {
       placeRows();

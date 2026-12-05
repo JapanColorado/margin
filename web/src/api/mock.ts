@@ -473,8 +473,14 @@ function buildGraph(bookId: number): MockGraph {
       id++;
     }
   });
+  // The big book's last chapters have no links to other chapters yet, as when a chapter's
+  // concepts are found by a job that has not linked it (the map hangs them under the one before).
+  const unlinked = new Set(bookId === 1 ? [] : chs.slice(-4).map((c) => c.id));
+  const chapterOf = new Map(nodes.map((n) => [n.id, n.chapter_id]));
   const add = (src: number, dst: number, type: EdgeType, conf: number) => {
     if (src === dst || edges.some((e) => e.src === src && e.dst === dst && e.type === type)) return;
+    const [a, b] = [chapterOf.get(src), chapterOf.get(dst)];
+    if (a !== b && (unlinked.has(a ?? -1) || unlinked.has(b ?? -1))) return;
     edges.push({ id: nextEdgeId++, src, dst, type, confidence: conf, origin: "model", rationale: type === "prerequisite" ? "The later concept is defined in terms of the earlier one." : "The text sets these side by side." });
   };
   nodes.forEach((n, i) => {
