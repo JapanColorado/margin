@@ -73,22 +73,17 @@ or path, no file written into the repository, and no state left in a module for 
 `E2E_JOBS` sets how many e2e scripts run at once (default 6); each is its own browser, so a script
 must not use a port of its own or write a file another script writes (web/README.md, "Smoke tests").
 
-Scale the checks to the change. A small fix: the type check (`pixi run web-build`, or
-`npx tsc --noEmit` in `web/`) plus the tests for what it touches, `pixi run test <its test files>`
-and `pixi run e2e <its scripts>`. The full suites (`pixi run test`, `pixi run e2e`) when an agent's
-branch is merged, when the database changes, or for a big phase; `pixi run e2e-all` before merging
-a big branch. On a subset, parallel pytest still helps but is bounded by its slowest test (one
-that builds the fixture book takes a minute or more on a loaded machine).
-
 **Testing policy (the owner's, 4 December 2026): test in proportion to the change.** Waiting on test
 runs costs the owner time, so:
 
 - Before a deploy, a small change gets the type check (`cd web && npx tsc --noEmit -p .`) plus the
-  Python tests and e2e scripts for what it touches, and nothing else. The full pytest suite and every
-  e2e script run only when merging an agent's branch, changing the database schema, or finishing a
-  big phase.
-- An e2e script runs in two looks by default: phone-dark (`VIEW=phone SCHEME=dark`) and
-  desktop-light (`VIEW=desktop SCHEME=light`). All four looks only before merging a big branch.
+  Python tests and e2e scripts for what it touches (`pixi run test <its test files>`,
+  `pixi run e2e <its scripts>`), and nothing else. The full suites (`pixi run test`,
+  `pixi run e2e`) run only when merging an agent's branch, changing the database schema, or
+  finishing a big phase. On a subset, parallel pytest still helps but is bounded by its slowest
+  test (one that builds the fixture book takes a minute or more on a loaded machine).
+- An e2e script runs in two looks by default, which `pixi run e2e` does by itself: phone-dark and
+  desktop-light. All four looks (`pixi run e2e-all`) only before merging a big branch.
 - Don't rerun what has already passed: once a script has passed on the current code, run again only
   the scripts whose screens changed after that run (for a change spread over several agents, the
   scripts each one left untested). Say which were run and which were skipped, and why.
