@@ -4,7 +4,6 @@ import { useState } from "react";
 import { api, ConfigView } from "../api";
 import { useConfig } from "../components/ConfigFields";
 import { Badge, ErrorNote, Spinner } from "../components/controls";
-import { Hint, ScreenIntro, Term } from "../components/help";
 import { isActive, JobCard } from "../components/JobCard";
 import { SettingsPage } from "../components/SettingsHead";
 import { errText } from "../lib/format";
@@ -23,9 +22,6 @@ export function SettingsSystemPage() {
 
   return (
     <SettingsPage>
-      <ScreenIntro id="settings-system" title="The system">
-        <p>Whether everything Margin needs is in place, where it keeps its data, who may use it, and the work it is doing in the background.</p>
-      </ScreenIntro>
       <HealthProblems />
 
       <section className="section" data-testid="system-details">
@@ -47,10 +43,7 @@ export function SettingsSystemPage() {
               {config.data && (
                 <>
                   <dt>Configuration file</dt>
-                  <dd>
-                    <span className="mono wrap-anywhere">{config.data.path}</span>
-                    <div className="muted small">The Claude and Studying tabs edit it; its comments are kept. Edit it by hand for anything they do not offer.</div>
-                  </dd>
+                  <dd className="mono wrap-anywhere">{config.data.path}</dd>
                 </>
               )}
             </dl>
@@ -70,15 +63,13 @@ export function SettingsSystemPage() {
       <section className="section">{config.data ? <TokenCard config={config.data} onSaved={config.setData} /> : config.error ? <ErrorNote error={config.error} onRetry={config.reload} /> : <Spinner />}</section>
 
       <section className="section">
-        <h2 className="settings-title">
-          <Term k="job">Background jobs</Term>
-        </h2>
+        <h2 className="settings-title">Background jobs</h2>
         {jobs.loading && !jobs.data ? (
           <Spinner />
         ) : jobs.error ? (
           <ErrorNote error={jobs.error} onRetry={jobs.reload} />
         ) : (jobs.data ?? []).length === 0 ? (
-          <div className="empty">No background jobs have run yet.</div>
+          <div className="empty">None yet.</div>
         ) : (
           (jobs.data ?? []).map((j) => <JobCard key={j.id} job={j} bookTitle={titleOf(j.book_id)} onChanged={jobs.reload} />)
         )}
@@ -101,7 +92,7 @@ function TokenCard({ config, onSaved }: { config: ConfigView; onSaved: (c: Confi
     try {
       onSaved(await api.saveConfig({ values: { "server.token": token } }));
       setTyped("");
-      setNote(token ? "Saved. This browser keeps working; every other browser and the phone app will ask for the new token once." : "The token is removed: anyone who can reach this address can use Margin.");
+      setNote(token ? "Saved. Other browsers and the phone app will ask for it once." : "Removed.");
     } catch (e) {
       setError(errText(e));
     } finally {
@@ -110,29 +101,23 @@ function TokenCard({ config, onSaved }: { config: ConfigView; onSaved: (c: Confi
   };
   return (
     <div className="card" data-testid="token-card">
-      <div className="card-head">
-        <h2>
-          Access token
-          <Hint text="A password for this Margin server. With one set, a browser has to enter it once before it can use Margin. Set one before serving Margin beyond your own machine, for example over Tailscale." />
-        </h2>
-        <Badge tone={t.set ? "ok" : "warn"}>{t.set ? "set" : "not set"}</Badge>
-      </div>
+      <h2>Access token</h2>
       <p className="muted small" data-testid="auth-state">
-        {t.set ? "Required. This browser holds it." : "Not set: anyone who can reach this address can use Margin. That is fine on your own machine; set one before exposing it beyond."}
+        {t.set ? "Required: each browser enters it once." : "Not set: anyone who can reach this address can use Margin."}
       </p>
       {t.locked ? (
         <div className="field-hint config-locked" data-testid="config-locked">
-          Set by <span className="mono">{t.locked}</span> where Margin was started, which wins over the configuration file. Change it there.
+          Set by <span className="mono">{t.locked}</span> where Margin was started; change it there.
         </div>
       ) : (
         <div className="row api-key-row">
           <input className="input mono" type="password" autoComplete="new-password" spellCheck={false} placeholder={t.set ? "A new token" : "Choose a token"} value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Access token" data-testid="token-input" />
           <button className="btn btn-primary" disabled={busy || typed.trim().length < 8 || /\s/.test(typed.trim())} onClick={() => void save(typed.trim())} data-testid="token-save">
-            {t.set ? "Change the token" : "Set the token"}
+            {t.set ? "Change token" : "Set token"}
           </button>
           {t.set && (
             <button className="btn btn-ghost btn-danger" disabled={busy} onClick={() => void save(null)}>
-              Remove it
+              Remove
             </button>
           )}
         </div>

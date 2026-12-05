@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The margin mark of web/scripts/make-icons.cjs, at the maskable icon's scale (inside the safe zone). -->
+<!-- The margin mark of web/scripts/make-icons.cjs (lines of text, a bracket in the margin), on its
+     100-unit grid. The 72dp the launcher shows of the 108dp layer is the web icon's square: the
+     mark is well inside the 66dp safe circle. Also the monochrome (themed) icon: only its shape counts there. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <group android:translateX="22.680" android:translateY="21.701" android:scaleX="1.9575" android:scaleY="1.9575">
-        <path android:fillColor="@color/icon_mark" android:pathData="M6,8h20l-3,14a4,4 0,0 1,-4 3h-6a4,4 0,0 1,-4 -3z" />
+    <group android:translateX="18" android:translateY="18" android:scaleX="0.72" android:scaleY="0.72">
+        <path android:fillColor="@color/icon_lines" android:pathData="M45.5,25H74.5A3.5,3.5 0,0 1 74.5,32H45.5A3.5,3.5 0,0 1 45.5,25ZM45.5,39H74.5A3.5,3.5 0,0 1 74.5,46H45.5A3.5,3.5 0,0 1 45.5,39ZM45.5,53H74.5A3.5,3.5 0,0 1 74.5,60H45.5A3.5,3.5 0,0 1 45.5,53ZM45.5,67H60.5A3.5,3.5 0,0 1 60.5,74H45.5A3.5,3.5 0,0 1 45.5,67Z" />
+        <path android:strokeColor="@color/icon_mark" android:strokeWidth="6" android:strokeLineCap="round"
+            android:strokeLineJoin="round" android:pathData="M31,37.5H24.5V61.5H31" />
     </group>
 </vector>

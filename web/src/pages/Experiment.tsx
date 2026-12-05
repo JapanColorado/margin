@@ -10,7 +10,7 @@ import { Link, useParams } from "react-router-dom";
 import { api, BookExperiments, Experiment, ExperimentUnitView, Job, SealedTestSummary } from "../api";
 import { WithdrawModal } from "../components/BookExperiment";
 import { Badge, ErrorNote, Modal, Spinner, Stat } from "../components/controls";
-import { Hint, MoreDetails, ScreenIntro, Term } from "../components/help";
+import { Hint, MoreDetails, Term } from "../components/help";
 import { BuildBadge, isActive, JobCard } from "../components/JobCard";
 import { Markdown } from "../components/Markdown";
 import { rememberBook } from "../lib/book";
@@ -24,18 +24,6 @@ export const ARM_NAME = { margin: "with Margin", baseline: "reading only" } as c
 
 const times = (x: number | null | undefined) => (x === null || x === undefined ? "–" : `${fmtNum(x, 3)}×`);
 
-export function ExperimentIntro({ id }: { id: string }) {
-  return (
-    <ScreenIntro id={id} title="An optional experiment" help="experiment">
-      <p>
-        The experiment tests, on you, whether Margin's questions between the paragraphs and the practice after them teach more per hour than reading alone. Matched chapters of one book are read one each way, both in the Reader, and compared
-        with <Term k="unseen_test">unseen tests</Term>.
-      </p>
-      <p>It is optional: everyday study works the same without it, and it can be withdrawn at any time.</p>
-      <p>It costs the reading time for every chapter in it, and three short tests per chapter, 1, 7 and 28 days after you finish it.</p>
-    </ScreenIntro>
-  );
-}
 
 // ================================================================ a book's experiment
 
@@ -59,7 +47,6 @@ export function BookExperimentPage() {
           <h1>Self-experiment</h1>
         </div>
       </div>
-      <ExperimentIntro id="experiment-proper" />
 
       {data.loading && !d ? (
         <Spinner />
@@ -148,8 +135,7 @@ function ReadOnlyNote() {
   return (
     <div className="note note-info" data-testid="experiment-read-only">
       <span>
-        This book is <Term k="read_only">read only</Term>, so it has no questions or practice of its own. In an experiment its chapters with Margin are studied (questions between the paragraphs, then practice) and the reading-only ones stay as
-        they are. When the experiment is withdrawn, its chapters with Margin go back to being read only, like the rest of the book.
+        This book is read only. In the experiment its chapters with Margin are studied (questions, then practice); withdrawn, they go back to read only.
       </span>
     </div>
   );
@@ -161,28 +147,22 @@ function Protocol() {
   return (
     <ol className="protocol" data-testid="protocol">
       <li>
-        <b>
-          Pick <Term k="pair">pairs</Term>.
-        </b>{" "}
-        Choose chapters you have not read yet, two at a time, that you judge about equally hard and equally long.
+        <b>Pick pairs</b> of unread chapters, about equally hard and long.
       </li>
       <li>
-        <b>Write down what you expect.</b> A <Term k="prereg" /> says in advance what is measured and how the result will be read. A draft is written for you to edit.
+        <b>Write down what you expect.</b> A <Term k="prereg" /> says in advance what is measured and how the result is read. A draft is written for you.
       </li>
       <li>
-        <b>Register.</b> The text is frozen. Only then is one chapter of each pair assigned by chance to Margin and the other to <Term k="reading_only" /> (its <Term k="arm" />), so the assignment cannot be chosen.
+        <b>Register.</b> Nothing is assigned or prepared until you register. Then the text is frozen, and one chapter of each pair is assigned by chance to Margin, the other to <Term k="reading_only" />.
       </li>
       <li>
-        <b>Read as assigned.</b> Both in the Reader, which counts your time: chapters with Margin with their questions, then practice; reading-only chapters with the questions and practice turned off. Mark each complete when you feel ready.
+        <b>Read as assigned.</b> Both in the Reader, which counts your time: chapters with Margin with their questions, then practice; reading-only chapters with the questions and practice turned off. Mark each complete.
       </li>
       <li>
-        <b>
-          Take the <Term k="unseen_test">unseen tests</Term>
-        </b>{" "}
-        1, 7 and 28 days after each chapter is complete. They were written before you read and are marked by code.
+        <b>Take the unseen tests</b> 1, 7 and 28 days after each chapter is complete.
       </li>
       <li>
-        <b>Read the result.</b> Unseen-test score per study hour, Margin against reading only within each pair, combined over the pairs: the <Term k="speedup" />. The 28-day figure is the one that counts.
+        <b>Read the result:</b> the <Term k="speedup" />, unseen-test score per study hour with Margin over reading only, combined over the pairs. The 28-day figure counts.
       </li>
     </ol>
   );
@@ -269,17 +249,14 @@ function NoExperiment({ book, onCreated }: { book: BookExperiments; onCreated: (
   return (
     <>
       <div className="card" data-testid="experiment-none">
-        <h2>How it works</h2>
+        <h2>Protocol</h2>
         <Protocol />
-        <p className="muted small" style={{ marginBottom: 0 }}>
-          Nothing is assigned or prepared until you register, and until then everything here can be changed or thrown away.
-        </p>
       </div>
       <div className="card">
         <h2>Set one up</h2>
         {free.length < 2 ? (
           <p className="muted" data-testid="experiment-no-units">
-            A chapter in the experiment must not have been read or studied yet, nor have unseen tests of its own, and this book has {free.length === 0 ? "none" : "only one"} left. An experiment needs at least one pair.
+            {free.length === 0 ? "No chapter of this book can join." : "Only one chapter of this book can join; a pair needs two."}
           </p>
         ) : (
           <>
@@ -287,11 +264,7 @@ function NoExperiment({ book, onCreated }: { book: BookExperiments; onCreated: (
               <span>Name</span>
               <input className="input" value={name} maxLength={120} disabled={busy} onChange={(ev) => setName(ev.target.value)} aria-label="Name of the experiment" />
             </label>
-            <div className="block-label">Pairs of unread chapters</div>
-            <p className="muted small" style={{ marginTop: 0 }}>
-              {plural(free.length, "chapter")} of this book can join. Chapters not prepared yet are fine: registering prepares what each needs. Pair the ones you want to compare by difficulty and length; chance decides at registration
-              which of a pair is read with Margin.
-            </p>
+            <div className="block-label">Pairs</div>
             <PairBuilder chapters={free} pairs={pairs} onChange={setPairs} disabled={busy} />
             {error && (
               <div className="field-error" role="alert" data-testid="experiment-error">
@@ -379,7 +352,7 @@ function Draft({ book, exp, onChanged, onDeleted, onRegistered }: { book: BookEx
     <div data-testid="experiment-draft">
       <div className="note note-info">
         <span>
-          <b>Draft.</b> Nothing has been assigned or prepared. Edit the pairs and the text until they say what you mean; registering freezes them.
+          <b>Draft.</b> Nothing has been assigned or prepared.
         </span>
       </div>
 
@@ -405,14 +378,13 @@ function Draft({ book, exp, onChanged, onDeleted, onRegistered }: { book: BookEx
                     </span>
                   ))}
                 </span>
-                <span className="muted small">not assigned yet</span>
               </li>
             ))}
           </ol>
         ) : (
           <>
             <PairBuilder chapters={free} pairs={editPairs} onChange={setEditPairs} disabled={busy} />
-            <p className="muted small">Saving new pairs writes the pre-registration afresh with them.</p>
+            <p className="muted small">Saving new pairs rewrites the pre-registration text.</p>
             <div className="actions">
               <button className="btn btn-primary" disabled={busy || !complete(editPairs)} onClick={() => void savePairs()}>
                 Save pairs
@@ -444,7 +416,6 @@ function Draft({ book, exp, onChanged, onDeleted, onRegistered }: { book: BookEx
             </button>
           </div>
         </div>
-        <p className="muted small">Markdown. Say what you expect, what is measured and how the result will be read. It cannot be changed after registration, and the chapters are assigned only once it is frozen.</p>
         {view === "write" ? (
           <textarea className="input prereg-edit" rows={18} value={text} disabled={busy} spellCheck onChange={(ev) => setText(ev.target.value)} aria-label="Pre-registration text (Markdown)" data-testid="prereg-edit" />
         ) : (
@@ -459,25 +430,21 @@ function Draft({ book, exp, onChanged, onDeleted, onRegistered }: { book: BookEx
         )}
         <div className="actions">
           <button className="btn" disabled={busy || !dirty} onClick={() => void save()} data-testid="prereg-save">
-            Save the text
+            Save
           </button>
           {saved && !dirty && <span className="muted small">Saved.</span>}
           {dirty && <span className="muted small">Unsaved changes.</span>}
         </div>
       </div>
 
-      <div className="card card-flat">
-        <h3>Register</h3>
-        <p className="muted">Registering starts the experiment. It cannot be undone, only withdrawn later. Do it when the pairs and the text are what you want to be held to.</p>
-        <div className="actions">
-          <button className="btn btn-primary btn-large" disabled={busy || dirty || editPairs !== null} onClick={() => setConfirm("register")} data-testid="experiment-register">
-            Register…
-          </button>
-          <button className="btn btn-ghost" disabled={busy} onClick={() => setConfirm("delete")}>
-            Delete this draft
-          </button>
-          {(dirty || editPairs !== null) && <span className="muted small">Save or discard your changes first.</span>}
-        </div>
+      <div className="actions register-actions">
+        <button className="btn btn-primary btn-large" disabled={busy || dirty || editPairs !== null} onClick={() => setConfirm("register")} data-testid="experiment-register">
+          Register…
+        </button>
+        <button className="btn btn-ghost" disabled={busy} onClick={() => setConfirm("delete")}>
+          Delete this draft
+        </button>
+        {(dirty || editPairs !== null) && <span className="muted small">Save or discard your changes first.</span>}
       </div>
 
       {confirm === "register" && (
@@ -495,10 +462,10 @@ function Draft({ book, exp, onChanged, onDeleted, onRegistered }: { book: BookEx
               </li>
               <li>
                 <b>Then every chapter is prepared</b>, the same way for both: its text, cut into sections for the Reader, and unseen tests for 1, 7 and 28 days after you finish it. This uses model calls (your Claude access) for all{" "}
-                {plural(exp.units.length, "chapter")} and takes a while. The questions and practice for the chapters with Margin are written just ahead of your reading, as usual.
+                {plural(exp.units.length, "chapter")} and takes a while.
               </li>
             </ol>
-            <p className="muted small">Afterwards the text, the pairs and the assignment are fixed. The experiment cannot be deleted; it can be withdrawn, which keeps it as a record.</p>
+            <p className="muted small">It cannot be deleted afterwards; it can be withdrawn, which keeps it as a record.</p>
             <div className="actions actions-end">
               <button className="btn" disabled={busy} onClick={() => setConfirm(null)}>
                 Keep editing
@@ -512,7 +479,7 @@ function Draft({ book, exp, onChanged, onDeleted, onRegistered }: { book: BookEx
       )}
       {confirm === "delete" && (
         <Modal title="Delete this draft?" onClose={() => !busy && setConfirm(null)}>
-          <p>The pairs and the text of this draft are thrown away. Nothing has been prepared for it, so nothing else changes.</p>
+          <p>Its pairs and text are thrown away. Nothing else changes.</p>
           <div className="actions actions-end">
             <button className="btn btn-primary" disabled={busy} onClick={() => setConfirm(null)}>
               Keep the draft
@@ -598,9 +565,7 @@ function Report({ exp, mode, jobIds, onReload, onWithdrawn }: { exp: Experiment;
       </div>
 
       {mine.length > 0 && (
-        <div className="card" data-testid="experiment-builds">
-          <h2>Preparing the chapters</h2>
-          <p className="muted small">Every chapter gets its text, cut into sections, and its unseen tests now, before any of it is read. The questions and practice for the chapters with Margin are written just ahead of your reading.</p>
+        <div className="experiment-builds" data-testid="experiment-builds">
           {mine.map((j) => (
             <JobCard key={j.id} job={j} onChanged={jobs.reload} />
           ))}
@@ -630,10 +595,7 @@ function Report({ exp, mode, jobIds, onReload, onWithdrawn }: { exp: Experiment;
           );
         })}
       </div>
-      <p className="muted small">
-        Above 1× favours Margin. The +{exp.primary_delay}-day figure is the one the decision rule reads. Speed-up = unseen-test score per study hour with Margin, divided by the same for the reading-only chapter of the pair. Pairs are combined by
-        their geometric mean; the 95% interval comes from resampling the pairs (a bootstrap).
-      </p>
+      <p className="muted small">Above 1× favours Margin.</p>
 
       <h2 className="section-title">Chapters, by pair</h2>
       {byPair.map((p) => {
@@ -665,7 +627,7 @@ function Report({ exp, mode, jobIds, onReload, onWithdrawn }: { exp: Experiment;
         </h3>
         {exp.summary.excluded.length === 0 ? (
           <p className="muted" style={{ margin: 0 }}>
-            None. A test is left out only for a reason fixed in advance (an unseen test with fewer than five checked questions), and it is listed here when that happens.
+            None.
           </p>
         ) : (
           <ul className="exclusion-list">
@@ -681,18 +643,11 @@ function Report({ exp, mode, jobIds, onReload, onWithdrawn }: { exp: Experiment;
         <dl className="kv kv-stack frozen-facts" data-testid="prereg-proof">
           <dt>Frozen</dt>
           <dd>{fmtDate(exp.registered_at)}</dd>
-          <dt>
-            SHA-256 of the text
-            <Hint text="A fingerprint of the text. Changing a single character changes it completely, so it shows the text was not edited after registration." />
-          </dt>
+          <dt>SHA-256 of the text</dt>
           <dd className="mono hash">{exp.prereg_sha ?? "–"}</dd>
-          <dt>
-            Seed of the assignment
-            <Hint text="The number the random assignment was drawn from. With it, anyone can redo the draw and get the same chapters for each arm." />
-          </dt>
+          <dt>Seed of the assignment</dt>
           <dd className="mono">{exp.seed ?? "–"}</dd>
         </dl>
-        {/* The full frozen document is long and read rarely, so it stays folded. */}
         <MoreDetails label="Read the text" testid="prereg-text">
           <div className="prereg-view">
             <Markdown>{exp.prereg_md}</Markdown>
@@ -701,14 +656,10 @@ function Report({ exp, mode, jobIds, onReload, onWithdrawn }: { exp: Experiment;
       </div>
 
       {!withdrawn && (
-        <div className="card card-flat" data-testid="experiment-withdraw">
-          <h3>Withdraw</h3>
-          <p className="muted">Stop the experiment for good. It is kept as the record, and its chapters become ordinary chapters again.</p>
-          <div className="actions">
-            <button className="btn btn-danger" onClick={() => setConfirm(true)} data-testid="experiment-withdraw-open">
-              Withdraw…
-            </button>
-          </div>
+        <div className="actions" data-testid="experiment-withdraw">
+          <button className="btn btn-danger" onClick={() => setConfirm(true)} data-testid="experiment-withdraw-open">
+            Withdraw…
+          </button>
         </div>
       )}
       {confirm && <WithdrawModal exp={exp} mode={mode} preparing={building} onClose={() => setConfirm(false)} onDone={onWithdrawn} />}
@@ -718,6 +669,8 @@ function Report({ exp, mode, jobIds, onReload, onWithdrawn }: { exp: Experiment;
 
 function UnitRow({ unit: u, withdrawn }: { unit: ExperimentUnitView; withdrawn: boolean }) {
   const eff = Object.entries(u.efficiency);
+  // Every test still waiting for the chapter to be marked complete: the delays, and that once.
+  const waiting = u.tests.length > 0 && u.tests.every((t) => t.status === "locked" && !t.available_at);
   const next =
     withdrawn || !u.prepared || u.completed_at
       ? null
@@ -742,10 +695,11 @@ function UnitRow({ unit: u, withdrawn }: { unit: ExperimentUnitView; withdrawn: 
       {u.tests.length === 0 ? (
         <p className="muted small unit-none">{withdrawn ? "No unseen test was taken before it was withdrawn." : u.prepared ? "No unseen test was prepared for this chapter." : "Its unseen tests appear here once it is prepared."}</p>
       ) : (
-        <ul className="unit-tests">
+        <ul className={`unit-tests${waiting ? " is-waiting" : ""}`}>
           {u.tests.map((t) => (
-            <TestChip key={t.id} test={t} />
+            <TestChip key={t.id} test={t} compact={waiting} />
           ))}
+          {waiting && <li className="unit-tests-note muted small">open after you mark it complete</li>}
         </ul>
       )}
       {next && (
@@ -760,7 +714,7 @@ function UnitRow({ unit: u, withdrawn }: { unit: ExperimentUnitView; withdrawn: 
   );
 }
 
-function TestChip({ test: t }: { test: SealedTestSummary & { delay_days: number } }) {
+function TestChip({ test: t, compact }: { test: SealedTestSummary & { delay_days: number }; compact?: boolean }) {
   const now = useNow(t.status === "locked" && !!t.available_at, 60_000);
   const until = fmtUntil(t.available_at, now);
   return (
@@ -778,7 +732,7 @@ function TestChip({ test: t }: { test: SealedTestSummary & { delay_days: number 
           Take it
         </Link>
       ) : (
-        <span className="muted">{t.available_at ? `opens ${fmtDay(t.available_at, false)}${until ? ` (${until})` : ""}` : "after you mark it complete"}</span>
+        !compact && <span className="muted">{t.available_at ? `opens ${fmtDay(t.available_at, false)}${until ? ` (${until})` : ""}` : "after you mark it complete"}</span>
       )}
     </li>
   );

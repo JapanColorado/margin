@@ -4,7 +4,6 @@ import { api, Confidence, GraphAnswer, ItemView, SealedTestSummary, TestAnswer, 
 import { AnswerInput, Badge, ChoiceList, ConfidenceTap, ErrorNote, ItemPrompt, Modal, Spinner } from "../components/controls";
 import { GraphField } from "../components/FigureView";
 import { graphMarked } from "../lib/grading";
-import { ScreenIntro, Term } from "../components/help";
 import { errText, fmtClock, fmtDate, fmtPct, fmtUntil } from "../lib/format";
 import { useActiveTimer, useAsync, useNow } from "../lib/hooks";
 import "../styles/learn.css";
@@ -49,19 +48,8 @@ export function TestsPage() {
           <h1>Unseen tests</h1>
         </div>
       </div>
-      <ScreenIntro id="tests" title="Tests on questions you have never seen" help="unseen_test">
-        <p>
-          When a chapter is prepared, some of its questions are set aside and never used for practice. An <Term k="unseen_test" /> is made of those, so its score is an
-          honest measure of what you learned.
-        </p>
-        <ul>
-          <li>You take each test once, in one sitting, without notes.</li>
-          <li>You see only your score, not the answers, so the questions stay unseen and can keep measuring.</li>
-          <li>Most open a set number of days after you finish reading a chapter. The wait is deliberate: it shows what you still know later, not what is fresh in your mind.</li>
-        </ul>
-      </ScreenIntro>
       {sorted.length === 0 ? (
-        <div className="empty">No unseen tests yet. They are set aside when a chapter is prepared.</div>
+        <div className="empty">No unseen tests yet.</div>
       ) : (
         <div className="card">
           <div className="table-scroll">
@@ -100,7 +88,7 @@ export function TestsPage() {
                             : t.status === "locked"
                               ? t.available_at
                                 ? `opens ${fmtDate(t.available_at)}${until ? ` (${until})` : ""}`
-                                : "a set time after you finish reading the chapter"
+                                : "opens after you finish the chapter"
                               : ""}
                         </span>
                       </td>
@@ -131,11 +119,6 @@ export function TestsPage() {
               </tbody>
             </table>
           </div>
-          {sorted.some((t) => t.condition) && (
-            <p className="muted small">
-              A chapter in the <Term k="experiment" /> is either read with Margin or reading only, and its unseen tests compare the two.
-            </p>
-          )}
         </div>
       )}
     </>
@@ -204,12 +187,11 @@ export function TestTakePage() {
       <div className="page-narrow" style={{ margin: "0 auto" }}>
         {heading}
         <div className="card">
-          <div className="block-label">Score</div>
           <div className="score-big" data-testid="test-score">
             {fmtPct(result.score)}
           </div>
           <p className="muted">
-            {result.n_correct} of {result.n_items} right. The answers are not shown: these questions stay unseen so they can keep measuring what you remember.
+            {result.n_correct} of {result.n_items} right. The answers stay hidden, so the questions stay unseen.
           </p>
           <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
             {result.per_item.map((p, i) => (
@@ -250,9 +232,7 @@ export function TestTakePage() {
           ) : test.status === "available" ? (
             <>
               <h2>Ready when you are</h2>
-              <p className="muted">
-                One sitting, no notes, no textbook, no AI. Answer every question and say how sure you are of each. You hand it in once and see only your score.
-              </p>
+              <p className="muted">One sitting. No notes, textbook or AI. You hand it in once and see only your score.</p>
               <div className="actions">
                 <button className="btn btn-primary btn-large" disabled={busy} onClick={() => void start(false)}>
                   Start the test
@@ -264,8 +244,8 @@ export function TestTakePage() {
               <h2>Locked</h2>
               <p className="muted">
                 {test.available_at
-                  ? `This test opens ${fmtDate(test.available_at)}${until ? ` (${until})` : ""}. The wait is deliberate: it measures what you still know later, not what is fresh.`
-                  : "This test opens a set number of days after you mark the chapter's reading complete."}
+                  ? `Opens ${fmtDate(test.available_at)}${until ? ` (${until})` : ""}.`
+                  : "Opens a set number of days after you finish the chapter."}
               </p>
               <div className="actions">
                 <button className="btn" disabled={busy} onClick={() => setConfirmEarly(true)}>
@@ -276,15 +256,14 @@ export function TestTakePage() {
           )}
           {test.condition && (
             <p className="muted small">
-              Part of the <Term k="experiment" />: this chapter is {CONDITION_NAME[test.condition] ?? test.condition}.
+              Part of the experiment: this chapter is {CONDITION_NAME[test.condition] ?? test.condition}.
             </p>
           )}
         </div>
         {confirmEarly && (
           <Modal title="Start this unseen test early?" onClose={() => setConfirmEarly(false)}>
             <p>
-              An unseen test can be taken only once. Taken before the wait is over, it measures fresh memory rather than what lasts, so its score will not be comparable with
-              tests taken on time.
+              It can be taken only once. Taken early, it measures fresh memory, so its score won't be comparable with tests taken on time.
             </p>
             <div className="actions actions-end">
               <button className="btn btn-primary" onClick={() => setConfirmEarly(false)}>
@@ -384,7 +363,7 @@ function TestForm({ testId, sessionId, items, onResult }: { testId: number; sess
   return (
     <>
       <div className="note">
-        <span>No notes, no textbook, no AI. Hand it in once at the end.</span>
+        <span>No notes, textbook or AI. Hand it in once at the end.</span>
         <span className="countdown">{fmtClock(timer.read())}</span>
       </div>
       <div className="card">

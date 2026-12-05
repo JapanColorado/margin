@@ -16,11 +16,11 @@ import { serviceWorkerWanted } from "../pwa/register";
 
 /** Why push cannot work in this browser as it is now; null when it can. */
 function unavailable(): string | null {
-  if (!window.isSecureContext) return "Notifications need a secure connection. Open Margin over HTTPS (or on localhost) on this device.";
+  if (!window.isSecureContext) return "Notifications need HTTPS (or localhost).";
   if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
-    return "This browser cannot receive notifications from a website. On an iPhone or iPad, add Margin to the Home Screen first: notifications work only from the installed app there.";
+    return "This browser cannot receive them. On an iPhone or iPad, add Margin to the Home Screen first.";
   }
-  if (!serviceWorkerWanted()) return "Notifications are delivered to the app's service worker, which only the normal build starts (not the development server, and not this preview).";
+  if (!serviceWorkerWanted()) return "Only the normal build starts the service worker that receives them, not the development server or a preview.";
   return null;
 }
 
@@ -59,15 +59,9 @@ function AppNotifications() {
   const on = !!state?.enabled && state.permission;
   return (
     <div className="field push-setting" data-testid="push-setting" data-push={state === null ? "unknown" : on ? "on" : "off"}>
-      <span>Notifications on this device</span>
+      <span>Notifications</span>
       <div className="field-hint" data-testid="push-app">
-        {state === null
-          ? "…"
-          : on
-            ? "On. The Margin app may notify this phone."
-            : state.enabled
-              ? "Switched on in the app, but Android does not allow Margin to show notifications. Allow them in the app's settings."
-              : "Off. Switch them on in the app's settings."}
+        {state === null ? "…" : on ? "On." : state.enabled ? "On in the app, but Android blocks them. Allow them in the app's settings." : "Off. Switch them on in the app's settings."}
       </div>
       <div className="push-row">
         <button type="button" className="btn btn-small" onClick={() => sendNative({ type: "open-settings" })} data-testid="push-app-settings">
@@ -79,11 +73,11 @@ function AppNotifications() {
           disabled={!on}
           onClick={() => {
             sendNative({ type: "notifications.test" });
-            setNote("A test notification should appear now.");
+            setNote("Test sent.");
           }}
           data-testid="push-test"
         >
-          Send a test notification
+          Send a test
         </button>
       </div>
       {note && (
@@ -92,7 +86,7 @@ function AppNotifications() {
         </div>
       )}
       <div className="field-hint" data-testid="push-honest">
-        A notification carries only its kind and a count, never a question or an answer. The app asks this server for them directly; nothing passes through a push service.
+        A notification carries only its kind and a count, never a question or an answer, and comes straight from this server.
       </div>
     </div>
   );
@@ -167,18 +161,16 @@ function WebPushSetting({ settings }: { settings: Settings }) {
     run(async () => {
       const r = await api.pushTest();
       setDevices(r.n_devices);
-      setNote(r.n_devices === 0 ? "No device is subscribed, so nothing was sent." : `Sent to ${r.sent} of ${plural(r.n_devices, "device")}. It should appear within a few seconds.`);
+      setNote(r.n_devices === 0 ? "No device is subscribed, so nothing was sent." : `Sent to ${r.sent} of ${plural(r.n_devices, "device")}.`);
     });
 
   const on = !!subscribed && settings.push;
   return (
     <div className="field push-setting" data-testid="push-setting" data-push={why ? "unavailable" : on ? "on" : "off"}>
-      <span>Notifications on this device</span>
+      <span>Notifications</span>
       <label className={`check-row${why ? " is-disabled" : ""}`}>
         <input type="checkbox" checked={on} disabled={!!why || busy || subscribed === null} onChange={(e) => void run(e.target.checked ? turnOn : turnOff)} aria-label="Push notifications on this device" data-testid="push-toggle" />
-        <span>
-          Notify this device
-        </span>
+        <span>Notify this device</span>
       </label>
       {why ? (
         <div className="field-hint" data-testid="push-unavailable">
@@ -186,13 +178,13 @@ function WebPushSetting({ settings }: { settings: Settings }) {
         </div>
       ) : (
         <>
-          {settings.push && subscribed === false && <div className="field-hint">Notifications are on for another device, but not for this one. Tick the box to add it.</div>}
+          {settings.push && subscribed === false && <div className="field-hint">On for another device, not this one.</div>}
           <div className="push-row">
             <span className="muted small" data-testid="push-devices">
               {devices === null ? "…" : devices === 0 ? "No device is subscribed." : `${plural(devices, "device")} subscribed.`}
             </span>
             <button type="button" className="btn btn-small" disabled={busy || !devices} onClick={() => void test()} data-testid="push-test">
-              Send a test notification
+              Send a test
             </button>
           </div>
         </>
@@ -208,7 +200,7 @@ function WebPushSetting({ settings }: { settings: Settings }) {
         </div>
       )}
       <div className="field-hint" data-testid="push-honest">
-        A notification carries only its kind and a count, never a question or an answer. It passes through the browser vendor's push service on its way here.
+        A notification carries only its kind and a count, never a question or an answer, and passes through the browser vendor's push service.
       </div>
     </div>
   );

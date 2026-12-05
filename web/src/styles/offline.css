@@ -46,32 +46,18 @@
   gap: 8px;
   align-items: center;
 }
-/* Today's: the heading and the buttons on one line; anything more (answers to sync, a report,
-   what is kept) on lines of its own between them. */
+/* Today's: no card and no heading (the buttons say offline), below the decks; answers to sync, a
+   report and what is kept on lines of their own above the buttons. */
 .offline-keep-compact {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  padding-top: 12px;
-  padding-bottom: 12px;
-}
-.offline-keep-compact > * {
-  flex: 1 1 100%;
-}
-.offline-keep-compact > h3,
-.offline-keep-compact > .offline-actions {
-  flex: 0 1 auto;
-  margin: 0;
+  display: grid;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 0 4px;
 }
 .offline-keep-compact > .note,
-.offline-keep-compact > p {
+.offline-keep-compact > p,
+.offline-keep-compact .sync-report {
   margin: 0;
-}
-@media (max-width: 640px) {
-  .offline-keep-compact > h3 {
-    display: none;
-  }
 }
 .sync-report {
   border-bottom: 1px solid var(--border);

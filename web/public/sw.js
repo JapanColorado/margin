@@ -27,7 +27,7 @@
  *
  * Bump VERSION to drop every cached file on the next activation.
  */
-const VERSION = "v9";
+const VERSION = "v10";
 const CACHE = "margin-" + VERSION;
 const SHELL = "/index.html";
 const MEDIA = "margin-media"; // the page's (offline/OfflinePanel.tsx: MEDIA_CACHE)

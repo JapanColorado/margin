@@ -19,7 +19,7 @@ export function SetDueDialog({ count, onSet, onClose }: { count: number; onSet: 
   const [busy, setBusy] = useState(false);
   const days = parseDays(text);
   return (
-    <Modal title={count === 1 ? "Set the due date" : `Set the due date of ${plural(count, "card")}`} onClose={onClose}>
+    <Modal title={count === 1 ? "Set due date" : `Set due date: ${plural(count, "card")}`} onClose={onClose}>
       <form
         className="stack"
         onSubmit={async (e) => {
@@ -39,10 +39,9 @@ export function SetDueDialog({ count, onSet, onClose }: { count: number; onSet: 
         data-testid="set-due-dialog"
       >
         <label className="field">
-          <span>Due in how many days? 0 is today, 1 tomorrow, and 3-7 spreads them over 3 to 7 days.</span>
+          <span>Due in days (0 today, 3-7 a spread)</span>
           <input className={`input${days ? "" : " is-bad"}`} value={text} onChange={(e) => setText(e.target.value)} inputMode="numeric" autoFocus data-testid="set-due-days" />
         </label>
-        <p className="muted small">New cards stay in the new queue. A card keeps what it has learned; only its next date moves.</p>
         {error !== null && <ErrorNote error={error} />}
         <div className="actions">
           <button className="btn btn-primary" type="submit" disabled={!days || busy} data-testid="set-due-ok">
@@ -62,7 +61,7 @@ export function ForgetDialog({ count, onForget, onClose }: { count: number; onFo
   const [busy, setBusy] = useState(false);
   return (
     <Modal title="Forget" onClose={onClose}>
-      <p>{count === 1 ? "Make this card new again?" : `Make ${plural(count, "card")} new again?`} Their past attempts are kept.</p>
+      <p>{count === 1 ? "Make this card new again?" : `Make ${plural(count, "card")} new again?`} Past attempts are kept.</p>
       {error !== null && <ErrorNote error={error} />}
       <div className="actions">
         <button

@@ -48,18 +48,14 @@ export function ThemePick() {
   const [theme, pick] = useState<Theme>(getTheme);
   return (
     <div className="card theme-pick" role="group" aria-label="Theme">
-      <span>
-        <span className="theme-pick-name">Theme</span>
-        <span className="muted small" style={{ display: "block" }}>
-          Auto follows this device. Kept on this device only.
-        </span>
-      </span>
+      <span className="theme-pick-name">Theme</span>
       <span className="theme-pick-options">
         {THEMES.map((t) => (
           <button
             key={t.value}
             type="button"
             aria-pressed={theme === t.value}
+            title={t.value === "system" ? "Follow this device's setting" : undefined}
             data-testid={`theme-${t.value}`}
             onClick={() => {
               setTheme(t.value);

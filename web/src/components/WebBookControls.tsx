@@ -37,15 +37,12 @@ export function WebBookControls({ book, onChanged }: { book: Book; onChanged: (b
   };
   return (
     <div className="web-book-controls" data-testid="web-book-controls">
-      <div>
-        <p className="small" style={{ margin: 0 }}>
-          From{" "}
-          <a href={book.source_url} target="_blank" rel="noreferrer noopener" data-testid="web-book-source">
-            {host(book.source_url)}
-          </a>
-          , kept as it was when fetched.
-        </p>
-      </div>
+      <p className="small" style={{ margin: 0 }}>
+        Kept as fetched from{" "}
+        <a href={book.source_url} target="_blank" rel="noreferrer noopener" data-testid="web-book-source">
+          {host(book.source_url)}
+        </a>
+      </p>
       <button className="btn btn-small" onClick={() => setAsking(true)} data-testid="refetch">
         Fetch a fresh copy
       </button>
@@ -55,9 +52,8 @@ export function WebBookControls({ book, onChanged }: { book: Book; onChanged: (b
             <RefetchReportView report={report} />
           ) : (
             <p>
-              The page is read again from {host(book.source_url)} and its text replaces the copy kept here. Your chats, notes, cards and reading position stay: each passage a chat
-              asked about and each note is found again in the new text by the words it quotes. One whose words are no longer on the page stays in its chat or note, highlighted
-              nowhere.
+              The page as it is now on {host(book.source_url)} replaces the copy kept here. Chats, notes, cards and your reading position stay; a passage or note whose words are
+              gone from the page stays in its chat or note, highlighted nowhere.
             </p>
           )}
           {error && <ErrorNote error={error} />}

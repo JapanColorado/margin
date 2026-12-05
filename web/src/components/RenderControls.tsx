@@ -17,9 +17,9 @@ const ACTIVE = new Set(["narrating", "queued", "starting", "installing", "render
 /** Why rendering cannot start now (null: it can). */
 export function cannotRender(c: ColabView | undefined): { state: "no_cli" | "needs_sign_in" | "low_disk"; text: string } | null {
   if (!c) return null;
-  if (!c.cli) return { state: "no_cli", text: "The colab command is not installed on this server, so nothing can be rendered." };
-  if (!c.signed_in) return { state: "needs_sign_in", text: "Colab needs signing in, once, from a terminal on the server." };
-  if (c.free_gb < c.min_free_gb) return { state: "low_disk", text: `Only ${c.free_gb.toFixed(1)} GB of disk is free on the server; rendering needs at least ${c.min_free_gb} GB.` };
+  if (!c.cli) return { state: "no_cli", text: "The colab command is not installed on the server." };
+  if (!c.signed_in) return { state: "needs_sign_in", text: "Colab is not signed in." };
+  if (c.free_gb < c.min_free_gb) return { state: "low_disk", text: `Only ${c.free_gb.toFixed(1)} GB free on the server; rendering needs ${c.min_free_gb} GB.` };
   return null;
 }
 
@@ -84,14 +84,14 @@ export function RenderControls({ bookId }: { bookId: number }) {
               )}
             </>
           ) : all ? (
-            `Every section has audio in Kokoro's voice${st.state === "done" ? ", and the Colab GPU was released" : ""}.`
+            `Kokoro audio for every section${st.state === "done" ? " · Colab GPU released" : ""}`
           ) : st.state === "stopped" ? (
-            `${st.message ?? "Stopped."} ${plural(st.units_with_audio, "section")} of ${st.units} have audio.`
+            `${st.message ?? "Stopped."} Kokoro audio for ${st.units_with_audio} of ${plural(st.units, "section")}.`
           ) : st.units_with_audio > 0 ? (
-            `${st.units_with_audio} of ${plural(st.units, "section")} have audio in Kokoro's voice; the rest are read by this device's voice.`
+            `Kokoro audio for ${st.units_with_audio} of ${plural(st.units, "section")}; the rest in this device's voice`
           ) : (
             <>
-              Read by this device's voice. <Term k="render">Render on Colab</Term> for Kokoro's, which is clearer, highlights each word, and plays with the screen off.
+              In this device's voice until <Term k="render">rendered on Colab</Term>.
             </>
           )}
         </p>

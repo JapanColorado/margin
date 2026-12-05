@@ -17,7 +17,7 @@ npm run e2e        # mock build + browser smoke tests of every screen (Playwrigh
 npm run e2e -- practice  # only the scripts whose name contains "practice"
 npm run e2e -- questions,drafts  # those whose name contains either
 E2E_PORT=4199 E2E_OUTDIR=dist-mock-b npm run e2e   # another port (default 4173) and build directory (default dist-mock): two runs side by side
-node scripts/make-icons.cjs   # redraw public/icons/*.png (only when the mark or colours change)
+node scripts/make-icons.cjs   # redraw public/icons/ (only when the mark or colours change)
 ```
 
 Nothing is loaded from a CDN: KaTeX (with its fonts), cytoscape and the Markdown pipeline are
@@ -28,11 +28,11 @@ bundled, so the UI works offline.
 | Path | What |
 |---|---|
 | `src/api/` | `types.ts` (the contract), `client.ts` (HTTP), `index.ts` (the `api` object every screen calls: it forwards to the HTTP client, the mock, or offline practice's stand-in, and retries after the access-token prompt), `auth.ts` (that prompt's state), and the in-memory mock (`VITE_MOCK=1` only): `mock.ts` (Stages 0-1, plus the items, learner model, stand-in grader and jobs every stage shares), `mock_learn.ts` (Stage 2: Today, Practice's queue, plan, settings, measures), `mock_stage3.ts` (the apprentice and missions, opened and written on demand), `mock_stage4.ts` (grading record, token, push, the experiment), `mock_offline.ts` (the offline batch for a scope and its sync, applying each event once), `mock_starters.ts` (starter textbooks and the setup guide), `mock_reader.ts` (the Reader's sittings), `mock_cards.ts` (decks, cards of every type, card practice, rewards, card statistics and the cards' FSRS parameters; `cardSide` is what `mock_learn.ts` merges into Practice's queue), `mock_figures.ts` (the figure fixtures), `mock_chat.ts` (chats with scripted, streamed replies, notes and a unit's highlights), `mock_questions.ts` (select-all, error reports, undoing a rewrite), `mock_drafts.ts` (Make a deck / Improve with Claude), `mock_anki.ts` (Migrate from Anki), `mock_audio.ts` (Open web page…, Fetch a fresh copy, a unit's narration and audio, Render on Colab and its states), `mock_api.ts` (assembles them) |
-| `src/components/` | `FigureView` (a question's figure, and a graph question answered on it: see "Figures and graph questions"), `drawing.ts` (the canvas pieces of a figure: axes, regions, curves, labels placed off the ink, hit testing), `chart.ts` (shared canvas helpers), `plots.tsx` (the Progress charts), `GraphCanvas` (cytoscape: chapter tiles, or one chapter's concepts), `help.tsx` (`Term`, `Hint`, `ScreenIntro`, `MoreDetails`: see "Built-in explanations"), `Markdown`, form controls (`controls.tsx`), `BookPassage` in `controls.tsx` (the book's own words beside an answer: the first passage quoted, every source as a chip), `answer.tsx` (`ItemAnswer`: answering one item; rubric marks, spot-check, the note on what an answer did to the learner model), `Calculator` and `CalcImport` (see "The calculator"), `PushSetting`, `TokenGate`, `SignInGate`, `summary.tsx` (the plan's forecast in a line), `SettingsCard` (time zone, interests, push, the daily reminder), `ConfigFields` (a card of config.toml values on a Settings tab: typed inputs, percentages, back to the default, environment locks), `SettingsHead` (`SettingsPage`: the Settings heading, tabs and shared width), `MemoryModelCard`, `JobCard`, `StarterShelf` (a card per starter textbook: licence and credit line, what is prebuilt, import and retry; the Library and the setup guide), `BookUpload` (the Library's drop zone, also in the guide), `PlanForm` (goal, minutes, days, exam date and the forecast: the Plan page and the guide), `BookStanding` (`PlanLine` and `MaterialCard`, a book's plan and preparing ahead, on its page; `usePrepare`, the prepare job and Prepare now, shared with Today's book lines), `BookMode` (`ModeBadge`, `ModeSwitch`), `bookState.ts` (where a book stands, shared by the Library's rows and the book's page: its chapters' states, the next step, the "where" line, a job in a word, the Library's order), `MorePractice` (More practice on a concept or at a section's end: ask, being written, ready with a link to practise it), `OpenWebPage` (the Library's Open web page… and its dialog), `WebBookControls` (a web book's address and Fetch a fresh copy with its report), `RenderControls` (Render on Colab: the state, progress, Stop rendering, what blocks it) |
-| `src/reader/` | The Reader (see "The Reader"): `UnitView` (one sitting: the book's blocks and the questions between them), `Question.tsx` (a question asked in the reading, and its result), `ReaderPage` (`/read/:unitId`), `ContentsPage` (`/chapters/:id/read`), `engine.ts` (the server's rules for a sitting and for grading its answers, used by the mock), `readAloud.ts` (the read-aloud player: one `<audio>` for the app, the device's voice when a unit has no audio, Media Session and the Android app's media and speech messages), `ReadAloud.tsx` (Read aloud, the bar, the sentence and word highlighted) |
+| `src/components/` | `FigureView` (a question's figure, and a graph question answered on it: see "Figures and graph questions"), `drawing.ts` (the canvas pieces of a figure: axes, regions, curves, labels placed off the ink, hit testing), `chart.ts` (shared canvas helpers), `plots.tsx` (the Progress charts), `GraphCanvas` (cytoscape: chapter tiles, or one chapter's concepts), `help.tsx` (`Term`, `Hint`, `MoreDetails`: see "Built-in explanations"), `Markdown`, form controls (`controls.tsx`), `BookPassage` in `controls.tsx` (the book's own words beside an answer: the first passage quoted, every source as a chip), `answer.tsx` (`ItemAnswer`: answering one item; rubric marks, spot-check, the note on what an answer did to the learner model), `Calculator` and `CalcImport` (see "The calculator"), `PushSetting`, `TokenGate`, `SignInGate`, `summary.tsx` (the plan's forecast in a line), `SettingsCard` (time zone, interests, push, the daily reminder), `ConfigFields` (a card of config.toml values on a Settings tab: typed inputs, percentages, back to the default, environment locks), `SettingsHead` (`SettingsPage`: the Settings heading, tabs and shared width), `MemoryModelCard`, `JobCard` (a job by its name, "Preparing chapter 3, Truth Tables" or "Mapping the concepts"; its state in a few words when not running ("Waiting to start", "Paused for the usage limit · resumes …", the error); "Now:" and its stage while running, unless that repeats the name; the meter; Cancel or Resume; its cost at list price; the log folded), `StarterShelf` (a card per starter textbook: licence and credit line, what is prebuilt, import and retry; the Library and the setup guide), `BookUpload` (the Library's drop zone, also in the guide), `PlanForm` (goal, minutes, days, exam date and the forecast: the Plan page and the guide), `BookStanding` (`PlanLine` and `MaterialCard`, a book's plan and preparing ahead, on its page; `usePrepare`, the prepare job and Prepare now, shared with Today's book lines), `BookMode` (`ModeBadge`, `ModeSwitch`), `bookState.ts` (where a book stands, shared by the Library's rows and the book's page: its chapters' states, the next step, the "where" line, a job in a word, the Library's order), `MorePractice` (More practice on a concept or at a section's end: ask, being written, ready with a link to practise it), `OpenWebPage` (the Library's Open web page… and its dialog), `WebBookControls` (a web book's address and Fetch a fresh copy with its report), `RenderControls` (Render on Colab: the state, progress, Stop rendering, what blocks it) |
+| `src/reader/` | The Reader (see "The Reader"): `UnitView` (one sitting: the book's blocks and the questions between them), `Question.tsx` (a question asked in the reading, and its result), `ReaderPage` (`/read/:unitId`), `ContentsPage` (`/chapters/:id/read`), `engine.ts` (the server's rules for a sitting and for grading its answers, used by the mock), `readAloud.ts` (the read-aloud player: one `<audio>` for the app, the device's voice when a unit has no audio, Media Session and the Android app's media and speech messages), `ReadAloud.tsx` (`ReadAloudButton` for the row under a section's title, the bar, the sentence and word highlighted) |
 | `src/practice/` | Practice's pieces (see "Today and Practice"): `CardAnswer.tsx` (a card of any type, its rating row, `choiceOrder`, the image-label masks), `CardEdit.tsx` (Suspend, Flag, Edit opening the full editor, Report error), `Picker.tsx` (decks or books, chapters, sections; Ctrl/Shift/long press), `scope.ts` (a scope as the query, as picker rows, and remembered on the device), `rewards.tsx` (player bar, goal ring, calendar, forecast strip, achievements, the quiet notes) |
 | `src/questions/` | The Questions page's pieces (see "Questions"): `CardEditor.tsx` (the full editor: `CardFieldsEditor`, `CardEditorPanel` for a saved card, `NewCardPanel`, `CardEditorDialog` for Practice), `cardData.ts` (the cards a group's fields make and what practice shows of each: a port of `cards/model.py`), `CardPreview.tsx`, `columns.ts` (the browser's columns, remembered), `Sidebar.tsx` (saved searches, flags, decks and their management, tags, types), `SearchHelp.tsx`, `Reschedule.tsx` (Set due date, Forget), `MakeDeck.tsx` (Make a deck and Improve with Claude dialogs), `Drafts.tsx` (a draft's page), `AnkiImport.tsx` (Migrate from Anki) |
-| `src/chat/` | Chats and notes (see "Chats and notes"): `store.ts` (the panel's state: open, which view, the chat on screen, the place it was opened from, the passages waiting to be sent), `ChatPanel.tsx` (`ChatDock`, the panel; the list of chats; a chat with its messages, composer, Stop, regenerate, edit, rename, throwaway and delete), `NotesPanel.tsx` (a book's notes, edit, delete, export, a new note), `ReaderTools.tsx` (the Reader's bar, the selection popup, the highlights, Ask about this figure), `PracticeChat.tsx` (Open chat on a card or problem), `Viz.tsx` (a reply's visualisation in a sandboxed frame), `text.ts` (a selection's text with its formulas as TeX, and finding a quote in the page) |
+| `src/chat/` | Chats and notes (see "Chats and notes"): `store.ts` (the panel's state: open, which view, the chat on screen, the place it was opened from, the passages waiting to be sent), `ChatPanel.tsx` (`ChatDock`, the panel; the list of chats; a chat with its messages, composer, Stop, regenerate, edit, rename, throwaway and delete), `NotesPanel.tsx` (a book's notes, edit, delete, export, a new note), `ReaderTools.tsx` (`ReaderChatButtons`, the Reader's Ask Claude, Chats and Notes under a section's title; the selection popup, the highlights, Ask about this figure), `PracticeChat.tsx` (Ask Claude on a card or problem), `Viz.tsx` (a reply's visualisation in a sandboxed frame), `text.ts` (a selection's text with its formulas as TeX, and finding a quote in the page) |
 | `src/session/` | What is opened from a concept: `Apprentice.tsx` (the Flawed Apprentice exchange), `Mission.tsx` (a transfer mission), `common.tsx` (their shared pieces); `pages/ConceptActivity.tsx` opens them |
 | `src/offline/` | Offline practice: `idb.ts` (a promise wrapper over IndexedDB), `store.ts` (what the device keeps: the batch and the events), `api.ts` (an `Api` built from the batch, with local grading, records every event), `sync.ts` (sends the events, the report, syncing by itself), `OfflinePanel.tsx` (`OfflineKeep`, the control on Practice and Today: keep, what is kept, Sync now and the report; `OfflineHome`, Today and Practice without a connection) |
 | `src/pwa/` | `register.ts` (registers `public/sw.js`, production builds only) |
@@ -48,38 +48,38 @@ bundled, so the UI works offline.
 | Route | Screen |
 |---|---|
 | `/` | Library (`pages/Library.tsx`): one short row per book, the book read last first (`last_read_at`; books never opened after them, the one added last first). A row has its title (author muted), its mode (`ModeBadge`'s words, plain), one line on where the owner is ("Chapter 3 of 21 · 18 prepared · read today", "Chapter 2 of 26 · read 2 days ago", "Not started", or how far a new book is set up), a running job in a word or two, and one main button: Study today, Continue reading, Open, Find its chapters, or a new book's next step (Map its concepts, Prepare Chapter N, Take the placement quiz); only the first row's is filled. The title's link covers the row, so a tap anywhere but the button opens `/books/:id`. No chapter tables or folds. **Add book** at the top opens the drop zone, with **Open web page…** (an address fetched by the server into a Read-only web book, then its page; a private address or a page that is not an article refused with the reason) and Choose starter beside Choose file (the drop zone shows by itself while the library is empty, with Choose starter the main button); the starters open in a dialog listing those not imported yet. Jobs that belong to no book and the two latest failures are listed above the books. A first visit is sent to `/welcome` (see below) |
-| `/books/:id` | A book's page (`pages/Book.tsx`), every control in view, in blocks (`BookSection`, each with its test id: a later book-level control mounts as one more line in `BookPage`). Header: crumbs, title, author, format and length, the mode with its switch, and the main actions (Study today or the next step with Skip and start studying beside the placement quiz, Continue or Start reading, Map, Progress). **Setting up** while a Study book is being set up: the trail (added, mapped, first chapter ready, placement quiz (optional), studying) and what the next step costs. Its jobs. **Chapters**: one table (status, concepts, questions with those turned down, placement quiz, time, Open, Prepare or Try again), the chapter being read marked, front and back matter left out and appendices on request; on a phone each chapter is its title with its button, then its status and numbers. **Concept map**: counts, Open the map, Map the book again or Map the rest. **Placement quiz**: coverage, Take it (again), Write questions for the rest, top-up offers for chapters prepared after the quiz. **Plan** and **Preparing ahead** (`PlanLine`, `MaterialCard`, from the book's entry in `GET /api/today`; not before the book has concepts). **Self-experiment** (any book with chapters, Read only too): where it stands, Set one up / Continue setting up / Open it, Withdraw behind its confirmation for a running one, and the withdrawn ones, each opening its record (`BookExperimentControls`). **Web page** for a web book: its address and Fetch a fresh copy with its report (`WebBookControls`). **Read aloud** for any book with chapters: Render on Colab, its progress, Stop rendering, or what blocks it (`RenderControls`). Delete this book. A Read-only book's page: the header with Continue reading (or Open), its chapters with Open (or Find its chapters for a file without bookmarks), its jobs, Self-experiment, Web page and Read aloud, Delete. A web book's header says "Web page" and its site instead of a format and a page count, its chapter table has no pages column, and its Library row names the site until it is started |
-| `/welcome` | The setup guide: Setup (what Margin is, the health checks, with the fix for a missing Claude sign-in or Node) → Book (a starter, an upload, or a book already in the library) → You (interests, a few lines that missions are set in; optional) → Plan (minutes, days, goal: the chapters that are ready by default; the forecast once saved) → Start (summary, "Your first day": the two doors, then Open Today, the diagnostic and the map). The server remembers the step and the book; "Skip setup" and finishing end it |
-| `/today` | Today, kept short (the owner's choice, 3 December 2026): what waits in Practice across every book and deck (concepts due, cards due, just read, to confirm, new cards) with **Start practice** (`/practice?all=1`) and **Continue reading** (the next section, in the book last used); the level, streak and daily goal in one strip (hidden when rewards are off); **Books**, one line per book in progress (most recently used first): its title (to the book's page, `/books/ID`), the next section as a link to `/read/:unitId`, or why there is none ("being prepared" while a prepare job runs, a small **Prepare now** when the next sections' questions are not written and nothing runs, "everything in your goal is read", or "nothing ready to read"), what waits in Practice for it (waiting, and new cards), and ▶ to `/practice?book=ID`; on a phone the line wraps to two. Then the decks (due and new, each opening onto its subdecks, with ▶ to `/practice?deck=ID`) and offline practice, one compact control (`OfflineKeep`, for the scope Practice's picker remembers). Nothing else: the plan and preparing ahead are on the book's page, the coming week and the calendar on Stats. Without a connection: what is kept on the device, and "Start practice" from it |
+| `/books/:id` | A book's page (`pages/Book.tsx`), every control in view, in blocks (`BookSection`, each with its test id: a later book-level control mounts as one more line in `BookPage`). Header: crumbs, title, author, format and length, the mode with its switch, and the main actions (Study today or the next step with Skip and start studying beside the placement quiz, Continue or Start reading, Map, Progress). **Setting up** while a Study book is being set up: the trail (added, mapped, first chapter ready, placement quiz (optional), studying) and what the next step costs. Its jobs. **Chapters**: one table, Chapter | Pages | Concepts | Questions | Time | a button (questions with those turned down beside them, time in minutes, "21 min"; the button is Open, Prepare, or Try again after "Failed", and while a chapter is being prepared or waits its state in words), a studied chapter ✓ after its title, the chapter being read marked "reading", front and back matter left out and appendices on request; on a phone each chapter is its title with its button, then its numbers with their nouns ("4 concepts"). **Concept map**: counts, Map the book again or Map the rest (the map itself opens from the header's Map; while mapping is the next step, the header has that button). **Placement quiz**: coverage, Take it (again; in the header instead while the quiz is the next step), Write the rest (Write the quiz while it has none), top-up offers for chapters prepared after the quiz. **Plan** and **Preparing ahead** (`PlanLine`, `MaterialCard`, from the book's entry in `GET /api/today`; not before the book has concepts). **Self-experiment** (any book with chapters, Read only too): where it stands, Set one up / Continue setting up / Open it, Withdraw behind its confirmation for a running one, and the withdrawn ones, each opening its record (`BookExperimentControls`). **Web page** for a web book: its address and Fetch a fresh copy with its report (`WebBookControls`). **Read aloud** for any book with chapters: Render on Colab, its progress, Stop rendering, or what blocks it (`RenderControls`). Delete this book. A Read-only book's page: the header with Continue reading (or Open), its chapters with Open (or Find its chapters for a file without bookmarks), its jobs, Self-experiment, Web page and Read aloud, Delete. A web book's header says "Web page" and its site instead of a format and a page count, its chapter table has no pages column, and its Library row names the site until it is started |
+| `/welcome` | The setup guide: Setup (one line on starters and on what uses the Claude plan, with a link to `/help`; the health checks, with the fix for a missing Claude sign-in or Node) → Book (a starter, an upload, or a book already in the library) → You (interests, a few lines that missions are set in; optional) → Plan (minutes, days, goal: the chapters that are ready by default; the forecast once saved) → Start (what is set up, then Open Today, the placement quiz and the map). The server remembers the step and the book; "Skip setup" and finishing end it |
+| `/today` | Today, kept short (the owner's choice, 3 December 2026): what waits in Practice across every book and deck, as two big numbers (waiting: concepts and cards due, just read, to confirm; and new cards) with **Start practice** (`/practice?all=1`) and **Continue reading** (the next section, in the book last used); the level, streak and daily goal in one strip (hidden when rewards are off); **Books**, one line per book in progress (most recently used first): its title (to the book's page, `/books/ID`), the next section as a link to `/read/:unitId`, or why there is none ("being prepared" while a prepare job runs, a small **Prepare now** when the next sections' questions are not written and nothing runs, "everything in your goal is read", or "nothing ready to read"), what waits in Practice for it (waiting, and new cards), and ▶ to `/practice?book=ID`; on a phone the line wraps to two. Then the decks (due and new, each opening onto its subdecks, with ▶ to `/practice?deck=ID`) and offline practice: the Keep button and its line, with no heading (`OfflineKeep` compact, for the scope Practice's picker remembers). Nothing else: the plan and preparing ahead are on the book's page, the coming week and the calendar on Stats. Without a connection: what is kept on the device, and "Start practice" from it |
 | `/books/:id/today` | Redirects to `/today` (old links) |
-| `/practice` | Practice. Without a query, the overview: the counts, **Start practice**, "Just 5 questions", "5 minutes", the player bar and the picker (tabs Decks and Books; a book opens onto its chapters in reading order and their card sections, with due and new for each; a click picks one, Ctrl+click or a long press adds one, Shift+click a range; kept in `localStorage`, `margin.practice.scope`). With a query (`?deck=`, `?book=`, `?chapter=`, `?tag=`, `?node=`, each repeatable and combined as a union, or `?all=1`; `&quick=questions` or `&quick=time`) a session: one question at a time from `GET /api/practice/next`, a concept problem answered with `ItemAnswer` or a card with `CardAnswer`; the counts in the head, the reason tag, a quick session's progress, the run of answers; at the end Study Reader's summary |
+| `/practice` | Practice. Without a query, the overview: two big numbers (waiting, new cards), **Start practice**, "5 questions", "5 minutes", the player bar (compact, as on Today) and the picker (tabs Decks and Books; a book opens onto its chapters in reading order and their card sections, with due and new for each; a click picks one, Ctrl+click or a long press adds one, Shift+click a range, the hint under it saying only the long press on a touch screen; kept in `localStorage`, `margin.practice.scope`). With a query (`?deck=`, `?book=`, `?chapter=`, `?tag=`, `?node=`, each repeatable and combined as a union, or `?all=1`; `&quick=questions` or `&quick=time`) a session: one question at a time from `GET /api/practice/next`, a concept problem answered with `ItemAnswer` or a card with `CardAnswer`; the head "Practice · {what}" (a concept or chapter, when the session is one) with the counts in a fragment under it ("3 due · 1 just read · 4 new"), no crumbs; the reason tag, a quick session's progress, the run of answers; at the end Study Reader's summary |
 | `/reader` | The bar's Reader: the next section to read (in the book last used, else the first with one), or which books have nothing ready |
 | `/stats` | Stats: card statistics for every card, a deck or a book (kept in `localStorage`, `margin.stats.scope`): today, counts by state, the coming week (concepts and cards stacked, `api.practiceForecast` for the scope picked), the practice calendar (one: with rewards on, the rewards' heat, every answer of either kind in every scope, the days a freeze covered outlined, with the streak's numbers; with rewards off, the picked cards'), answers over 30 days, the 30-day forecast, true retention, the four spreads (canvas bars, `BarChart` in `components/plots.tsx`); rewards with achievements; links to each book's Progress (calibration) and the unseen tests; every self-experiment, with a book picker to set one up or open a book's (`ExperimentPicker` in `components/BookExperiment.tsx`) |
-| `/questions` | Questions: every card (see "Questions"). `?q=` is the search, `?card=ID` the card open in the editor; the sidebar, columns, paging, bulk actions; Add card, Make a deck with Claude, Migrate from Anki; drafts not yet saved listed above the browser |
+| `/questions` | Questions: every card (see "Questions"). `?q=` is the search, `?card=ID` the card open in the editor; the sidebar, columns, paging, bulk actions (Improve among them); Add card, Make a deck, Migrate from Anki; drafts not yet saved listed above the browser |
 | `/questions/drafts/:id` | A draft from Make a deck or Improve with Claude: written by a job (followed on the page), then each card to tick, edit or drop, the Verifier's checks, follow-ups, Save or Discard |
 | `/questions/anki` | Migrate from Anki: the file sent in pieces, its decks picked, the import followed to its report; earlier imports |
 | `/practice/offline` | Practice from the questions kept on the device: the same Practice view, talking to `offline/api.ts` |
 | `/progress`, `/map` | Redirect to the last-used book (kept in `localStorage`), or the only book; otherwise a short list to pick from |
 | `/books/:id/plan` | Plan editor: whole book or chosen chapters, minutes a day, days a week, exam date; shows the resulting forecast (finish date, study days left); "Back to the book" |
-| `/books/:id/progress` | Progress: Memory, Self-judgement and Experiments tabs (`?tab=calibration`, `?tab=experiments`). Memory: how much is learned (four tiles and a bar), recall chance by band beside the unseen-test scores, then the memory model's own track record. The calibration curve of the learner's confidence is on Self-judgement only, with the record of checks on the grader. Experiments holds the book's self-experiment in a line with its way in (`BookExperiment`). Nothing on the page is folded |
-| `/chapters/:id` | Chapter: "Read the chapter" first (the primary way in; for a reading-only chapter of a running experiment it says its questions are off, and a card says what reading only asks); "Practise this chapter" (`/practice?chapter=ID`) once something in it is read or known; the concepts as a status list (known, read, not read yet, from `ChapterDetail.concepts` and the map's `state`): one read or known, with practice problems, has "Practise this concept", "Argue with the apprentice" and "Try a mission"; one not read yet has "Read its section" (the sitting whose `node_ids` include it); mark complete, sealed tests. A chapter of an experiment not prepared yet has no Prepare button: the experiment prepares it |
+| `/books/:id/progress` | Progress: Memory, Self-judgement and Experiments tabs (`?tab=calibration`, `?tab=experiments`). Memory: how much is learned (a sentence, a bar, and two tiles: applied in a new setting, reviews so far), recall chance by band beside the unseen-test scores, then the memory model's own track record. The calibration curve of the learner's confidence is on Self-judgement only, with the record of checks on the grader. Experiments holds the book's self-experiment in a line with its way in (`BookExperiment`). Nothing on the page is folded |
+| `/chapters/:id` | Chapter: "Read the chapter" in the head, beside the title (the primary way in; for a reading-only chapter of a running experiment a card below says its questions and practice are off and what reading only asks); "Practise this chapter" (`/practice?chapter=ID`) once something in it is read or known; the concepts as a status list (known, read, not read yet, from `ChapterDetail.concepts` and the map's `state`): one read or known, with practice problems, has "Practise this concept", "Argue with the apprentice" and "Try a mission"; one not read yet has "Read its section" (the sitting whose `node_ids` include it); mark complete, sealed tests. A chapter of an experiment not prepared yet has no Prepare button: the experiment prepares it |
 | `/concepts/:nodeId/apprentice`, `/concepts/:nodeId/mission` | The concept's apprentice exchange or transfer mission (`ConceptActivity`): opened with `POST /api/concepts/{id}/apprentice` (or `/mission`); when none exists yet, "Being written" with the job's progress, and it opens by itself when the job is done. When it is over: "Another one" (a fresh one, written if needed) and the way back to the concept. A concept with no practice problems says why nothing can be opened |
 | `/concepts/:nodeId/practise` | Redirects to `/practice?node=ID` (old links) |
 | `/chapters/:id/read` | The chapter's sittings in order: minutes and questions for each, a read mark, "Already known, skipped on Today" for one whose concepts are all known |
-| `/read/:unitId` | One sitting (see "The Reader"); finishing it marks it read, then offers the next one |
+| `/read/:unitId` | One sitting (see "The Reader"); Next at its end marks it read and opens the chapter's next one |
 | `/tests`, `/tests/:id` | Unseen tests (chapter, placement check): list, take once, score only |
 | `/books/:id/experiment` | A book's self-experiment (`pages/Experiment.tsx`), any book, Read only too (a note says what that means): protocol and pair builder (the chapters that cannot join folded, each with its reason), the draft (pairs, pre-registration with preview), registration behind a confirmation, then the frozen text, the one job preparing the chapters, the chapters by pair with their arm and tests, speed-ups by delay, the kill rule, exclusions, and Withdraw behind a confirmation that says what happens; below, the book's withdrawn experiments. Reached from the book's page (its Self-experiment section, which also has Withdraw and the withdrawn ones), its Progress and Stats (`components/BookExperiment.tsx`) |
 | `/experiments/:id` | One experiment, read by its id: a withdrawn one is its record (the results taken by then, the frozen text). `/experiment`, the old pilot report's address, goes to Stats |
 | `/books/:id/graph` | The concept map (its title links back to the book's page; a Read-only book's address goes to its page instead), at two levels so it never draws a whole book: one tile per chapter, then one chapter's concepts (`?chapter=ID`, `&node=ID`); Options: colours by status or by recall chance, other kinds of link, the plan's goal; the link check (`?check=1`). A concept's panel offers More practice once it is read |
 | `/books/:id/diagnostic` | Placement quiz (adaptive); `?chapters=<ids>` is a top-up over those chapters only |
 | `/help` | How it works: the loop in six steps, what each screen is for, and every term in plain words (the glossary the popovers read from) |
-| `/settings` | Settings → General (the cog in the top bar): theme (Auto / Light / Dark), time zone, interests (read when a mission is written), push notifications for this device, the daily reminder ("Remind me to practise at", off by default), "Run the setup guide again"; a failing health check in plain words. `/system` redirects here |
-| `/settings/claude` | Settings → Claude: the one switch between the Claude plan and an API key for builds (and the key, which chats always use: from the environment, or pasted and saved on the server, shown only by its last four characters), what chats may spend a month and this month's spend, spending and preparing, the model and effort of each role (refusing a solver equal to the author), usage so far |
-| `/settings/studying` | Settings → Studying: reviews and practice (target retention, stock, confidence levels, study time a day for a new plan, the apprentice), the placement quiz, preparing material, the memory model (fit / defaults) |
-| `/settings/practice` | Settings → Practice: cards (new cards a day, desired retention, new versions of cards), rewards (on or off, the daily goal), and the cards' memory model: how many answers it can learn from, **Optimize FSRS parameters** once there are enough, and Back to defaults |
+| `/settings` | Settings → General (the cog in the top bar): theme (Auto / Light / Dark), time zone, interests (read when a mission is written), push notifications for this device, the daily reminder ("Remind me to practise at", off by default), the setup guide in one row with Run again; a failing health check in plain words. `/system` redirects here |
+| `/settings/claude` | Settings → Claude: **Claude access**, the one switch between the Claude plan and an API key for builds (and the key, which chats always use: from the environment, or pasted and saved on the server, shown only by its last four characters; Save key, Forget key), what chats may spend a month and this month's spend, spending and preparing, the model and effort of each role (the lists name no default; a row changed from its default offers "Back to the default (…)" naming it; a solver equal to the author is refused), usage so far |
+| `/settings/studying` | Settings → Studying: reviews and practice (target retention, stock, confidence levels, study time a day for a new plan, the apprentice), the placement quiz, preparing material, the concepts' memory model (Fit parameters, Back to defaults) |
+| `/settings/practice` | Settings → Practice: cards (new cards a day, desired retention, new versions of cards), rewards (on or off, the daily goal), and the cards' memory model: how many answers it can learn from, **Fit parameters** once there are enough, and Back to defaults |
 | `/settings/read-aloud` | Settings → Read aloud: Kokoro's voice, the speed (2.3×), Skip silence, the Colab GPU; Google Colab: signed in or not with the sign-in steps, the free disk, the last render, Stop rendering while one runs, Check again |
 | `/settings/books` | Settings → Books: reset a book's progress, or chosen chapters' (a dry run counts what would go, then typed confirmation); material is kept |
-| `/settings/system` | Settings → System: health checks, version, data directory, the config file's path, the access token (set, change, remove), background jobs |
+| `/settings/system` | Settings → System: health checks, version, data directory, the config file's path, the access token (Set token, Change token, Remove), background jobs |
 
 ## Navigation and built-in explanations
 
@@ -91,18 +91,23 @@ chapters and placement quiz belong to the Library (its entry stays lit there); i
 the unseen tests and the self-experiment belong to Stats, which links them, and are reached from
 the book as before (`/progress` and `/map` still go to the last book used).
 
-The interface explains itself in four ways, all in `components/help.tsx`:
+Explanations live on About (`/help`, `pages/Help.tsx`) and in `lib/glossary.ts`; a screen itself
+says little, with the pieces in `components/help.tsx`:
 
 - `lib/glossary.ts` is the single list of specialised words: the name the interface uses and what
-  it means in plain English. It also maps the API's enums to those names (`STATUS_NAME`: a
-  concept is known / shaky / not known yet / not seen yet; `RECALL_NAME`: fresh / fading /
-  slipping / likely forgotten). Use these, never the API's own words, in copy.
-- `<Term k="due" />` prints a glossary word with a dotted underline; hover, focus or tap shows
-  its meaning (the same text as its entry on `/help`). `<Hint />` is a small "?" for one-off notes.
-  Native `title=` is not used for explanations: it does nothing on a phone.
-- `<ScreenIntro id=… />` is a card at the top of a screen on the first visit (remembered per
-  device in `localStorage`, `margin.intro.<id>`); once dismissed it is gone, and
-  `/help` can bring them all back.
+  it means in plain English (what a chat is given is its `chat` entry). It also maps the API's
+  enums to those names (`STATUS_NAME`: a concept is known / shaky / not known yet / not seen yet;
+  `RECALL_NAME`: fresh / fading / slipping / likely forgotten). Use these, never the API's own
+  words, in copy.
+- Screens carry no introductions and no how-it-works paragraphs: a title, at most a one-line
+  subtitle, and only what is needed to act. Plain words (known, mastered, read only, prepared,
+  deck, …) are printed plain.
+- `<Term k="unseen_test" />` prints a glossary word with a dotted underline; hover, focus or tap
+  shows its meaning (the same text as its entry on `/help`). It is kept for genuinely specialised
+  words, at their first use on a screen, never in a heading or a button. `<Hint />` is a small "?"
+  for the rare thing nothing else explains (the reason tags "overconfident" and "confirm",
+  true retention on Stats, a few of the experiment's terms). Native `title=` is not used for
+  explanations: it does nothing on a phone.
 - `<MoreDetails>` is a fold, and is used sparingly: only for something long and rarely needed
   (a frozen pre-registration text, the map's correction form).
   Numbers a screen shows are shown outright; what is not worth showing is left out.
@@ -135,7 +140,7 @@ redirected, and a failed request leaves the Library where it is. The guide sends
 `setOnboarding({step})` on every step (the first one marks it started) and `{book_id}` when a
 book is chosen, so a guide left half way resumes there. The plan and start steps need a book;
 without one the guide stays at the book step. "Skip setup" and every way out of the last step
-send `{completed: true}`. Settings' "Run the setup guide again" sends `{restart: true}` and opens
+send `{completed: true}`. Run again on Settings' setup-guide row sends `{restart: true}` and opens
 `/welcome`. When a step changes, its heading takes the focus.
 
 Importing a starter (`api.importStarter`) is a single request that can take a minute, because the
@@ -145,18 +150,19 @@ request (it is idempotent).
 
 ## Today and Practice
 
-Today (`pages/Today.tsx`) composes nothing: it shows `GET /api/today` (the counts from both sides,
-then the books), `GET /api/rewards` (the player bar, `compact`) and `GET /api/practice/scopes`
-(the decks). A book's line reads its `TodayBook`: the next section is `/read/:unitId` for
+Today (`pages/Today.tsx`) composes nothing: it shows `GET /api/today` (the counts from both sides
+as two big numbers, waiting and new cards, then the books), `GET /api/rewards` (the player bar,
+`compact`) and `GET /api/practice/scopes` (the decks). A book's line reads its `TodayBook`: the next section is `/read/:unitId` for
 `TodayRead.unit_id`; without one, `stock` says why (`text_needed` or `units_needed` with no
 `job_id`: Prepare now, `POST /api/books/{id}/prepare`, after which the line watches the job and
 reads Today again when it stops, as `components/BookStanding.tsx`'s `usePrepare` does on the book's
 page). A Read-only book's line (`mode: "read"`) is its next section marked "read only" and its
 cards; it never offers Prepare now. Its ▶ is
 `/practice?book=ID`, the top's Start practice `/practice?all=1`, a deck's ▶ `/practice?deck=ID`;
-offline practice (`OfflineKeep`) once, after the decks. Since 3 December 2026 the plan's finish
-date (`PlanForecastLine`) and preparing ahead are on the book's page (`/books/ID`),
-and the coming week and the practice calendar on Stats. Unseen tests and the placement quiz are
+offline practice (`OfflineKeep` compact: the Keep button and its line) once, after the decks.
+Nothing sits under the big numbers (no line of counts, no "Next to read"). Since 3 December
+2026 the plan's finish date (`PlanForecastLine`) and preparing ahead are on the book's page
+(`/books/ID`), and the coming week and the practice calendar on Stats. Unseen tests and the placement quiz are
 reached from the book's own pages, not from Today.
 
 `pages/Practice.tsx` (`PracticeView`, shared with offline practice) asks
@@ -164,13 +170,19 @@ reached from the book's own pages, not from Today.
 `CardAnswer`; after "Next question" or a rating it asks again. The server decides the order
 (`learner/practice.py`); the page keeps no queue of its own, so leaving and coming back simply
 asks again. Each item answer goes to `api.answer` with the entry's `context` and no session id.
-The head shows the counts (`practice-counts`); each entry has its reason tag (cards: card due,
-new card, again soon) and, for a repeated item, a repeat tag; a concept just read is named above
-its problem, a review is not (the question is its only cue). "I have no idea" sends
+The page has no crumbs. Its head is "Practice", or "Practice · {what}" for one concept or
+chapter, with the counts under it as one fragment while a question is on screen
+(`practice-counts`: "3 due · 1 just read · 4 new", or "nothing else waiting"). Each entry has its
+reason tag (cards: card due, new card, again soon; concept problems: due, shaky, overconfident,
+confirm, new, extra, of which only overconfident and confirm carry a "?") and, for a repeated
+item, a repeat tag; a concept just read is named above its problem, a review is not (the question
+is its only cue). Ask Claude sits beside the tags (see "Chats and notes"). "I have no idea" sends
 `{unknown: true}` (counted wrong, nothing graded); marking a placed concept as not known
-(`can_mark_unknown`) asks for the next entry at once. When `next` is null after answers the page
-shows the summary with how many were answered and the way back; "End session" and the end of a
-quick session show it too.
+(`can_mark_unknown`) asks for the next entry at once. When `next` is null the page shows a
+heading ("That is everything for now", or "Nothing to practise right now"), the summary when
+anything was answered, and Back (to Practice or Today, wherever the session started); "End
+session" and the end of a quick session show the summary too, with Keep going while anything
+waits.
 
 A card (`practice/CardAnswer.tsx`) holds nothing of its answer until the attempt is recorded: a
 self-rated card (self-check, both ways, fill-in, image labels) has **Show answer** (Space), which
@@ -185,18 +197,22 @@ for every showing (`choiceOrder`, Study Reader's rule). Text goes through `Markd
 HTML, sanitised; `\htmlClass{cloze}` allowed in math; bare image names served from
 `/api/media/`). Suspend and Edit ask for the next entry; an edit to a card already answered keeps
 the answer on screen. Rewards: after each answer `api.rewards(since)` brings the events earned
-(a fading "+N XP"; a quiet note for a level, the daily goal, a freeze, an achievement); a session
+(a "+N XP" pill that fades, in the corner with the notes, never over the question; a quiet note
+for a level, the daily goal, a freeze, an achievement); a session
 caught up or a quick one finished sends `api.rewardsFinished`. Offline, rewards are left out
 until the sync, which reports the XP the answers earned.
 
 The result shows the note on a foreseen wrong answer (`note_md`, under "About this answer") when
-there is one, the working, and the book's passage quoted in full under "From the book".
+there is one, the working, and the book's passage quoted in full under "From the book", with its
+pages as chips under the quote (no label of their own). The learner note under it says when the
+concept comes back and whether it is mastered, with nothing to tap.
 
 Everything a model grades (free-text items, the mission's boundary answer) is shown through
 `FreeGradeView` in `components/answer.tsx`: score, rubric marks, wrong claims, feedback, the
 model answer, and a spot-check. When the grader was unreachable (`pending`) the spot-check is
 required before moving on. A spot-check that changes a grade comes back with the node's state in
-the learner model, which is shown with it.
+the learner model, which is shown with it (in Practice, by updating the learner note under the
+answer rather than adding a second one).
 
 ## The apprentice and missions, opened from a concept
 
@@ -211,8 +227,9 @@ every one has been used.
 - `session/Apprentice.tsx`: flag steps and argue, or accept the solution; 422 and 503 leave the
   turn unused; the conversation is rebuilt from `ApprenticeEpisode.turns` when the page is opened
   again, so leaving in the middle loses nothing. The concept is not named above the solution.
-- `session/Mission.tsx`: two situations (tool, number, confidence), then the boundary question;
-  the pair type and the concept are shown only when the server sends them.
+- `session/Mission.tsx`: two situations (tool, number, confidence, then Check), then the boundary
+  question; the pair type is shown only when the server sends it. The mission's head names its
+  setting only; the concept is in the page's crumbs.
 
 Both send no session id (the server logs them under the day's ambient session) and carry their
 own study time (turn `seconds`, case `latency_ms`).
@@ -224,40 +241,52 @@ at a time, at `/read/:unitId` (Today's "Continue reading", the chapter's content
 "Read its section"). Nothing a model
 wrote is shown as reading; the model only labels blocks and places questions between them.
 
+- The head (`UnitView`, under the crumbs that name the chapter) is the section's title, one meta
+  line ("pp. 59–61 · 10 min · 3 questions", with " · questions being written" or " · no
+  questions yet" for a sitting still plain text), then one row of ghost buttons: Ask Claude ·
+  Chats · Notes · Read aloud (`ReaderChatButtons`, `ReadAloudButton`, passed in as `tools`).
 - `UnitView` renders the blocks in order with `Markdown`: headings by level (the section's own
   heading is the title above, not repeated), a page marker in the margin where a page of the book
   begins (`paged` only), a figure as the book's drawing (`readerFigureUrl`, its description as the
-  `alt` text) or, without one, its description in words. Blocks labelled `cut` (filler) and
-  `aside` are folded to one quiet line ("Left out as filler" / "Aside" and the first words).
+  `alt` text) or, without one, its description in words under the figure's label. Blocks labelled
+  `cut` (filler) and `aside` are folded to one quiet line ("Filler" / "Aside" and the first words).
 - The reading stops at the first question not yet dealt with: nothing after it is rendered. A
   question card is dealt with once answered; the faded problems once no step is `ask` (or "Skip
   these problems"). Skips are remembered on the device (`margin.reader.<unitId>.passed`).
 - The book's text is set as a page (a book face, about 68 characters a line) on the paper
-  background; every question is a card of its own with a named tag, so what is the author's and
-  what is the app's is never in doubt: "Check yourself" (a question on what was just read),
-  "Before you read on" (a guess before the book gives a result: the passage that gives it is
-  held back until the answer, then shown, marked as the book's answer), "Your turn" (problems
-  built like the book's worked example, one at a time, with less done for you each time: steps
-  worked for you, the step asked, steps answered with their working, steps still locked).
+  background; every question is a card of its own, its edge and its name a plain word in the
+  stop's colour with no "?", so what is the author's and what is the app's is never in doubt:
+  "Check yourself" (a question on what was just read), "Before you read on" (a guess before the
+  book gives a result: the passage that gives it is held back until the answer, then shown,
+  marked as the book's answer), "Your turn" (problems built like the book's worked example, one
+  at a time, with less done for you each time: each headed by its title and "1 of 3", its steps
+  numbered, those worked for you shown with their working, the step asked, steps answered with
+  their working, steps still locked).
 - A question (`reader/Question.tsx`) has a confidence tap, "Check" and "I have no idea"; the
   answer call returns the unit as it now reads, which replaces the page's copy. The result says
-  right, not right or no answer given, the answer against the exact one (or the right option
-  marked), a note only for a mistake the author foresaw, and the working. It praises nothing and
-  never guesses at what the learner thought.
-- Finishing: `readerDone` (which marks the sitting read and its concepts studied, so Practice has
-  their problems next), then "Read the next section", and More practice on the concepts it
+  Right, Not right or No answer given, the answer against the exact one (or the right option
+  marked), a note only for a mistake the author foresaw (directly under that line, with no label
+  of its own), and the working. It praises nothing and never guesses at what the learner thought.
+- Finishing: the end button, **Next** (`finishLabel`), calls `readerDone` (which marks the sitting
+  read and its concepts studied, so Practice has their problems next) and opens the chapter's
+  next section. After the chapter's last section the button is gone once used, and the page ends
+  with "End of the chapter", All sections, and More practice on the concepts that section
   introduced (`components/MorePractice.tsx`).
-- A sitting whose questions are not written yet (`status: "text"`) says so, and while a prepare
-  job is writing them (`writing`) the page asks again every few seconds and, once they are
+- A sitting whose questions are not written yet (`status: "text"`) says so in its meta line, and
+  while a prepare job is writing them (`writing`) the page asks again every few seconds and, once they are
   ready, offers "Show them" rather than replacing what is being read. A Read-only book's
   sittings (`plain`) are the text alone, with no note.
-- The chapter's contents (`reader/ContentsPage.tsx`) wait on the job preparing a chapter's text
-  (`ReaderContents.job_id`) when it has none yet.
+- The chapter's contents (`reader/ContentsPage.tsx`, the chapter's title and nothing more above
+  them) list the sittings, each row its title and meta line, with a "read" badge and the day (or
+  "text only" while its questions are not written) on the right;
+  "Start reading" or "Next section" opens the first one not read. They wait on the job preparing
+  a chapter's text (`ReaderContents.job_id`) when it has none yet.
 - `reader/engine.ts` is the server's rules without the server: how a sitting reads given the
   answers so far, and how one answer is graded (with the note on a foreseen mistake). The mock
   uses it. Reading needs a connection: offline there is only practice.
-- **Read aloud** (`reader/ReadAloud.tsx`, `reader/readAloud.ts`). The button above the text
-  reads the sitting from the first sentence on screen; the bar at the foot of the screen
+- **Read aloud** (`reader/ReadAloud.tsx`, `reader/readAloud.ts`). The button in the row under
+  the title, beside the chat buttons, reads the sitting from the first sentence on screen (it is
+  hidden while that sitting is being read); the bar at the foot of the screen
   (above the navigation bar on a phone) has previous and next sentence, play and pause, the
   speed, Skip silence (rendered audio only) and close. The unit's narration
   (`api.unitNarration`) gives each sentence's place in its block and each word's; rendered
@@ -280,24 +309,29 @@ wrote is shown as reading; the model only labels blocks and places questions bet
 The chat panel (`chat/ChatPanel.tsx`, mounted once in `App.tsx`) sits on the right of a wide
 screen, the page narrowing beside it (`html.chat-open`), and as a sheet over the lower part of a
 phone's. Its tabs are the chat, All chats (the place's book's chats, newest first; New chat and
-New throwaway chat) and Notes. It opens from the Reader's bar (Ask Claude, Chats, Notes), a
-selection, a highlight, a figure, or Practice's Open chat; `chat/store.ts` holds which.
+New throwaway chat) and Notes. It opens from the row under a Reader section's title (Ask Claude,
+Chats, Notes), a selection, a highlight, a figure, or Practice's Ask Claude; `chat/store.ts`
+holds which.
 
 - **Where it was opened.** A page sets the panel's place (`setPlace`): the Reader its book and
   unit, Practice the book and the question on screen (`card_id` or `item_id`, and whether it has
   been answered on this page). A new chat is made on its first message with that place, so the
   server knows its chapter, card or problem. Leaving the page clears the place and closes the
   panel.
-- **A chat.** Messages are Markdown with maths; a reply streams in as it comes (the events of
+- **A chat.** Messages are Markdown with maths; the learner's sit in a bubble on the right,
+  Claude's replies are plain text across the panel, unboxed, each with its small actions under it.
+  A reply streams in as it comes (the events of
   `POST /api/chats/{id}/messages`, read in `client.ts::events`, which follows the reply again
   through `GET .../stream` if the connection drops). Stop keeps what arrived, marked stopped. Every reply has Regenerate (a
   confirmation first when later messages would go), every message of the learner's Edit;
-  both replace what came after. Rename, Delete (confirmed), and for a throwaway chat Keep this
-  chat; a throwaway chat is deleted when the panel leaves it. A practice chat shows the question
+  both replace what came after. A practice chat shows the question
   as a chip on the composer ("not answered yet" until it is), sent with each message unless
   taken off; a message sent with one carries a question mark icon. The line under the title
-  says what Claude has been given (the chapter, the book's contents, or nothing) with a `Hint`.
-  Above the composer a note says when nothing can be sent (`GET /api/chats/usage`, read on
+  names what the chat is about (its chapter, its book, or "Not about a book", with a "throwaway"
+  or "from Study Reader" badge) and, once the chat has its first message, Save chat (a throwaway
+  one only), Rename and Delete (confirmed); a throwaway chat is deleted when the panel leaves
+  it. What Claude is given in each case is not said in the panel: it is the glossary's `chat`
+  entry on `/help`. Above the composer a note says when nothing can be sent (`GET /api/chats/usage`, read on
   opening and after each reply): chats have no API key (with the way to the Claude tab of
   Settings), or this month's limit is reached (what was spent, when it lifts, where to change
   it). Send is off meanwhile. A reply that fails is kept as an error message with Try again.
@@ -368,7 +402,7 @@ engine, its panel (`calculator.html`) and its MathLive typing.
   opens the calculator with it defined, keeping what was being typed. The button loads
   `givens.ts` (and so the engine) only when a formula with an equals sign is shown in an item
   that allows the calculator.
-- "Put … in the answer box" writes the last value into the answer box of the item the panel
+- "Use … as the answer" writes the last value into the answer box of the item the panel
   was opened from, through that box's own `onChange`; it never submits.
 - The panel is a sheet across the bottom on a phone (lifted above the phone's keyboard with
   `visualViewport`, and above MathLive's with its `geometrychange` event) and sits beside the
@@ -379,6 +413,8 @@ The numeric answer box (`AnswerInput` in `components/controls.tsx`) is a MathLiv
 cannot be loaded): typed like the calculator, with MathLive's keyboard on a touch screen, where
 it does not take focus by itself. What it holds is converted to the plain expression the server
 reads (`latex.ts::latexToExpr`) before it reaches the page's state, so answers are sent as text.
+Its placeholder shows the usual forms ("e.g. 0.25, 1/4 or 25%" for a probability); the line under
+it is an error, or the server's hint only when that narrows the format (a whole number).
 In the e2e scripts, `lib.cjs`'s `fillAnswer` / `answerOf` set and read it.
 
 ## Figures and graph questions
@@ -426,7 +462,8 @@ event's `graph`.
 
 `pages/Questions.tsx` is Study Reader's card browser. The search box takes Anki's syntax
 (`cards/search.py`), typed searches run after a short pause and Enter at once, and the search is
-the URL's `?q=` (so Back returns to it). The sidebar's entries search for themselves; Ctrl adds an
+the URL's `?q=` (so Back returns to it); Search help (Help on a phone) is a table of examples,
+each tried with a tap. The sidebar's entries search for themselves; Ctrl adds an
 entry's term to the search, Shift joins it with `OR`. The table's columns are chosen from Study
 Reader's fifteen and kept, with the sort, in `localStorage` (`margin.questions`); the server
 sorts, counts and pages (100 rows), so the page holds only one page of rows. Selecting rows
@@ -441,8 +478,9 @@ reverse; Image uploads through `api.uploadMedia` and inserts `![](url)` at the c
 the selection in the next `{{cN::…}}`. The same panel opens from Practice's Edit (in a dialog that
 closes on Save) and from a report or a rewrite (Mark fixed, Undo the rewrite).
 
-Make a deck and Improve with Claude (`questions/MakeDeck.tsx`) start a draft and open its page
-(`questions/Drafts.tsx`), which polls the draft every 2 seconds while a job writes it. The save
+Make a deck (the page's button; its dialog is "Make a deck with Claude") and Improve (the bulk
+bar's; its dialog "Improve N cards with Claude"), both in `questions/MakeDeck.tsx`, start a draft
+and open its page (`questions/Drafts.tsx`), which polls the draft every 2 seconds while a job writes it. The save
 button counts what saving does ("Add 6 cards and apply 2 rewrites"); after saving, Questions opens
 on the new deck, or on the cards changed (`qid:`).
 
@@ -573,23 +611,23 @@ console error fails a script. Screenshots go to `e2e/shots/`, named after the vi
 
 | Script | What it walks |
 |---|---|
-| `pages.cjs` | every other screen loads, in both schemes |
-| `practice.cjs` | Today's line for a book (the next section it offers, what waits for it in Practice, its ▶; a new book's Prepare now), what waits everywhere, the streak, goal and XP, Start practice and Continue reading, the decks, and no plan, week or calendar there; the plan's finish date on the book's page; Practice through the reviews (a numeric one with its foreseen mistake and the book's passage, a wrong choice, a written answer with the spot-check, "I have no idea"), then the book's cards in the same queue, then nothing left and the summary; the book's next section read through with its questions; practice on what was just read; a chapter's practice and a concept's three actions; the apprentice opened from the chapter page (wrong step, 422s, a 503, convinced, the reveal), another one written and opened when ready, a clean one accepted; a mission opened from the map's panel, one written on first open; a concept with nothing to open |
+| `pages.cjs` | every other screen loads, in both schemes; no screen opens with an introduction card |
+| `practice.cjs` | Today's line for a book (the next section it offers, what waits for it in Practice, its ▶; a new book's Prepare now), what waits everywhere, the streak, goal and XP, Start practice and Continue reading, the decks, and no plan, week or calendar there; the plan's finish date on the book's page; Practice through the reviews (a plain reason tag with nothing to tap, a numeric one with its foreseen mistake and the book's passage, a wrong choice, a written answer with the spot-check, "I have no idea"), then the book's cards in the same queue, then nothing left and the summary; the book's next section read through with its questions; practice on what was just read; a chapter's practice and a concept's three actions; the apprentice opened from the chapter page (wrong step, 422s, a 503, convinced, the reveal), another one written and opened when ready, a clean one accepted; a mission opened from the map's panel, one written on first open; a concept with nothing to open |
 | `practice-cards.cjs` | Practice's overview (counts from both sides, the picker's All agreeing with them, chapters in reading order, Ctrl+click or a long press for two, the choice remembered); a whole session through every card type and a concept problem (nothing of an answer before the attempt, Show answer and the four ratings, the confidence tap before Check and the rating earned, a short answer overruled, a card flagged, edited in the full editor, reported (and out of the session, its report recorded) and suspended, cards back while learning rated Easy), the summary with XP; a quick session of five |
-| `today-stats.cjs` | Today (counts, Start practice, Continue reading, streak, goal and XP, one line per book with its links, a deck opened and started from its ▶, nothing else on the page, the decks starting on the first screen once the introduction is dismissed); the bar's Reader opening the next section; Stats for every card, one deck and one book (the coming week, a deck's with cards only; one calendar, the rewards', with frozen days and the streak; six charts drawn, retention by period, rewards and achievements, the links to Progress and unseen tests, the choice remembered) |
-| `reader.cjs` | the Reader from the book's line on Today (the text up to the first question and no further, filler folded, a foreseen mistake with its note, "I have no idea" on a prediction and the held-back passage appearing, two problems step by step, the book's drawing, finishing), the chapter page's concept list (status, "Read its section", "Practise this concept") and practising one concept until nothing is waiting, the map's concept panel with its actions, a chapter's sittings (read mark, minutes, passed over), a sitting on its own page and the next one |
+| `today-stats.cjs` | Today (counts, Start practice, Continue reading, streak, goal and XP, one line per book with its links, a deck opened and started from its ▶, nothing else on the page, the decks starting on the first screen); the bar's Reader opening the next section; Stats for every card, one deck and one book (the coming week, a deck's with cards only; one calendar, the rewards', with frozen days and the streak; six charts drawn, retention by period, rewards and achievements, the links to Progress and unseen tests, the choice remembered) |
+| `reader.cjs` | the Reader from the book's line on Today (the text up to the first question and no further, filler folded, a foreseen mistake with its note, "I have no idea" on a prediction and the held-back passage appearing, two problems step by step, the book's drawing, finishing), the chapter page's concept list (status, "Read its section", "Practise this concept") and practising one concept until nothing is waiting, the map's concept panel with its actions, a chapter's sittings (read mark, minutes, passed over), a sitting on its own page and the next one, the chapter's last ending with "End of the chapter" and Next gone |
 | `stage23.cjs` | navigation (the six destinations, the Library lit on a book's page and its map, Stats on its Progress), Today with a line for every book, the book's page (the plan, preparing ahead with Prepare now and the budget, neither on the map), plan (and back to the book's page, which shows it), Progress (with the grading record, data and empty), settings with the interests field, the map, a new book's material prepared from its line on Today (the job on its page) and its first plain sitting read, an apprentice exchange left in the middle and resumed |
 | `graph.cjs` | graph questions in Practice on "The tax wedge": each mode chosen on the drawing and with its buttons, the key absent before the answer, what is sent, the reveal (a wrong pick set apart, the figure afterwards); a numeric question with a figure; an unseen test and the placement quiz (sent, nothing revealed) |
 | `experiment.cjs` | (phone and desktop, light and dark) create (the chapters that cannot join, and a refused one) → edit text and pairs → register behind the confirmation → the running experiment while its one job prepares, then prepared → a reading-only chapter marked complete → Withdraw behind its confirmation → the withdrawn record → the draft, partial, complete and withdrawn fixtures → Stats' list and book picker → a Read-only book's experiment → an unprepared book → the ways in from a book's page and the Library |
 | `pwa.cjs` | manifest and icons; the service worker registering and caching; starting offline; the token prompt; the signed-out notice; the push toggle, a test ping, and the worker's notifications |
-| `welcome.cjs` | the setup guide on a first visit (a deep link left alone, the checks with the sign-in fix, importing a starter, interests saved, a plan for the ready chapters, the summary, Today with the book's line); the Library's Add book and starter dialog with a failed download and its retry; resuming, Back and focus, "Skip setup"; an empty library's shelf; "Run the setup guide again" |
+| `welcome.cjs` | the setup guide on a first visit (a deep link left alone, the checks with the sign-in fix, importing a starter, interests saved, a plan for the ready chapters, the summary, Today with the book's line); the Library's Add book and starter dialog with a failed download and its retry; resuming, Back and focus, "Skip setup"; an empty library's shelf; Run again on Settings' setup-guide row |
 | `calculator.cjs` | the calculator opened from a sealed test: typing in its MathLive field, the level each item allows (arithmetic only refuses derivatives, sums and solving; the full one differentiates, solves, integrates and sums), the decimal / fraction switch and thousands separators, a function's derivative and plot, a solution clicked into the input, degrees, ↑ for earlier lines, a row's menu, the history kept for the book, the question's formulas as one-click buttons, a result put into the item's own answer box, the sheet on a phone above MathLive's keyboard, and the answer box (a MathLive field) reading expressions typed and pasted |
 | `placement.cjs` | a book from upload in the Library to study on its page: the progress trail and the one primary step at each stage, the job card naming the chapter and its stage, the placement quiz (Resume and "Discard and start again" for a run in progress, the summary's copy, Back), a chapter queued behind another job and not queued twice, the top-up offer on the book's page and the chapter page, the top-up quiz scoped to that chapter |
 | `modes.cjs` | the Library's modes; a Read-only book's page (no map, its chapters, where reading picks up, no Prepare now) and a section of it without stops or notes (a selection still offers a chat and a note), finished without More practice; Today's line for it (next section, read only, its cards waiting, nothing to prepare); a Study book switched to Read only from its page's header (its sections lose their stops and folds) and a Read-only book switched to Study; More practice at a section's end and on a concept in the map, from asking through being written to ready |
-| `library.cjs` | the Library as a short list: twelve books (`?mocklibrary=full`) in order (read last first, never opened last), each kind of row's line and button, a running job in a word, one filled button, the list within a desktop window and a phone row under 110px; a tap on a row opening the book's page, its button going where reading stopped; Add book and an upload landing in order; a new book's next step on its row and its page's trail; a Study book's page with every block and no fold, Prepare from its chapter table; a Read-only book's page, and one with no chapters while they are found; the map's back link; Delete |
-| `settings.cjs` | every Settings tab at one width; the daily reminder (off at first, 19:00 when turned on, a time saved, off again); the plan / API switch refused without a key, a key pasted (only its end shown) and forgotten; a spending value saved and back to its default; a value locked by an environment variable; the models card (every role named in plain words, the `maker` among them) and its solver guard; the Studying tab's percentages refused out of order, then saved; the Practice tab's cards and rewards saved, FSRS fitted (the mock's threshold lowered) and put back; a chapter reset (counted, typed confirmation, done); the access token; `/system` redirecting |
+| `library.cjs` | the Library as a short list: twelve books (`?mocklibrary=full`) in order (read last first, never opened last), each kind of row's line and button, a running job in a word, one filled button, the list within a desktop window and a phone row under 110px; a tap on a row opening the book's page, its button going where reading stopped; Add book and an upload landing in order; a new book's next step on its row and its page's trail; a Study book's page with every block and no fold, its chapter table's columns, Prepare from its chapter table; a Read-only book's page, and one with no chapters while they are found; the map's back link; Delete |
+| `settings.cjs` | every Settings tab at one width; the daily reminder (off at first, 19:00 when turned on, a time saved, off again); the plan / API switch refused without a key, a key pasted (only its end shown) and forgotten; a spending value saved and back to its default; a value locked by an environment variable; the models card (every role named in plain words, the `maker` among them, only a changed row offering its default back) and its solver guard; the Studying tab's percentages refused out of order, then saved; the Practice tab's cards and rewards saved, FSRS fitted (the mock's threshold lowered) and put back; a chapter reset (counted, typed confirmation, done); the access token; `/system` redirecting |
 | `cards.cjs` | the cards mock driven through `window.__marginMock` as the Practice page drives it: decks with their parents, every card type, a prompt with no answer in it, a derived rating then a changed one, a self-rated card revealed then rated, a wrong calculation Missed whatever the tap and a new version after it, an unreadable answer refused, rewards and statistics, a fill-in making one card per blank |
-| `questions.cjs` | Questions: the browser (intro, the usual columns, newest first, the sidebar; a list on a phone); search (a deck with the decks inside it, the URL keeping it, `or`, `-`, a search that can't be read saying why, the help's examples tried with a tap); the Browse drawer on a phone; Reported and a report marked fixed; columns chosen, in the table's order, sorted, remembered after a reload; 2,400 more cards paged quickly and all 800 a search finds selected; the editor for every type (the live preview, both ways' two cards, a blank from the selection, choice letters, a calculation's unit, a rubric, an image uploaded), a card added to a new deck, an image-labels card saved with its shapes kept; bulk tags, set due date over 3 to 7 days, forget, move to a new nested deck, suspend, delete; a deck made, renamed into another, refused deletion while it holds cards, deleted when empty |
+| `questions.cjs` | Questions: the browser (the usual columns, newest first, the sidebar; a list on a phone); search (a deck with the decks inside it, the URL keeping it, `or`, `-`, a search that can't be read saying why, the help's examples tried with a tap); the Browse drawer on a phone; Reported and a report marked fixed; columns chosen, in the table's order, sorted, remembered after a reload; 2,400 more cards paged quickly and all 800 a search finds selected; the editor for every type (the live preview, both ways' two cards, a blank from the selection, choice letters, a calculation's unit, a rubric, an image uploaded), a card added to a new deck, an image-labels card saved with its shapes kept; bulk tags, set due date over 3 to 7 days, forget, move to a new nested deck, suspend, delete; a deck made, renamed into another, refused deletion while it holds cards, deleted when empty |
 | `drafts.cjs` | Make a deck from a book's section (the job shown, the draft listed under Questions meanwhile); the draft (Claude's note, the flagged calculation unticked with its checks, a passed one's checks, a fill-in's two cards, the deck under the parent asked for, the save button's count), the flagged card changed by hand, another dropped, ticking counted; a follow-up dropping #1 and renaming the deck; saving into the deck (the cards linked to the book); Improve with Claude on three cards chosen in the browser (a rewrite beside the card as it is, a split, one kept, "Apply 2 rewrites"), the changed cards listed, a rewrite undone from the card; a request that fails, tried again, and discarded |
 | `anki.cjs` | Migrate from Anki: the empty page with an earlier import; a file that isn't Anki's refused before anything is sent; an upload in pieces (one failing once and tried again) left part way and carried on in the same import when the file is chosen again; the deck list (ticked unless all its cards are here, subdecks following their deck, the button counting the new cards) and the options sent; the job followed to its report (every kind of line, the folds, the link to Questions with a search the cards mock finds); a collection file's hint about images; a file that can't be read; earlier imports opened again and forgotten |
 | `chat.cjs` | chats and notes in the Reader: the imported chat's and the note's highlights, a selection asked about in a new chat (the passage with its formulas as TeX, the chapter shared first, the reply streaming, the title), Stop keeping what arrived, a message edited into one that draws a visualisation (sandboxed, played with, opened larger), Regenerate, Rename, a highlight reopening the imported chat and continuing it, Add to the current chat, the list and a throwaway chat deleted when left, a note from a selection and from its highlight, the notes panel (reading order, unplaced apart, edit, the export), Ask about this figure once it is shown; in Practice, a problem's chat before and after answering (the chip, what is sent, a hint then the working) and a card's chat with and without its question |
@@ -633,9 +671,11 @@ redirected answer as the shell.
 ### Manifest, icons, service worker
 
 `public/manifest.webmanifest` (standalone, starts at `/today`, light-scheme colours) and
-`public/icons/` are linked from `index.html`. The icons are drawn by
-`node scripts/make-icons.cjs` (Playwright rasterising an SVG of the top bar's mark); the PNGs
-are committed, so run it only when the mark or the colours change.
+`public/icons/` are linked from `index.html`. The mark is four lines of text with an orange
+bracket in the margin beside two of them, on the text colour. `node scripts/make-icons.cjs` draws
+`favicon.svg` and rasterises the PNGs with Playwright; they are committed, so run it only when the
+mark or the colours change, and keep the top bar's `BrandMark` (`App.tsx`) and the Android app's
+`ic_launcher_foreground.xml` / `ic_notification.xml` in step.
 
 `public/sw.js` is plain JavaScript with no build step. `margin serve` serves the files of
 `dist/` at the site root, so `/sw.js` and `/manifest.webmanifest` work as they are, and the

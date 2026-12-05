@@ -109,7 +109,6 @@ function StarterCard({ starter: s, onImported, chosenBookId, onChoose }: { start
         ) : (
           s.license.name
         )}
-        {s.license.note && <span className="muted"> · {s.license.note}</span>}
         <div className="starter-credit muted">
           {s.attribution}
           {s.homepage && (
@@ -126,7 +125,7 @@ function StarterCard({ starter: s, onImported, chosenBookId, onChoose }: { start
       {missing && (
         <div className="note note-warn starter-missing" data-testid="starter-missing">
           <span>
-            The book is in your library, but its PDF could not be downloaded, so pages of the book (the images behind each citation) are unavailable.
+            In your library, but its PDF could not be downloaded, so pages of the book are unavailable.
             {result?.note && <> {result.note}</>}
           </span>
         </div>
@@ -144,7 +143,7 @@ function StarterCard({ starter: s, onImported, chosenBookId, onChoose }: { start
             <button className="btn btn-primary" disabled={busy} onClick={() => void run()}>
               {busy ? "Importing…" : "Import"}
             </button>
-            {!busy && <span className="muted small">Downloads the book’s PDF ({fmtMb(s.download_mb)}).</span>}
+            {!busy && <span className="muted small">{fmtMb(s.download_mb)} download</span>}
           </>
         ) : (
           <>

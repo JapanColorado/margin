@@ -6,7 +6,6 @@ import { useState } from "react";
 import { api } from "../api";
 import { ConfigCard, ConfigGate, FieldSpec, useConfig } from "../components/ConfigFields";
 import { Badge, ErrorNote, Spinner } from "../components/controls";
-import { ScreenIntro, Term } from "../components/help";
 import { SettingsPage } from "../components/SettingsHead";
 import { VOICE_NAME } from "../reader/ReadAloud";
 import { errText } from "../lib/format";
@@ -17,35 +16,20 @@ const GPUS: [string, string][] = [
   ["T4", "T4 (free, slowest)"],
   ["L4", "L4"],
   ["G4", "G4"],
-  ["A100", "A100 (fastest, uses the most compute units)"],
+  ["A100", "A100 (fastest, most compute units)"],
 ];
 
 const FIELDS: FieldSpec[] = [
-  { key: "read_aloud.voice", label: "Voice", options: Object.entries(VOICE_NAME), hint: "Kokoro's voice for audio rendered from now on. Sections already rendered keep the voice they were made with until they are rendered again." },
-  {
-    key: "read_aloud.speed",
-    label: "Speed",
-    unit: "×",
-    hint: "1 is the voice's own pace. Changing it needs nothing rendered again: the audio is made at up to 1.3 and played faster, at the same pitch. The bar in the Reader changes it too.",
-  },
-  {
-    key: "read_aloud.skip_silence",
-    label: <Term k="skip_silence">Skip silence</Term>,
-    hint: "Long pauses inside sentences are cut short. Both versions are made when a book is rendered, so this switches at once.",
-  },
-  { key: "read_aloud.gpu", label: "Colab GPU", options: GPUS, hint: "The GPU asked of Colab when a book is rendered. A T4 is free within Colab's limits; the others use compute units." },
+  { key: "read_aloud.voice", label: "Voice", options: Object.entries(VOICE_NAME), hint: "For audio rendered from now on." },
+  { key: "read_aloud.speed", label: "Speed", unit: "×", hint: "1 is the voice's own pace. Applies at once." },
+  { key: "read_aloud.skip_silence", label: "Skip silence", hint: "Cuts long pauses inside sentences short. Applies at once." },
+  { key: "read_aloud.gpu", label: "Colab GPU", options: GPUS, hint: "All but the T4 use Colab compute units." },
 ];
 
 export function SettingsReadAloudPage() {
   const config = useConfig();
   return (
     <SettingsPage>
-      <ScreenIntro id="settings-read-aloud" title="Reading aloud">
-        <p>
-          The Reader can <Term k="read_aloud">read aloud</Term>. The best voice is Kokoro's, made ahead of time on a Google Colab GPU and kept on your Margin server: start it
-          from a book's page with <Term k="render">Render on Colab</Term>. Until then, this device's own voice reads.
-        </p>
-      </ScreenIntro>
       <ConfigGate state={config}>{(c) => <ConfigCard title="Voice and speed" config={c} specs={FIELDS} onSaved={config.setData} testid="config-read-aloud" />}</ConfigGate>
       <section className="section">
         <ColabCard />
@@ -75,28 +59,26 @@ function ColabCard() {
   };
   return (
     <div className="card config-card" data-testid="colab-card" data-signed-in={c.signed_in ? "1" : "0"}>
-      <h2>Google Colab</h2>
-      <div className="colab-facts">
-        <div>
-          <span className="stat-label">Sign-in</span>{" "}
-          {!c.cli ? <Badge tone="bad">colab command missing</Badge> : c.signed_in ? <Badge tone="ok">signed in</Badge> : <Badge tone="warn">needs sign-in</Badge>}
-        </div>
-        <div>
-          <span className="stat-label">Free disk on the server</span>{" "}
-          <span data-testid="colab-disk">
-            {c.free_gb.toFixed(1)} GB {lowDisk && <Badge tone="bad">below {c.min_free_gb} GB: rendering is refused</Badge>}
-          </span>
-        </div>
-        {c.message && (
-          <div data-testid="colab-message">
-            <span className="stat-label">Last</span> <span className="small">{c.message}</span>
-          </div>
-        )}
+      <div className="card-head">
+        <h2>Google Colab</h2>
+        {!c.cli ? <Badge tone="bad">colab command missing</Badge> : c.signed_in ? <Badge tone="ok">signed in</Badge> : <Badge tone="warn">needs sign-in</Badge>}
       </div>
-      {!c.cli && <p className="small">The server's image has no colab command. It comes with Margin's environment; rebuilding the image brings it back.</p>}
+      <dl className="kv kv-stack colab-facts">
+        <dt>Free disk</dt>
+        <dd data-testid="colab-disk">
+          {c.free_gb.toFixed(1)} GB {lowDisk && <Badge tone="bad">below {c.min_free_gb} GB: rendering refused</Badge>}
+        </dd>
+        {c.message && (
+          <>
+            <dt>Last</dt>
+            <dd data-testid="colab-message">{c.message}</dd>
+          </>
+        )}
+      </dl>
+      {!c.cli && <p className="small">Rebuild the server&apos;s image to bring it back.</p>}
       {c.cli && !c.signed_in && (
         <div className="colab-sign-in" data-testid="colab-sign-in">
-          <p className="small">Margin renders through Colab with your Google account. Signing in is done once, from a terminal on the server, and is kept there (never in the app):</p>
+          <p className="small">Sign in once, from a terminal on the server:</p>
           <ol className="small">
             {c.sign_in_steps.map((s, i) => (
               <li key={i}>
@@ -115,7 +97,7 @@ function ColabCard() {
           <button className="btn" disabled={busy} onClick={() => void stop()} data-testid="colab-stop">
             Stop rendering
           </button>
-          <span className="muted small">Drops what is waiting and releases the GPU. Audio already here stays.</span>
+          <span className="muted small">Drops the queue and releases the GPU; rendered audio stays.</span>
         </div>
       )}
     </div>

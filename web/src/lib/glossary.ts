@@ -1,5 +1,5 @@
 // Every specialised word the interface uses, in one place: the name shown on screen and what it
-// means in plain English. The term popovers (components/help.tsx), the first-visit cards and the
+// means in plain English. The term popovers (components/help.tsx) and the
 // "How it works" page all read from here, so a word is explained the same way everywhere.
 //
 // Rules for an entry: `name` is the word as the interface writes it (lower case unless it is a
@@ -25,7 +25,7 @@ export const GLOSSARY = {
     name: "concept map",
     group: "Material",
     short: "The book's concepts and how they depend on each other. Margin uses it to decide what you are ready to learn next.",
-    more: "A link from A to B means A has to be understood before B. The map is drawn by a model from the book, so it can be wrong in places: you can correct any concept or link.",
+    more: "A link from A to B means A comes first. A model draws the map from the book, so it can be wrong in places; any concept or link can be corrected.",
   },
   prerequisite: {
     name: "needs",
@@ -36,7 +36,7 @@ export const GLOSSARY = {
     name: "prepared",
     group: "Material",
     short: "A section is prepared once the questions between its paragraphs and the practice problems on its concepts have been written and checked. Margin prepares a section or two ahead of where you are reading.",
-    more: "Preparing runs by itself in the background, within a daily budget, as you open sections; Prepare now on a book's page starts it straight away. A section you reach before it is prepared opens as plain text, and its questions appear when they are ready. A chapter's unseen tests, the exercises at its end and its placement questions are written once, when you first open one of its sections. A whole chapter can still be prepared at once from the book's page.",
+    more: "It runs by itself as you open sections, within a daily budget; Prepare now on a book's page starts it at once. A section reached before it is ready opens as plain text, and its questions appear when they are. A chapter's unseen tests, end-of-chapter exercises and placement questions are written when you first open one of its sections.",
   },
   study_mode: {
     name: "study",
@@ -47,13 +47,19 @@ export const GLOSSARY = {
     name: "read only",
     group: "Material",
     short: "A book you only read: its text in the Reader, with your notes, chats and cards, but no concept map, no questions between paragraphs and no practice problems. Margin writes none of its material.",
-    more: "A model is used for a Read-only book only where its text needs one: finding its chapters when the file has no bookmarks, transcribing pages whose text cannot be read reliably, and putting a table or a dense formula into words when it is read aloud. A book's page switches it to Study at any time; preparing then starts from the section you are reading.",
+    more: "A model is used only where the text needs one: finding chapters in a file without bookmarks, transcribing pages that cannot be read reliably, and putting tables and dense formulas into words for reading aloud. A book's page switches it to Study at any time; preparing then starts from the section you are reading.",
   },
   web_book: {
     name: "web page",
     group: "Material",
     short: "A page from the web kept as a book: an article, a forum post with its best comments, a whole sequence of posts, or a wiki page. It is read only at first, like any book you only read.",
-    more: "Margin fetches the page once and keeps its text and images, so it reads the same tomorrow. LessWrong, the Alignment Forum and the EA Forum are read through their own interface, formulas included; other sites by finding the article in the page. Fetch a fresh copy reads the page again: your notes and the passages your chats asked about are found again in the new text, and any whose words are gone stay in their chat or note, highlighted nowhere.",
+    more: "Margin fetches the page once and keeps its text and images, so it reads the same tomorrow. LessWrong, the Alignment Forum and the EA Forum are read through their own interface, formulas included. Fetch a fresh copy reads the page again; notes and chat passages are found again in the new text, and any whose words are gone stay in their note or chat, unhighlighted.",
+  },
+  chat: {
+    name: "chat",
+    group: "Reading and practice",
+    short: "A conversation with Claude. In the Reader it has the chapter's text, without passages still held back, and the concept map in brief; from a book's page, its contents and map but not its text; anywhere else, only what you send.",
+    more: "A throwaway chat is deleted as soon as you leave it, unless you save it: for a quick question you will not want to find again.",
   },
   more_practice: {
     name: "more practice",
@@ -155,7 +161,7 @@ export const GLOSSARY = {
     name: "read aloud",
     group: "Reading and practice",
     short: "The Reader reads the section to you, highlighting each sentence and word as it is said, and turns to the next section by itself. It works with the screen off.",
-    more: "The best voice is Kokoro's, rendered ahead of time on a Colab GPU (Render on Colab, on a book's page). A section not rendered yet is read by this device's own voice instead. Formulas are read by rules, as a person would say them; a table or a dense formula is put into words by a small model first.",
+    more: "The best voice is Kokoro's, rendered ahead of time on a Colab GPU (Render on Colab, on a book's page); a section not rendered yet is read by this device's own voice. Formulas are read by rules, as a person would say them; a table or a dense formula is put into words by a small model first.",
   },
   skip_silence: {
     name: "skip silence",
@@ -165,8 +171,8 @@ export const GLOSSARY = {
   render: {
     name: "render on Colab",
     group: "Behind the scenes",
-    short: "Makes a book's read-aloud audio on a Google Colab GPU, with the voice and speed in Settings. It runs by itself; Stop rendering releases the GPU at once, and the GPU is released when the book is done.",
-    more: "Each section is sent once and kept on your Margin server, so it plays offline from there and is never rendered twice. Colab is free within limits that Google sets: a long book can take an hour or more. Margin needs signing in to Colab once, from a terminal on the server (Settings, Read aloud, says how).",
+    short: "Makes a book's read-aloud audio on a Google Colab GPU, in the voice set in Settings. Stop rendering releases the GPU at once; it is released anyway when the book is done.",
+    more: "Each section is rendered once and kept on your Margin server. Colab is free within Google's limits; a long book can take an hour or more. Colab needs signing in once, from a terminal on the server (Settings, Read aloud, says how).",
   },
   predict: {
     name: "predict first",
@@ -222,7 +228,7 @@ export const GLOSSARY = {
   apply: {
     name: "mission",
     group: "Reading and practice",
-    short: "Two unfamiliar situations, set where your interests lie, where you first choose which method fits, then compute; then you say where the idea stops applying. It checks that you can use a concept outside the setting you learned it in. Opened from a concept.",
+    short: "Two unfamiliar situations, set where your interests lie: you choose which method fits, compute, then say where the idea stops applying. It checks that you can use a concept outside the setting you learned it in. Opened from a concept.",
   },
   second_look: {
     name: "second look",
@@ -234,7 +240,7 @@ export const GLOSSARY = {
   offline: {
     name: "offline practice",
     group: "Planning",
-    short: "The questions waiting in what you picked in Practice, cards and concept problems, kept on this device to answer without a connection. Numbers, choices and cards are checked on the device; your answers are sent, and written ones marked, when you are back online.",
+    short: "The questions waiting in what you picked in Practice, kept on this device to answer without a connection. Numbers, choices and cards are checked on the device; answers are sent, and written ones marked, when you are back online.",
   },
   plan: {
     name: "plan",
@@ -283,7 +289,7 @@ export const GLOSSARY = {
   prereg: {
     name: "pre-registration",
     group: "Measuring",
-    short: "A short text, frozen before anything is assigned, that says what is measured and how the result will be read. It stops the result being read whichever way looks best afterwards.",
+    short: "A short text, frozen before anything is assigned, saying what is measured and how the result will be read, so it cannot be read whichever way looks best afterwards.",
   },
   speedup: {
     name: "speed-up",

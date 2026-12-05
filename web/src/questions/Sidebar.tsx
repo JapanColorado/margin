@@ -160,16 +160,16 @@ export function Sidebar({ query, onPick, decks, tags, onDecksChanged }: { query:
       </div>
 
       {dialog?.kind === "new" && (
-        <Modal title={dialog.parent ? `A new deck in ${dialog.parent}` : "A new deck"} onClose={() => setDialog(null)}>
+        <Modal title={dialog.parent ? `New deck in ${dialog.parent}` : "New deck"} onClose={() => setDialog(null)}>
           <form className="stack" onSubmit={(e) => (e.preventDefault(), void run(() => api.createDeck(name)))}>
             <label className="field">
-              <span>Name (Parent::Child puts it inside another deck)</span>
-              <input className="input" value={name} onChange={(e) => setName(e.target.value)} autoFocus data-testid="deck-name" />
+              <span>Name</span>
+              <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Parent::Child nests it" autoFocus data-testid="deck-name" />
             </label>
             {error !== null && <ErrorNote error={error} />}
             <div className="actions">
               <button className="btn btn-primary" type="submit" disabled={!name.replace(/:/g, "").trim()} data-testid="deck-save">
-                Make the deck
+                Create
               </button>
               <button className="btn" type="button" onClick={() => setDialog(null)}>
                 Cancel
@@ -182,7 +182,7 @@ export function Sidebar({ query, onPick, decks, tags, onDecksChanged }: { query:
         <Modal title={`Rename or move ${dialog.deck.short}`} onClose={() => setDialog(null)}>
           <form className="stack" onSubmit={(e) => (e.preventDefault(), void run(() => api.renameDeck(dialog.deck.id, name)))}>
             <label className="field">
-              <span>Its full name: change the part before :: to move it, with the decks inside it</span>
+              <span>Full name (Parent::Child)</span>
               <input className="input" value={name} onChange={(e) => setName(e.target.value)} autoFocus data-testid="deck-name" />
             </label>
             {error !== null && <ErrorNote error={error} />}
@@ -201,8 +201,7 @@ export function Sidebar({ query, onPick, decks, tags, onDecksChanged }: { query:
         <Modal title={`Delete ${dialog.deck.short}`} onClose={() => setDialog(null)}>
           {dialog.deck.total > 0 ? (
             <p data-testid="deck-not-empty">
-              {dialog.deck.name} holds {plural(dialog.deck.total, "card")}. Move them to another deck, or delete them, first: a deck is deleted only when it is empty, so its cards' history can't go with it by
-              accident.
+              {dialog.deck.name} holds {plural(dialog.deck.total, "card")}. Only an empty deck can be deleted: move or delete its cards first.
             </p>
           ) : (
             <p>Delete the empty deck {dialog.deck.name}{decks.some((x) => x.parent_id === dialog.deck.id) ? " and the empty decks inside it" : ""}?</p>

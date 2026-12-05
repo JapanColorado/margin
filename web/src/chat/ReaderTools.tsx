@@ -1,7 +1,7 @@
 // What the Reader gains from chats and notes, kept out of the Reader's own components:
 //
-//  - the bar above the text (Ask Claude, the chats, the notes), which also tells the chat panel
-//    which book and unit are on screen;
+//  - the buttons under the section's title (Ask Claude, the chats, the notes), and telling the chat
+//    panel which book and unit are on screen;
 //  - the popup on a selection of the book's text: Ask in new chat, Add to current chat, Note;
 //  - the highlights: passages chats asked about in violet, notes in blue (the CSS Custom Highlight
 //    API, so the book's text is never rewritten); tapping one opens its chat or note;
@@ -20,7 +20,7 @@ const short = (s: string, n = 60) => {
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
 };
 
-/** The bar above the Reader's text, and everything that works on the text itself. */
+/** Everything that works on the Reader's text itself; it also tells the chat panel which book and unit are on screen. */
 export function ReaderTools({ unit }: { unit: ReaderUnit }) {
   useEffect(() => {
     setPlace({ bookId: unit.book_id, unitId: unit.id });
@@ -28,20 +28,25 @@ export function ReaderTools({ unit }: { unit: ReaderUnit }) {
   useEffect(() => () => setPlace(null), []);
   return (
     <>
-      <div className="reader-tools" data-testid="reader-tools">
-        <button type="button" className="btn btn-small chat-open-btn" onClick={() => newChat()} data-testid="reader-ask">
-          <ChatIcon /> Ask Claude
-        </button>
-        <button type="button" className="btn btn-small btn-ghost" onClick={() => openPanel("list")} data-testid="reader-chats">
-          Chats
-        </button>
-        <button type="button" className="btn btn-small btn-ghost" onClick={() => openNotes()} data-testid="reader-notes">
-          Notes
-        </button>
-        <span className="muted small reader-tools-tip">Select a passage to ask about it or note it.</span>
-      </div>
       <Selection unit={unit} />
       <Highlights unit={unit} />
+    </>
+  );
+}
+
+/** Ask Claude, the chats, the notes: buttons for the row under the section's title. */
+export function ReaderChatButtons() {
+  return (
+    <>
+      <button type="button" className="btn btn-small btn-ghost chat-open-btn" onClick={() => newChat()} data-testid="reader-ask">
+        <ChatIcon /> Ask Claude
+      </button>
+      <button type="button" className="btn btn-small btn-ghost" onClick={() => openPanel("list")} data-testid="reader-chats">
+        Chats
+      </button>
+      <button type="button" className="btn btn-small btn-ghost" onClick={() => openNotes()} data-testid="reader-notes">
+        Notes
+      </button>
     </>
   );
 }

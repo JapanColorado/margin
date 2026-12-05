@@ -10,8 +10,9 @@
     <color name="on_accent">#1f0e02</color> <!-- accent-ink: text on accent buttons -->
     <color name="field">#ffffff</color>     <!-- surface: text field background -->
     <color name="error">#a83428</color>     <!-- bad -->
-    <!-- The launcher icon matches the web's (web/scripts/make-icons.cjs, ACCENT and PAPER there): the accent
-         mark on the text colour, in both schemes. Change these with that script's colours. -->
+    <!-- The launcher icon matches the web's (web/scripts/make-icons.cjs, INK, PAPER and ACCENT there): paper
+         lines and an accent bracket on the text colour, in both schemes. Change these with that script's colours. -->
     <color name="icon_bg">#15171c</color>
+    <color name="icon_lines">#f4f3ee</color>
     <color name="icon_mark">#ff8a3c</color>
 </resources>

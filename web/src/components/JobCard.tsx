@@ -10,53 +10,30 @@ export const isActive = (j: Job) => j.status === "queued" || j.status === "runni
 
 const KIND_LABEL: Record<Job["kind"], string> = {
   chapter: "Preparing a chapter",
-  graph: "Concept map",
-  diagnostic_bank: "Placement quiz",
+  graph: "Mapping the concepts",
+  diagnostic_bank: "Writing the placement quiz",
   structure: "Finding the chapters",
   prepare: "Preparing material",
-  more: "More practice",
+  more: "Writing more practice",
   apprentice: "Writing an apprentice exchange",
   mission: "Writing a mission",
   cards_draft: "Writing cards with Claude",
   cards_import: "Bringing cards over from Anki",
   experiment: "Preparing the experiment's chapters",
-  render: "Reading aloud on Colab",
+  render: "Rendering on Colab",
 };
 
 /** "chapter 3, Truth Tables", or the title alone for a chapter without a number. */
 export const chapterName = (c: Pick<ChapterSummary, "number" | "title">) => (c.number !== null ? `chapter ${c.number}, ${c.title}` : c.title);
 
-/** What the job is doing, in a sentence. `chapters` (the book's) lets it name the chapter. */
-function doing(job: Job, chapters?: ChapterSummary[]): string {
-  switch (job.kind) {
-    case "chapter": {
-      const named = (chapters ?? []).filter((c) => job.chapter_ids.includes(c.id));
-      if (job.chapter_ids.length === 1 && named.length === 1) return `Preparing ${chapterName(named[0])}`;
-      return job.chapter_ids.length > 1 ? `Preparing ${plural(job.chapter_ids.length, "chapter")}` : "Preparing a chapter";
-    }
-    case "graph":
-      return "Reading the book and mapping its concepts";
-    case "diagnostic_bank":
-      return "Writing and checking the placement quiz";
-    case "structure":
-      return "Working out where each chapter starts and ends";
-    case "prepare":
-      return "Writing and checking what your next sections need";
-    case "more":
-      return "Writing and checking more practice problems";
-    case "apprentice":
-      return "Writing and checking a worked solution for the apprentice";
-    case "mission":
-      return "Writing and checking a mission";
-    case "cards_draft":
-      return "Writing a draft of cards, and checking the calculation and choice cards";
-    case "cards_import":
-      return "Bringing decks, cards and their history over from Anki";
-    case "render":
-      return "Writing what each section says aloud, before Colab reads it";
-    default:
-      return "Working";
+/** The job's name; a chapter job names its chapter when `chapters` (the book's) are given. */
+function jobLabel(job: Job, chapters?: ChapterSummary[]): string {
+  if (job.kind === "chapter") {
+    const named = (chapters ?? []).filter((c) => job.chapter_ids.includes(c.id));
+    if (job.chapter_ids.length === 1 && named.length === 1) return `Preparing ${chapterName(named[0])}`;
+    if (job.chapter_ids.length > 1) return `Preparing ${plural(job.chapter_ids.length, "chapter")}`;
   }
+  return KIND_LABEL[job.kind] ?? job.kind;
 }
 
 /** The server's stage names, in plain words. The part after a colon names a chapter. */
@@ -118,31 +95,34 @@ export function JobCard({ job, bookTitle, chapters, onChanged }: { job: Job; boo
     }
   };
   const { done, total } = job.progress;
-  const named = (chapters ?? []).filter((c) => job.chapter_ids.includes(c.id));
   const until = fmtUntil(job.resume_at, now);
-  const sentence =
-    job.status === "running"
-      ? `${doing(job, chapters)}. It carries on if you leave this page.`
-      : job.status === "queued"
-        ? `${doing(job, chapters)}. Waiting to start.`
-        : job.status === "paused"
-          ? job.resume_at
-            ? `Paused for the usage limit. It resumes ${fmtDate(job.resume_at)}${until ? ` (${until})` : ""}, and nothing done so far is lost.`
-            : "Paused. Resuming picks up where it stopped."
-          : job.status === "error"
-            ? "Stopped by an error. Resuming tries again from where it stopped; finished work is kept."
-            : job.status === "cancelled"
-              ? "Cancelled. Resuming picks up where it stopped."
-              : "Finished.";
+  // The state in a few words; a running job's stage and meter say the rest.
+  const state =
+    job.status === "queued"
+      ? "Waiting to start"
+      : job.status === "paused"
+        ? job.resume_at
+          ? `Paused for the usage limit · resumes ${fmtDate(job.resume_at)}${until ? ` (${until})` : ""}`
+          : "Paused"
+        : job.status === "error"
+          ? (job.error ?? "Stopped by an error")
+          : job.status === "cancelled"
+            ? "Cancelled"
+            : job.status === "done"
+              ? "Finished"
+              : null;
+  const label = jobLabel(job, chapters);
+  // The stage, unless it only repeats the job's name ("Finding the chapters").
+  const stageNow = job.status === "running" ? stageText(job) : null;
+  const stage = stageNow && stageNow.toLowerCase() !== label.toLowerCase() ? stageNow : null;
   return (
     <div className="job" data-job-status={job.status}>
       <div className="job-head">
-        <div className="row">
-          <b>{KIND_LABEL[job.kind] ?? job.kind}</b>
-          {bookTitle && <span className="muted">· {bookTitle}</span>}
-          {job.kind === "chapter" && !isActive(job) && named.length > 0 && <span className="muted">· {named.map(chapterName).join("; ")}</span>}
+        <div className="job-title">
+          <b>{label}</b>
+          {bookTitle && <span className="muted"> · {bookTitle}</span>}
         </div>
-        <div className="row">
+        <div className="row job-actions">
           {isActive(job) && (
             <button className="btn btn-small" disabled={busy} onClick={() => act(() => api.cancelJob(job.id))}>
               Cancel
@@ -155,10 +135,10 @@ export function JobCard({ job, bookTitle, chapters, onChanged }: { job: Job; boo
           )}
         </div>
       </div>
-      <div className={job.status === "error" ? "job-say is-bad" : "job-say"}>{sentence}</div>
-      {job.status === "running" && stageText(job) && (
+      {state && <div className={job.status === "error" ? "job-say is-bad" : "job-say"}>{state}</div>}
+      {stage && (
         <div className="job-stage small" data-testid="job-stage">
-          Now: {stageText(job)}
+          Now: {stage}
         </div>
       )}
       {isActive(job) && (
@@ -166,16 +146,16 @@ export function JobCard({ job, bookTitle, chapters, onChanged }: { job: Job; boo
           <Meter value={done} max={Math.max(total, 1)} tone="info" />
           {total > 0 && (
             <span className="muted small">
-              {done} of {total} done
+              {done} of {total}
             </span>
           )}
         </div>
       )}
       {error && <div className="field-error">{error}</div>}
-      {job.error && <div className="field-error">{job.error}</div>}
+      {job.error && job.status !== "error" && <div className="field-error">{job.error}</div>}
       <div className="job-meta">
         <span>updated {fmtDate(job.updated_at)}</span>
-        <span>{fmtUsd(job.cost_usd)} list-price model usage</span>
+        <span>{fmtUsd(job.cost_usd)} at list price</span>
       </div>
       {/* Up to 30 raw log lines: long, and only for working out what went wrong, so folded. */}
       {job.log_tail.length > 0 && (

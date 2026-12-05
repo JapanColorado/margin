@@ -7,7 +7,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, type BookNotes, type Note } from "../api";
 import { ErrorNote, Spinner } from "../components/controls";
-import { Hint } from "../components/help";
 import { Markdown } from "../components/Markdown";
 import { showBlock } from "./ChatPanel";
 import { marksChanged, noteDone, type NoteDraft, useChatState } from "./store";
@@ -70,7 +69,7 @@ export function NotesPanel({ bookId, unitId, focus, draft }: { bookId: number; u
       ) : !data ? (
         <Spinner />
       ) : !data.notes.length && !data.unplaced.length ? (
-        <p className="muted small">No notes on this book yet. Select a passage in the Reader and choose "Note".</p>
+        <p className="muted small">No notes yet. Select a passage in the Reader and choose Note.</p>
       ) : (
         <>
           {groups.map((g) => (
@@ -88,10 +87,7 @@ export function NotesPanel({ bookId, unitId, focus, draft }: { bookId: number; u
           ))}
           {data.unplaced.length > 0 && (
             <section className="notes-group" data-testid="notes-unplaced">
-              <h3 className="notes-chapter">
-                Not placed in the text{" "}
-                <Hint text="The passage these notes are on could not be found in the Reader's text, usually because the page was read differently when the book was transcribed. Each keeps its page." label="Why are these apart?" />
-              </h3>
+              <h3 className="notes-chapter">Not placed in the text</h3>
               {data.unplaced.map((n) => (
                 <NoteItem key={n.id} n={n} unitId={unitId} focused={n.id === focus} onChanged={load} />
               ))}
@@ -195,7 +191,7 @@ function NoteItem({ n, unitId, focused, onChanged }: { n: Note; unitId: number |
       ) : n.body.trim() ? (
         <Markdown className="note-body">{n.body}</Markdown>
       ) : (
-        <p className="muted small">No text: a highlight only.</p>
+        <p className="muted small">Highlight only</p>
       )}
       {error ? <ErrorNote error={error} /> : null}
       {confirm ? (

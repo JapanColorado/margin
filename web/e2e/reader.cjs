@@ -54,7 +54,7 @@ const TAP = () => {
     check("read: nothing after the first question", !/Take a fair six-sided die/.test(await flow()));
     // Filler is folded to one line, which opens.
     const fold = '.reader-fold[data-role="cut"]';
-    check("read: filler folded", (await count(fold)) === 1 && /Left out as filler/.test(await text(`${fold} summary`)));
+    check("read: filler folded", (await count(fold)) === 1 && /Filler/.test(await text(`${fold} summary`)));
     check("read: folded text not shown", !(await page.locator(`${fold} .more-details-body`).isVisible()));
     await shot("reader-01-start");
     await page.click(`${fold} summary`);
@@ -73,7 +73,7 @@ const TAP = () => {
     const r = await text(`${s} [data-testid="reader-result"]`);
     check("recall: not right", /Not right/.test(r), r);
     check("recall: the right option marked, and the pick", (await count(`${s} .choice.is-right`)) === 1 && (await count(`${s} .choice.is-wrong`)) === 1);
-    check("recall: a note on this mistake", /About this answer/.test(r) && /the bar keeps the cases/.test(r), r);
+    check("recall: a note on this mistake", /the bar keeps the cases/.test(await text(`${s} [data-testid="reader-note"]`)), r);
     check("recall: the working", /Working/.test(r));
     check("recall: no praise, no guessing at a thought", !/great|well done|you (probably|must have) thought/i.test(r));
     check("read: the text goes on to the next question", /Take a fair six-sided die/.test(await flow()) && (await count(stop("predict"))) === 1);
@@ -93,7 +93,7 @@ const TAP = () => {
     const r = await text(`${s} [data-testid="reader-result"]`);
     check("predict: counted, with the exact value", /No answer given/.test(r) && /exact 0\.3333/.test(r), r);
     check("predict: no note for no answer", (await count(`${s} [data-testid="reader-note"]`)) === 0);
-    check("predict: says the book's answer follows", /The book gives its own answer next/.test(r));
+    check("predict: says the book's answer follows", /The book's answer follows/.test(r));
     await page.waitForSelector('.reader-block.is-answer');
     check("predict: the held-back passage appears", /There are three even results/.test(await flow()) && (await count(".reader-block.is-answer")) === 2);
     const sent = await page.evaluate(() => window.__readerAnswers[1]);
@@ -165,7 +165,7 @@ const TAP = () => {
     await page.click(`${row(21)} a:has-text("Practise this concept")`);
     await page.waitForURL(/\/practice\?node=21$/);
     await page.waitForSelector(".item-answer");
-    check("practise: the concept named, what is waiting counted", /Conditional probability/.test(await text("h1")) && /Waiting: 1 to practise/.test(await text('[data-testid="practice-counts"]')), await text('[data-testid="practice-counts"]'));
+    check("practise: the concept named, what is waiting counted", /Conditional probability/.test(await text("h1")) && /^1 just read/.test(await text('[data-testid="practice-counts"]')), await text('[data-testid="practice-counts"]'));
     await shot("reader-08b-practise");
     for (let i = 0; i < 2; i++) {
       await page.locator('[data-testid="no-idea"]').click();
@@ -174,7 +174,7 @@ const TAP = () => {
       await page.waitForSelector('[data-testid="answer-result"]', { state: "detached" });
     }
     await page.waitForSelector('[data-testid="practice-done"]');
-    check("practise: done, the concept still named", /No problem on Conditional probability is waiting/.test(await text('[data-testid="practice-done"]')), await text('[data-testid="practice-done"]'));
+    check("practise: done, the concept still named", /Conditional probability/.test(await text(".session-head h1")), await text(".session-head h1"));
     await shot("reader-08c-practise-done");
   });
 
@@ -200,9 +200,8 @@ const TAP = () => {
     const rows = await page.$$eval('[data-testid="reader-contents"] li', (els) => els.map((e) => e.textContent.replace(/\s+/g, " ").trim()));
     check("contents: three sections in order", rows.length === 3 && /^6\.1/.test(rows[0]) && /^6\.2/.test(rows[1]) && /^6\.3/.test(rows[2]), rows.join(" | "));
     check("contents: the section just read is marked", /read /.test(rows[0]), rows[0]);
-    check("contents: minutes for each", rows.every((r) => /about \d+ min/.test(r)), rows.join(" | "));
+    check("contents: minutes for each", rows.every((r) => /\b\d+ min/.test(r)), rows.join(" | "));
     check("contents: a known section is passed over by Today", /Already known, skipped on Today/.test(rows[2]) && !/Already known/.test(rows[1]), rows[2]);
-    check("contents: opens with an introduction", (await count('[data-testid="screen-intro"][data-intro="reader"]')) === 1);
     await shot("reader-08-contents");
     await page.click('[data-unit="602"] a');
     await page.waitForSelector('[data-testid="reader-unit"][data-unit="602"]');
@@ -217,7 +216,7 @@ const TAP = () => {
     await page.locator(`${s} button:has-text("Check")`).click();
     await answered(7621);
     const r = await text(`${s} [data-testid="reader-result"]`);
-    check("page: the foreseen mistake explained", /Not right/.test(r) && /you answered 0\.25/.test(r) && /About this answer/.test(r), r);
+    check("page: the foreseen mistake explained", /Not right/.test(r) && /you answered 0\.25/.test(r) && (await count(`${s} [data-testid="reader-note"]`)) === 1, r);
     check("page: a table of the book", (await count(".reader-table table")) === 1);
     await shot("reader-09-page");
     await page.locator('[data-testid="reader-end"] button:has-text("Next")').click();
@@ -226,7 +225,8 @@ const TAP = () => {
     check("page: a section not laid out yet says so", (await count('[data-testid="reader-plain"]')) === 1 && (await count('[data-testid="reader-stop"]')) === 0);
     await page.locator('[data-testid="reader-end"] button:has-text("Next")').click();
     await page.waitForSelector('[data-testid="reader-next"]');
-    check("page: the last section has no next", /last section of the chapter/.test(await text('[data-testid="reader-next"]')));
+    check("page: the last section has no next", /End of the chapter/.test(await text('[data-testid="reader-next"]')) && (await count('[data-testid="reader-next"] a.btn-primary')) === 0);
+    check("page: Next is gone once used", (await count('[data-testid="reader-end"]')) === 0);
     await shot("reader-10-last");
   });
 

@@ -6,7 +6,6 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, Book, BookResetResult, ChapterSummary } from "../api";
 import { ErrorNote, Modal, Spinner } from "../components/controls";
-import { ScreenIntro, Term } from "../components/help";
 import { SettingsPage } from "../components/SettingsHead";
 import { errText, plural } from "../lib/format";
 import { useAsync } from "../lib/hooks";
@@ -43,10 +42,6 @@ export function SettingsBooksPage() {
   const [done, setDone] = useState<{ bookId: number; result: BookResetResult } | null>(null);
   return (
     <SettingsPage>
-      <ScreenIntro id="settings-books" title="Your books">
-        <p>Start a book over, or just some of its chapters: Margin forgets your answers and what it concluded from them there, and keeps all the prepared material.</p>
-        <p>To add or remove a book, go to the <Link to="/">Library</Link>.</p>
-      </ScreenIntro>
       {books.loading && !books.data ? (
         <Spinner />
       ) : books.error || !books.data ? (
@@ -190,9 +185,7 @@ function ResetDialog({ book, onClose, onDone }: { book: Book; onClose: () => voi
               ))}
             </ul>
           )}
-          <p className="muted small">
-            Kept: every prepared question and reading, the <Term k="map" />, your plan, and your interests. Your <Term k="recall">recall chances</Term> on other {scope === "book" ? "books" : "chapters"} are untouched. This cannot be undone.
-          </p>
+          <p className="muted small">Kept: every prepared question and reading, the concept map, your plan and interests. This cannot be undone.</p>
         </div>
 
         <label className="field">

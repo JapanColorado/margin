@@ -24,14 +24,8 @@
   background-color: var(--mark-read-word);
 }
 
-.read-aloud-start {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin: -4px 0 12px;
-}
-.read-aloud-start .btn svg {
-  margin-right: 2px;
+.read-aloud-btn svg {
+  flex: none;
 }
 
 .read-bar {
@@ -71,7 +65,8 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
-.read-bar-controls {
+.read-bar-controls,
+.read-bar-extra {
   display: flex;
   align-items: center;
   gap: 2px;
@@ -129,6 +124,7 @@
   font-weight: 600;
 }
 .read-skip {
+  flex: none;
   white-space: nowrap;
   font-size: 0.85rem;
   font-weight: 500;
@@ -152,12 +148,22 @@ html.reading-aloud .page {
     bottom: calc(65px + env(safe-area-inset-bottom));
     padding: 6px 8px;
   }
+  /* The title with Skip silence and close beside it; the player's buttons across the row below. */
   .read-bar-inner {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 4px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "what extra" "controls controls";
+    align-items: center;
+    gap: 4px 8px;
+  }
+  .read-bar-what {
+    grid-area: what;
+  }
+  .read-bar-extra {
+    grid-area: extra;
   }
   .read-bar-controls {
+    grid-area: controls;
     justify-content: space-between;
   }
   .read-speed {
@@ -166,6 +172,9 @@ html.reading-aloud .page {
   .read-btn {
     min-width: 40px;
     padding: 0 4px;
+  }
+  .read-skip {
+    padding: 0 10px;
   }
   html.reading-aloud .page {
     padding-bottom: calc(96px + 110px + env(safe-area-inset-bottom));

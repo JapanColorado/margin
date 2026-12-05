@@ -22,7 +22,7 @@ export function TokenGate() {
       <form className="token-card" onSubmit={submit}>
         <h2 id="token-gate-title">Access token</h2>
         <p className="muted">
-          The access token is the password set as <span className="mono">server.token</span> in this server's config.toml; enter it once and this browser is remembered.
+          The password set as <span className="mono">server.token</span> on the server. Asked once per browser.
         </p>
         <input
           ref={input}

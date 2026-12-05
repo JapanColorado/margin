@@ -1,4 +1,4 @@
-// Chats beside Practice: "Open chat" on every card and problem opens the panel on a new chat whose
+// Chats beside Practice: "Ask Claude" on every card and problem opens the panel on a new chat whose
 // messages carry the question on screen (its chip). Until the question has been answered in this
 // showing, the server sends Claude only what practice shows of it; after, its answer and yours.
 // Unseen-test questions never reach Practice, so they never have the button.
@@ -41,7 +41,7 @@ export function usePracticeChat(entry: PracticeEntry | null, answered: boolean, 
 export function PracticeChatButton() {
   return (
     <button type="button" className="btn btn-small btn-ghost chat-open-btn" onClick={() => newChat()} data-testid="practice-chat" title="Ask Claude about this question">
-      <ChatIcon /> Open chat
+      <ChatIcon /> Ask Claude
     </button>
   );
 }

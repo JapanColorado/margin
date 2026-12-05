@@ -7,18 +7,15 @@ import { useState } from "react";
 import { api, Book, BookMode } from "../api";
 import { errText } from "../lib/format";
 import { Badge, ErrorNote, Modal } from "./controls";
-import { Term } from "./help";
 import "../styles/library.css";
 
 export const MODE_NAME: Record<BookMode, string> = { study: "Study", read: "Read only" };
 
-/** The mode as a small badge that explains itself (a book's page). */
+/** The mode as a small badge (a book's page). */
 export function ModeBadge({ mode }: { mode: BookMode }) {
   return (
     <span data-testid="book-mode" data-mode={mode}>
-      <Badge tone={mode === "study" ? "accent" : "neutral"}>
-        <Term k={mode === "study" ? "study_mode" : "read_only"}>{MODE_NAME[mode]}</Term>
-      </Badge>
+      <Badge tone={mode === "study" ? "accent" : "neutral"}>{MODE_NAME[mode]}</Badge>
     </span>
   );
 }
@@ -51,13 +48,13 @@ export function ModeSwitch({ book, onChanged }: { book: Book; onChanged: (book: 
         <Modal title={to === "study" ? "Study this book" : "Only read this book"} onClose={() => setAsking(false)}>
           {to === "study" ? (
             <p>
-              Margin finds the book's concepts, puts questions between its paragraphs and writes practice problems on them, a section or two ahead of where you are reading. That
-              starts now, from the section you are reading, and uses your Claude access within the daily budget. Your notes, chats and cards stay as they are.
+              Margin starts writing questions between its paragraphs and practice on its concepts, from the section you are reading, within the daily budget. Notes, chats and
+              cards stay as they are.
             </p>
           ) : (
             <p>
-              The book is shown as its text alone, with your notes, chats and cards: no concept map, no questions between paragraphs and no practice problems, and nothing more
-              is written for it. Whatever was written already is kept, and comes back if you switch to Study again.
+              Its text alone, with your notes, chats and cards: no concept map, questions or practice, and nothing more is written for it. What was written is kept, and comes back
+              if you switch to Study.
             </p>
           )}
           {error && <ErrorNote error={error} />}

@@ -382,11 +382,11 @@ const TAP = () => {
     await askInReader();
     await page.waitForSelector('[data-testid="chat-limit"]');
     const said = await text('[data-testid="chat-limit"]');
-    check("limit: what was spent, the limit and when it lifts", /\$50\.18/.test(said) && /\$50\.00/.test(said) && /start again on (\d+ \w+|\w+ \d+),/.test(said), said);
+    check("limit: what was spent, the limit and when it lifts", /\$50\.18/.test(said) && /\$50\.00/.test(said) && /start again on (\d+ \w+|\w+ \d+)\./.test(said), said);
     check("limit: Send is off", await page.locator('[data-testid="chat-send"]').isDisabled());
     await shot("chat-14-limit", false);
     await tap('[data-testid="chat-limit"] a');
-    await page.waitForFunction(() => /reaches the limit/.test(document.querySelector('[data-testid="chats-month"]')?.textContent || ""));
+    await page.waitForFunction(() => /the limit\. New messages wait/.test(document.querySelector('[data-testid="chats-month"]')?.textContent || ""));
     check("limit: Settings says it is reached", true);
     await page.fill('[data-testid="config-chats"] [data-key="chat.monthly_usd"] input', "80");
     await page.click('[data-testid="config-chats"] button:has-text("Save")');

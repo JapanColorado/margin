@@ -10,7 +10,6 @@ import { useOfflineMode } from "../lib/mode";
 import { setLastMarked } from "../lib/unknown";
 import { AnswerInput, Badge, BookPassage, ChoiceList, ConfidenceTap, ItemPrompt, MarkUnknownButton, PercentInput } from "./controls";
 import { GraphField } from "./FigureView";
-import { Hint, Term } from "./help";
 import { Markdown } from "./Markdown";
 import "../styles/learn.css";
 
@@ -24,9 +23,8 @@ const PASS_MARK = 0.6;
  */
 export function LearnerNote({ delta, name, anonymous }: { delta: LearnerDelta | null | undefined; name?: string | null; anonymous?: boolean }) {
   if (!delta) return null;
-  const moved = Math.round(delta.p_mastery * 100) - Math.round(delta.p_before * 100);
   const shownName = anonymous ? null : (name ?? delta.node_name ?? null);
-  // The consequence first (when it comes back); the belief behind it behind the "?".
+  // The consequence: when it comes back, and whether it is now mastered.
   return (
     <div className="learner-note" data-testid="learner-note">
       {shownName && <span className="learner-name">{shownName}</span>}
@@ -35,24 +33,12 @@ export function LearnerNote({ delta, name, anonymous }: { delta: LearnerDelta | 
         <Badge tone="ok">
           {/* a span: the badge is a flex box, which would drop the space */}
           <span>
-            newly <Term k="mastered" />
+            newly mastered
           </span>
         </Badge>
       ) : delta.mastered ? (
-        <span>
-          · <Term k="mastered" />
-        </span>
+        <span>· mastered</span>
       ) : null}
-      <Hint
-        label="What changed?"
-        text={
-          <>
-            <MasteryBar now={delta.p_mastery} before={delta.p_before} />
-            How sure Margin is that you know this concept: mastery {fmtPct(delta.p_before)} → {fmtPct(delta.p_mastery)}
-            {moved === 0 ? " (no change)" : ""}.
-          </>
-        }
-      />
     </div>
   );
 }
@@ -63,35 +49,12 @@ const nextReview = (dueAt: string) => {
   return when === "now" ? "Due for review now" : `Next review ${when}`;
 };
 
-function MasteryBar({ now, before }: { now: number; before?: number }) {
-  return (
-    <span className="learner-bar" aria-hidden="true">
-      <i style={{ width: `${Math.round(now * 100)}%` }} />
-      {before !== undefined && <b style={{ left: `${Math.round(before * 100)}%` }} />}
-    </span>
-  );
-}
-
 /** The node's state after a corrected grade was replayed through the learner model. */
 function LearnerStateNote({ state }: { state: LearnerView }) {
   return (
     <div className="learner-note" data-testid="learner-after-check">
       <span>With your score counted: {state.due_at ? nextReview(state.due_at).replace(/^./, (c) => c.toLowerCase()) : "recorded"}</span>
-      {state.mastered && (
-        <span>
-          · <Term k="mastered" />
-        </span>
-      )}
-      <Hint
-        label="What changed?"
-        text={
-          <>
-            <MasteryBar now={state.p_mastery} />
-            How sure Margin is that you know this concept: mastery {fmtPct(state.p_mastery)}
-            {state.recall !== null ? `. Recall chance now ${fmtPct(state.recall)}` : ""}.
-          </>
-        }
-      />
+      {state.mastered && <span>· mastered</span>}
     </div>
   );
 }
@@ -101,8 +64,9 @@ function LearnerStateNote({ state }: { state: LearnerView }) {
 /**
  * The learner's second look at a model's grade. Optional when the grade exists; required when
  * the grader could not be reached (`pending`), because then there is no grade but their own.
+ * `noteBelow`: the caller shows the learner model's state after it in its own note.
  */
-export function SpotCheck({ attemptId, pending, onDone }: { attemptId: number; pending: boolean; onDone?: (score: number) => void }) {
+export function SpotCheck({ attemptId, pending, onDone, noteBelow }: { attemptId: number; pending: boolean; onDone?: (score: number, learner: LearnerView | null) => void; noteBelow?: boolean }) {
   const offline = useOfflineMode();
   const [mode, setMode] = useState<"ask" | "own">(pending ? "own" : "ask");
   const [own, setOwn] = useState<number | null>(null);
@@ -117,7 +81,7 @@ export function SpotCheck({ attemptId, pending, onDone }: { attemptId: number; p
     try {
       const r = await api.spotCheck(attemptId, agree ? { agree: true } : { agree: false, score: (own as number) / 100 });
       setSaved({ agree, score: r.score, learner: r.learner ?? null });
-      onDone?.(r.score);
+      onDone?.(r.score, r.learner ?? null);
     } catch (e) {
       setError(errText(e));
     } finally {
@@ -131,9 +95,9 @@ export function SpotCheck({ attemptId, pending, onDone }: { attemptId: number; p
         {saved.agree
           ? "Recorded: you agree with the grade."
           : offline
-            ? `Recorded: your own score of ${fmtPct(saved.score)}. It is provisional; the grader's score is set beside it when your offline answers are synced.`
+            ? `Recorded: your provisional score of ${fmtPct(saved.score)}.`
             : `Recorded: your score of ${fmtPct(saved.score)} ${pending ? "is the grade" : "replaces the grade"}.`}
-        {saved.learner && <LearnerStateNote state={saved.learner} />}
+        {saved.learner && !noteBelow && <LearnerStateNote state={saved.learner} />}
       </div>
     );
   }
@@ -143,11 +107,11 @@ export function SpotCheck({ attemptId, pending, onDone }: { attemptId: number; p
         <p className="spot-check-lead">
           {offline ? (
             <>
-              <b>Free-text answers cannot be graded without the server.</b> Compare what you wrote with the model answer and the key points, and give it a provisional score. The real grade arrives when you sync.
+              <b>Free-text answers cannot be graded without the server.</b> Score it yourself against the model answer for now.
             </>
           ) : (
             <>
-              <b>The grader could not be reached, so this answer has no grade yet.</b> Compare what you wrote with the model answer and the key points, and score it yourself.
+              <b>The grader could not be reached.</b> Score your answer yourself against the model answer.
             </>
           )}
         </p>
@@ -155,11 +119,7 @@ export function SpotCheck({ attemptId, pending, onDone }: { attemptId: number; p
         mode === "ask" && (
           <div className="row">
             <span className="muted small spot-check-ask">
-              <b>
-                Second look
-                <Hint k="second_look" />
-              </b>{" "}
-              A model marked this. If you disagree, your own score replaces its mark.
+              <b>Second look</b> A model marked this.
             </span>
             <button type="button" className="btn btn-small" disabled={busy} onClick={() => void send(true)}>
               Grade looks right
@@ -174,7 +134,7 @@ export function SpotCheck({ attemptId, pending, onDone }: { attemptId: number; p
         <>
           <div className="block-label">Your own score for this answer</div>
           <PercentInput value={own} onChange={setOwn} onEnter={() => void send(false)} disabled={busy} label="Your own score" />
-          <div className="field-hint">The share of the key points your answer really contains. {fmtPct(PASS_MARK)} or more counts as correct.</div>
+          <div className="field-hint">The share of the key points your answer contains; {fmtPct(PASS_MARK)} passes.</div>
           <div className="actions">
             <button type="button" className="btn btn-primary" disabled={busy || own === null} onClick={() => void send(false)}>
               Save my score
@@ -253,12 +213,14 @@ export function FreeGradeView({
   modelLabel = "Model answer",
   passage,
   onChecked,
+  noteBelow,
 }: {
   grade: FreeGrade;
   modelLabel?: string;
   /** Shown where the model answer goes: the book's passage, for what is checked against the book. */
   passage?: ReactNode;
-  onChecked?: (score: number) => void;
+  onChecked?: (score: number, learner: LearnerView | null) => void;
+  noteBelow?: boolean;
 }) {
   // In a session run from an offline bundle the real grade comes when it is synced.
   const offline = useOfflineMode();
@@ -286,7 +248,7 @@ export function FreeGradeView({
       )}
       {passage}
       <KeyPoints points={grade.points} wrongClaims={grade.wrong_claims} />
-      <SpotCheck attemptId={grade.attempt_id} pending={grade.pending} onDone={onChecked} />
+      <SpotCheck attemptId={grade.attempt_id} pending={grade.pending} onDone={onChecked} noteBelow={noteBelow} />
     </div>
   );
 }
@@ -337,6 +299,8 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
   const [busy, setBusy] = useState(false);
   const [nudge, setNudge] = useState(false);
   const [selfScored, setSelfScored] = useState(false);
+  // The learner model after a second look changed the score: the note below shows it, not the first one.
+  const [rescored, setRescored] = useState<LearnerView | null>(null);
   const [moving, setMoving] = useState(false);
   // "I have no idea": an answer, counted wrong, with nothing to grade.
   const [gaveUp, setGaveUp] = useState(false);
@@ -482,11 +446,6 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
             <button className="btn btn-primary btn-large" disabled={busy || !answered || confidence === null} onClick={() => void check()}>
               {busy ? (kind === "free" ? "Grading…" : "Checking…") : "Check"}
             </button>
-            {busy && kind === "free" && !offline && (
-              <span className="muted small" role="status" data-testid="grading">
-                A model is marking your answer against the key points. This takes a few seconds.
-              </span>
-            )}
             {!busy && (
               <button type="button" className="btn btn-ghost" data-testid="no-idea" onClick={() => void check(true)}>
                 I have no idea
@@ -497,7 +456,14 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
         ) : (
           <>
             {kind === "free" ? (
-              <FreeGradeView grade={gradeOfAnswer(res)} onChecked={() => setSelfScored(true)} />
+              <FreeGradeView
+                grade={gradeOfAnswer(res)}
+                noteBelow={!!res.learner}
+                onChecked={(_, learner) => {
+                  setSelfScored(true);
+                  setRescored(learner);
+                }}
+              />
             ) : (
               <>
                 <div className={`result-line ${res.correct ? "is-right" : gaveUp ? "is-open" : "is-wrong"}`} data-testid="answer-result">
@@ -523,7 +489,7 @@ export function ItemAnswer({ item, sessionId, context, bookId, head, conceptName
               </>
             )}
             <BookPassage citations={res.citations} bookId={bookId} />
-            <LearnerNote delta={res.learner} name={conceptName} />
+            <LearnerNote delta={res.learner && rescored ? { ...res.learner, due_at: rescored.due_at, mastered: rescored.mastered, newly_mastered: false, p_mastery: rescored.p_mastery } : res.learner} name={conceptName} />
             {!res.learner && conceptName && <div className="learner-note">{conceptName}</div>}
             {error && <div className="field-error">{error}</div>}
             <div className="actions">

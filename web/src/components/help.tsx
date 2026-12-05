@@ -1,16 +1,11 @@
 // Explanations built into the interface:
 //
 //   <Term k="unseen_test" />            a specialised word with a dotted underline; hover, focus or
-//   <Term k="due">due today</Term>      tap shows what it means (text from lib/glossary.ts)
+//   due today      tap shows what it means (text from lib/glossary.ts)
 //   <Hint text="…" />                   a small "?" button for one-off explanations
-//   <ScreenIntro id="today" …>          a card shown the first time a screen is opened; once
-//                                       dismissed it is gone; "Dismiss all hints" hides every
-//                                       screen's at once (About → "Show the introductions again"
-//                                       brings them all back)
 //   <MoreDetails>                       a fold, only for what is long and rarely needed
 import { ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Link } from "react-router-dom";
 import { GLOSSARY, TermKey } from "../lib/glossary";
 import "../styles/help.css";
 
@@ -170,80 +165,6 @@ export function Hint({ k, text, label }: { k?: TermKey; text?: ReactNode; label?
         </Popover>
       )}
     </>
-  );
-}
-
-// ---------- first visit to a screen ----------
-
-const INTRO_KEY = "margin.intro.";
-// Under the same prefix, so that resetIntros() clears it with the rest.
-const ALL_KEY = INTRO_KEY + "*all";
-// Tells every introduction on the page to close when one of them dismisses them all.
-const ALL_EVENT = "margin:intros-dismissed";
-
-function introSeen(id: string): boolean {
-  try {
-    return window.localStorage.getItem(ALL_KEY) === "1" || window.localStorage.getItem(INTRO_KEY + id) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function remember(key: string): void {
-  try {
-    window.localStorage.setItem(key, "1");
-  } catch {
-    // not remembered, that is all
-  }
-}
-
-/** Forget which screens have been introduced (How it works → "Show the introductions again"). */
-export function resetIntros(): void {
-  try {
-    for (const key of Object.keys(window.localStorage)) if (key.startsWith(INTRO_KEY)) window.localStorage.removeItem(key);
-  } catch {
-    // storage unavailable: the introductions simply show every time
-  }
-}
-
-/**
- * What a screen is for and what to do on it. Shown until "Got it", then not at all;
- * "Dismiss all hints" does the same for every screen at once. Remembered per device.
- */
-export function ScreenIntro({ id, title, children, help }: { id: string; title: string; children: ReactNode; /** Anchor on the How it works page. */ help?: string }) {
-  const [open, setOpen] = useState(() => !introSeen(id));
-  useEffect(() => {
-    if (!open) return;
-    const close = () => setOpen(false);
-    window.addEventListener(ALL_EVENT, close);
-    return () => window.removeEventListener(ALL_EVENT, close);
-  }, [open]);
-  const dismiss = () => {
-    remember(INTRO_KEY + id);
-    setOpen(false);
-  };
-  const dismissAll = () => {
-    remember(ALL_KEY);
-    setOpen(false);
-    window.dispatchEvent(new Event(ALL_EVENT));
-  };
-  if (!open) return null;
-  return (
-    <section className="intro" aria-label={title} data-testid="screen-intro" data-intro={id}>
-      <h2 className="intro-title">{title}</h2>
-      <div className="intro-body">{children}</div>
-      <div className="intro-actions">
-        <button type="button" className="btn btn-small btn-primary" onClick={dismiss}>
-          Got it
-        </button>
-        <Link className="btn btn-ghost btn-small" to={help ? `/help#${help}` : "/help"}>
-          How Margin works
-        </Link>
-        <button type="button" className="btn btn-ghost btn-small" onClick={dismissAll} title="Hide the introduction on every screen. How Margin works can show them again." data-testid="dismiss-all-intros">
-          Dismiss all hints
-        </button>
-      </div>
-    </section>
   );
 }
 

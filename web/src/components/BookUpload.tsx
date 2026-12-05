@@ -5,9 +5,9 @@ import { errText } from "../lib/format";
 
 export function BookUpload({
   onUploaded,
-  title = "Add a textbook",
+  title = "Add a book",
   primary = true,
-  hint = "Drop a PDF or EPUB here. It is kept on your Margin server.",
+  hint = "Drop a PDF or EPUB here.",
   extra,
 }: {
   onUploaded: (book: Book, jobId: number | null) => void;
@@ -36,7 +36,7 @@ export function BookUpload({
       const res = await api.uploadBook(file);
       setNote(
         res.job_id !== null
-          ? `Added “${res.book.title}”. It has no usable table of contents, so Margin is working out where its chapters are.`
+          ? `Added “${res.book.title}”. Finding its chapters, since the file does not mark them.`
           : `Added “${res.book.title}” with ${res.book.chapters.length} chapters.`,
       );
       onUploaded(res.book, res.job_id);

@@ -5,6 +5,22 @@
   max-width: 760px;
 }
 
+/* A session's head: its title and what waits on one line (wrapping on a phone), End session beside. */
+.session-head {
+  align-items: center;
+}
+.session-head > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  min-width: 0;
+}
+.session-head h1,
+.session-head p {
+  margin: 0;
+}
+
 .block-head {
   display: flex;
   align-items: center;

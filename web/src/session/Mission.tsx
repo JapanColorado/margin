@@ -20,7 +20,7 @@ const PAIR_WORDS: Record<NonNullable<Mission["pair_type"]>, string> = {
  * One mission, opened from a concept ("Try a mission"). Answers go to the day's ambient session.
  * `onFinished` is the "Continue" once the boundary question is answered.
  */
-export function MissionView({ missionId, nodeName, onFinished }: { missionId: number; nodeName: string | null; onFinished: () => void }) {
+export function MissionView({ missionId, onFinished }: { missionId: number; onFinished: () => void }) {
   const loaded = useAsync(() => api.mission(missionId), [missionId]);
   const [mission, setMission] = useState<Mission | null>(null);
   // The case whose result is on screen (after answering it, before moving on).
@@ -41,8 +41,8 @@ export function MissionView({ missionId, nodeName, onFinished }: { missionId: nu
   const m = mission;
   const nextOpen = m.cases.findIndex((c) => c.result === null);
   const at = showing !== null ? showing : nextOpen;
-  // The concept is named once both situations are answered (the server then says which it was).
-  const head = <BlockHead detail={m.node_id !== null && nodeName ? `${m.theme} · ${nodeName}` : m.theme} />;
+  // The page's crumbs name the concept; the head names the setting only.
+  const head = <BlockHead detail={m.theme} />;
 
   if (at !== -1) {
     const c = m.cases[at];
@@ -213,9 +213,8 @@ function CaseCard({
             )}
             <div className="actions">
               <button className="btn btn-primary btn-large" disabled={busy} onClick={() => void submit()}>
-                {busy ? "Checking…" : "Commit"}
+                {busy ? "Checking…" : "Check"}
               </button>
-              <span className="muted small">Credit needs the right idea and the right number.</span>
             </div>
           </>
         ) : (
@@ -292,7 +291,6 @@ function BoundaryForm({ mission, onResult, onChecked, onStale }: { mission: Miss
             <button className="btn btn-primary btn-large" disabled={busy || !text.trim()} onClick={() => void submit()}>
               {busy ? "Grading…" : "Hand it in"}
             </button>
-            {busy && <span className="muted small">A model is marking it against the key points.</span>}
           </div>
         </>
       ) : (

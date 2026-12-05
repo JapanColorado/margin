@@ -8,7 +8,6 @@ import { api, MoreStarted } from "../api";
 import { errText } from "../lib/format";
 import { useAsync, useInterval } from "../lib/hooks";
 import { practiceUrl } from "../pages/Practice";
-import { Term } from "./help";
 import { isActive } from "./JobCard";
 
 export function MorePractice({ start, jobId, nodeIds, compact }: { start: () => Promise<MoreStarted>; jobId: number | null; nodeIds: number[]; compact?: boolean }) {
@@ -38,27 +37,21 @@ export function MorePractice({ start, jobId, nodeIds, compact }: { start: () => 
     <div className={`more-practice${compact ? " is-compact" : ""}`} style={{ marginTop: 12 }} data-testid="more-practice" data-state={running ? "writing" : status ?? "idle"}>
       {running ? (
         <p className="muted small" role="status">
-          More practice is being written and checked. It takes a minute or two; you can leave this page.
+          More practice being written · a minute or two, you can leave this page
         </p>
       ) : status === "done" ? (
         <p className="small" role="status">
-          More practice is ready.{" "}
+          More practice ready{" "}
           <Link className="btn btn-small" to={practise} data-testid="more-practise">
             Practise it
           </Link>
         </p>
       ) : (
         <>
-          {status === "error" && <p className="field-error">Writing it failed{job.data?.error ? `: ${job.data.error}` : ""}. You can ask again.</p>}
+          {status === "error" && <p className="field-error">Writing it failed{job.data?.error ? `: ${job.data.error}` : ""}</p>}
           <button className="btn btn-small" disabled={busy} onClick={() => void ask()} data-testid="more-ask">
             More practice
           </button>
-          {!compact && (
-            <span className="muted small">
-              {" "}
-              One more round of <Term k="more_practice">problems</Term>, written for you now.
-            </span>
-          )}
         </>
       )}
       {error && <p className="field-error">{error}</p>}

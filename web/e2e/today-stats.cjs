@@ -31,8 +31,10 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector('[data-testid="player"]');
     await page.waitForSelector('[data-testid="today-decks"]');
     await page.waitForSelector('[data-testid="today-books"]');
-    const counts = await text('[data-testid="today-counts"]');
-    check("today: due from both sides", /concepts? due/.test(counts) && /cards? due/.test(counts) && /new card/.test(counts), counts);
+    // The big numbers count both sides: concepts and cards due, and the new cards.
+    const c = await page.evaluate(() => window.__marginMock.today().then((v) => v.practice));
+    const shown = `${await text('[data-testid="today-due"]')} waiting, ${await text('[data-testid="today-new"]')} new`;
+    check("today: due from both sides", c.due > 0 && c.cards_due > 0 && c.cards_new > 0 && shown === `${c.due + c.cards_due + c.practice + c.prove} waiting, ${c.cards_new} new`, `${shown} / ${JSON.stringify(c)}`);
     check("today: Start practice covers everything", (await page.getAttribute('[data-testid="today-start"]', "href")) === "/practice?all=1");
     check("today: Continue reading opens the next section", /^\/read\/\d+$/.test(await page.getAttribute('[data-testid="today-continue"]', "href")));
     check("today: streak, daily goal and XP", /day/.test(await text('[data-testid="streak"]')) && /\d+ \/ \d+/.test(await text('[data-testid="goal"]')) && /XP/.test(await text('[data-testid="player"]')));
@@ -50,8 +52,7 @@ const { open } = require("./lib.cjs");
       (await count('[data-testid="plan-card"], [data-testid="material-card"], [data-testid="forecast"], [data-testid="heatmap"]')) === 0,
     );
     await shot("today-00");
-    // Without the introduction, Today is about one screen: the decks begin on the first one.
-    await page.locator('[data-testid="screen-intro"] button:has-text("Got it")').click();
+    // Today is about one screen: the decks begin on the first one.
     const top = await page.evaluate(() => document.querySelector('[data-testid="today-decks"]').getBoundingClientRect().top);
     const vh = await page.evaluate(() => window.innerHeight);
     check("today: the decks begin on the first screen", top < vh * 0.85, `${Math.round(top)} of ${vh}`);
@@ -64,7 +65,7 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector('[data-testid="card"]');
     check("deck: a Physics card first", /Electrostatics/.test(await text('[data-testid="card"] .card-meta')), await text('[data-testid="card"] .card-meta'));
     check("deck: Practice is lit in the bar", (await page.getAttribute('.nav a:has-text("Practice")', "class")) === "active");
-    await page.locator('.crumbs a:has-text("Today")').click();
+    await page.locator('.nav a:has-text("Today")').click();
     await page.waitForSelector('[data-testid="today-practice"]');
   });
 

@@ -46,7 +46,7 @@ export function CardPreview({ data, compact }: { data: Record<string, unknown>; 
         )}
         {type === "truefalse" && <p className="muted small">Answered True or False.</p>}
         {type === "calculation" && <p className="muted small">Answered with a number{data.unit ? ` in ${String(data.unit)}` : ""}.</p>}
-        {type === "short_answer" && <p className="muted small">Answered in a few sentences, marked against the rubric.</p>}
+        {type === "short_answer" && <p className="muted small">Answered in a few sentences.</p>}
       </div>
       <div className="qpreview-side">
         <div className="qpreview-label">Back</div>

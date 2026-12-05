@@ -262,7 +262,7 @@ export function CardAnswer({ card, head, onAnswered, onDone, onSkip }: { card: P
               <button className="btn btn-primary btn-large" disabled={!ready || confidence === null || busy} onClick={() => void check()} data-testid="card-check">
                 {p.type === "short_answer" ? "Check my answer" : "Check"}
               </button>
-              <span className="muted small">{!ready ? "Answer first" : confidence === null ? "Tap how sure you are" : p.type === "short_answer" ? "Ctrl+Enter to check" : "Enter to check"}</span>
+              {ready && confidence !== null && <span className="muted small keys-hint">{p.type === "short_answer" ? "Ctrl+Enter to check" : "Enter to check"}</span>}
             </div>
           </div>
         ) : (
@@ -270,7 +270,7 @@ export function CardAnswer({ card, head, onAnswered, onDone, onSkip }: { card: P
             <button className="btn btn-primary btn-large" onClick={() => void reveal()} disabled={busy} data-testid="card-reveal">
               Show answer
             </button>
-            <span className="muted small keys-hint">Recall it first · Space to show</span>
+            <span className="muted small keys-hint">Space to show</span>
           </div>
         ))}
 
@@ -283,7 +283,7 @@ export function CardAnswer({ card, head, onAnswered, onDone, onSkip }: { card: P
           )}
           {result.pending && auto && (
             <p className="muted" data-testid="card-pending">
-              {offline ? "Written answers cannot be graded without a connection. Compare yours with the model answer and rate it yourself: your rating stands." : "The grader could not mark this answer just now. Compare it with the model answer and rate it yourself."}
+              {offline ? "Written answers cannot be graded without a connection. Rate it yourself: your rating stands." : "The grader could not mark this answer. Rate it yourself."}
             </p>
           )}
           {p.type === "self_check" || p.type === "both_ways" ? (
@@ -330,7 +330,7 @@ export function CardAnswer({ card, head, onAnswered, onDone, onSkip }: { card: P
             ) : (
               <span data-testid="card-rated">
                 Rated <b>{RATING_LABELS[rating ?? 3]}</b>
-                {due ? ` · back in ${due}` : ""}. A key or a tap changes it.
+                {due ? ` · back in ${due}` : ""}
               </span>
             )}
           </div>

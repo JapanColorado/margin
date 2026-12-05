@@ -19,7 +19,7 @@ export function PlanForecastLine({ forecast: f, examDate }: { forecast: PlanFore
           {f.on_track ? (
             <span className="plan-ok">That is in time for your exam on {fmtDay(examDate, false)}.</span>
           ) : (
-            <span className="plan-late">That is after your exam on {fmtDay(examDate, false)}: more minutes a day, more days a week, or a smaller goal would close the gap.</span>
+            <span className="plan-late">That is after your exam on {fmtDay(examDate, false)}.</span>
           )}
         </>
       )}

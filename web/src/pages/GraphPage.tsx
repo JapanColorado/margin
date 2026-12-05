@@ -12,10 +12,10 @@ import { api, EdgeType, Graph, GraphEdge, GraphNode, LearnerView, MasteryState, 
 import { Badge, Citations, ErrorNote, MarkUnknownButton, Meter, Modal, Spinner, Stat, UnmarkUnknownButton } from "../components/controls";
 import { ChapterInfo, chaptersOf, GraphCanvas, GraphColorMode, GraphView, RECALL_ORDER, recallOf, STATUS_ORDER } from "../components/GraphCanvas";
 import { MorePractice } from "../components/MorePractice";
-import { Hint, MoreDetails, ScreenIntro, Term } from "../components/help";
+import { MoreDetails, Term } from "../components/help";
 import { rememberBook } from "../lib/book";
 import { errText, fmtDate, fmtDue, fmtPct } from "../lib/format";
-import { RECALL_NAME, RECALL_RANGE, STATUS_NAME, STATUS_TERM } from "../lib/glossary";
+import { RECALL_NAME, STATUS_NAME } from "../lib/glossary";
 import { useAsync, useKey } from "../lib/hooks";
 import "../styles/progress.css";
 
@@ -51,9 +51,7 @@ function relation(e: GraphEdge, self: number): string {
 
 function StatusBadge({ state }: { state: MasteryState }) {
   return (
-    <Badge tone={STATE_TONE[state]}>
-      <Term k={STATUS_TERM[state]} />
-    </Badge>
+    <Badge tone={STATE_TONE[state]}>{STATUS_NAME[state]}</Badge>
   );
 }
 
@@ -148,11 +146,11 @@ export function GraphPage() {
   const toolbar = (
     <div className="graph-toolbar">
       <div className="graph-toolbar-row">
-        <h1 title={book.data?.title}>
-          <Link to={`/books/${bookId}`} className="muted" style={{ fontWeight: 400 }} data-testid="map-back">
-            {book.data?.title ?? "The book"} /
-          </Link>{" "}
-          Concept map
+        <h1 className="graph-title" title={book.data?.title}>
+          <Link to={`/books/${bookId}`} className="muted graph-title-book" style={{ fontWeight: 400 }} data-testid="map-back">
+            {book.data?.title ?? "The book"}
+          </Link>
+          <span className="graph-title-name">&nbsp;/ Concept map</span>
         </h1>
         <span style={{ flex: 1 }} />
         <Link className="btn btn-small" to={`/books/${bookId}/today`}>
@@ -229,9 +227,6 @@ export function GraphPage() {
                   {EDGE_LABEL[t]} <span className="muted">{g.stats.by_type[t] ?? 0}</span>
                 </label>
               ))}
-              <p className="muted small" style={{ margin: "2px 0 6px" }}>
-                Shown inside a chapter. Arrows for what a concept needs are always drawn.
-              </p>
               {path && (
                 <label className="check">
                   <input type="checkbox" checked={pathOnly} onChange={(e) => setPathOnly(e.target.checked)} />
@@ -372,29 +367,6 @@ function SearchResults({ matches, chapterTitle, onSelect }: { matches: GraphNode
 
 // ---------- side panel: the whole book ----------
 
-function Legend({ mode, status, recall }: { mode: GraphColorMode; status: Record<MasteryState, number>; recall: Record<Weather, number> }) {
-  return mode === "status" ? (
-    <div className="state-legend">
-      {STATUS_ORDER.map((s) => (
-        <span key={s}>
-          <i className={`legend-dot state-${s}`} />
-          <Term k={STATUS_TERM[s]} /> <b>{status[s]}</b>
-        </span>
-      ))}
-    </div>
-  ) : (
-    <div className="state-legend">
-      {RECALL_ORDER.map((w) => (
-        <span key={w}>
-          <i className={`legend-dot weather-${w}`} />
-          {RECALL_NAME[w]} <b>{recall[w]}</b>
-          <Hint text={w === "fog" ? "You have not answered a review question on these yet, so there is no estimate." : `Recall chance ${RECALL_RANGE[w]}.`} label={`What does ${RECALL_NAME[w]} mean?`} />
-        </span>
-      ))}
-    </div>
-  );
-}
-
 function BookPanel({
   graph,
   chapters,
@@ -414,20 +386,11 @@ function BookPanel({
 }) {
   return (
     <div className="stack" data-testid="book-panel">
-      <ScreenIntro id="map" title="This is the book as a map" help="map">
-        <p>
-          Each box is a chapter, and the bar inside it shows how much of the chapter you know. An arrow means the chapter below builds on the one above.
-        </p>
-        <p>Open a chapter to see its concepts and what each one needs. You do not have to use the map to study: Today always picks what comes next.</p>
-      </ScreenIntro>
       <div>
-        <h2>
-          {mode === "status" ? "What you know" : <Term k="recall">Recall chance</Term>}
-        </h2>
+        <h2>{mode === "status" ? "What you know" : "Recall chance"}</h2>
         <ShareBar counts={mode === "status" ? status : recall} mode={mode} />
-        <Legend mode={mode} status={status} recall={recall} />
         <p className="muted small" style={{ marginTop: 8 }}>
-          {graph.stats.n_nodes} <Term k="concept">concepts</Term> in {chapters.length} chapters.
+          {graph.stats.n_nodes} concepts · {chapters.length} chapters
         </p>
       </div>
       <div>
@@ -467,11 +430,7 @@ function ChapterPanel({ chapter, mode, chapterTitle, onSelect, onOpenChapter }: 
       <div>
         <h2>{chapterTitle(chapter.id)}</h2>
         <ShareBar counts={mode === "status" ? chapter.status : chapter.recall} mode={mode} />
-        <Legend mode={mode} status={chapter.status} recall={chapter.recall} />
-        <p className="muted small" style={{ marginTop: 8 }}>
-          An arrow from one concept to another means the first has to be understood before the second. Foundations are at the top. Click a concept to read about it.
-        </p>
-        <Link className="btn btn-small" to={`/chapters/${chapter.id}`}>
+        <Link className="btn btn-small" style={{ marginTop: 10 }} to={`/chapters/${chapter.id}`}>
           Open this chapter
         </Link>
       </div>
@@ -591,7 +550,7 @@ function NodePanel({
           <StatusBadge state={node.state} />
           {node.learner?.mastered && (
             <Badge tone="ok">
-              <Term k="mastered" />
+              mastered
             </Badge>
           )}
         </div>
@@ -630,7 +589,7 @@ function NodePanel({
       {needs.length > 0 && (
         <div>
           <h4>
-            You need first <Hint k="prerequisite" />
+            You need first
           </h4>
           <ul className="edge-list">{names(needs, "src")}</ul>
         </div>
@@ -676,7 +635,7 @@ function NodePanel({
         )}
         {marked_unknown && (
           <div className="row" style={{ marginTop: 6 }} data-testid="marked-note">
-            <span className="muted small">You marked this as not known, so it will be taught as a new concept.</span>
+            <span className="muted small">Marked as not known: it will be taught as new.</span>
             <UnmarkUnknownButton nodeId={node.id} onUndone={refresh} />
           </div>
         )}
@@ -684,7 +643,6 @@ function NodePanel({
 
       {/* An editing mode of its own (buttons, every link with its controls, a form to add one), rarely needed: it stays folded. */}
       <MoreDetails label="Correct this concept or its links" testid="fix-details">
-        <p className="muted small">The map is drawn by a model from the book and can be wrong. Corrections take effect at once and are remembered.</p>
         {error && <ErrorNote error={error} />}
         <div className="row" style={{ marginBottom: 8 }}>
           <button className="btn btn-small" onClick={() => setEditing((e) => !e)}>
@@ -799,7 +757,7 @@ function LearnerPanel({ learner: l }: { learner: LearnerView | null }) {
           <dt>How sure Margin is that you have it</dt>
           <dd>
             {fmtPct(l.p_mastery)} {l.mastered ? <Badge tone="ok">mastered</Badge> : l.learned ? <Badge tone="info">learned</Badge> : <Badge>not yet learned</Badge>}
-            {l.learned && !l.mastered && <div className="muted small">{l.spaced_ok ? "Right on two different days already; this has to reach 95%." : "Mastered needs 95% and right answers on two different days."}</div>}
+            {l.learned && !l.mastered && <div className="muted small">{l.spaced_ok ? "Mastered at 95%" : "Mastered at 95%, right on two different days"}</div>}
           </dd>
           <dt>
             <Term k="recall">Recall chance</Term> now
@@ -1036,10 +994,7 @@ function ReviewPanel({ bookId, chapterTitle, onChanged }: { bookId: number; chap
 
   return (
     <div className="review">
-      <p className="muted">
-        This is optional. You look at a random sample of the map's links and say whether each one is right, which measures how far the map can be trusted. Wrong links are
-        deleted and backwards links are turned round.
-      </p>
+      <p className="muted">Say whether each sampled link is right. Wrong links are deleted; backwards ones are turned round.</p>
       {stats && (
         <div className="stats">
           <Stat label={`reviewed of ${stats.target}`} value={stats.reviewed} sub={<Meter value={stats.reviewed} max={stats.target} />} />
@@ -1062,7 +1017,7 @@ function ReviewPanel({ bookId, chapterTitle, onChanged }: { bookId: number; chap
       ) : next.error ? (
         <ErrorNote error={next.error} onRetry={next.reload} />
       ) : !edge || !data?.src || !data?.dst ? (
-        <div className="empty">{stats && stats.reviewed > 0 ? "The sample is complete." : "No links to check yet. The concept map has to be prepared first."}</div>
+        <div className="empty">{stats && stats.reviewed > 0 ? "The sample is complete." : "No links to check yet."}</div>
       ) : (
         <div className="card" data-review-edge={edge.id}>
           <div className="review-pair">

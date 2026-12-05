@@ -2,6 +2,14 @@
 
 /* ---------- background jobs ---------- */
 
+/* The job's name (and book), wrapping as text, with its button beside it even on a phone. */
+.job-head > .job-title {
+  flex: 1 1 10em;
+  min-width: 0;
+}
+.job-head > .job-actions {
+  flex: none;
+}
 .job-say {
   font-size: 0.92rem;
 }
@@ -33,6 +41,9 @@
 
 .library-head {
   align-items: center;
+}
+.library-head h1 {
+  margin: 0;
 }
 .library-add {
   margin-bottom: 18px;
@@ -216,8 +227,9 @@
   .book-head-actions {
     width: 100%;
   }
+  /* Two to a row, a long label taking a row of its own. */
   .book-head-actions > .btn {
-    flex: 1 1 auto;
+    flex: 1 1 40%;
     justify-content: center;
     text-align: center;
   }
@@ -339,24 +351,24 @@
   margin-top: 4px;
 }
 
-/* The chapters: one table (status, numbers, Open or Prepare). */
-.book-chapters td.chapter-status {
-  white-space: nowrap;
-}
-.book-chapters .chapter-status .badge + .badge {
-  margin-left: 6px;
-}
+/* The chapters: one table (numbers, then Open, Prepare or where preparing stands). */
 .book-chapters .chapter-title .badge {
   vertical-align: 1px;
+}
+.chapter-studied {
+  color: var(--ok);
+  font-weight: 600;
 }
 .book-chapters td.chapter-action {
   width: 1%;
   white-space: nowrap;
 }
-.chapter-rejected {
-  white-space: nowrap;
+.book-chapters .table-actions {
+  align-items: center;
+  flex-wrap: nowrap;
 }
-/* On a phone a chapter is its title with its button beside it; then its status and its numbers, small, in a line that wraps. */
+/* On a phone a chapter is its title with its button beside it; then its numbers, small, with
+   their nouns ("4 concepts"), in a line that wraps. */
 @media (max-width: 640px) {
   table.stack.book-chapters tr {
     display: flex;
@@ -376,36 +388,52 @@
     flex: none;
     width: auto;
   }
-  table.stack.book-chapters td.chapter-status {
-    order: 2;
-    flex: none;
-    justify-content: flex-start;
-    gap: 6px;
-  }
-  table.stack.book-chapters td.chapter-status::before {
-    content: none;
-  }
   table.stack.book-chapters td.chapter-fact {
     order: 3;
     flex: none;
-    gap: 5px;
+    display: block;
     font-size: 0.82rem;
     text-align: left;
   }
   table.stack.book-chapters td.chapter-fact::before {
-    max-width: none;
-    font-size: 0.82rem;
+    content: none;
   }
-  /* A Read-only book's chapter: title and pages, its Open beside them. */
-  table.stack.book-chapters-read td.stack-head {
-    flex: 1 1 60%;
+  table.stack.book-chapters td.stack-hide {
+    display: none;
   }
-  table.stack.book-chapters-read td.chapter-fact {
-    order: 1;
+  /* Try again says it on a phone, where the row has no room for both. */
+  .book-chapters .chapter-failed {
+    display: none;
   }
 }
 
 /* ---------- a chapter ---------- */
+
+/* Its unseen tests on a phone: the test and its button on one line, its state under them. */
+@media (max-width: 640px) {
+  table.stack.chapter-tests tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 14px;
+  }
+  table.stack.chapter-tests td {
+    padding: 0;
+  }
+  table.stack.chapter-tests td.stack-head {
+    flex: 1 1 calc(100% - 120px);
+    min-width: 0;
+  }
+  table.stack.chapter-tests td.right {
+    order: 1;
+    flex: none;
+    width: auto;
+  }
+  table.stack.chapter-tests td.stack-wide {
+    order: 2;
+    flex: 1 1 100%;
+  }
+}
 
 .chapter-sub {
   display: flex;
@@ -440,4 +468,24 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* Finished reading? with its button beside it. */
+.chapter-complete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.chapter-complete h3 {
+  margin: 0;
+}
+.chapter-complete p {
+  margin: 2px 0 0;
+}
+/* The chapter's numbers, under its concepts. */
+.chapter-numbers {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }

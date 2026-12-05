@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { AnkiDeckSummary, AnkiImport, AnkiImportOptions, AnkiReport, AnkiSummary, api, ApiError } from "../api";
 import { ErrorNote, Meter, Spinner } from "../components/controls";
-import { Hint, MoreDetails, ScreenIntro, Term } from "../components/help";
+import { MoreDetails } from "../components/help";
 import { errText, fmtDate, plural } from "../lib/format";
 import { AsyncState, useAsync, useInterval } from "../lib/hooks";
 import "../styles/anki.css";
@@ -196,15 +196,6 @@ export function AnkiImportPage() {
           <h1>Migrate from Anki</h1>
         </div>
       </div>
-      <ScreenIntro id="anki" title="Bring your Anki decks over">
-        <p>
-          Your Anki <Term k="deck">decks</Term> become decks here and their notes become <Term k="card">cards</Term>, with their tags, images, schedules and past attempts. Anki itself isn&apos;t changed: delete or suspend the decks there yourself once you are happy. Importing the
-          same decks again skips the cards already here.
-        </p>
-        <p>
-          In Anki, use File &gt; Export. An <b>Anki Collection Package</b> (.colpkg) holds everything; a <b>deck package</b> (.apkg) holds one deck and the decks under it. The collection.anki2 file in Anki&apos;s profile folder works too, but it holds no images.
-        </p>
-      </ScreenIntro>
 
       {phase === "pick" && (
         <div
@@ -223,7 +214,7 @@ export function AnkiImportPage() {
         >
           <div className="anki-drop-text">
             <b>Choose an Anki file</b>
-            <div className="muted small">A .colpkg, an .apkg or a collection.anki2, of any size. It is sent in pieces; if sending stops, choose the same file again to carry on where it stopped.</div>
+            <div className="muted small">A .colpkg, .apkg or collection.anki2</div>
             {error && (
               <div className="field-error" role="alert" data-testid="anki-pick-error">
                 {error}
@@ -277,7 +268,6 @@ export function AnkiImportPage() {
           <div className="muted small" role="status">
             {imp.job?.progress.detail ?? "Starting…"}
           </div>
-          <div className="muted small">You can leave this page: the import carries on, and its report waits here under Earlier imports.</div>
         </div>
       )}
 
@@ -288,7 +278,7 @@ export function AnkiImportPage() {
           <div className="actions">
             {imp.summary && imp.options && imp.report.cards + imp.report.already + imp.report.from_study_reader > 0 && (
               <Link className="btn btn-primary" to={`/questions?q=${encodeURIComponent(importedSearch(imp.summary, imp.options))}`} data-testid="anki-show">
-                Open these decks in Questions
+                Open in Questions
               </Link>
             )}
             <button type="button" className="btn" onClick={reset} data-testid="anki-another">
@@ -360,7 +350,7 @@ function DeckChoice({ imp, onStarted, onOther }: { imp: AnkiImport; onStarted: (
         <h2 className="anki-filename">The decks in {imp.filename}</h2>
         <p className="muted small">
           {plural(summary.cards, "card")} from {plural(summary.notes, "note")}, with {plural(summary.reviews, "past attempt")}
-          {summary.format === "collection" ? " and no images (a collection file holds none)" : ` and ${plural(summary.media, "image")}`}. A deck brings its own cards; ticking it ticks the decks under it too.
+          {summary.format === "collection" ? " and no images (a collection file holds none)" : ` and ${plural(summary.media, "image")}`}.
         </p>
       </div>
       <div className="row anki-picks">
@@ -393,22 +383,17 @@ function DeckChoice({ imp, onStarted, onOther }: { imp: AnkiImport; onStarted: (
           <input type="checkbox" checked={history} onChange={(e) => setHistory(e.target.checked)} data-testid="anki-history" />
           <span>Keep each card&apos;s schedule and past attempts</span>
         </label>
-        {!history && <div className="field-hint anki-option-hint">Without them every card comes in new, as if never practised.</div>}
         {summary.fsrs && (
           <div className="anki-fsrs">
             <label className="check-row">
               <input type="checkbox" checked={fsrs} onChange={(e) => setFsrs(e.target.checked)} data-testid="anki-fsrs" />
-              <span>Use Anki&apos;s FSRS parameters and desired retention</span>
+              <span>Use Anki&apos;s FSRS parameters and desired retention for all cards</span>
             </label>
-            <Hint
-              text="Margin schedules cards with FSRS, as Anki does. Ticked, the parameters Anki fitted to your reviews replace the ones Margin uses for every card here, and Anki's desired retention replaces Margin's. Leave it off to keep Margin's own."
-              label="What do Anki's FSRS parameters change?"
-            />
           </div>
         )}
         <label className="field anki-parent">
-          <span>Put the decks under (optional)</span>
-          <input className="input" value={parent} placeholder="For example Anki; otherwise they keep their names" onChange={(e) => setParent(e.target.value)} data-testid="anki-parent" />
+          <span>Parent deck (optional)</span>
+          <input className="input" value={parent} placeholder="e.g. Anki" onChange={(e) => setParent(e.target.value)} data-testid="anki-parent" />
         </label>
       </div>
       {error !== null && <ErrorNote error={error} />}
@@ -447,12 +432,12 @@ function Report({ report: r }: { report: AnkiReport }) {
       )}
       {r.kept_anki_due > 0 && (
         <p>
-          {plural(r.kept_anki_due, "learned card")} kept the due date Anki gave {r.kept_anki_due === 1 ? "it" : "them"}, where replaying the past attempts gave another day.
+          {plural(r.kept_anki_due, "learned card")} kept Anki&apos;s due date.
         </p>
       )}
       {r.schedule_only > 0 && (
         <p>
-          {plural(r.schedule_only, "card")} learned in Anki without past attempts on record {r.schedule_only === 1 ? "keeps" : "keep"} Anki&apos;s schedule as it was.
+          {plural(r.schedule_only, "learned card")} with no past attempts on record {r.schedule_only === 1 ? "keeps" : "keep"} Anki&apos;s schedule.
         </p>
       )}
       {r.parameters && (
@@ -462,12 +447,12 @@ function Report({ report: r }: { report: AnkiReport }) {
       )}
       {types.length > 0 && (
         <p data-testid="anki-fallback">
-          Notes of these types were brought over as plain cards, the first field on the front and the rest on the back: {types.map(([name, n]) => `${name} (${plural(n, "note")})`).join(", ")}.
+          Brought over as plain cards (first field on the front): {types.map(([name, n]) => `${name} (${plural(n, "note")})`).join(", ")}.
         </p>
       )}
       {r.sounds > 0 && (
         <p>
-          {plural(r.sounds, "sound")} can&apos;t be played here: the cards show {r.sounds === 1 ? "its file name" : "their file names"} as text.
+          {plural(r.sounds, "sound")} can&apos;t be played: the cards show {r.sounds === 1 ? "its file name" : "their file names"}.
         </p>
       )}
       {r.missing_media_count > 0 && (
@@ -566,7 +551,7 @@ function Earlier({ list, current, onOpen }: { list: AsyncState<AnkiImport[]>; cu
         ))}
       </ul>
       {error && <div className="field-error">{error}</div>}
-      <p className="muted small">Forgetting an import deletes its file from the server. The cards it brought over stay.</p>
+      <p className="muted small">Forget deletes the uploaded file; its cards stay.</p>
     </section>
   );
 }

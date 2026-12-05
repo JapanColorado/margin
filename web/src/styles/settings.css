@@ -13,9 +13,14 @@
   flex-wrap: wrap;
   gap: 10px;
 }
-.guide-actions {
-  flex-wrap: wrap;
-  gap: 8px;
+.settings-row-name {
+  font-weight: 600;
+}
+/* The General tab's labels, as on the other tabs' cards. */
+.settings-grid > .field > span:first-child {
+  color: var(--text);
+  font-weight: 600;
+  font-size: 0.9rem;
 }
 .settings-title {
   margin: 4px 0 10px;
@@ -25,11 +30,6 @@
 .settings-page {
   max-width: 860px;
   margin: 0 auto;
-}
-.settings-more {
-  margin: 14px 0 0;
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
 }
 .wrap-anywhere {
   overflow-wrap: anywhere;
@@ -121,7 +121,7 @@ input.switch:disabled {
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
   gap: 4px 28px;
 }
-.config-field > span {
+.config-field > .config-label {
   color: var(--text);
   font-weight: 600;
   font-size: 0.9rem;
@@ -130,6 +130,13 @@ input.switch:disabled {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+/* Not a label: .field > span would make it a block, flush against its unit. */
+.config-field > .config-num {
+  display: inline-flex;
+  margin: 0;
+  font-size: inherit;
+  color: var(--muted);
 }
 .config-num .input {
   width: 110px;
@@ -146,7 +153,7 @@ input.switch:disabled {
 .config-part .config-num .input {
   width: 84px;
 }
-.config-default {
+.config-field .config-default {
   margin-top: 4px;
   padding-left: 0;
 }
@@ -177,17 +184,37 @@ input.switch:disabled {
   flex: 1 1 260px;
 }
 .role-picks {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 150px 150px;
   gap: 6px;
 }
-.role-row .config-locked {
+.role-picks select.input {
+  width: 100%;
+}
+.role-row .config-locked,
+.role-row .role-default {
   flex-basis: 100%;
+}
+.role-default .btn {
+  padding-left: 0;
+}
+@media (max-width: 640px) {
+  .role-picks {
+    flex: 1 1 100%;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
 }
 
 /* The Books tab. */
+.book-reset .card-head {
+  align-items: center;
+  margin-bottom: 0;
+}
 .book-reset .card-head h2 {
   margin-bottom: 2px;
+}
+.book-reset .note {
+  margin-top: 10px;
 }
 .reset-scope {
   border: 0;

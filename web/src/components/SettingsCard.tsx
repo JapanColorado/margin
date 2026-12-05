@@ -2,12 +2,10 @@
 // notifications on this device, the daily reminder, and the time zone. Shown on the General tab of
 // Settings (/settings).
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import { api, Settings } from "../api";
 import { errText } from "../lib/format";
 import { loadSettings, setSettings, useSettings } from "../lib/settings";
 import { ErrorNote, Spinner } from "./controls";
-import { Hint, Term } from "./help";
 import { PushSetting } from "./PushSetting";
 
 /** The server's limit (api/learn.py MAX_INTERESTS). */
@@ -65,10 +63,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
     <div className="card" data-testid="settings-card">
       <div className="settings-grid">
         <label className="field">
-          <span>
-            Interests
-            <Hint k="interests" />
-          </span>
+          <span>Interests</span>
           <textarea
             className="input"
             rows={4}
@@ -81,7 +76,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
               touch();
             }}
           />
-          <div className="field-hint">A few lines on your work and what you care about. Missions are set in situations from them. Optional.</div>
+          <div className="field-hint">Optional. Missions are set in situations from them.</div>
         </label>
 
         <PushSetting settings={settings} />
@@ -114,7 +109,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
               data-testid="reminder-time"
             />
           </div>
-          <div className="field-hint">One notification a day, saying how many questions are waiting in Practice; none on a day nothing waits or your daily goal is already met. It needs notifications on this device, above.</div>
+          <div className="field-hint">Needs notifications on this device.</div>
         </div>
 
         <div className="field">
@@ -122,7 +117,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
           <input
             className="input"
             value={timezone}
-            placeholder="the server machine's zone"
+            placeholder="The server's zone"
             spellCheck={false}
             autoComplete="off"
             aria-label="Time zone"
@@ -132,7 +127,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
             }}
           />
           <div className="field-hint">
-            Decides when your day starts and ends. A name such as <span className="mono">Europe/Berlin</span>; empty means the zone of the machine Margin runs on.
+            A name such as <span className="mono">Europe/Berlin</span>. Empty: the server&apos;s zone.
           </div>
           {zone && zone !== timezone && (
             <button
@@ -161,10 +156,6 @@ function SettingsForm({ settings }: { settings: Settings }) {
         </button>
         {saved && !dirty && <span className="muted small">Saved.</span>}
       </div>
-
-      <p className="muted small settings-more" data-testid="settings-more">
-        What the <Term k="confidence">confidence</Term> taps stand for, when a concept comes up for <Term k="review" />, and how material is prepared are on the <Link to="/settings/studying">Studying</Link> tab; preparing in the background and what it may spend, on the <Link to="/settings/claude">Claude</Link> tab.
-      </p>
     </div>
   );
 }

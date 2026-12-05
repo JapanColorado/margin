@@ -122,7 +122,7 @@ export function ReaderQuestion({ item, result, predict, working, active = true, 
               disabled={busy}
               hotkeys={active}
             />
-            {nudge && <div className="field-hint">How sure are you? Press 1, 2 or 3, then Enter.</div>}
+            {nudge && <div className="field-hint">Pick how sure you are (1, 2 or 3).</div>}
             <div className="actions">
               <button type="button" className="btn btn-primary" disabled={busy || !answered || confidence === null} onClick={() => void send(false)}>
                 {busy ? "Checking…" : "Check"}
@@ -155,8 +155,7 @@ export function ReaderResultView({ item, result, predict, working }: { item: Ite
         )}
       </div>
       {result.note_md && (
-        <div className="block reader-note" data-testid="reader-note">
-          <div className="block-label">About this answer</div>
+        <div className="reader-note" data-testid="reader-note">
           <Markdown>{result.note_md}</Markdown>
         </div>
       )}
@@ -166,7 +165,7 @@ export function ReaderResultView({ item, result, predict, working }: { item: Ite
           <Markdown>{steps}</Markdown>
         </div>
       )}
-      {predict && <p className="reader-follows">The book gives its own answer next.</p>}
+      {predict && <p className="reader-follows">The book's answer follows.</p>}
     </div>
   );
 }

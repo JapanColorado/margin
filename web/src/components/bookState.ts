@@ -10,7 +10,6 @@ import { isActive } from "./JobCard";
 export type ChapterState = "none" | "queued" | "building" | "error" | "ready" | "studied";
 export const chapterState = (c: ChapterSummary): ChapterState => (c.stage0.status === "ready" ? (c.study.completed_at ? "studied" : "ready") : c.stage0.status);
 export const STATE_NAME: Record<ChapterState, string> = { none: "Not prepared", queued: "Waiting to prepare", building: "Preparing", error: "Preparing failed", ready: "Ready", studied: "Studied" };
-export const STATE_TONE: Record<ChapterState, "neutral" | "info" | "bad" | "ok" | "accent"> = { none: "neutral", queued: "neutral", building: "info", error: "bad", ready: "accent", studied: "ok" };
 
 /** "Chapter 3" (or the title, for a chapter without a number), for buttons and offers. */
 export const chapterLabel = (c: Pick<ChapterSummary, "number" | "title">) => (c.number !== null ? `Chapter ${c.number}` : `“${c.title}”`);
@@ -88,7 +87,7 @@ export function whereLine(book: Book, s: BookState, now = Date.now()): string {
     return line.charAt(0).toUpperCase() + line.slice(1);
   };
   if (book.mode === "read") {
-    if (book.chapters.length === 0) return "Its chapters are not marked in the file yet";
+    if (book.chapters.length === 0) return "No chapters found yet";
     // A web book not started yet says which site it came from ("From lesswrong.com · not started");
     // once it is, the row is about where reading is, as any book's (its page names the site).
     const site = book.format === "web" && book.source_url ? `from ${webHost(book.source_url)}` : null;
@@ -101,7 +100,7 @@ export function whereLine(book: Book, s: BookState, now = Date.now()): string {
     case "map":
       return join(["new", `${plural(s.study.length, "chapter")}, not mapped yet`]);
     case "prepare":
-      return join(["new", `${plural(book.graph.n_nodes, "concept")} mapped, no chapter prepared yet`]);
+      return join(["new", `${plural(book.graph.n_nodes, "concept")} mapped`]);
   }
   const prepared = `${s.ready.length} prepared`;
   if (!s.started) return join(["not started", `${s.ready.length} of ${plural(s.study.length, "chapter")} prepared`]);
