@@ -188,8 +188,9 @@ interface Book {
   n_pages: number; created_at: string;
   chapters: ChapterSummary[];
   graph: { status: BuildStatus; n_nodes: number; n_edges: number; };
-      // status "ready" only after the whole-book map; chapters prepared one by one leave it
-      // "none" with n_nodes > 0 (partly mapped)
+      // status "ready" once every chapter worth mapping is mapped and none that could be linked
+      // to the chapters before it is left unlinked; until then "none" with n_nodes > 0 (partly
+      // mapped: chapters prepared one by one, or a chapter added to the map later)
   diagnostic_bank: {
     status: BuildStatus;
       // building: placement questions are being written (a diagnostic_bank job, or a chapter

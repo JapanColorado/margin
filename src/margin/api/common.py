@@ -225,16 +225,27 @@ def _job_running(d: DB, book_id: int, kind: str) -> bool:
     return d.val("SELECT COUNT(*) FROM jobs WHERE book_id = ? AND kind = ? AND status IN ('queued', 'running', 'paused')", [book_id, kind], 0) > 0
 
 
+def _whole_map(d: DB, book_id: int) -> bool:
+    """The book's map is drawn: every chapter worth mapping has been mapped, and none is left
+    that could be linked to the chapters before it now (one waiting for an unmapped chapter or
+    for a running experiment to end does not count: pipeline/build.py::linking_plan)."""
+    from ..pipeline.build import graph_chapters, linking_plan
+
+    found = {r["chapter_id"] for r in d.all("SELECT DISTINCT chapter_id FROM nodes WHERE book_id = ?", [book_id])}
+    if any(c["id"] not in found and c["graph_status"] not in ("ready", "error") for c in graph_chapters(d, book_id)):
+        return False
+    return not linking_plan(d, book_id)["ready"]
+
+
 def book_view(d: DB, b) -> dict:
     from ..diagnostic import scope
 
     chapters = d.all("SELECT * FROM chapters WHERE book_id = ? ORDER BY ord", [b["id"]])
     n_nodes = d.val("SELECT COUNT(*) FROM nodes WHERE book_id = ? AND status = 'active'", [b["id"]], 0)
     n_edges = d.val("SELECT COUNT(*) FROM edges WHERE book_id = ? AND status = 'active'", [b["id"]], 0)
-    reconciled = d.kv_get(f"reconciled:{b['id']}", [])
     if _job_running(d, b["id"], "graph"):
         gstatus = "building"
-    elif reconciled:
+    elif n_nodes and _whole_map(d, b["id"]):
         gstatus = "ready"
     elif d.val("SELECT COUNT(*) FROM jobs WHERE book_id = ? AND kind = 'graph' AND status = 'error'", [b["id"]], 0):
         gstatus = "error"
