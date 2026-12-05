@@ -318,6 +318,34 @@ def test_formulas_read_back_into_the_math_field():
 
 
 @pytest.mark.parametrize("latex, expr", [
+    (r"\lambda=0.5", "λ=0.5"), (r"\lambda t", "λ*t"), (r"2\pi\sigma", "2*pi*σ"), (r"\Delta t", "Δ*t"),
+    (r"x\lambda", "x*λ"), (r"\sigma_{1}^2", "σ_1^(2)"), (r"\lambda e^{-\lambda t}", "λ*e^(-λ*t)"),
+    (r"\vartheta+\varepsilon", "θ+ε"), ("ϑ+µ", "θ+μ"), ("2π", "2*pi"), (r"2\tau", "2*tau"),
+    (r"f\left(\lambda\right)=\lambda^2", "f(λ)=λ^(2)"), (r"\phi(x,\theta)=x\theta", "φ(x,θ)=x*θ"),
+    (r"\frac{d}{d\theta}\sin\theta", "diff(sin(θ), θ)"), (r"\int_0^{\pi}\sin\theta\,d\theta", "integral(sin(θ), θ, 0, pi)"),
+    (r"\sum_{\nu=1}^{3}\nu", "sum(ν, ν, 1, 3)"),
+])
+def test_greek_letters_are_names_of_one_letter(latex, expr):
+    assert latex_to_expr(latex, set()) == expr
+
+
+def test_greek_names_work_and_are_written_back_as_commands():
+    c = Calculator()
+    for line in [r"\lambda=0.5", "t=2", r"g(t)=\lambda e^{-\lambda t}"]:
+        name, value = c.evaluate(latex_to_expr(line, c.function_names()))
+    assert math.isclose(c.compute(latex_to_expr(r"\lambda t", set())), 1.0)
+    assert math.isclose(c.compute("g(1)"), 0.5 * math.exp(-0.5))
+    assert c.derivative_latex(value) == r"g^{\prime}\left(t\right)=- \lambda^{2} e^{- t \lambda}"
+    c.evaluate(latex_to_expr(r"h(\mu)=\mu^2\sigma", set()))
+    formula = c.compute(latex_to_expr(r"h^{\prime}(\mu)", {"h"}), rich=True)
+    assert formula.latex == r"2 \mu \sigma"
+    assert latex_to_expr(formula.latex, set()) == "2*μ*σ"
+    assert expr_to_latex("λ*t^2+σ_1") == r"\lambda*t^{2}+\sigma_1"
+    with pytest.raises(LatexError, match="doesn't know"):
+        latex_to_expr(r"\Alpha", set())  # looks Latin: A
+
+
+@pytest.mark.parametrize("latex, expr", [
     (r"p_1=\$8", "p_1=8"),
     (r"\$8+\$2.50", "8+2.50"),
     (r"2\cdot\$8", "2*8"),

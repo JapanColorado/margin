@@ -17,6 +17,7 @@ from decimal import Decimal
 from fractions import Fraction
 
 from .analysis import AnalysisError, find_roots, integrate, root_near
+from .latex import NAME_START, greek_latex
 from .symbolic import MAX_ORDER, PRIME, Converter, SymbolicError, differentiate, formula_latex, from_sympy, number, plain, symbol, sympy, to_number
 
 # Integers stay below Python's 4300-digit int<->str limit so results can be shown and saved.
@@ -151,8 +152,9 @@ SPECIAL = {"diff", "integral", "sum", "prod", "solve"}
 RESERVED = {*CONSTANTS, *FUNCTIONS, *TRIG, *INVERSE_TRIG, *SPECIAL, "ans"}
 CALLABLE = {*FUNCTIONS, *TRIG, *INVERSE_TRIG}
 BY_LENGTH = sorted(CALLABLE, key=len, reverse=True)  # function names, longest first
-ASSIGNMENT = re.compile(r"^\s*([A-Za-z_]\w*)\s*=(?!=)(.*)$")
-DEFINITION = re.compile(r"^\s*([A-Za-z_]\w*)\s*\(\s*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*\)\s*=(?!=)(.*)$")
+_NAME = f"[{NAME_START}]\\w*"  # Greek letters too: λ = 0.5, f(θ) = sin(θ)
+ASSIGNMENT = re.compile(rf"^\s*({_NAME})\s*=(?!=)(.*)$")
+DEFINITION = re.compile(rf"^\s*({_NAME})\s*\(\s*({_NAME}(?:\s*,\s*{_NAME})*)\s*\)\s*=(?!=)(.*)$")
 STEPS = 1_000_000  # nodes evaluated at most for one calculation (sums, integrals and solve add up)
 PREVIEW_STEPS = 100_000  # while typing
 MAX_TERMS = 1_000_000
@@ -453,7 +455,7 @@ class Calculator:
             d = self.derived(fn, list(fn.params))
             sp = sympy()
             expr = d.sympy.xreplace({dummy: symbol(p) for dummy, p in zip(d.sympy_params, d.params)})
-            return f"{_latex_name(d.name)}\\left({fn.params[0]}\\right)={formula_latex(expr)}"
+            return f"{name_latex(d.name)}\\left({name_latex(fn.params[0])}\\right)={formula_latex(expr)}"
         except (CalcError, SymbolicError):
             return None
 
@@ -492,11 +494,6 @@ class Calculator:
 def _is_derivative(node: ast.AST) -> bool:
     return (isinstance(node, ast.Call) and isinstance(node.func, (ast.Name, ast.Call))
             and (isinstance(node.func, ast.Call) or node.func.id == "diff" or node.func.id.endswith(PRIME)))
-
-
-def _latex_name(name: str) -> str:
-    base = name.rstrip(PRIME)
-    return base + "^{" + "\\prime" * (len(name) - len(base)) + "}" if base != name else base
 
 
 class _Evaluation:
@@ -796,7 +793,7 @@ HELP = (
     "  abs, floor and ceil for brackets; → steps out of them. 2x means 2 × x\n"
     "Operators: + − * / % (mod) and ! (factorial)\n"
     "Constants: pi, e, tau, inf · ans = the last result\n"
-    "Variables: x = 2.5, then use x\n"
+    "Variables: x = 2.5, then use x; Greek letters too (type lambda for λ, sigma_1 for σ₁)\n"
     "Functions: sqrt cbrt exp ln log (base 10; log(x, base) for another) log2 abs floor ceil round trunc\n"
     "  sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh\n"
     "  factorial gcd lcm comb perm hypot min max sign deg rad\n"
@@ -823,13 +820,13 @@ def value_kind(value: str) -> str:
 
 
 def name_latex(name: str) -> str:
-    """f_1 → f_{1}, fʹ → f^{\\prime}."""
+    """f_1 → f_{1}, fʹ → f^{\\prime}, λ → \\lambda."""
     base = name.rstrip(PRIME)
     primes = len(name) - len(base)
     if "_" in base:
         head, sub = base.split("_", 1)
         base = f"{head}_{{{sub}}}"
-    return base + ("^{" + "\\prime" * primes + "}" if primes else "")
+    return greek_latex(base) + ("^{" + "\\prime" * primes + "}" if primes else "")
 
 
 def signature_latex(fn: Function) -> str:

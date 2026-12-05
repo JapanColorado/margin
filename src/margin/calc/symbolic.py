@@ -21,6 +21,8 @@ import re
 from fractions import Fraction
 from functools import lru_cache
 
+from .latex import greek_latex
+
 MAX_ORDER = 10  # derivatives of higher order grow too fast to be worth it
 MAX_FORMULA_CHARS = 6000  # longer formulas are refused rather than shown
 MAX_SERIES_TERMS = 200  # a sum or product of terms with variables in them, written out
@@ -391,7 +393,7 @@ def formula_latex(expr) -> str:
         text = text.replace(f"\\operatorname{{{old}}}", f"\\operatorname{{{new}}}")
     if len(text) > MAX_FORMULA_CHARS:
         raise SymbolicError("That formula is too long to show")
-    return _unbrace(text)
+    return greek_latex(_unbrace(text))
 
 
 def _unbrace(text: str) -> str:

@@ -1,9 +1,10 @@
 // The calculator (calc/Panel.tsx, after Study Reader's), against the MOCK build (see run.cjs):
 // opened from an item of a sealed test, the level each item allows, typing in its MathLive field,
-// results with their decimal / fraction switch and thousands separators, functions with their
-// derivative and plot, solutions to click, ↑ for earlier lines, the history kept per book, the
-// formulas of a question taken over in one click, a result put into the answer box, and the answer
-// box (a MathLive field too) reading expressions. Screenshots into e2e/shots/. Exits non-zero on a
+// results with their decimal / fraction switch and thousands separators (thin spaces in the typed
+// line), Greek letters typed by name, functions with their derivative and plot, solutions to
+// click, ↑ for earlier lines, the history kept per book, the formulas of a question taken over in
+// one click, a result put into the answer box, and the answer box (a MathLive field too) reading
+// expressions. Screenshots into e2e/shots/. Exits non-zero on a
 // failed check, a layout problem (see lib.cjs) or any browser console error.
 //
 //   VIEW=phone|desktop  SCHEME=light|dark
@@ -112,6 +113,7 @@ const { open, fillAnswer, answerOf } = require("./lib.cjs");
     check("sums are refused", /switched off for this question/.test(await refused()), await refused());
     await enter("12345\\cdot10");
     check("thousands separators as Desmos shows them", (await tex(lastRow().locator(".calc-value"))) === "=123{,}450", await tex(lastRow().locator(".calc-value")));
+    check("the typed line grouped with a thin space, not a comma", (await tex(lastRow().locator(".calc-expr"))) === "12\\,345\\cdot10", await tex(lastRow().locator(".calc-expr")));
     await enter("\\frac{15}{36}");
     await page.locator(field).evaluate((el) => {
       el.value = "";
@@ -148,6 +150,24 @@ const { open, fillAnswer, answerOf } = require("./lib.cjs");
     check("an integral", (await lastResult()) === "1.77245385091", await lastResult());
     await enter("\\sum_{n=1}^{100}n^2");
     check("a sum", (await lastResult()) === "338350", await lastResult());
+    // Greek letters, typed by name, are names of one letter: \lambda\theta is λ·θ.
+    await page.locator(field).evaluate((el) => {
+      el.value = "";
+      el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    });
+    await focus(page.locator(field));
+    const before = await rows().count();
+    await page.keyboard.type("lambda=0.5");
+    check("typing lambda gives λ", (await fieldValue()) === "\\lambda=0.5", await fieldValue());
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(([sel, n]) => document.querySelectorAll(sel).length > n, [`${calc} [data-testid="calc-row"]`, before]);
+    await page.keyboard.type("theta");
+    check("and theta θ, not t·h·η", (await fieldValue()) === "\\theta", await fieldValue());
+    await enter("\\theta=3");
+    await enter("2\\lambda\\theta");
+    check("Greek letters hold values, side by side a product", (await lastResult()) === "3", await lastResult());
+    await enter("h(\\mu)=\\mu^2\\lambda");
+    check("a function of a Greek letter, with its derivative", /\\mu/.test(await tex(lastRow().locator('[data-testid="calc-derivative"]'))), await tex(lastRow().locator('[data-testid="calc-derivative"]')));
     await enter("\\sin(30)");
     check("radians by default", (await lastResult()) === "-0.988031624093", await lastResult());
     await page.click(`${calc} button:has-text("RAD")`);

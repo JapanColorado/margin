@@ -2836,11 +2836,10 @@
 },
 {
 "latex": "\\mathrm{\\alpha}",
-"quiz": {
-"error": "Unknown name ''"
-},
-"calc": {
-"error": "Unknown name ''"
+"quiz": "α",
+"calc": "α",
+"value": {
+"error": "Unknown name 'α'"
 }
 },
 {
@@ -3411,11 +3410,10 @@
 },
 {
 "latex": "a_\\alpha",
-"quiz": {
-"error": "The calculator doesn't know \\alpha"
-},
-"calc": {
-"error": "The calculator doesn't know \\alpha"
+"quiz": "a_α",
+"calc": "a_α",
+"value": {
+"error": "Unknown name 'a_α'"
 }
 },
 {
@@ -4049,20 +4047,18 @@
 },
 {
 "latex": "\\alpha",
-"quiz": {
-"error": "The calculator doesn't know \\alpha"
-},
-"calc": {
-"error": "The calculator doesn't know \\alpha"
+"quiz": "α",
+"calc": "α",
+"value": {
+"error": "Unknown name 'α'"
 }
 },
 {
 "latex": "\\theta",
-"quiz": {
-"error": "The calculator doesn't know \\theta"
-},
-"calc": {
-"error": "The calculator doesn't know \\theta"
+"quiz": "θ",
+"calc": "θ",
+"value": {
+"error": "Unknown name 'θ'"
 }
 },
 {
@@ -4178,11 +4174,12 @@
 },
 {
 "latex": "π",
-"quiz": {
-"error": "Can't use π here"
-},
-"calc": {
-"error": "Can't use π here"
+"quiz": "pi",
+"calc": "pi",
+"value": {
+"value": "3.141592653589793",
+"text": "3.14159265359",
+"float": true
 }
 },
 {
@@ -4825,6 +4822,449 @@
 "error": "The calculator doesn't know \\prime"
 },
 "calc": "x'"
+},
+{
+"latex": "\\lambda=0.5",
+"quiz": "λ=0.5",
+"calc": "λ=0.5",
+"value": {
+"error": "Couldn't read that expression"
+}
+},
+{
+"latex": "\\lambda t",
+"quiz": "λ*t",
+"calc": "λ*t",
+"value": {
+"error": "Unknown name 'λ'"
+}
+},
+{
+"latex": "2\\pi\\sigma",
+"quiz": "2*pi*σ",
+"calc": "2*pi*σ",
+"value": {
+"error": "Unknown name 'σ'"
+}
+},
+{
+"latex": "\\Delta t",
+"quiz": "Δ*t",
+"calc": "Δ*t",
+"value": {
+"error": "Unknown name 'Δ'"
+}
+},
+{
+"latex": "\\Delta t=0.1",
+"quiz": "Δ*t=0.1",
+"calc": "Δ*t=0.1",
+"value": {
+"error": "Couldn't read that expression"
+}
+},
+{
+"latex": "\\sigma_1",
+"quiz": "σ_1",
+"calc": "σ_1",
+"value": {
+"error": "Unknown name 'σ_1'"
+}
+},
+{
+"latex": "\\sigma_{x}^2",
+"quiz": "σ_x^(2)",
+"calc": "σ_x^(2)",
+"value": {
+"error": "Unknown name 'σ_x'"
+}
+},
+{
+"latex": "x\\lambda",
+"quiz": "x*λ",
+"calc": "x*λ",
+"value": {
+"error": "Unknown name 'x'"
+}
+},
+{
+"latex": "\\lambda e^{-\\lambda t}",
+"quiz": "λ*e^(-λ*t)",
+"calc": "λ*e^(-λ*t)",
+"value": {
+"error": "Unknown name 'λ'"
+}
+},
+{
+"latex": "g\\left(t\\right)=\\lambda e^{-\\lambda t}",
+"quiz": "g*(t)=λ*e^(-λ*t)",
+"calc": "g(t)=λ*e^(-λ*t)",
+"value": {
+"error": "Couldn't read that expression"
+}
+},
+{
+"latex": "f(\\lambda)=\\lambda^2",
+"quiz": "f*(λ)=λ^(2)",
+"calc": "f(λ)=λ^(2)",
+"value": {
+"error": "Couldn't read that expression"
+}
+},
+{
+"latex": "\\phi\\left(x\\right)=x^2",
+"quiz": "φ*(x)=x^(2)",
+"calc": "φ(x)=x^(2)",
+"value": {
+"error": "Couldn't read that expression"
+}
+},
+{
+"latex": "\\phi'(2)",
+"quiz": {
+"error": "Can't use ' here"
+},
+"calc": "φ'*(2)"
+},
+{
+"latex": "f\\left(x,\\theta\\right)=x\\theta",
+"quiz": "f*(x,θ)=x*θ",
+"calc": "f(x,θ)=x*θ",
+"value": {
+"error": "Couldn't read that expression"
+}
+},
+{
+"latex": "f(\\theta x)=1",
+"quiz": "f*(θ*x)=1",
+"calc": "f*(θ*x)=1",
+"value": {
+"error": "Couldn't read that expression"
+}
+},
+{
+"latex": "f(x\\theta)=1",
+"quiz": "f*(x*θ)=1",
+"calc": "f*(x*θ)=1",
+"value": {
+"error": "Couldn't read that expression"
+}
+},
+{
+"latex": "\\frac{d}{d\\theta}\\sin\\theta",
+"quiz": "(d)/(d*θ)*sin(θ)",
+"calc": "diff(sin(θ), θ)",
+"value": {
+"error": "Unknown name 'd'"
+}
+},
+{
+"latex": "\\frac{d\\phi}{dx}",
+"quiz": "(d*φ)/(dx)",
+"calc": "diff(φ, x)",
+"value": {
+"error": "Unknown name 'd'"
+}
+},
+{
+"latex": "\\frac{\\partial^2 g}{\\partial\\mu\\partial\\sigma}",
+"quiz": {
+"error": "The calculator doesn't know \\partial"
+},
+"calc": "diff(g, μ, σ)"
+},
+{
+"latex": "\\int_0^{\\pi}\\sin\\theta\\,d\\theta",
+"quiz": {
+"error": "The calculator doesn't know \\int"
+},
+"calc": "integral(sin(θ), θ, 0, pi)"
+},
+{
+"latex": "\\int_0^1\\theta^2d\\theta",
+"quiz": {
+"error": "The calculator doesn't know \\int"
+},
+"calc": "integral(θ^(2), θ, 0, 1)"
+},
+{
+"latex": "\\sum_{\\nu=1}^{3}\\nu",
+"quiz": {
+"error": "The calculator doesn't know \\sum"
+},
+"calc": "sum(ν, ν, 1, 3)"
+},
+{
+"latex": "λ+μ",
+"quiz": "λ+μ",
+"calc": "λ+μ",
+"value": {
+"error": "Unknown name 'λ'"
+}
+},
+{
+"latex": "ϑ",
+"quiz": "θ",
+"calc": "θ",
+"value": {
+"error": "Unknown name 'θ'"
+}
+},
+{
+"latex": "µ",
+"quiz": "μ",
+"calc": "μ",
+"value": {
+"error": "Unknown name 'μ'"
+}
+},
+{
+"latex": "ϕ",
+"quiz": "φ",
+"calc": "φ",
+"value": {
+"error": "Unknown name 'φ'"
+}
+},
+{
+"latex": "ϖ",
+"quiz": "pi",
+"calc": "pi",
+"value": {
+"value": "3.141592653589793",
+"text": "3.14159265359",
+"float": true
+}
+},
+{
+"latex": "2τ",
+"quiz": "2*tau",
+"calc": "2*tau",
+"value": {
+"value": "12.566370614359172",
+"text": "12.5663706144",
+"float": true
+}
+},
+{
+"latex": "Α",
+"quiz": {
+"error": "Can't use Α here"
+},
+"calc": {
+"error": "Can't use Α here"
+}
+},
+{
+"latex": "\\vartheta+\\theta",
+"quiz": "θ+θ",
+"calc": "θ+θ",
+"value": {
+"error": "Unknown name 'θ'"
+}
+},
+{
+"latex": "\\varepsilon\\epsilon",
+"quiz": "ε*ε",
+"calc": "ε*ε",
+"value": {
+"error": "Unknown name 'ε'"
+}
+},
+{
+"latex": "\\varsigma",
+"quiz": "ς",
+"calc": "ς",
+"value": {
+"error": "Unknown name 'ς'"
+}
+},
+{
+"latex": "\\varphi\\phi",
+"quiz": "φ*φ",
+"calc": "φ*φ",
+"value": {
+"error": "Unknown name 'φ'"
+}
+},
+{
+"latex": "\\varrho",
+"quiz": "ρ",
+"calc": "ρ",
+"value": {
+"error": "Unknown name 'ρ'"
+}
+},
+{
+"latex": "\\mathrm{\\lambda}",
+"quiz": "λ",
+"calc": "λ",
+"value": {
+"error": "Unknown name 'λ'"
+}
+},
+{
+"latex": "\\operatorname{\\Delta t}",
+"quiz": "Δt",
+"calc": "Δt",
+"value": {
+"error": "Unknown name 'Δt'"
+}
+},
+{
+"latex": "\\Alpha",
+"quiz": {
+"error": "The calculator doesn't know \\Alpha"
+},
+"calc": {
+"error": "The calculator doesn't know \\Alpha"
+}
+},
+{
+"latex": "\\omicron",
+"quiz": {
+"error": "The calculator doesn't know \\omicron"
+},
+"calc": {
+"error": "The calculator doesn't know \\omicron"
+}
+},
+{
+"latex": "\\varpi",
+"quiz": {
+"error": "The calculator doesn't know \\varpi"
+},
+"calc": {
+"error": "The calculator doesn't know \\varpi"
+}
+},
+{
+"latex": "x_{\\lambda}",
+"quiz": "x_λ",
+"calc": "x_λ",
+"value": {
+"error": "Unknown name 'x_λ'"
+}
+},
+{
+"latex": "\\Gamma\\Omega",
+"quiz": "Γ*Ω",
+"calc": "Γ*Ω",
+"value": {
+"error": "Unknown name 'Γ'"
+}
+},
+{
+"latex": "\\Pi",
+"quiz": "Π",
+"calc": "Π",
+"value": {
+"error": "Unknown name 'Π'"
+}
+},
+{
+"latex": "\\Sigma",
+"quiz": "Σ",
+"calc": "Σ",
+"value": {
+"error": "Unknown name 'Σ'"
+}
+},
+{
+"latex": "\\sin\\theta",
+"quiz": "sin(θ)",
+"calc": "sin(θ)",
+"value": {
+"error": "Unknown name 'θ'"
+}
+},
+{
+"latex": "\\sin^2\\theta",
+"quiz": "(sin(θ))^(2)",
+"calc": "(sin(θ))^(2)",
+"value": {
+"error": "Unknown name 'θ'"
+}
+},
+{
+"latex": "2\\theta^2",
+"quiz": "2*θ^(2)",
+"calc": "2*θ^(2)",
+"value": {
+"error": "Unknown name 'θ'"
+}
+},
+{
+"latex": "\\lambda2",
+"quiz": "λ*2",
+"calc": "λ*2",
+"value": {
+"error": "Unknown name 'λ'"
+}
+},
+{
+"latex": "\\mu_{1}-\\mu_{2}",
+"quiz": "μ_1-μ_2",
+"calc": "μ_1-μ_2",
+"value": {
+"error": "Unknown name 'μ_1'"
+}
+},
+{
+"latex": "\\frac{x-\\mu}{\\sigma}",
+"quiz": "(x-μ)/(σ)",
+"calc": "(x-μ)/(σ)",
+"value": {
+"error": "Unknown name 'x'"
+}
+},
+{
+"latex": "\\lambda!",
+"quiz": "factorial(λ)",
+"calc": "factorial(λ)",
+"value": {
+"error": "Unknown name 'λ'"
+}
+},
+{
+"latex": "\\sqrt{\\lambda}",
+"quiz": "sqrt(λ)",
+"calc": "sqrt(λ)",
+"value": {
+"error": "Unknown name 'λ'"
+}
+},
+{
+"latex": "\\left|\\Delta\\right|",
+"quiz": "abs(Δ)",
+"calc": "abs(Δ)",
+"value": {
+"error": "Unknown name 'Δ'"
+}
+},
+{
+"latex": "1{,}200\\lambda",
+"quiz": "1*(,)*200*λ",
+"calc": "1200*λ",
+"value": {
+"error": "Couldn't read that expression"
+}
+},
+{
+"latex": "\\alpha\\beta\\gamma\\delta\\zeta\\eta\\iota\\kappa",
+"quiz": "α*β*γ*δ*ζ*η*ι*κ",
+"calc": "α*β*γ*δ*ζ*η*ι*κ",
+"value": {
+"error": "Unknown name 'α'"
+}
+},
+{
+"latex": "\\xi\\rho\\upsilon\\chi\\psi\\omega\\Theta\\Lambda\\Xi\\Upsilon\\Phi\\Psi",
+"quiz": "ξ*ρ*υ*χ*ψ*ω*Θ*Λ*Ξ*Υ*Φ*Ψ",
+"calc": "ξ*ρ*υ*χ*ψ*ω*Θ*Λ*Ξ*Υ*Φ*Ψ",
+"value": {
+"error": "Unknown name 'ξ'"
+}
 },
 {
 "latex": "\\log^{-1}\\left(\\exponentialE\\right)",
@@ -25785,6 +26225,10 @@
 "error": "Could not read “x_1^(2)” as a number. Try 0.3, 3/10 or 30%."
 },
 {
+"text": "a_α",
+"error": "Could not read “a_α” as a number. Try 0.3, 3/10 or 30%."
+},
+{
 "text": "factorial(0)",
 "value": 1.0
 },
@@ -25971,6 +26415,10 @@
 {
 "text": "sum(i, i, 1, 3)",
 "error": "An answer can't use sum(…): work it out first"
+},
+{
+"text": "θ",
+"error": "Could not read “θ” as a number. Try 0.3, 3/10 or 30%."
 },
 {
 "text": "x*²",
@@ -29187,6 +29635,419 @@
 "name": null,
 "value": "3",
 "text": "3"
+}
+]
+},
+{
+"degrees": false,
+"steps": [
+{
+"input": "λ = 0.5",
+"name": "λ",
+"value": "1/2",
+"text": "0.5"
+},
+{
+"input": "t = 2",
+"name": "t",
+"value": "2",
+"text": "2"
+},
+{
+"input": "λ*t",
+"name": null,
+"value": "1",
+"text": "1"
+},
+{
+"input": "λt",
+"name": null,
+"value": "1",
+"text": "1"
+},
+{
+"input": "2*pi*λ",
+"name": null,
+"value": "3.141592653589793",
+"text": "3.14159265359",
+"float": true
+},
+{
+"input": "g(t) = λ*e^(-λ*t)",
+"name": "g",
+"function": "g(t)",
+"derivative": true
+},
+{
+"input": "g(1)",
+"name": null,
+"value": "0.3032653298563167",
+"text": "0.303265329856",
+"float": true
+},
+{
+"input": "g'(1)",
+"name": null,
+"value": "-0.15163266492815836",
+"text": "-0.151632664928",
+"float": true
+},
+{
+"input": "g''(1)",
+"name": null,
+"value": "0.07581633246407918",
+"text": "0.0758163324641",
+"float": true
+},
+{
+"input": "g'(t)",
+"name": null,
+"value": "-0.09196986029286058",
+"text": "-0.0919698602929",
+"float": true
+},
+{
+"input": "diff(g, t)(1)",
+"name": null,
+"value": "-0.15163266492815836",
+"text": "-0.151632664928",
+"float": true
+},
+{
+"input": "λ = 2",
+"name": "λ",
+"value": "2",
+"text": "2"
+},
+{
+"input": "g(1)",
+"name": null,
+"value": "0.2706705664732254",
+"text": "0.270670566473",
+"float": true
+},
+{
+"input": "σ_1 = 3",
+"name": "σ_1",
+"value": "3",
+"text": "3"
+},
+{
+"input": "2*pi*σ_1",
+"name": null,
+"value": "18.84955592153876",
+"text": "18.8495559215",
+"float": true
+},
+{
+"input": "f(θ) = sin(θ)*cos(θ)",
+"name": "f",
+"function": "f(θ)",
+"derivative": true
+},
+{
+"input": "f'(0)",
+"name": null,
+"value": "1.0",
+"text": "1",
+"float": true
+},
+{
+"input": "f'(θ)",
+"name": null,
+"formula": "cos(θ)^2 + -1 * sin(θ)^2"
+},
+{
+"input": "θ = 1",
+"name": "θ",
+"value": "1",
+"text": "1"
+},
+{
+"input": "f'(θ)",
+"name": null,
+"value": "-0.4161468365471423",
+"text": "-0.416146836547",
+"float": true
+},
+{
+"input": "f''(θ)",
+"name": null,
+"value": "-1.8185948536513636",
+"text": "-1.81859485365",
+"float": true
+},
+{
+"input": "h(μ, σ) = exp(-(t-μ)^2/(2*σ^2))",
+"name": "h",
+"function": "h(μ, σ)",
+"derivative": false
+},
+{
+"input": "h(1, 2)",
+"name": null,
+"value": "0.8824969025845955",
+"text": "0.882496902585",
+"float": true
+},
+{
+"input": "diff(h, μ)(1, 2)",
+"name": null,
+"value": "0.22062422564614886",
+"text": "0.220624225646",
+"float": true
+},
+{
+"input": "diff(h, σ)(1, 2)",
+"name": null,
+"value": "0.11031211282307443",
+"text": "0.110312112823",
+"float": true
+},
+{
+"input": "diff(h, μ, σ)(1, 2)",
+"name": null,
+"value": "-0.19304619744038026",
+"text": "-0.19304619744",
+"float": true
+},
+{
+"input": "φ(x) = x^2",
+"name": "φ",
+"function": "φ(x)",
+"derivative": true
+},
+{
+"input": "φ(3)",
+"name": null,
+"value": "9",
+"text": "9"
+},
+{
+"input": "φ'(3)",
+"name": null,
+"value": "6",
+"text": "6"
+},
+{
+"input": "Δ = 4",
+"name": "Δ",
+"value": "4",
+"text": "4"
+},
+{
+"input": "Δ*t",
+"name": null,
+"value": "8",
+"text": "8"
+},
+{
+"input": "Δt",
+"name": null,
+"value": "8",
+"text": "8"
+},
+{
+"input": "integral(θ^2, θ, 0, 1)",
+"name": null,
+"value": "1/3",
+"text": "0.333333333333"
+},
+{
+"input": "integral(exp(-λ*u), u, 0, inf)",
+"name": null,
+"value": "0.5",
+"text": "0.5",
+"float": true
+},
+{
+"input": "sum(ν, ν, 1, 4)",
+"name": null,
+"value": "10",
+"text": "10"
+},
+{
+"input": "prod(κ, κ, 1, 5)",
+"name": null,
+"value": "120",
+"text": "120"
+},
+{
+"input": "solve(ω^2 = 2, ω, 1)",
+"name": null,
+"value": "1.414213562373095",
+"text": "1.41421356237",
+"float": true
+},
+{
+"input": "solve(ω^2 = 2, ω)",
+"name": null,
+"roots": [
+"-1.414213562373095",
+"1.414213562373095"
+],
+"more": false
+},
+{
+"input": "ε = 0.01",
+"name": "ε",
+"value": "1/100",
+"text": "0.01"
+},
+{
+"input": "ε",
+"name": null,
+"value": "1/100",
+"text": "0.01"
+},
+{
+"input": "ς = 2",
+"name": "ς",
+"value": "2",
+"text": "2"
+},
+{
+"input": "ς*ε",
+"name": null,
+"value": "1/50",
+"text": "0.02"
+},
+{
+"input": "Ω = 10",
+"name": "Ω",
+"value": "10",
+"text": "10"
+},
+{
+"input": "Γ = 2",
+"name": "Γ",
+"value": "2",
+"text": "2"
+},
+{
+"input": "Ω/Γ",
+"name": null,
+"value": "5",
+"text": "5"
+},
+{
+"input": "diff(α^2*β, α)",
+"name": null,
+"formula": "2 * α * β"
+},
+{
+"input": "α = 3",
+"name": "α",
+"value": "3",
+"text": "3"
+},
+{
+"input": "diff(α^2*β, α)",
+"name": null,
+"formula": "6 * β"
+},
+{
+"input": "β = 2",
+"name": "β",
+"value": "2",
+"text": "2"
+},
+{
+"input": "diff(α^2*β, α)",
+"name": null,
+"value": "12",
+"text": "12"
+},
+{
+"input": "sin = λ",
+"error": "'sin' is a built-in name"
+},
+{
+"input": "π = 3",
+"name": "π",
+"value": "3",
+"text": "3"
+},
+{
+"input": "λ(x) = 1",
+"name": "λ",
+"function": "λ(x)",
+"derivative": true
+},
+{
+"input": "λ(2)",
+"name": null,
+"value": "1",
+"text": "1"
+},
+{
+"input": "λ",
+"error": "'λ' is a function — try λ(…)"
+},
+{
+"input": "ψ(ψ) = 1",
+"error": "'ψ' can't be both the function and its variable"
+},
+{
+"input": "χ(x, x) = 1",
+"error": "Each variable can appear only once"
+},
+{
+"input": "ρ_a = 1.5",
+"name": "ρ_a",
+"value": "3/2",
+"text": "1.5"
+},
+{
+"input": "ρ_a^2",
+"name": null,
+"value": "9/4",
+"text": "2.25"
+}
+]
+},
+{
+"degrees": true,
+"steps": [
+{
+"input": "θ = 30",
+"name": "θ",
+"value": "30",
+"text": "30"
+},
+{
+"input": "sin(θ)",
+"name": null,
+"value": "0.49999999999999994",
+"text": "0.5",
+"float": true
+},
+{
+"input": "f(θ) = sin(θ)",
+"name": "f",
+"function": "f(θ)",
+"derivative": true
+},
+{
+"input": "f'(θ)",
+"name": null,
+"value": "0.015114994701951816",
+"text": "0.015114994702",
+"float": true
+},
+{
+"input": "f'(90)",
+"name": null,
+"value": "0.0",
+"text": "0",
+"float": true
+},
+{
+"input": "solve(sin(φ) = 0.5, φ, 0, 90)",
+"name": null,
+"value": "30.000000000000004",
+"text": "30",
+"float": true
 }
 ]
 }

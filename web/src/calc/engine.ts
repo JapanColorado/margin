@@ -7,6 +7,7 @@
 // differ, num.ts and pymath.ts supply Python's behaviour. The calculator never sees an answer.
 import { AnalysisError, findRoots, integrate, rootNear } from "./analysis.ts";
 import { formatValue } from "./format.ts";
+import { NAME_START, greekLatex } from "./latex.ts";
 import { BY_LENGTH, CALLABLE, PRIME, RESERVED, SPECIAL, label, stripPrimes } from "./names.ts";
 import {
   ONE, PyError, PyOverflow, PyRecursion, PyType, PyValue, PyZeroDivision, Q, ZERO, add, bits, div, eq, exactQ, floatOf, floatPow, floordiv,
@@ -89,8 +90,9 @@ export type Value = Num | Formula | Roots;
 export const isNum = (v: unknown): v is Num => typeof v === "number" || isQ(v);
 
 const W = "\\p{L}\\p{N}_";
-export const ASSIGNMENT = new RegExp(`^\\s*([A-Za-z_][${W}]*)\\s*=(?!=)(.*)$`, "u");
-export const DEFINITION = new RegExp(`^\\s*([A-Za-z_][${W}]*)\\s*\\(\\s*([A-Za-z_][${W}]*(?:\\s*,\\s*[A-Za-z_][${W}]*)*)\\s*\\)\\s*=(?!=)(.*)$`, "u");
+const NAME = `[${NAME_START}][${W}]*`; // Greek letters too: λ = 0.5, f(θ) = sin(θ)
+export const ASSIGNMENT = new RegExp(`^\\s*(${NAME})\\s*=(?!=)(.*)$`, "u");
+export const DEFINITION = new RegExp(`^\\s*(${NAME})\\s*\\(\\s*(${NAME}(?:\\s*,\\s*${NAME})*)\\s*\\)\\s*=(?!=)(.*)$`, "u");
 const PRIMES = new RegExp(`(?<=[${W}])('+)(?=\\s*\\()`, "gu");
 const SOLVE = new RegExp(`(?<![${W}])solve\\s*\\(`, "u");
 
@@ -113,11 +115,6 @@ function isDerivative(node: Node): boolean {
   if (node.k !== "call") return false;
   if (node.f.k === "call") return true;
   return node.f.k === "name" && (node.f.id === "diff" || node.f.id.endsWith(PRIME));
-}
-
-function latexName(name: string): string {
-  const base = stripPrimes(name);
-  return base !== name ? `${base}^{${"\\prime".repeat(name.length - base.length)}}` : base;
 }
 
 function pow(a: Num, b: Num): Num {
@@ -381,7 +378,7 @@ export class Calculator {
     try {
       const d = this.derived(fn, [...fn.params]);
       const expr = subst(d.sym as S, new Map(d.symParams.map((dm, i) => [symName(dm), sym(d.params[i])])));
-      return `${latexName(d.name)}\\left(${fn.params[0]}\\right)=${formulaLatex(expr)}`;
+      return `${nameLatex(d.name)}\\left(${nameLatex(fn.params[0])}\\right)=${formulaLatex(expr)}`;
     } catch (e) {
       if (e instanceof CalcError || e instanceof SymbolicError) return null;
       throw e;
@@ -744,7 +741,7 @@ export const HELP = [
   "  abs, floor and ceil for brackets; → steps out of them. 2x means 2 × x",
   "Operators: + − * / % (mod) and ! (factorial)",
   "Constants: pi, e, tau, inf · ans = the last result",
-  "Variables: x = 2.5, then use x",
+  "Variables: x = 2.5, then use x; Greek letters too (type lambda for λ, sigma_1 for σ₁)",
   "Functions: sqrt cbrt exp ln log (base 10; log(x, base) for another) log2 abs floor ceil round trunc",
   "  sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh",
   "  factorial gcd lcm comb perm hypot min max sign deg rad",
@@ -768,7 +765,7 @@ export function valueKind(value: string): ValueKind {
   return "number";
 }
 
-/** f_1 → f_{1}, fʹ → f^{\prime}. */
+/** f_1 → f_{1}, fʹ → f^{\prime}, λ → \lambda. */
 export function nameLatex(name: string): string {
   let base = stripPrimes(name);
   const primes = name.length - base.length;
@@ -776,7 +773,7 @@ export function nameLatex(name: string): string {
     const i = base.indexOf("_");
     base = `${base.slice(0, i)}_{${base.slice(i + 1)}}`;
   }
-  return base + (primes ? `^{${"\\prime".repeat(primes)}}` : "");
+  return greekLatex(base) + (primes ? `^{${"\\prime".repeat(primes)}}` : "");
 }
 
 export function signatureLatex(fn: Fn): string {

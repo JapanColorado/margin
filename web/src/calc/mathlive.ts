@@ -2,7 +2,7 @@
 // Only lazy chunks import this file: MathLive is large, and pages without a math field never
 // load it. Its fonts are KaTeX's, which the app's stylesheet already brings (bundled, so they
 // work offline): MathLive is told not to fetch its own, and to make no sounds.
-import { MathfieldElement } from "mathlive";
+import { MathfieldElement, type InlineShortcutDefinitions } from "mathlive";
 
 MathfieldElement.fontsDirectory = null;
 MathfieldElement.soundsDirectory = null;
@@ -31,14 +31,26 @@ const MATH_SHORTCUTS: Record<string, string> = {
   "*": "\\cdot",
 };
 
-/** The calculator's extra typing: calculus and solve. Answers don't get these. */
-const CALC_SHORTCUTS: Record<string, string> = {
+// Greek letters by name. The short names that hide in longer ones (the eta in beta, the psi in epsilon,
+// x then i) turn into the letter only when no letter comes before them, as in MathLive's own shortcuts.
+const NOT_AFTER_LETTER = "nothing+digit+function+frac+surd+binop+relop+punct+array+openfence+closefence+space+text";
+const greek = (names: string, after?: string): InlineShortcutDefinitions =>
+  Object.fromEntries(names.split(" ").map((n) => [n, after ? { after, value: `\\${n}` } : `\\${n}`]));
+
+/** The calculator's extra typing: calculus, solve and Greek letters (λ, σ_1 … as names). Answers don't get these. */
+const CALC_SHORTCUTS: InlineShortcutDefinitions = {
   ...MATH_SHORTCUTS,
+  ...greek("alpha beta gamma Gamma delta Delta epsilon varepsilon zeta theta vartheta Theta iota kappa lambda Lambda sigma Sigma varsigma"),
+  ...greek("upsilon Upsilon varphi chi varrho omega Omega Pi"),
+  ...greek("eta mu nu xi Xi rho phi Phi psi Psi", NOT_AFTER_LETTER),
   int: "\\int_{#?}^{#?}", sum: "\\sum_{#?}^{#?}", prod: "\\prod_{#?}^{#?}",
   ddx: "\\frac{d}{dx}", ddy: "\\frac{d}{dy}", ddt: "\\frac{d}{dt}", partial: "\\partial", solve: "\\operatorname{solve}",
 };
 
 export type Shortcuts = "calc" | "answer";
+
+/** The typing a field gets: the calculator's (only where it allows calculus), or an answer's. */
+export const shortcutsFor = (shortcuts: Shortcuts): InlineShortcutDefinitions => (shortcuts === "calc" ? CALC_SHORTCUTS : MATH_SHORTCUTS);
 
 /** A new math field. Its options can only be set once it is in the page: see `configureMathField`. */
 export function makeMathField(): MathfieldElement {
@@ -50,7 +62,7 @@ export function makeMathField(): MathfieldElement {
 /** The calculator's typing, for a field that is in the page. */
 export function configureMathField(mf: MathfieldElement, shortcuts: Shortcuts): void {
   mf.mathVirtualKeyboardPolicy = "auto";
-  mf.inlineShortcuts = shortcuts === "calc" ? CALC_SHORTCUTS : MATH_SHORTCUTS;
+  mf.inlineShortcuts = shortcutsFor(shortcuts);
   mf.smartSuperscript = false; // stay in the exponent until → (2^10, not 2^1 then 0)
   mf.mathModeSpace = "\\,";
   mf.menuItems = [];
