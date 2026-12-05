@@ -48,7 +48,7 @@ const { open } = require("./lib.cjs");
     check("titled with the chapter", /Mark Chapter 6 read/.test(await text(".modal-head h3")), await text(".modal-head h3"));
     check("how many sections", /^3 sections are marked read\./.test(s), s);
     check("concepts into Practice", /\d+ concepts go into Practice, as when you finish a section here/.test(s), s);
-    check("practice written in the background, with the time", /practice questions are then written in the background, using model time: about 13 min a chapter/.test(s), s);
+    check("practice written in the background, with the time", /practice questions are then written in the background, using model time: about 13 min\. /.test(s), s);
     check("the unseen test's clock", /Your reading of Chapter 6 is marked complete: its unseen test opens in 7 days/.test(s), s);
     await shot("marking-02-chapter-confirm", false);
     await confirm();

@@ -49,9 +49,11 @@ function readLines(r: MarkReadReport): ReactNode[] {
   if (study && r.practice.chapters > 0)
     out.push(
       <>
-        Their practice questions are then written in the background, using model time: about {fmtMinutes(r.practice.minutes / r.practice.chapters)} a chapter, so about{" "}
-        {fmtMinutes(r.practice.minutes)} for {plural(r.practice.chapters, "chapter")}. It keeps to the daily budget for preparing ahead, so a long run carries on over the next
-        days.
+        Their practice questions are then written in the background, using model time: about{" "}
+        {r.practice.chapters === 1
+          ? fmtMinutes(r.practice.minutes)
+          : `${fmtMinutes(r.practice.minutes / r.practice.chapters)} a chapter, so about ${fmtMinutes(r.practice.minutes)} for ${plural(r.practice.chapters, "chapter")}`}
+        . It keeps to the daily budget for preparing ahead, so a long run carries on over the next days.
       </>,
     );
   else if (study && r.concepts > 0) out.push("Their practice questions are written already.");
