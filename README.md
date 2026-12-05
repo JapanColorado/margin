@@ -136,8 +136,8 @@ tests/          offline suite: a generated fixture book and a scripted model
 
 ```bash
 pixi run pytest tests/test_learner.py   # learner model and scheduler: seconds
-pixi run pytest                         # everything, no model calls: about 20 minutes
-pixi run e2e                            # browser smoke tests against in-memory fixtures
+pixi run test                           # everything, no model calls, in parallel: about 10 minutes (test-serial: 20)
+pixi run e2e                            # browser smoke tests against in-memory fixtures, 6 at a time: about 5 minutes
 pixi run web-mock                       # the UI on fixtures, no backend
 ```
 
