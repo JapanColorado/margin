@@ -7,9 +7,10 @@
 // offered only when it reads, the variables of a function are all used in its formula, and every
 // other name in it is something the calculator knows: an equation to solve, a probability
 // statement or a formula with unknowns in it is left alone, since a wrong import would be worse
-// than none.
+// than none. A letter may be Greek ($\lambda = 0.5$), but not $\Delta t = 0.1$, which the
+// calculator reads as Δ times t.
 import { Calculator, Fn, isNum } from "./engine";
-import { latexToExpr } from "./latex";
+import { GREEK, latexToExpr } from "./latex";
 import { RESERVED } from "./names";
 import { walk } from "./parse";
 
@@ -19,13 +20,14 @@ export interface Given {
   name: string; // what it defines, for the button's label
 }
 
-const NAME = String.raw`[A-Za-z](?:_(?:\{[A-Za-z0-9]+\}|[A-Za-z0-9]))?`;
+const LETTER = String.raw`(?:[A-Za-z]|\\(?:${Object.keys(GREEK).join("|")})(?![A-Za-z]))`;
+const NAME = String.raw`${LETTER}(?:_(?:\{[A-Za-z0-9]+\}|[A-Za-z0-9]))?`;
 const FUNCTION = new RegExp(String.raw`^(${NAME})\s*(?:\\left)?\(\s*(${NAME}(?:\s*,\s*${NAME})*)\s*(?:\\right)?\)\s*=\s*\S`);
 const VARIABLE = new RegExp(String.raw`^(${NAME})\s*=\s*(.+)$`, "s");
 const UNITS = /(?:\\[,;:! ]|\\quad|~|\s)*\\(?:text|textrm|mathrm|mathit|operatorname)\s*\{.*$/s;
 
-/** f_{1} or f_1 → f_1, as the calculator names it. */
-const plainName = (tex: string): string => tex.replace(/_\{?([A-Za-z0-9]+)\}?/, "_$1");
+/** f_{1} or f_1 → f_1, \lambda → λ, as the calculator names it. */
+const plainName = (tex: string): string => tex.replace(/_\{?([A-Za-z0-9]+)\}?/, "_$1").replace(/^\\([A-Za-z]+)/, (m, cmd: string) => GREEK[cmd] ?? m);
 
 /** The given in one formula, or null. */
 export function givenFrom(tex: string): Given | null {
