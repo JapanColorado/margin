@@ -122,7 +122,13 @@ levels and `GraphCanvas` never holds more than a few dozen boxes:
 - **Book view**: one tile per chapter with a bar of its concepts by status (or recall chance).
   `chaptersOf()` adds up the prerequisite links between chapters; an arrow is drawn only for the
   two earlier chapters a chapter leans on most, and dropped when a longer drawn route already
-  says it. Layout: dagre, top to bottom.
+  says it. Layout: dagre, top to bottom, shaped by two more kinds of line from `layoutLinks`
+  (`components/chapterLinks.ts`, which also holds `chaptersOf`): a chapter with no link to an
+  earlier one (its links not found yet: the server links a chapter once every chapter before it
+  is mapped, and not during a self-experiment) hangs under the chapter before it by a faint
+  dashed line, and a row already holding four tiles sends the next to the row below by an
+  invisible line, so the map grows down, not sideways. Neither is a link between concepts, and
+  the legend does not list them (it lists only colours).
 - **Chapter view**: that chapter's concepts, layered by what needs what. The other chapters it
   touches are stubs in a row above (it builds on them) and a row below (they build on it), with no
   lines; which concept needs which is in the side panel. Clicking a stub opens that chapter.

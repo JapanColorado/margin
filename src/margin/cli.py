@@ -6,6 +6,7 @@
     margin build chapter 1 6           prepare chapter 6 of book 1: its reading, practice, sealed test
     margin build chapter 1 7 --baseline   sealed test only (the textbook-only arm)
     margin build graph 1               Stage 1: knowledge graph for the whole book
+    margin build links 1 --dry-run     link mapped chapters to the chapters before them (what it would do first)
     margin build diagnostic 1          Stage 1: placement items for every node
     margin prepare 1                   write what the next sections need (their questions and practice)
     margin recheck-figures 2 --dry-run  questions naming a figure of book 2: link it, or retire them; --dry-run first
@@ -188,6 +189,47 @@ def build_graph(book_id: int, chapters: list[str] = typer.Argument(None, help="L
     db = get_db()
     ids = [_chapter_id(db, book_id, c) for c in chapters or []]
     _run_job(create_job(db, "graph", book_id, chapter_ids=ids))
+
+
+@build_app.command("links")
+def build_links(
+    book_id: int,
+    dry_run: bool = typer.Option(False, "--dry-run", help="List the chapters it would link and the model calls, and change nothing."),
+    during_experiment: bool = typer.Option(False, "--during-experiment", help="Also link a running self-experiment's chapters and those after them (this changes what it teaches)."),
+) -> None:
+    """Link every mapped chapter not linked yet to the chapters before it, in book order: one
+    cartographer call per chapter. Safe to run again: a linked chapter is not asked twice."""
+    _setup()
+    from .db import get_db
+    from .jobs import create_job
+    from .pipeline.build import linking_plan
+
+    db = get_db()
+    book = db.one("SELECT * FROM books WHERE id = ?", [book_id])
+    if book is None:
+        raise typer.BadParameter(f"there is no book {book_id}; see `margin books`")
+    if book["mode"] == "read":
+        typer.echo(f"book {book_id} is Read only: it has no concept map to link.")
+        return
+    plan = linking_plan(db, book_id, during_experiment)
+
+    def name(c) -> str:
+        return f"{c['number']}. {c['title']}" if c["number"] is not None else c["title"]
+
+    calls = sum(n for _c, n in plan["ready"])
+    if plan["ready"]:
+        typer.echo(f"{'Would link' if dry_run else 'Linking'} {len(plan['ready'])} chapter(s) of book {book_id}, {calls} model call(s) (cartographer):")
+        for c, n in plan["ready"]:
+            typer.echo(f"  {name(c)}" + ("" if n else "   (no call: nothing to link it to)"))
+    else:
+        typer.echo(f"Nothing to link in book {book_id}.")
+    for c, why in plan["waiting"]:
+        typer.echo(f"  waiting: {name(c)}: {why}")
+    if plan["waiting"] and any("not mapped" in why for _c, why in plan["waiting"]):
+        typer.echo("Map the missing chapters first (`margin build graph`), then run this again.")
+    if dry_run or not plan["ready"]:
+        return
+    _run_job(create_job(db, "graph", book_id, link_only=True, during_experiment=during_experiment))
 
 
 @build_app.command("diagnostic")

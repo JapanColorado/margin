@@ -47,8 +47,9 @@ async def exported(env, pdf_path, tmp_path, monkeypatch):
     ch1 = db.one("SELECT id FROM chapters WHERE book_id = ? AND number = 1", [book_id])["id"]
     ch2 = db.one("SELECT id FROM chapters WHERE book_id = ? AND number = 2", [book_id])["id"]
     await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch2]))
-    await reading_only(db, book_id, ch1)
+    # Mapped and linked before the experiment starts: once it runs, its chapters wait to be linked.
     await run_job(create_job(db, "graph", book_id, chapter_ids=[]))
+    await reading_only(db, book_id, ch1)
     await run_job(create_job(db, "diagnostic_bank", book_id))
     # Things that must not travel: what the learner did, and material written for them.
     node = db.one("SELECT * FROM nodes WHERE chapter_id = ? AND status = 'active' ORDER BY ord", [ch2])
