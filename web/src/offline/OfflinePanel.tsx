@@ -13,7 +13,7 @@ import { getBatch, leftIn, onChanged, queued, removeBatch, saveBatch, StoredBatc
 import { lastReport, syncNow, SyncReport } from "./sync";
 import "../styles/offline.css";
 
-/** Where the images of kept cards are kept (public/sw.js answers /api/media/ from it offline). */
+/** Where the images of kept questions are kept: cards' and the book's figures (public/sw.js answers from it offline). */
 export const MEDIA_CACHE = "margin-media";
 const BATCH_MIN = 20;
 const BATCH_MAX = 300;
@@ -55,7 +55,7 @@ export function useHeld(): { held: Held | null; error: string | null } {
   return { held, error };
 }
 
-/** Keep the batch's card images, for offline use. Best effort: a missing image shows as missing. */
+/** Keep the batch's images (cards', the book's figures), for offline use. Best effort: a missing image shows as missing. */
 async function keepMedia(urls: string[]): Promise<void> {
   if (!urls.length || typeof caches === "undefined") return;
   const cache = await caches.open(MEDIA_CACHE);

@@ -95,7 +95,19 @@ cloneItem(1202, 5102, 21); // positive test
 cloneItem(1301, 5111, 43); // free throws
 
 addItem({
-  view: { item_id: 5201, node_id: 17, role: "variant", kind: "numeric", title: null, setup_md: "A bag holds 4 red and 6 blue marbles. You draw one, put it back, and draw again.", question_md: "What is the probability that both draws are red?", answer: { kind: "probability", unit: null, hint: null }, options_md: null },
+  // It names a figure of the book, shown above the question (e2e/practice.cjs, offline.cjs).
+  view: {
+    item_id: 5201,
+    node_id: 17,
+    role: "variant",
+    kind: "numeric",
+    title: null,
+    setup_md: "The bag of Figure 5.1 holds 4 red and 6 blue marbles. You draw one, put it back, and draw again.",
+    question_md: "What is the probability that both draws are red?",
+    answer: { kind: "probability", unit: null, hint: null },
+    options_md: null,
+    book_figures: [{ unit_id: 301, block: 2, label: "Figure 5.1" }],
+  },
   exact: () => 0.16,
   mistakes: [{ value: 0.4, why_md: "$0.4$ is the chance of red on one draw; both draws have to be red." }],
   solution_md: "The first marble goes back, so the draws are independent and the probabilities multiply: $0.4 \\times 0.4 = 0.16$.",

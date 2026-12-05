@@ -77,6 +77,12 @@ const { open, fillAnswer } = require("./lib.cjs");
   // ---------------------------------------------------------------- reviews in Practice
   await step("practice: a numeric review", async () => {
     await waitItem(5201);
+    // The question names a figure of the book: its picture is shown above the question, labelled.
+    await page.waitForFunction(() => {
+      const img = document.querySelector('.item-answer [data-testid="book-figure"] img');
+      return !!img && img.complete && img.naturalWidth > 0;
+    });
+    check("practice: the book's figure the question names, above the question", (await text('.item-answer [data-testid="book-figure"] figcaption')) === "Figure 5.1" && (await count('.item-answer .item-question ~ [data-testid="book-figure"]')) === 0);
     check("practice: counts in the head", /^\d+ due/.test(await text('[data-testid="practice-counts"]')), await text('[data-testid="practice-counts"]'));
     check("practice: reason tag", (await text('[data-testid="reason-tag"]')) === "due");
     check("practice: a plain reason has no explanation to tap", (await count(".item-head .hint")) === 0);

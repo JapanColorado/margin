@@ -4,7 +4,7 @@ with their answers encoded, and the sync of what was answered without a connecti
 The batch (`GET /api/practice/offline-batch`) is what Practice would serve in the scope if every
 answer were right (learner/practice.py: batch): concept problems and cards, each with its answer
 in `sealed` (base64 of JSON: encoded, not encrypted, so the phone can grade without the server),
-and the card images the page should keep.
+and the images the page should keep (card images, and the book's figures shown with a question).
 
 The sync (`POST /api/practice/offline-sync`) takes the device's events in the order they happened,
 each with an id the device made and the time it happened, and replays them:
@@ -45,6 +45,7 @@ from ..config import get_settings
 from ..learner import model as lm
 from ..learner import practice
 from ..llm import get_llm
+from ..pipeline import bookfig
 from ..util import jdump, jload, now, now_iso, parse_iso
 from .common import db, graph_reveal, node_citations, option_order
 
@@ -119,6 +120,7 @@ def offline_batch(
     for e in practice.batch(d, mix, n):
         if e["kind"] == "item":
             row = d.one("SELECT * FROM items WHERE id = ?", [e["item"]["item_id"]])
+            media += bookfig.figure_urls(e["item"].get("book_figures") or [])
             entries.append({**e, "sealed": seal(item_key(d, row))})
         else:
             key = card_key(variants.shown(store.card(d, e["card"]["id"])))

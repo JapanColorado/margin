@@ -133,6 +133,9 @@ cards for Practice, `reading.py` choosing what to read next) → `api/` (FastAPI
   gets the figure in words). Every drawing must be the book's own diagram (`check_diagrams`).
   A graph item's key (`graph_key`, `figure_after`) is never in an `ItemView`; grading is
   `grading.py::graph_correct`, ported as `lib/grading.ts::graphCorrect`: keep the two in step.
+  A question that names a book figure ("Figure 9.2") is kept only if the book has its picture,
+  linked in `book_figures` and shown above it (`pipeline/bookfig.py`; pass `figs` to the verifier
+  wherever problems are written); a vague pointer ("the textbook's diagram") is rejected.
 - **The Reader (`pipeline/reader.py`, `learner/reading.py`, `api/reader.py`)** is how new
   material is taught: the book's own text, in units of one sitting, with stops (recall,
   predict, faded sequences after worked examples) between its blocks. The model that lays a unit

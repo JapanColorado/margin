@@ -435,6 +435,14 @@ drawing, no table of coordinates or areas, and its text alternative (`aria-label
 curves, points and areas without coordinates, because reading them off may be the question.
 `ItemPrompt` draws a figure under the setup text for every kind except `graph`.
 
+A question that names a figure of the book ("Figure 9.2") carries `ItemView.book_figures`: the
+Reader figure blocks it names, shown under the setup text by `components/BookFigure.tsx` (the
+picture from `readerFigureUrl`, as the Reader shows it, under its label; a picture that cannot be
+fetched leaves the label and "Picture not available offline" or "Picture could not be loaded").
+Every screen that shows a question through `ItemPrompt` shows them: Practice, the Reader's stops,
+unseen tests, the placement quiz and offline practice. The mock's item 5201 names Figure 5.1
+(`practice.cjs`, `offline.cjs` check it).
+
 An item of kind `graph` is answered on its figure (`ItemView.graph.mode`):
 
 | Mode | The learner | Sent as `graph` |
@@ -715,8 +723,9 @@ worker's scope is the whole app. It is registered by production builds only (not
 - navigations: network first, the answer kept as the app shell, the shell served when the
   network fails;
 - `/assets/*`, `/icons/*`, the manifest: cache first (asset names are content-hashed);
-- `/api/media/*` (card images): network first, else the copy the page kept in the cache
-  `margin-media` with an offline batch (that cache is the page's and survives a new `VERSION`);
+- `/api/media/*` (card images) and `/api/reader/units/<id>/figures/<block>` (the book's figures a
+  question names): network first, else the copy the page kept in the cache `margin-media` with an
+  offline batch (that cache is the page's and survives a new `VERSION`);
 - the rest of `/api/*`: never touched, never cached;
 - nothing is precached by name. On installation, and on every online start, it reads the
   shell and caches what the shell refers to, following references until nothing new turns up:

@@ -84,7 +84,19 @@ def item_view(row) -> dict:
         # a graph item how it is answered. Never the key: see graph_reveal().
         "figure": p.get("figure"),
         "graph": p.get("graph") if kind == "graph" else None,
+        # The book's own figures the question names, shown above it (pipeline/bookfig.py): part
+        # of the question, so shown wherever the question is, an unseen test included.
+        "book_figures": book_figures(row, p),
     }
+
+
+def book_figures(row, p: dict) -> list[dict]:
+    """BookFigureRef for each figure of the book the item links: [{unit_id, block, label}]."""
+    if not p.get("book_figures") or "book_id" not in row.keys():
+        return []
+    from ..pipeline import bookfig
+
+    return bookfig.view(get_db(), row["book_id"], p["book_figures"])
 
 
 def graph_reveal(p: dict) -> dict:

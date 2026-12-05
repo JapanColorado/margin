@@ -46,6 +46,8 @@ interface ItemView {                          // an item WITHOUT its answer
   free: { seconds: number | null } | null;    // free items: a suggested time, or null
   figure: Figure | null;                      // a drawing shown with the question (any kind); always set for "graph"
   graph: GraphSpec | null;                    // graph items: how the learner answers on the figure
+  book_figures: BookFigureRef[];              // the book's own figures the question names, shown above it
+                                              // (see "The book's figures named in a question"); [] for none
   // What the in-app calculator may do while this item is answered. "arithmetic": numbers,
   // functions and variables, but no derivatives, integrals, sums, products or equation solving
   // (the item tests one of those). "none": no calculator. The author writes it with each problem; items stored
@@ -927,6 +929,26 @@ at all, and the moved curve of a `shift` question is only in `figure_after`. `Gr
 back only with the graded answer (never for a sealed item), and in an offline batch only inside
 `sealed`.
 
+## The book's figures named in a question
+
+A question may name a figure of the book ("Use the firm in panel a of Figure 9.2"). The learner
+then sees the book's own picture of it above the question, wherever the question is shown
+(Practice, the Reader, unseen tests, the placement quiz, offline practice):
+
+```ts
+interface BookFigureRef {
+  unit_id: number;                             // the Reader figure block with that label:
+  block: number;                               // its picture is GET /api/reader/units/{unit_id}/figures/{block}
+  label: string;                               // "Figure 9.2"
+}
+```
+
+The figure is part of the question, so an unseen-test question shows it too. The Verifier keeps
+a question that names a figure only if the book has a picture of it (pipeline/bookfig.py; design
+2.2). A Reader stop leaning on a figure the learner has just read past in the same unit carries no
+link: the figure is above the stop already. The link is found again by its label when a chapter's
+units were written since; one no longer found is left out.
+
 ## The Reader (new material is read in the book's own text)
 
 A chapter is cut into **units** of one sitting (a numbered section, split at its subsections when
@@ -1073,7 +1095,8 @@ interface OfflineBatch {
   calibration_levels: [number, number, number];
   batch: OfflineBatchEntry[];                  // in the order Practice would serve them if every answer were
                                                // right (learner/practice.py batch); no question twice
-  media: string[];                             // /api/media/... the batch's cards show, for the page to keep
+  media: string[];                             // for the page to keep: /api/media/... its cards show, and
+                                               // /api/reader/units/.../figures/... its questions' book figures
 }
 type OfflineBatchEntry = (PracticeItemEntry & { book_id: number; sealed: string })
                        | (PracticeCardEntry & { sealed: string });

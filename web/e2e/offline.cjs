@@ -120,6 +120,7 @@ const tally = (page, cardIds) =>
       const item = page.locator(".item-answer").first();
       const id = Number(await item.getAttribute("data-item-id"));
       type = (await item.locator("textarea").count()) ? "free" : (await item.locator(".choice").count()) ? "choice" : (await count('[data-testid="place-x"]')) ? "graph" : "numeric";
+      if (id === 5201) check("the book's figure the question names is shown", (await item.locator('[data-testid="book-figure"] figcaption').innerText()) === "Figure 5.1");
       if (type === "numeric") await fillAnswer(page, ".item-answer .input-answer", id === 5201 ? "0.2" : "0.5");
       else if (type === "choice") await item.locator(".choice").nth(2).click();
       else if (type === "free") await item.locator("textarea").fill("The host knows where the car is and never opens that door. My first pick stays at 1/3, so the other door has 2/3.");
