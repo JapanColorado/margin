@@ -381,14 +381,19 @@ engine, its panel (`calculator.html`) and its MathLive typing.
   limits. `symbolic.ts` differentiates exactly in place of SymPy (the written form may differ
   from the Python side's, the value may not). `latex.ts` turns MathLive's LaTeX into a line
   (implicit products, `\frac`, `\int_a^b … dx`, `\sum`, `\frac{d}{dx}`, `∂`, thousands separators,
-  currency) and a line into LaTeX. `tests/test_calc_parity.py` holds it to the Python engine on
+  currency, Greek letters) and a line into LaTeX. A Greek letter (`\lambda`, `\sigma_1`, or typed
+  as λ) is a name of one letter, never part of a longer one (`\lambda t` is λ·t); `\pi` and `\tau`
+  stay the constants, upper-case letters that look Latin are not names, and a variant
+  (`\varepsilon`, `\vartheta`, `\varphi`) is the same letter. Inside the engine the name is the
+  letter itself, written back as its command. `tests/test_calc_parity.py` holds it to the Python engine on
   the fixtures in `tests/calc_cases.json`.
 - `calc/Panel.tsx` is the panel, after Study Reader's: a history of rows (the line as typed, its
-  result typeset with KaTeX, thousands separators as Desmos shows them, a switch between decimal
+  result typeset with KaTeX, thousands separators as Desmos shows them (in the line as typed, thin
+  spaces, since a comma there reads as between arguments; only as shown), a switch between decimal
   and fraction, a definition's derivative and a plot of the function and its derivative: drag to
   pan, Ctrl+scroll or pinch to zoom, double-click to reset), the MathLive input (`calc/MathField.tsx`,
   `calc/mathlive.ts`: `/` stacks a fraction, `^` a power, `sqrt`, `ddx`, `partial`, `int`,
-  `sum`, `prod`, `'` for a prime, → steps out) with the result shown while typing, ↑ / ↓ for
+  `sum`, `prod`, `'` for a prime, a Greek letter's name such as `lambda` for λ, → steps out) with the result shown while typing, ↑ / ↓ for
   earlier lines, Enter to work it out, Escape to clear and then close. A click on a row puts its
   result in the input (a solution's chip, that solution); a double-click edits the line; a
   right-click (a long press) opens its menu: copy, edit, delete. RAD/DEG switches the angle
@@ -397,7 +402,8 @@ engine, its panel (`calculator.html`) and its MathLive typing.
   without one share a history): reopening the book's items brings back its rows, its variables,
   functions and `ans` (numbers by their stored values, definitions read again).
 - `calc/givens.ts` offers the formulas of the question that can be taken over as they stand
-  (`$k = 4.5\,\text{N/m}$`, `$f(x) = 3x^2 - 2x$`), read from the TeX that KaTeX keeps in its
+  (`$k = 4.5\,\text{N/m}$`, `$\lambda = 0.5$`, `$f(x) = 3x^2 - 2x$`; not `$\Delta t = 0.1$`, which
+  the calculator reads as Δ·t), read from the TeX that KaTeX keeps in its
   annotation, with Study Reader's two shapes, and only when a fresh calculator reads them and
   nothing in them is unknown. Each gets a small button beside it in the item's text
   (`components/CalcImport.tsx`, drawn by `Markdown` inside a `CalculatorSiteContext`): one click
@@ -650,7 +656,7 @@ so six at once beats four; on a smaller or busier machine use fewer.
 | `experiment.cjs` | create (the chapters that cannot join, and a refused one) → edit text and pairs → register behind the confirmation → the running experiment while its one job prepares, then prepared → a reading-only chapter marked complete → Withdraw behind its confirmation → the withdrawn record → the draft, partial, complete and withdrawn fixtures → Stats' list and book picker → a Read-only book's experiment → an unprepared book → the ways in from a book's page and the Library |
 | `pwa.cjs` | manifest and icons; the service worker registering and caching; starting offline; the token prompt; the signed-out notice; the push toggle, a test ping, and the worker's notifications |
 | `welcome.cjs` | the setup guide on a first visit (a deep link left alone, the checks with the sign-in fix, importing a starter, interests saved, a plan for the ready chapters, the summary, Today with the book's line); the Library's Add book and starter dialog with a failed download and its retry; resuming, Back and focus, "Skip setup"; an empty library's shelf; Run again on Settings' setup-guide row |
-| `calculator.cjs` | the calculator opened from a sealed test: typing in its MathLive field, the level each item allows (arithmetic only refuses derivatives, sums and solving; the full one differentiates, solves, integrates and sums), the decimal / fraction switch and thousands separators, a function's derivative and plot, a solution clicked into the input, degrees, ↑ for earlier lines, a row's menu, the history kept for the book, the question's formulas as one-click buttons, a result put into the item's own answer box, the sheet on a phone above MathLive's keyboard, and the answer box (a MathLive field) reading expressions typed and pasted |
+| `calculator.cjs` | the calculator opened from a sealed test: typing in its MathLive field, the level each item allows (arithmetic only refuses derivatives, sums and solving; the full one differentiates, solves, integrates and sums), the decimal / fraction switch and thousands separators (thin spaces in the typed line), Greek letters typed by name and used as variables and a function's variable, a function's derivative and plot, a solution clicked into the input, degrees, ↑ for earlier lines, a row's menu, the history kept for the book, the question's formulas as one-click buttons, a result put into the item's own answer box, the sheet on a phone above MathLive's keyboard, and the answer box (a MathLive field) reading expressions typed and pasted |
 | `placement.cjs` | a book from upload in the Library to study on its page: the progress trail and the one primary step at each stage, the job card naming the chapter and its stage, the placement quiz (Resume and "Discard and start again" for a run in progress, the summary's copy, Back), a chapter queued behind another job and not queued twice, the top-up offer on the book's page and the chapter page, the top-up quiz scoped to that chapter |
 | `modes.cjs` | the Library's modes; a Read-only book's page (no map, its chapters, where reading picks up, no Prepare now) and a section of it without stops or notes (a selection still offers a chat and a note), finished without More practice; Today's line for it (next section, read only, its cards waiting, nothing to prepare); a Study book switched to Read only from its page's header (its sections lose their stops and folds) and a Read-only book switched to Study; More practice at a section's end and on a concept in the map, from asking through being written to ready |
 | `marking.cjs` | marking read and unread: a Study book's chapter marked read from its row (the confirmation's sections, concepts into Practice, practice written in the background with its time, the unseen test's clock), its sections then read and Continue reading past them, marked unread (what leaves Practice, the test locked again, practice kept); a chapter with no sections yet marked by a job that prepares its text first (the job card, the row's "Marking read…"); Read up to here in a chapter's sections (earlier chapters with no sections, earlier chapters completed, not the one it ends in) and a section's Mark unread; Mark whole book read looked at and cancelled; a Read-only book's chapter marked read (no concepts or tests), Continue reading past it, the book first in the Library, the whole book marked unread |
