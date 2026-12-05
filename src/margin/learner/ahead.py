@@ -89,7 +89,7 @@ def position(db: DB, book_id: int) -> Any | None:
 
 def last_read_at(db: DB, book_id: int) -> str | None:
     """When the book was last read (the Library lists books by it): the latest of a section opened
-    or finished in the Reader, a note written on it, and a message sent in a chat on its text (not
+    or finished in the Reader, a note written on it (not one of Margin's misprint notes), and a message sent in a chat on its text (not
     one started beside a card or problem in Practice). Notes and chats brought over from Study
     Reader keep their own times, so its books are placed by when they were last used there. None
     for a book never opened."""
@@ -98,6 +98,7 @@ def last_read_at(db: DB, book_id: int) -> str | None:
              SELECT MAX(opened_at) AS t FROM reader_units WHERE book_id = ?
              UNION ALL SELECT MAX(read_at) FROM reader_units WHERE book_id = ?
              UNION ALL SELECT MAX(updated_at) FROM notes WHERE book_id = ?
+                       AND NOT (COALESCE(source_ref, '') LIKE 'typo:%' AND updated_at = created_at)
              UNION ALL SELECT MAX(m.created_at) FROM messages m JOIN chats c ON c.id = m.chat_id
                        WHERE c.book_id = ? AND c.card_id IS NULL AND c.item_id IS NULL AND m.role = 'user'
            )""",

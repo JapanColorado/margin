@@ -3,6 +3,10 @@
 Pages that carry maths, tables or no usable text layer are transcribed by a model that sees
 the page itself (text + image), in small batches, once, and cached. Everything else is cleaned
 up locally from the text layer.
+
+The transcription copies a page as printed, its misprints included; what looks like a misprint is
+reported apart (`Page.typos`) and becomes a note on the passage (notes.flag_typos), so the book's
+text is never silently corrected.
 """
 
 from __future__ import annotations
@@ -10,6 +14,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import Counter
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pymupdf
@@ -22,7 +27,14 @@ You transcribe textbook pages into clean Markdown with LaTeX. Your output replac
 every later reader, so it must be faithful and complete.
 
 Rules
-- Transcribe; never summarise, explain, correct, or add anything that is not on the page.
+- Transcribe; never summarise, explain, correct, or add anything that is not on the page. Copy a \
+mistake exactly as printed, even an obvious misprint: the reader must see what the book says.
+- When something printed looks like a misprint (an equation that contradicts the text around it \
+or its own derivation, a wrong symbol or sign, a garbled number), copy it as printed and also \
+list it in that page's `typos`: `quote` is the passage as you transcribed it, a phrase or short \
+sentence around the error, character for character; `note` is one sentence saying what looks \
+wrong and what was probably meant, mathematics in `$...$`. Only clear errors in what is printed, \
+never matters of style or notation. Most pages have none: give an empty list.
 - All mathematics in LaTeX: `$...$` inline, `$$...$$` for displayed equations. Reproduce the \
 book's own notation exactly (if the book writes Pr(A | B), write $\\Pr(A \\mid B)$; do not \
 switch to P(A|B)).
@@ -53,8 +65,17 @@ TRANSCRIBE_SCHEMA = {
                 "properties": {
                     "page": {"type": "integer", "description": "The page number I gave you for this page."},
                     "markdown": {"type": "string"},
+                    "typos": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {"quote": {"type": "string"}, "note": {"type": "string"}},
+                            "required": ["quote", "note"],
+                            "additionalProperties": False,
+                        },
+                    },
                 },
-                "required": ["page", "markdown"],
+                "required": ["page", "markdown", "typos"],
                 "additionalProperties": False,
             },
         }
@@ -66,8 +87,19 @@ TRANSCRIBE_SCHEMA = {
 BATCH = 4
 
 
-async def transcribe_pages(llm: LLM, pdf_path: str | Path, pages: list[int], job_id: int | None = None) -> dict[int, str]:
-    """Transcribe up to BATCH consecutive pages in one call. Returns {page_no: markdown}."""
+@dataclass
+class Page:
+    markdown: str
+    typos: list[dict] = field(default_factory=list)  # {quote, note}: suspected misprints, copied as printed
+
+
+def _page(item: dict) -> Page:
+    typos = [t for t in item.get("typos") or [] if isinstance(t, dict) and str(t.get("quote") or "").strip() and str(t.get("note") or "").strip()]
+    return Page(item["markdown"], typos)
+
+
+async def transcribe_pages(llm: LLM, pdf_path: str | Path, pages: list[int], job_id: int | None = None) -> dict[int, Page]:
+    """Transcribe up to BATCH consecutive pages in one call. Returns {page_no: Page}."""
     data = subset_pdf(pdf_path, pages)
     listing = ", ".join(str(p) for p in pages)
     prompt = (
@@ -76,12 +108,12 @@ async def transcribe_pages(llm: LLM, pdf_path: str | Path, pages: list[int], job
         "Transcribe each one."
     )
     out = await llm.structured("transcribe", TRANSCRIBE_SYSTEM, prompt, TRANSCRIBE_SCHEMA, job_id=job_id, docs=[Doc(data)])
-    got = {int(p["page"]): p["markdown"] for p in out.get("pages", [])}
+    got = {int(p["page"]): _page(p) for p in out.get("pages", [])}
     if set(got) != set(pages):
         # The model occasionally renumbers; fall back to positional alignment when counts match.
         items = out.get("pages", [])
         if len(items) == len(pages):
-            got = {p: items[i]["markdown"] for i, p in enumerate(pages)}
+            got = {p: _page(items[i]) for i, p in enumerate(pages)}
         else:
             missing = sorted(set(pages) - set(got))
             raise ValueError(f"transcription returned pages {sorted(got)}, missing {missing}")

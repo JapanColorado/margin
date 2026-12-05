@@ -380,7 +380,8 @@ def unit_marks(unit_id: int) -> dict:
             [unit_id],
         )
     ]
-    found = [notes.get(d, r["id"]) for r in d.all("SELECT id FROM notes WHERE unit_id = ? ORDER BY start_block, start_offset, id", [unit_id])]
+    rows = d.all("SELECT * FROM notes WHERE unit_id = ? ORDER BY start_block, start_offset, id", [unit_id])
+    found = [notes.get(d, r["id"]) for r in notes.visible(d, rows)]
     return {"unit_id": unit_id, "passages": passages, "notes": [n for n in found if n]}
 
 

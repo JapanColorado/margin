@@ -46,6 +46,7 @@ from typing import Any
 
 from ..config import Settings, get_settings
 from ..db import DB, get_db
+from .. import notes
 from ..ingest import pdf as pdf_mod
 from ..ingest import transcribe as tr
 from ..ingest.chunk import chunk_chapter, render_for_prompt
@@ -150,11 +151,12 @@ class Builder:
                         self.ctx.log(f"page {p}: falling back to local text extraction")
                         got[p] = None
             for p in batch:
-                md = got.get(p)
-                if md is None:
+                page = got.get(p)
+                if page is None:
                     self._save_page(book["id"], p, fallback[p], "local")
                 else:
-                    self._save_page(book["id"], p, md, "model")
+                    self._save_page(book["id"], p, page.markdown, "model")
+                    notes.flag_typos(self.db, book["id"], p, page.typos)
             self.ctx.tick(len(batch), f"page {batch[-1]}")
 
         await asyncio.gather(*(do(b) for b in batches))

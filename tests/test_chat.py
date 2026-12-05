@@ -1259,3 +1259,30 @@ async def test_notes_in_reading_order_unplaced_apart_and_exported(book):
     assert client.delete(f"/api/notes/{n1['id']}").json() == {"deleted": True}
     assert len(client.get(f"/api/books/{book_id}/notes").json()["notes"]) == 1
     assert client.post("/api/notes", json={"unit_id": unit["id"], "quote": "a"}).status_code == 422
+
+
+async def test_misprint_notes_show_only_where_the_learner_can_read(book):
+    """A misprint the transcriber suspected becomes a note on its quote, written once; it is shown
+    only placed, in a section reached, on no block a stop still holds back, and it is not reading."""
+    from margin import notes
+    from margin.learner import ahead
+
+    client, db, book_id, _ch2, unit, _api = book
+    i, text = first_text(unit)
+    hidden = chat.hidden_now(db, unit["id"])
+    held = next(b for b in jload(unit["blocks"], []) if b["i"] in hidden and len(b["md"]) > 40)
+    page = unit["page_start"]
+    before = ahead.last_read_at(db, book_id)
+    typo = {"quote": text[:60], "note": "Probably $(dQ/dp)(p/Q)$."}
+    added = notes.flag_typos(db, book_id, page, [typo, {"quote": held["md"][:60], "note": "Held."}, {"quote": "words that are nowhere in this book at all", "note": "Lost."}])
+    assert added == 3 and notes.flag_typos(db, book_id, page, [typo]) == 0
+    assert ahead.last_read_at(db, book_id) == before
+
+    got = client.get(f"/api/books/{book_id}/notes").json()
+    assert [n["body"] for n in got["notes"]] == [f"{notes.TYPO_LABEL} Probably $(dQ/dp)(p/Q)$."] and got["unplaced"] == []
+    assert got["notes"][0]["start_block"] == i
+    assert [n["body"] for n in client.get(f"/api/reader/units/{unit['id']}/marks").json()["notes"]] == [got["notes"][0]["body"]]
+
+    db.run("UPDATE reader_units SET status = 'text', opened_at = NULL, read_at = NULL WHERE id = ?", [unit["id"]])
+    assert client.get(f"/api/books/{book_id}/notes").json()["notes"] == []
+    assert client.get(f"/api/reader/units/{unit['id']}/marks").json()["notes"] == []

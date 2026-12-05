@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .. import notes as note_mod
 from ..ingest import pdf as pdf_mod
 from ..ingest import transcribe as tr
 from ..ingest.chunk import _EXERCISE_HEAD, _HEADING, _blocks
@@ -485,8 +486,9 @@ async def retranscribe_local_pages(b, chapter_id: int) -> int:
             b.ctx.log(f"pages {batch}: transcription for the reader came back malformed ({e}); keeping the local text")
             return
         for p in batch:
-            if got.get(p):
-                b._save_page(book["id"], p, got[p], "model")
+            if got.get(p) and got[p].markdown:
+                b._save_page(book["id"], p, got[p].markdown, "model")
+                note_mod.flag_typos(b.db, book["id"], p, got[p].typos)
                 done += 1
 
     await asyncio.gather(*(do(x) for x in batches))

@@ -359,6 +359,28 @@ async def test_model_transcription_path_and_fallback(env, pdf_path):
     assert ("transcribe", "transcribe") in script.calls
 
 
+async def test_transcription_keeps_a_misprint_and_flags_it_in_a_note(env, pdf_path):
+    from margin import llm as llm_mod
+
+    s, db, script = env
+    s.transcribe = "all"
+
+    def with_typo(role, system, prompt, schema, docs):
+        out = script(role, system, prompt, schema, docs)
+        if role == "transcribe":
+            for p in out["pages"]:
+                p["typos"] = [{"quote": f"Model transcription of page {p['page']}", "note": "Probably $x^3$."}] if p["page"] == 1 else []
+        return out
+
+    llm_mod.set_llm(llm_mod.FakeLLM(with_typo))
+    book_id, _ = add_book(pdf_path)
+    ch = db.one("SELECT * FROM chapters WHERE book_id = ? AND number = 1", [book_id])
+    await Builder(JobCtx(db, None)).prepare_text([ch["id"]])
+    assert "Model transcription of page 1 with $x^2$" in db.val("SELECT markdown FROM pages WHERE book_id = ? AND page_no = 1", [book_id])
+    rows = db.all("SELECT body, page, source_ref FROM notes WHERE book_id = ?", [book_id])
+    assert [(r["body"], r["page"]) for r in rows] == [("Possible misprint in the book: Probably $x^3$.", 1)] and rows[0]["source_ref"].startswith("typo:")
+
+
 async def test_job_runner_pauses_on_rate_limit_and_budget(env, pdf_path, monkeypatch):
     _, db, _ = env
     book_id, _ = add_book(pdf_path)
