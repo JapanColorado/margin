@@ -51,8 +51,8 @@ keyrings-alt = ">=5.0.2, <6"
 [tasks]
 doctor = "margin doctor"
 serve = "margin serve"
-test = "pytest -n auto"           # the whole suite, one worker per CPU thread (pytest-xdist)
-test-serial = "pytest"            # the same, one test at a time
+test = "pytest -n auto --maxprocesses 6"  # the whole suite, in up to 6 worker processes (pytest-xdist)
+test-serial = "pytest"                    # the same, one test at a time
 test-fast = "pytest tests/test_learner.py"
 web-install = { cmd = "npm install", cwd = "web" }
 web-build = { cmd = "npm run build", cwd = "web" }
