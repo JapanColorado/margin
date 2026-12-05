@@ -93,15 +93,19 @@ export function chaptersOf(graph: Graph): ChapterInfo[] {
 }
 
 /**
- * The reading order the server sends as `Graph.chapters`, worked out from the map (for the mock):
- * each chapter comes after its arrows, else after the chapter before it in `chapterIds` (book
- * order, matter left out).
+ * The reading order the server sends as `Graph.chapters`, worked out from the map (for the mock;
+ * learner/ahead.py::chapter_links): each chapter comes after its arrows, else after the chapter
+ * before it in `chapters` (book order, matter left out); a numbered chapter after the numbered one
+ * before it, so an unnumbered opening holds nothing back.
  */
-export function readingOrder(graph: Graph, chapterIds: number[]): GraphChapter[] {
+export function readingOrder(graph: Graph, chapters: { id: number; number: number | null }[]): GraphChapter[] {
   const main = new Map(chaptersOf({ ...graph, chapters: undefined }).map((c) => [c.id, c.main]));
-  return chapterIds.map((id, i) => {
+  let numbered: number | null = null;
+  return chapters.map(({ id, number }, i) => {
     const arrows = main.get(id) ?? [];
-    return arrows.length ? { id, after: arrows, linked: true } : { id, after: i > 0 ? [chapterIds[i - 1]] : [], linked: false };
+    const before = number !== null ? (numbered !== null ? [numbered] : []) : i > 0 ? [chapters[i - 1].id] : [];
+    if (number !== null) numbered = id;
+    return arrows.length ? { id, after: arrows, linked: true } : { id, after: before, linked: false };
   });
 }
 

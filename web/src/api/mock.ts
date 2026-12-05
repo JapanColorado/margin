@@ -547,7 +547,7 @@ export function chapterOrder(bookId: number): GraphChapter[] {
   if (!b) return [];
   const g = graphs[bookId];
   const map: Graph = { nodes: g?.nodes ?? [], edges: g?.edges ?? [], stats: { n_nodes: 0, n_edges: 0, by_type: { prerequisite: 0, part_of: 0, contrasts_with: 0, confused_with: 0 } } };
-  return readingOrder(map, b.chapters.filter((c) => !isMatter(c)).map((c) => c.id));
+  return readingOrder(map, b.chapters.filter((c) => !isMatter(c)));
 }
 function nodeDetail(id: number): NodeDetail {
   const g = graphOfNode(id);

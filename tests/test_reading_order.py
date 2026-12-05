@@ -64,6 +64,17 @@ def test_the_maps_arrows_and_the_chapter_before(book):
     assert links[ch[5]] == ([ch[4]], False), "not mapped: after the chapter before it"
 
 
+def test_an_unnumbered_opening_holds_nothing_back(book):
+    """"About this Book" before chapter 1 (not caught as front matter): chapter 1 does not wait for
+    it, and an unnumbered chapter after the last (an appendix) follows the chapter before it."""
+    db, book_id, ch, units, nodes = book
+    about = db.insert("chapters", book_id=book_id, number=None, ord=0, title="About this Book", page_start=1, page_end=1)
+    appendix = db.insert("chapters", book_id=book_id, number=None, ord=9, title="Appendix A", page_start=11, page_end=11)
+    links = ahead.chapter_links(db, book_id)
+    assert links[about] == ([], False) and links[ch[1]] == ([], False)
+    assert links[ch[2]] == ([ch[1]], False) and links[appendix] == ([ch[5]], False)
+
+
 def test_a_chapter_opens_when_its_arrows_are_read_not_the_chapters_before_it(book):
     db, book_id, ch, units, nodes = book
     st = ahead.standing(db, book_id)

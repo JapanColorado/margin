@@ -541,7 +541,8 @@ interface Graph { nodes: GraphNode[]; edges: GraphEdge[]; stats: { n_nodes: numb
 interface GraphChapter {                        // every chapter of the book in reading order, front and back matter left out
   id: number;
   after: number[];                             // the chapters it comes after: the map's arrows into it (linked), else
-                                               // the chapter before it in the book (none for the first)
+                                               // the chapter before it in the book (for a numbered chapter the numbered
+                                               // one before it; none for the first)
   linked: boolean;                             // after holds the map's arrows: of the earlier chapters its concepts need,
                                                // the two it needs most (two links or more each, where there are such),
                                                // less one reached through the other (learner/ahead.py::chapter_links)
