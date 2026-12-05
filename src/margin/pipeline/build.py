@@ -22,7 +22,9 @@ cached, so a job that is cancelled, rate-limited or crashes can simply be run ag
   more job:               More practice: one extra pool top-up for a section's or a concept's
                           concepts, asked for by the learner
   graph job (Stage 1):    pages -> chunks -> concepts for every chapter -> cross-chapter
-                          reconciliation -> acyclic prerequisite graph
+                          reconciliation -> acyclic prerequisite graph. Every job that finds a
+                          chapter's concepts (prepare, chapter, experiment, mark_read) links it
+                          too (link_chapters, linking_plan); `link_only`: only the links missing
   diagnostic bank job:    placement items (+ sealed check items) for every node of the
                           chapters the placement quiz may cover (diagnostic/scope.py)
   apprentice / mission:   one Flawed Apprentice episode or transfer mission for a concept,
@@ -731,6 +733,9 @@ class Builder:
             else:
                 self._prepare_cap(force)
                 await self.prepare_chapter_text(cid)
+        # Chapters whose concepts were found (now or by an earlier job) linked to those before
+        # them, before their sections are laid out (a merge moves a concept's practice).
+        await self.link_chapters(book_id, force)
         if text:
             need = stock.needs(self.db, book_id, start=start)  # their units are known now
         if not any(need[k] for k in ("units", "pools", "chapter", "review")):
@@ -808,6 +813,8 @@ class Builder:
             self.ctx.log(f"{ch['title']}: {n} section(s) marked read")
             self.ctx.tick(1, ch["title"])
         self.ctx.log(f"{marked} section(s) marked read in all")
+        if study:
+            await self.link_chapters(book_id)
 
     async def run_more_job(self, node_ids: list[int]) -> None:
         """More practice, asked for at a section's end or on a concept: one extra pool top-up for
@@ -862,6 +869,9 @@ class Builder:
                 if n == 0:
                     self.db.update("chapters", cid, stage0_status="error")
                     continue
+                # Linked to the chapters before it before its material is written: a concept
+                # found to be an earlier one is merged into it, and is not written twice.
+                await self.link_chapters(ch["book_id"])
                 nodes = self.active_nodes(cid)
                 self.ctx.stage(f"building study material: {ch['title']}", len(nodes))
 
@@ -943,6 +953,10 @@ class Builder:
                 _ch, _b, system, _chunks = self.chapter_context(cid)
                 await self.build_sealed(cid, system, ex.DELAYS, experiment_id=experiment_id)
                 self.db.run("UPDATE chapters SET stage0_status = 'ready' WHERE id = ? AND stage0_status IN ('none', 'building', 'error')", [cid])
+            # Its chapters, and those after them, are linked when it ends (linking_plan); the
+            # chapters before them may be linked now.
+            if live():
+                await self.link_chapters(self.db.val("SELECT book_id FROM experiments WHERE id = ?", [experiment_id]))
         except BaseException:
             if live():  # a failure: the chapters say so (an experiment withdrawn meanwhile cancels this job)
                 self.db.run(f"UPDATE chapters SET stage0_status = 'error' WHERE id IN ({','.join('?' * len(ids))}) AND stage0_status = 'building'", ids)
@@ -955,10 +969,15 @@ class Builder:
 
     def graph_chapters(self, book_id: int) -> list[Any]:
         """Chapters worth mapping: everything except front and back matter."""
-        rows = self.db.all("SELECT * FROM chapters WHERE book_id = ? ORDER BY ord", [book_id])
-        return [r for r in rows if not pdf_mod.is_front_or_back_matter(r["title"])]
+        return graph_chapters(self.db, book_id)
 
-    async def run_graph_job(self, book_id: int, chapter_ids: list[int] | None) -> None:
+    async def run_graph_job(self, book_id: int, chapter_ids: list[int] | None, link_only: bool = False, during_experiment: bool = False) -> None:
+        """Map chapters (the whole book by default): their text, their concepts, then the links
+        between chapters (link_chapters). `link_only`: no text and no concepts, only the links
+        still missing (`margin build links`)."""
+        if link_only:
+            await self.link_chapters(book_id, during_experiment=during_experiment)
+            return
         chapters = self.graph_chapters(book_id)
         if chapter_ids:
             wanted = set(chapter_ids)
@@ -976,20 +995,27 @@ class Builder:
                 self.ctx.tick(1, f"{n} components")
 
             await asyncio.gather(*(ext(c) for c in ids))
-            await self.reconcile(book_id, ids)
+            await self.link_chapters(book_id)
         except BaseException:
             for cid in ids:
                 if self.db.val("SELECT graph_status FROM chapters WHERE id = ?", [cid]) == "building":
                     self.db.update("chapters", cid, graph_status="error")
             raise
 
-    async def reconcile(self, book_id: int, chapter_ids: list[int]) -> None:
-        """Cross-chapter duplicates and edges, then make the prerequisite graph acyclic."""
-        done: list[int] = self.db.kv_get(f"reconciled:{book_id}", [])
-        all_chapters = self.db.all(
-            "SELECT * FROM chapters WHERE book_id = ? AND graph_status = 'ready' ORDER BY ord", [book_id]
-        )
-        todo = [c for c in all_chapters if c["id"] in set(chapter_ids) and c["id"] not in done]
+    async def link_chapters(self, book_id: int, force: bool = True, during_experiment: bool = False) -> int:
+        """Cross-chapter duplicates and edges for every mapped chapter that can be linked now
+        (linking_plan), then the prerequisite graph made acyclic. Called by every job that maps
+        concepts, so a chapter is linked to the chapters before it whichever job mapped it and in
+        whatever order. One cartographer call per chapter, asked once (kv `reconciled:{book}`).
+        `force` False: the prepare job's daily budget applies. Returns the chapters linked."""
+        plan = linking_plan(self.db, book_id, during_experiment)
+        todo = plan["ready"]
+        if plan["waiting"] and todo:
+            self.ctx.log("waiting to be linked: " + "; ".join(f"{c['title']} ({why})" for c, why in plan["waiting"]))
+        if not todo:
+            return 0
+        if any(n for _c, n in todo):
+            self._prepare_cap(force)
         self.ctx.stage("linking chapters", len(todo))
 
         def fmt(n) -> str:
@@ -997,11 +1023,7 @@ class Builder:
 
         async def ask(ch) -> tuple[Any, dict | None]:
             current = self.active_nodes(ch["id"])
-            earlier = self.db.all(
-                """SELECT n.*, c.number AS ch_no, c.ord AS ch_ord FROM nodes n JOIN chapters c ON c.id = n.chapter_id
-                   WHERE n.book_id = ? AND n.status = 'active' AND c.ord < ? ORDER BY c.ord, n.ord""",
-                [book_id, ch["ord"]],
-            )
+            earlier = earlier_nodes(self.db, book_id, ch["ord"])
             if not current or not earlier:
                 self.ctx.tick(1)
                 return ch, None
@@ -1015,9 +1037,10 @@ class Builder:
             self.ctx.tick(1, ch["title"])
             return ch, out
 
-        results = await asyncio.gather(*(ask(c) for c in todo))
+        results = await asyncio.gather(*(ask(c) for c, _n in todo))
 
-        # Apply in book order so merges resolve consistently.
+        # Applied in book order, so merges resolve the same way whatever order the chapters were
+        # mapped in (an earlier chapter is always linked before, or with, a later one).
         n_dup = n_edge = 0
         for ch, out in sorted(results, key=lambda r: r[0]["ord"]):
             if out:
@@ -1041,14 +1064,16 @@ class Builder:
                         [book_id, src, dst, e["type"], max(0.0, min(1.0, float(e.get("confidence", 0.7)))), e.get("rationale")],
                     )
                     n_edge += 1
-            done.append(ch["id"])
-            self.db.kv_set(f"reconciled:{book_id}", done)
+            done = self.db.kv_get(f"reconciled:{book_id}", [])
+            if ch["id"] not in done:
+                self.db.kv_set(f"reconciled:{book_id}", [*done, ch["id"]])
 
         rows = [dict(r) for r in self.db.all("SELECT id, src, dst, confidence FROM edges WHERE book_id = ? AND type = 'prerequisite' AND status = 'active'", [book_id])]
         removed = graphops.break_cycles(rows)
         for e in removed:
             self.db.run("UPDATE edges SET status = 'deleted' WHERE id = ?", [e["id"]])
-        self.ctx.log(f"linked chapters: {n_dup} duplicate(s) merged, {n_edge} cross-chapter edge(s) added, {len(removed)} cycle edge(s) removed")
+        self.ctx.log(f"linked {len(todo)} chapter(s): {n_dup} duplicate(s) merged, {n_edge} cross-chapter edge(s) added, {len(removed)} cycle edge(s) removed")
+        return len(todo)
 
     async def run_diagnostic_bank_job(self, book_id: int) -> None:
         """Placement items for every concept that lacks them, in the chapters the placement quiz
@@ -1129,6 +1154,80 @@ class Builder:
 
 
 # ---------------------------------------------------------------------- helpers
+
+
+def graph_chapters(db: DB, book_id: int) -> list[Any]:
+    """Chapters worth mapping: everything except front and back matter."""
+    rows = db.all("SELECT * FROM chapters WHERE book_id = ? ORDER BY ord", [book_id])
+    return [r for r in rows if not pdf_mod.is_front_or_back_matter(r["title"])]
+
+
+def earlier_nodes(db: DB, book_id: int, ord_: int) -> list[Any]:
+    """The concepts a chapter at position `ord_` is linked against: those of every chapter before
+    it as they were found, merged ones included (each points to the one it was folded into), so
+    what a chapter is asked depends only on what was found, not on which chapters were linked
+    before it."""
+    return db.all(
+        """SELECT n.*, c.number AS ch_no, c.ord AS ch_ord FROM nodes n JOIN chapters c ON c.id = n.chapter_id
+           WHERE n.book_id = ? AND n.status IN ('active', 'merged') AND c.ord < ? ORDER BY c.ord, n.ord, n.id""",
+        [book_id, ord_],
+    )
+
+
+def _chapter_name(c: Any) -> str:
+    return f"chapter {c['number']}" if c["number"] is not None else f"“{c['title']}”"
+
+
+def linking_plan(db: DB, book_id: int, during_experiment: bool = False) -> dict[str, list]:
+    """Which mapped chapters can be linked to the chapters before them now, and which wait.
+
+    {"ready": [(chapter row, model calls 0 or 1)], "waiting": [(chapter row, reason)]}, in book
+    order. A mapped chapter not linked yet (kv `reconciled:{book}`) is ready once every chapter
+    before it worth mapping (graph_chapters) has been mapped, so it is asked about all of them at
+    once and the links come out the same whatever order the chapters were mapped in. Waiting:
+    one with an earlier chapter still unmapped, and, while a self-experiment runs on the book,
+    its chapters and every one after the first of them: new links there would change what the
+    running experiment teaches (the order of the reading, prerequisite credit, merged concepts),
+    so they are made when it ends (`during_experiment`: the owner's choice to link them now,
+    `margin build links --during-experiment`). A Read-only book is not linked (its concepts are
+    not taught)."""
+    out: dict[str, list] = {"ready": [], "waiting": []}
+    book = db.one("SELECT mode FROM books WHERE id = ?", [book_id])
+    if book is None or book["mode"] == "read":
+        return out
+    done = set(db.kv_get(f"reconciled:{book_id}", []))
+    rows = db.all(
+        """SELECT c.*, (SELECT COUNT(*) FROM nodes n WHERE n.chapter_id = c.id) AS n_found,
+                  (SELECT COUNT(*) FROM nodes n WHERE n.chapter_id = c.id AND n.status = 'active') AS n_active,
+                  (SELECT COUNT(*) FROM nodes n WHERE n.chapter_id = c.id AND n.status IN ('active', 'merged')) AS n_listed
+           FROM chapters c WHERE c.book_id = ? ORDER BY c.ord""",
+        [book_id],
+    )
+    worth = {c["id"] for c in graph_chapters(db, book_id)}
+    exp_ords = [
+        r["ord"]
+        for r in db.all(
+            """SELECT c.ord FROM experiment_units u JOIN experiments e ON e.id = u.experiment_id JOIN chapters c ON c.id = u.chapter_id
+               WHERE e.book_id = ? AND e.status = 'registered'""",
+            [book_id],
+        )
+    ]
+    first_exp = min(exp_ords) if exp_ords and not during_experiment else None
+    gap = None  # the first chapter worth mapping that is not mapped yet
+    seen_nodes = False
+    for c in rows:
+        mapped = c["n_found"] > 0 or c["graph_status"] in ("ready", "error")
+        if mapped and c["id"] not in done and c["graph_status"] != "building":
+            if gap is not None:
+                out["waiting"].append((c, f"{_chapter_name(gap)} is not mapped yet"))
+            elif first_exp is not None and c["ord"] >= first_exp:
+                out["waiting"].append((c, "a self-experiment is running"))
+            else:
+                out["ready"].append((c, 1 if c["n_active"] and seen_nodes else 0))
+        if gap is None and not mapped and c["id"] in worth:
+            gap = c
+        seen_nodes = seen_nodes or c["n_listed"] > 0
+    return out
 
 
 def set_job_params(db: DB, job_id: int, **values: Any) -> None:
@@ -1226,7 +1325,7 @@ async def run_job(job_id: int, db: DB | None = None, llm: LLM | None = None, set
     elif job["kind"] == "experiment":
         await b.run_experiment_job(int(params["experiment_id"]))
     elif job["kind"] == "graph":
-        await b.run_graph_job(job["book_id"], params.get("chapter_ids") or None)
+        await b.run_graph_job(job["book_id"], params.get("chapter_ids") or None, bool(params.get("link_only")), bool(params.get("during_experiment")))
     elif job["kind"] == "diagnostic_bank":
         await b.run_diagnostic_bank_job(job["book_id"])
     elif job["kind"] == "structure":
