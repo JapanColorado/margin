@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, Confidence, GraphAnswer, ItemView, SealedTestSummary, TestAnswer, TestResult } from "../api";
+import { useContextMenu } from "../components/ContextMenu";
 import { AnswerInput, Badge, ChoiceList, ConfidenceTap, ErrorNote, ItemPrompt, Modal, Spinner } from "../components/controls";
 import { GraphField } from "../components/FigureView";
 import { graphMarked } from "../lib/grading";
@@ -64,64 +65,89 @@ export function TestsPage() {
                 </tr>
               </thead>
               <tbody>
-                {sorted.map((t) => {
-                  const until = fmtUntil(t.available_at, now);
-                  return (
-                    <tr key={t.id} data-test-kind={t.kind}>
-                      <td className="stack-head">
-                        <b>{testName(t)}</b>
-                        <div className="muted small">{t.n_items} questions</div>
-                      </td>
-                      <td data-label="Chapter">
-                        {t.chapter_id !== null ? <Link to={`/chapters/${t.chapter_id}`}>{t.chapter_title}</Link> : <span className="muted">whole book</span>}
-                        <div className="muted small">
-                          {t.book_title}
-                          {KIND_NOTE[t.kind] ? ` · ${KIND_NOTE[t.kind]}` : ""}
-                          {t.condition ? ` · ${CONDITION_NAME[t.condition] ?? t.condition}` : ""}
-                        </div>
-                      </td>
-                      <td data-label="Status">
-                        {statusBadge(t)}{" "}
-                        <span className="muted small">
-                          {t.status === "taken"
-                            ? fmtDate(t.taken_at)
-                            : t.status === "locked"
-                              ? t.available_at
-                                ? `opens ${fmtDate(t.available_at)}${until ? ` (${until})` : ""}`
-                                : "opens after you finish the chapter"
-                              : ""}
-                        </span>
-                      </td>
-                      <td className={`num${t.score !== null ? "" : " stack-hide"}`} data-label="Score">
-                        {t.score !== null ? (
-                          <>
-                            <b>{fmtPct(t.score)}</b>{" "}
-                            <span className="muted small">
-                              {t.n_correct}/{t.n_items}
-                            </span>
-                          </>
-                        ) : (
-                          <span className="muted">–</span>
-                        )}
-                      </td>
-                      <td>
-                        <div className="table-actions">
-                          {t.status !== "taken" && (
-                            <Link className={`btn btn-small${t.status === "available" ? " btn-primary" : ""}`} to={`/tests/${t.id}`}>
-                              {t.status === "available" ? "Take test" : "Details"}
-                            </Link>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
+                {sorted.map((t) => (
+                  <TestRow key={t.id} test={t} now={now} />
+                ))}
               </tbody>
             </table>
           </div>
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * One test: its name (opening it, until it is taken), chapter, where it stands, score, and Take
+ * test once it is ready. Its menu: Take test or Details, the chapter and the book.
+ */
+function TestRow({ test: t, now }: { test: SealedTestSummary; now: number }) {
+  const navigate = useNavigate();
+  const until = fmtUntil(t.available_at, now);
+  const to = `/tests/${t.id}`;
+  const menu = useContextMenu(
+    () => [
+      t.status !== "taken" && { label: t.status === "available" ? "Take test" : "Details", onSelect: () => navigate(to), testid: "test-open" },
+      "-",
+      t.chapter_id !== null && { label: "Open the chapter", onSelect: () => navigate(`/chapters/${t.chapter_id}`) },
+      { label: "Open the book", onSelect: () => navigate(`/books/${t.book_id}`) },
+    ],
+    { title: `${t.chapter_title ?? t.book_title} · ${testName(t)}` },
+  );
+  return (
+    <tr data-test-id={t.id} data-test-kind={t.kind} {...menu}>
+      <td className="stack-head">
+        {t.status === "taken" ? (
+          <b>{testName(t)}</b>
+        ) : (
+          <Link to={to} data-testid="test-name">
+            <b>{testName(t)}</b>
+          </Link>
+        )}
+        <div className="muted small">{t.n_items} questions</div>
+      </td>
+      <td data-label="Chapter">
+        {t.chapter_id !== null ? <Link to={`/chapters/${t.chapter_id}`}>{t.chapter_title}</Link> : <span className="muted">whole book</span>}
+        <div className="muted small">
+          {t.book_title}
+          {KIND_NOTE[t.kind] ? ` · ${KIND_NOTE[t.kind]}` : ""}
+          {t.condition ? ` · ${CONDITION_NAME[t.condition] ?? t.condition}` : ""}
+        </div>
+      </td>
+      <td data-label="Status">
+        {statusBadge(t)}{" "}
+        <span className="muted small">
+          {t.status === "taken"
+            ? fmtDate(t.taken_at)
+            : t.status === "locked"
+              ? t.available_at
+                ? `opens ${fmtDate(t.available_at)}${until ? ` (${until})` : ""}`
+                : "opens after you finish the chapter"
+              : ""}
+        </span>
+      </td>
+      <td className={`num${t.score !== null ? "" : " stack-hide"}`} data-label="Score">
+        {t.score !== null ? (
+          <>
+            <b>{fmtPct(t.score)}</b>{" "}
+            <span className="muted small">
+              {t.n_correct}/{t.n_items}
+            </span>
+          </>
+        ) : (
+          <span className="muted">–</span>
+        )}
+      </td>
+      <td>
+        <div className="table-actions">
+          {t.status === "available" && (
+            <Link className="btn btn-small btn-primary" to={to}>
+              Take test
+            </Link>
+          )}
+        </div>
+      </td>
+    </tr>
   );
 }
 

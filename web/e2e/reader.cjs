@@ -1,7 +1,8 @@
 // The Reader against the MOCK build (see run.cjs): the next section from the book's line on Today (the book's text
 // up to the first question and no further; a question on what was just read, answered with the
 // mistake the author foresaw; "I have no idea" on a prediction, and the held-back passage
-// appearing; two problems worked step by step; finishing), the chapter page's concept list and
+// appearing; two problems worked step by step; the book's drawing, with Ask about this figure in
+// its menu; finishing), the chapter page's concept list and
 // practising one concept, then the chapter's sections and one read on its own page.
 // Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see lib.cjs)
 // or any browser console error.
@@ -139,6 +140,11 @@ const TAP = () => {
     check("read: the text runs to the end of the section", /Figure 6\.2/.test(await flow()));
     const img = await page.$eval(".reader-figure:not(.is-described) img", (el) => ({ ok: el.complete && el.naturalWidth > 0, alt: el.alt }));
     check("read: the book's drawing, its description as the text alternative", img.ok && /A rectangle standing for all the cases/.test(img.alt), JSON.stringify(img));
+    // A drawing's menu (right-click, or a long press on a phone) asks about it; no button under it.
+    const drawing = '[data-testid="reader-figure"]:not(.is-described)';
+    const labels = await t.menuLabels(drawing);
+    check("figure: Ask about this figure in the drawing's menu", labels.join("|") === "Ask about this figure", labels.join("|"));
+    check("figure: no button under the drawing", (await count(`${drawing} button`)) === 0);
     check("read: no simulation to try", (await count(stop("try"))) === 0);
     await shot("reader-07-end");
     check("end: the button is Next", (await text('[data-testid="reader-end"] button')) === "Next");
@@ -154,15 +160,21 @@ const TAP = () => {
       history.pushState({}, "", "/chapters/6");
       dispatchEvent(new PopStateEvent("popstate"));
     });
-    await page.waitForSelector('[data-testid="concept-list"] li[data-node="24"] a');
+    await page.waitForSelector('[data-testid="concept-list"] li[data-node="24"]');
     const row = (n) => `[data-testid="concept-list"] li[data-node="${n}"]`;
     check("chapter: reading the chapter is the main way in", (await count('[data-testid="chapter-read"] a.btn-primary')) === 1);
     check("chapter: no second way of studying it", (await count('a[href*="/study"], button:has-text("Start studying")')) === 0);
     check("chapter: the concepts just read", (await page.getAttribute(row(21), "data-status")) === "read" && (await page.getAttribute(row(22), "data-status")) === "read");
-    check("chapter: a concept not read yet links to the section that introduces it", (await page.getAttribute(row(23), "data-status")) === "unread" && (await page.getAttribute(`${row(23)} a`, "href")) === "/read/602" && /Read its section/.test(await text(`${row(23)} a`)));
+    // Read its section comes once the chapter's sections have loaded (a request of its own).
+    let unreadMenu = [];
+    for (let k = 0; k < 20 && !unreadMenu.includes("Read its section"); k++) {
+      if (k) await page.waitForTimeout(250);
+      unreadMenu = await t.menuLabels(row(23));
+    }
+    check("chapter: a concept not read yet has Read its section in its menu", (await page.getAttribute(row(23), "data-status")) === "unread" && unreadMenu.includes("Read its section"), unreadMenu.join("|"));
     check("chapter: the tally", /2 read · 2 not read yet/.test(await text('[data-testid="concept-tally"]')), await text('[data-testid="concept-tally"]'));
     await shot("reader-08a-chapter");
-    await page.click(`${row(21)} a:has-text("Practise this concept")`);
+    await t.menu(row(21), "Practise this concept");
     await page.waitForURL(/\/practice\?node=21$/);
     await page.waitForSelector(".item-answer");
     check("practise: the concept named, what is waiting counted", /Conditional probability/.test(await text("h1")) && /^1 just read/.test(await text('[data-testid="practice-counts"]')), await text('[data-testid="practice-counts"]'));

@@ -128,7 +128,8 @@ async function open(opts = {}) {
   // (a string matched exactly, or a RegExp). `menuLabels` reads the items and closes it again.
   let cdp = null;
   async function longPress(loc) {
-    await loc.scrollIntoViewIfNeeded();
+    // In the middle of the screen: at its edge, the phone's bottom bar would take the press.
+    await loc.evaluate((el) => el.scrollIntoView({ block: "center" }));
     const b = await loc.boundingBox();
     if (!b) throw new Error("long press: the element is not on screen");
     const x = b.x + Math.min(b.width / 2, 40);

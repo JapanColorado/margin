@@ -5,6 +5,9 @@
 // confirmation, the withdrawn record, and the states the mock can start in:
 //   localStorage["margin.mock.experiment"] = "draft" | "registered" | "partial" | "complete" | "withdrawn"
 // Then the ways in: Stats (with its book picker), a Read-only book, a book's page (with Withdraw).
+// Right-click menus (a long press on a phone): the preparing job's (Stop, no button), a chapter's
+// (Open, Read, a test that can be taken), a withdrawn one's, an experiment's in Stats' list, and
+// the book page's (Withdraw, now only there).
 // Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see
 // lib.cjs) or any browser console error.
 //
@@ -14,6 +17,7 @@ const { open } = require("./lib.cjs");
 (async () => {
   const t = await open();
   const { page, BASE, check, text, count, shot, step } = t;
+  const { menuLabels, menu } = t;
   const clickText = (label) => page.locator(`button:has-text("${label}")`).first().click();
   const pick = (pair, side, title) => page.selectOption(`[data-pair="${pair}"] select >> nth=${side}`, { label: title });
   const options = (pair, side) => page.locator(`[data-pair="${pair}"] select >> nth=${side} >> option`).allTextContents();
@@ -112,6 +116,9 @@ const { open } = require("./lib.cjs");
     check("the frozen text can be read, and is no longer editable", (await count('[data-testid="prereg-edit"]')) === 0 && (await count('[data-testid="prereg-text"] .prereg-view')) === 1);
     await page.waitForSelector('[data-testid="experiment-builds"] .job');
     check("one job prepares every chapter", (await count('[data-testid="experiment-builds"] .job')) === 1 && /Preparing the experiment's chapters/.test(await text('[data-testid="experiment-builds"]')));
+    check("a running job has no buttons", (await count('[data-testid="experiment-builds"] .job button')) === 0);
+    const jobMenu = await menuLabels('[data-testid="experiment-builds"] .job');
+    check("its menu has Stop", jobMenu[0] === "Stop", jobMenu.join("|"));
     units = await page.evaluate(() => Array.from(document.querySelectorAll("[data-unit]")).map((u) => ({ id: u.getAttribute("data-unit"), condition: u.getAttribute("data-condition"), pair: u.closest("[data-pair]").getAttribute("data-pair") })));
     const perPair = (p) => units.filter((u) => u.pair === p).map((u) => u.condition).sort().join("+");
     check("each pair has one chapter with Margin and one reading only", units.length === 4 && perPair("1") === "baseline+margin" && perPair("2") === "baseline+margin", JSON.stringify(units));
@@ -128,6 +135,8 @@ const { open } = require("./lib.cjs");
     check("every chapter gets three unseen tests, locked until it is marked complete", (await count('.test-chip[data-test-status="locked"]')) === 12 && /after you mark it complete/.test(await text(".unit-tests >> nth=0")));
     const baseline = units.find((u) => u.condition === "baseline");
     check("each chapter says what to do next, for its arm", (await count(".unit-next")) === 4 && /its questions and practice are off/.test(await text(`[data-unit="${baseline.id}"] .unit-next`)));
+    const unitMenu = await menuLabels(`[data-unit="${baseline.id}"]`);
+    check("a chapter's menu: Open and Read, no test yet", unitMenu.join("|") === "Open|Read", unitMenu.join("|"));
     await shot("experiment-6-registered-prepared");
   });
 
@@ -219,9 +228,11 @@ const { open } = require("./lib.cjs");
     check("a chapter still being read: not complete, tests wait", /not marked complete/.test(await text('[data-unit="11"] .unit-facts')) && (await count('[data-unit="11"] .test-chip[data-test-status="locked"]')) === 3 && (await count('[data-unit="11"] .unit-next')) === 1);
     check("a chapter not started", /not studied yet/.test(await text('[data-unit="3"] .unit-facts')));
     await shot("experiment-9-partial");
-    await page.click('[data-unit="10"] a:has-text("Take it")');
+    const unitMenu = await menuLabels('[data-unit="10"]');
+    check("its menu offers the test that has opened", unitMenu.length === 3 && /^Take the \+\d+-day test$/.test(unitMenu[2]), unitMenu.join("|"));
+    await menu('[data-unit="10"]', /^Take the \+\d+-day test$/);
     await page.waitForSelector("text=Ready when you are");
-    check("the link opens that unseen test", /\/tests\/\d+$/.test(page.url()) && /Probability and Induction — (\+7d|7 days after study)/.test(await text("h1")), await text("h1"));
+    check("the menu opens that unseen test", /\/tests\/\d+$/.test(page.url()) && /Probability and Induction — (\+7d|7 days after study)/.test(await text("h1")), await text("h1"));
   });
 
   await step("complete results: interval, kill rule read, an exclusion", async () => {
@@ -254,6 +265,8 @@ const { open } = require("./lib.cjs");
     await fixture("withdrawn", "/stats");
     await page.waitForSelector('[data-testid="stats-experiment"] [data-testid="experiment-list"] li');
     check("the withdrawn one is listed", /withdrawn/.test(await text('[data-testid="experiment-list"]')) && (await count('[data-testid="experiment-list"] li')) === 1);
+    const listed = await menuLabels('[data-testid="experiment-list"] li');
+    check("its menu: Open, the book's experiments, the book", listed.join("|") === "Open|The book's experiments|Open the book", listed.join("|"));
     await page.selectOption('[data-testid="experiment-book"]', { label: "Rivers and the Land" });
     await page.locator('[data-testid="stats-experiment"]').scrollIntoViewIfNeeded();
     await shot("experiment-12-stats");
@@ -277,16 +290,25 @@ const { open } = require("./lib.cjs");
     check("a Read-only book's page offers one", /None running/.test(await text('[data-testid="book-experiment-state"]')) && (await count('[data-testid="book-experiment"] a[href="/books/3/experiment"]')) === 1);
     await fixture("registered", "/books/1");
     await page.waitForSelector('[data-testid="book-experiment-controls"][data-status="registered"]');
-    check("a running one: in a line, with Open it and Withdraw", /running since .*3 pairs · 0 of 18 unseen tests taken/.test(await text('[data-testid="book-experiment-state"]')) && /Open it/.test(await text('[data-testid="book-experiment"]')) && (await count('[data-testid="book-experiment-withdraw"]')) === 1, await text('[data-testid="book-experiment-state"]'));
+    check("a running one: in a line, with Open it, and no Withdraw button", /running since .*3 pairs · 0 of 18 unseen tests taken/.test(await text('[data-testid="book-experiment-state"]')) && /Open it/.test(await text('[data-testid="book-experiment"]')) && (await count('[data-testid="book-experiment"] button')) === 0, await text('[data-testid="book-experiment-state"]'));
     await page.locator('[data-testid="book-experiment"]').scrollIntoViewIfNeeded();
     await shot("experiment-14-book-page");
-    await page.click('[data-testid="book-experiment-withdraw"]');
+    const labels = await menuLabels('[data-testid="book-experiment-current"]');
+    check("its menu: Open it, Withdraw…", labels.join("|") === "Open it|Withdraw…", labels.join("|"));
+    await menu('[data-testid="book-experiment-current"]', "Withdraw…");
     await page.waitForSelector('[data-testid="withdraw-confirm"]');
     check("the same confirmation as on the experiment's page", /cannot be undone/.test(await text('[data-testid="withdraw-confirm"]')) && /The 3 reading-only chapters become ordinary chapters/.test(await text('[data-testid="withdraw-confirm"]')));
     await page.click('[data-testid="withdraw-go"]');
     await page.waitForSelector('[data-testid="book-experiment-controls"][data-status="none"]');
     check("withdrawn: none running, and the record listed", (await count('[data-testid="book-experiments-past"] li')) === 1 && /withdrawn/.test(await text('[data-testid="book-experiments-past"]')));
     check("its chapters are ordinary on the page: no reading-only badge", (await count('[data-testid="book-chapters"] .badge:has-text("reading only")')) === 0);
+    const none = await menuLabels('[data-testid="book-experiment-current"]');
+    check("none running: the menu sets one up", none.join("|") === "Set one up", none.join("|"));
+    await menu('[data-testid="book-experiments-past"] li', "Open");
+    await page.waitForSelector('[data-testid="experiment-withdrawn"]');
+    check("a withdrawn one's menu opens its record", /\/experiments\/\d+$/.test(page.url()));
+    await page.goBack();
+    await page.waitForSelector('[data-testid="book-experiments-past"] li');
     await page.click('[data-testid="book-experiments-past"] a');
     await page.waitForSelector('[data-testid="experiment-withdrawn"]');
     await page.evaluate(() => localStorage.removeItem("margin.mock.experiment"));

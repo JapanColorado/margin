@@ -4,10 +4,16 @@
 // edited into one that draws a visualisation (in its sandboxed frame, opened larger), a reply
 // regenerated, a rename, a highlight reopening its chat (the imported one, continued live), a
 // passage added to the current chat, a note written on a selection and found from its highlight,
-// the notes panel (reading order, the unplaced note apart, edit, export), a throwaway chat, and a
-// figure asked about once the question before it is answered; in Practice, a chat opened beside a
-// question, sent before and after it is answered; with no API key, and with this month's limit
-// reached: the panel says so and points to Settings, and chats work once that is put right.
+// the notes panel (reading order, the unplaced note apart, edit, export), a throwaway chat, a chat
+// renamed and deleted from the list, and a figure asked about once the question before it is
+// answered; in Practice, a chat opened beside a question, sent before and after it is answered;
+// with no API key, and with this month's limit reached: the panel says so and points to Settings,
+// and chats work once that is put right.
+//
+// Right-click menus (a long press on a phone): a chat's (on its title, and on its row in the list)
+// and a chip's waiting in the composer. A message's and a note's text is there to be selected, so
+// their menus open by right-click only: with a mouse their actions (Copy, Edit, Regenerate, Delete)
+// are in the menu and not buttons; on a phone they stay buttons.
 // Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see lib.cjs)
 // or any browser console error.
 //
@@ -87,6 +93,18 @@ const TAP = () => {
     if (phone) await page.touchscreen.tap(at.x, at.y);
     else await page.mouse.click(at.x, at.y);
   };
+  // A message's or a note's action: its button on a phone, its right-click menu on a desktop.
+  const act = async (scope, testid, label) => {
+    const el = typeof scope === "string" ? page.locator(scope).first() : scope;
+    if (phone) await el.locator(`[data-testid="${testid}"]`).first().click();
+    else await t.menu(el, label);
+  };
+  // What Copy puts on the clipboard is kept in window.__copied.
+  const tapClipboard = () =>
+    page.evaluate(() => {
+      window.__copied = null;
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (s) => void (window.__copied = s) } });
+    });
   const closePanel = async () => {
     await tap('[data-testid="chat-close"]');
     await page.waitForSelector(panel, { state: "detached" });
@@ -142,8 +160,28 @@ const TAP = () => {
     await shot("chat-05-stopped", false);
   });
 
+  await step("a message's actions: buttons on a phone, its right-click menu on a desktop", async () => {
+    const user = page.locator(`${msgs}[data-role="user"]`).nth(1);
+    if (phone) {
+      check("phone: Edit and Regenerate stay buttons", (await user.locator('[data-testid="chat-edit"]').count()) === 1 && (await count(`${msgs}[data-role="assistant"] [data-testid="chat-regenerate"]`)) >= 1);
+    } else {
+      check("desktop: no buttons under messages", (await count(`${msgs} [data-testid="chat-edit"], ${msgs} [data-testid="chat-regenerate"]`)) === 0);
+      const labels = await t.menuLabels(user);
+      check("desktop: a message's menu", labels.join("|") === "Copy|Edit", labels.join("|"));
+      const reply = await t.menuLabels(page.locator(`${msgs}[data-role="assistant"]`).first());
+      check("desktop: a reply's menu", reply.join("|") === "Copy|Regenerate", reply.join("|"));
+      await tapClipboard();
+      await t.menu(user, "Copy");
+      check("desktop: Copy copies the message's text", (await page.evaluate(() => window.__copied)) === "Tell me everything about it", await page.evaluate(() => window.__copied));
+      const first = page.locator(`${msgs}[data-role="user"]`).first();
+      const passage = await t.menuLabels(first.locator(".chat-passage"));
+      check("desktop: a passage's menu: the text, then the message's", passage.join("|") === "Show in the text|Copy passage|Copy|Edit", passage.join("|"));
+      await shot("chat-05b-message-menu", false);
+    }
+  });
+
   await step("edit: a message sent again draws a visualisation", async () => {
-    await page.locator(`${msgs}[data-role="user"]`).nth(1).locator('[data-testid="chat-edit"]').click();
+    await act(page.locator(`${msgs}[data-role="user"]`).nth(1), "chat-edit", "Edit");
     await page.fill('[data-testid="chat-edit-input"]', "Can you draw it for me?");
     await tap('[data-testid="chat-edit-save"]');
     await page.waitForSelector(`${panel} [data-testid="chat-viz"] iframe`, { timeout: 20000 });
@@ -167,11 +205,14 @@ const TAP = () => {
 
   await step("regenerate: the last reply asked again", async () => {
     const before = await count(msgs);
-    await page.locator(`${msgs}[data-role="assistant"]`).last().locator('[data-testid="chat-regenerate"]').click();
+    await act(page.locator(`${msgs}[data-role="assistant"]`).last(), "chat-regenerate", "Regenerate");
     await page.waitForSelector('[data-testid="chat-live"]');
     await replied(before);
     check("regenerate: the reply replaced, not added", (await count(msgs)) === before);
-    await tap('[data-testid="chat-rename"]');
+    check("rename: no buttons by the title", (await count(`${panel} .chat-facts button`)) === 0);
+    const head = await t.menuLabels('[data-testid="chat-head"]');
+    check("the chat's menu, on its title", head.join("|") === "Rename|Delete…", head.join("|"));
+    await t.menu('[data-testid="chat-head"]', "Rename");
     await page.fill('[data-testid="chat-rename-input"]', "The die, drawn");
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => document.querySelector('[data-testid="chat-title"]')?.textContent === "The die, drawn");
@@ -195,7 +236,8 @@ const TAP = () => {
       check("select: now something to add to", (await count('[data-testid="sel-add"]')) === 1);
       await tap('[data-testid="sel-add"]');
       check("add: the passage waits in this chat's box", (await count('[data-testid="chat-draft-chip"]')) === 1 && (await count(`${panel} [data-testid="chat-view"][data-chat="9001"]`)) === 1);
-      await tap('[data-testid="chat-draft-chip"] .chat-chip-x');
+      await t.menu('[data-testid="chat-draft-chip"]', "Remove");
+      check("add: Remove in the chip's menu takes it out", (await count('[data-testid="chat-draft-chip"]')) === 0);
     }
     await shot("chat-08-imported", false);
   });
@@ -221,6 +263,30 @@ const TAP = () => {
     check("throwaway: deleted once left", gone);
   });
 
+  await step("list: a chat renamed and deleted from its menu", async () => {
+    await tap('[data-testid="reader-chats"]');
+    await page.waitForSelector('[data-testid="chat-list-item"]');
+    const id = await page.getAttribute(`${panel} .chat-list > li:nth-child(2)`, "data-chat");
+    const row = () => `${panel} .chat-list > li[data-chat="${id}"]`;
+    const labels = await t.menuLabels(row());
+    check("list: a chat's menu", labels.join("|") === "Open|Rename|Delete…", labels.join("|"));
+    await t.menu(row(), "Rename");
+    await page.fill('[data-testid="chat-rename-input"]', "The die, renamed");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="chat-list-item"] .chat-list-title')].some((e) => e.textContent.trim() === "The die, renamed"));
+    check("list: renamed in place", true);
+    await t.menu(row(), "Delete…");
+    await page.waitForSelector(`${row()} [data-testid="chat-delete-yes"]`);
+    await shot("chat-09b-list-delete", false);
+    await page.click(`${row()} .chat-confirm button:has-text("Keep it")`);
+    check("list: Keep it keeps it", (await count('[data-testid="chat-list-item"]')) === 2);
+    await t.menu(row(), "Delete…");
+    await page.click(`${row()} [data-testid="chat-delete-yes"]`);
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="chat-list-item"]').length === 1);
+    check("list: deleted", !/The die, renamed/.test(await text(panel)));
+    await closePanel();
+  });
+
   // ---------------------------------------------------------------- notes
   await step("note: a selection noted, found from its highlight", async () => {
     await select(1, 166, 91);
@@ -239,7 +305,18 @@ const TAP = () => {
     await tapMark("margin-note", "together, divided");
     await page.waitForSelector('[data-testid="note-item"].is-focused');
     check("note: its highlight opens it", /Not the same as/.test(await text('[data-testid="note-item"].is-focused')));
-    await page.locator('[data-testid="note-item"].is-focused [data-testid="note-edit"]').click();
+    const focused = '[data-testid="note-item"].is-focused';
+    if (phone) check("note: Edit and Delete stay buttons on a phone", (await count(`${focused} [data-testid="note-edit"]`)) === 1 && (await count(`${focused} [data-testid="note-delete"]`)) === 1);
+    else {
+      check("note: no buttons on a desktop", (await count(`${focused} button`)) === 0);
+      const labels = await t.menuLabels(focused);
+      check("note: its menu", labels.join("|") === "Copy|Show in the text|Edit|Delete…", labels.join("|"));
+      await tapClipboard();
+      await t.menu(focused, "Copy");
+      const copied = (await page.evaluate(() => window.__copied)) || "";
+      check("note: Copy copies its Markdown", copied.startsWith("The share of the $B$ cases") && copied.includes("**Not** the same as"), copied);
+    }
+    await act(focused, "note-edit", "Edit");
     await page.fill('[data-testid="note-edit-body"]', "Edited: the share of the B cases.");
     await page.locator('[data-testid="note-item"].is-focused [data-testid="note-edit-save"]').click();
     await page.waitForFunction(() => /Edited: the share/.test(document.querySelector('[data-testid="note-item"].is-focused')?.textContent || ""));
@@ -254,14 +331,21 @@ const TAP = () => {
 
   // ---------------------------------------------------------------- a figure, once its passage is shown
   await step("figure: asked about once the question before it is answered", async () => {
-    check("figure: none shown before the questions", (await count('[data-testid="figure-ask"]')) === 0);
+    const fig = '.reader-flow [data-i="9"] [data-testid="reader-figure"]';
+    check("figure: none shown before the questions", (await count(fig)) === 0);
     await page.locator('[data-testid="reader-stop"][data-kind="recall"] [data-testid="reader-no-idea"]').click();
     await page.waitForSelector('[data-testid="reader-stop"][data-kind="predict"]');
     await page.locator('[data-testid="reader-stop"][data-kind="predict"] [data-testid="reader-no-idea"]').click();
-    await page.waitForSelector('[data-testid="figure-ask"]');
-    await page.locator('[data-testid="figure-ask"]').first().scrollIntoViewIfNeeded();
+    await page.waitForSelector(fig);
+    await page.locator(fig).scrollIntoViewIfNeeded();
     await shot("chat-11-figure", false);
-    await tap('[data-testid="figure-ask"]');
+    // Described in words, its text is selected with a long press: on a phone a button asks about
+    // it; on a desktop its right-click menu does.
+    if (phone) await tap('[data-testid="figure-ask"]');
+    else {
+      check("figure: no button on a desktop", (await count(`${fig} button`)) === 0);
+      await t.menu(fig, "Ask about this figure");
+    }
     await page.waitForSelector(panel);
     check("figure: waits in the box", /Figure 6\.1/.test(await text('[data-testid="chat-draft-chip"]')));
     await tap('[data-testid="chat-send"]');
@@ -338,7 +422,7 @@ const TAP = () => {
     const sent = await lastSent();
     check("card: sent with the card, not answered", sent.question && sent.question.card_id === cardId && sent.question.answered === false, JSON.stringify(sent.question));
     // Without the chip, nothing of the question goes.
-    await page.click('[data-testid="chat-question-chip"] .chat-chip-x');
+    await t.menu('[data-testid="chat-question-chip"]', "Send without the question");
     check("card: the question can be left out", (await count('[data-testid="chat-question-add"]')) === 1);
     await page.fill('[data-testid="chat-input"]', "Something else");
     await tap('[data-testid="chat-send"]');

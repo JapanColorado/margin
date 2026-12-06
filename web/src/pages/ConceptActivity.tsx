@@ -1,5 +1,5 @@
 // "Argue with the apprentice" and "Try a mission", opened from a concept (its panel on the map, or
-// its row on the chapter page). The first open writes the material, a short job: the page says so
+// its row's menu on the chapter page). The first open writes the material, a short job: the page says so
 // and opens it when it is ready. Later opens are instant; "Another one" asks for a fresh one.
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";

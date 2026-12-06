@@ -1,10 +1,12 @@
 // A draft from Make a deck or Improve with Claude (Study Reader's deck_maker_dialog.py, its
 // review step): every card Claude proposes, with the Verifier's verdict on calculation and choice
-// cards, each one kept, changed or dropped by the learner; follow-ups ("drop #4") to Claude; and
-// saving, the only step that changes the learner's cards.
+// cards, each one ticked (its box), changed or dropped (its menu: right-click, or a long press) by
+// the learner; follow-ups ("drop #4") to Claude; and saving, the only step that changes the
+// learner's cards.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, CardType, DeckDraft, DraftCard, DraftItem } from "../api";
+import { useContextMenu } from "../components/ContextMenu";
 import { ErrorNote, Modal, Spinner } from "../components/controls";
 import { JobCard } from "../components/JobCard";
 import { plural } from "../lib/format";
@@ -147,8 +149,21 @@ function ItemCard({ item, draft, busy, onChange }: { item: DraftItem; draft: Dec
               ? `Split into ${item.parts.length}`
               : "Rewrite"
             : "New card";
+  // Its menu (right-click, or a long press): tick, edit, drop (or keep a card to improve as it is).
+  const ready = draft.status === "ready";
+  const menu = useContextMenu(
+    () =>
+      editing || !ready
+        ? []
+        : [
+            proposed && { label: item.checked ? "Untick" : "Tick", disabled: busy, onSelect: () => void onChange({ checked: !item.checked }), testid: "draft-menu-tick" },
+            proposed && { label: "Edit", disabled: busy, onSelect: () => setEditing(true), testid: "draft-edit" },
+            (proposed || (item.status === "error" && !rewrite)) && { label: rewrite ? "Keep as it is" : "Drop", disabled: busy, onSelect: () => void onChange({ drop: true }), testid: "draft-drop" },
+          ],
+    { title: `#${item.number}` },
+  );
   return (
-    <li className={`ditem is-${item.status}${item.flagged ? " is-flagged" : ""}${proposed && !item.checked ? " is-unticked" : ""}`} data-testid={`draft-item-${item.number}`} data-flagged={item.flagged ? "1" : undefined}>
+    <li className={`ditem is-${item.status}${item.flagged ? " is-flagged" : ""}${proposed && !item.checked ? " is-unticked" : ""}`} data-testid={`draft-item-${item.number}`} data-flagged={item.flagged ? "1" : undefined} {...menu}>
       <div className="ditem-head">
         {proposed ? (
           <label className="check-row ditem-tick">
@@ -199,18 +214,6 @@ function ItemCard({ item, draft, busy, onChange }: { item: DraftItem; draft: Dec
         <CardPreview data={item.now.card} compact />
       ) : (
         item.parts.map((p, i) => <Proposal key={i} part={p} />)
-      )}
-      {!editing && draft.status === "ready" && (proposed || (item.status === "error" && !rewrite)) && (
-        <div className="ditem-actions">
-          {proposed && (
-            <button type="button" className="btn btn-small" disabled={busy} onClick={() => setEditing(true)} data-testid="draft-edit">
-              Edit
-            </button>
-          )}
-          <button type="button" className="btn btn-small btn-ghost" disabled={busy} onClick={() => void onChange({ drop: true })} data-testid="draft-drop">
-            {rewrite ? "Keep as it is" : "Drop"}
-          </button>
-        </div>
       )}
     </li>
   );

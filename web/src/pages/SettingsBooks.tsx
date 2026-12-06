@@ -1,10 +1,12 @@
 // Settings, the Books tab (/settings/books): start a book, or some of its chapters, over. A reset
 // forgets what Margin knows about you there (answers, memory, sessions, reading, placement,
 // unseen-test results, head starts) and keeps every prepared question, reading and the concept
-// map. It is previewed first (a dry run counts what would go) and confirmed by typing a word.
+// map. It is previewed first (a dry run counts what would go) and confirmed by typing a word. Reset
+// progress is in each book's right-click menu (a long press on a phone), with Open.
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api, Book, BookResetResult, ChapterSummary } from "../api";
+import { useContextMenu } from "../components/ContextMenu";
 import { ErrorNote, Modal, Spinner } from "../components/controls";
 import { SettingsPage } from "../components/SettingsHead";
 import { errText, plural } from "../lib/format";
@@ -51,33 +53,11 @@ export function SettingsBooksPage() {
           No books yet. <Link to="/">Add one in the Library</Link>.
         </div>
       ) : (
-        books.data.map((b) => {
-          const chapters = b.chapters.filter((c) => !c.matter);
-          const studied = chapters.filter((c) => c.study.total_seconds > 0 || c.study.completed_at).length;
-          return (
-            <div className="card book-reset" key={b.id} data-testid="book-reset" data-book={b.id}>
-              <div className="card-head">
-                <div>
-                  <h2>{b.title}</h2>
-                  <div className="muted small">
-                    {plural(b.n_concepts_studied, "concept")} studied · {studied} of {plural(chapters.length, "chapter")} begun · placement quiz {b.diagnostic_bank.taken ? "taken" : "not taken"}
-                  </div>
-                </div>
-                <button className="btn btn-danger" onClick={() => setResetting(b)} data-testid="reset-open">
-                  Reset progress
-                </button>
-              </div>
-              {done?.bookId === b.id && (
-                <div className="note note-ok" data-testid="reset-done">
-                  <span>
-                    {done.result.chapter_ids ? `Progress on ${plural(done.result.chapter_ids.length, "chapter")} reset` : "Progress on the whole book reset"}.{" "}
-                    {removedLines(done.result.removed).length ? `Forgotten: ${removedLines(done.result.removed).join("; ")}.` : "There was nothing to forget."}
-                  </span>
-                </div>
-              )}
-            </div>
-          );
-        })
+        <>
+          {books.data.map((b) => (
+            <BookCard key={b.id} book={b} done={done?.bookId === b.id ? done.result : null} onReset={() => setResetting(b)} />
+          ))}
+        </>
       )}
       {resetting && (
         <ResetDialog
@@ -91,6 +71,40 @@ export function SettingsBooksPage() {
         />
       )}
     </SettingsPage>
+  );
+}
+
+/** One book: what is known about it, Reset progress (the tab's one action, so a button), the result of a reset just made, and a menu with Open and Reset progress. */
+function BookCard({ book: b, done, onReset }: { book: Book; done: BookResetResult | null; onReset: () => void }) {
+  const navigate = useNavigate();
+  const menu = useContextMenu(
+    () => [{ label: "Open", onSelect: () => navigate(`/books/${b.id}`) }, "-", { label: "Reset progress…", danger: true, onSelect: onReset, testid: "reset-open-menu" }],
+    { title: b.title },
+  );
+  const chapters = b.chapters.filter((c) => !c.matter);
+  const studied = chapters.filter((c) => c.study.total_seconds > 0 || c.study.completed_at).length;
+  return (
+    <div className="card book-reset" data-testid="book-reset" data-book={b.id} {...menu}>
+      <div className="card-head">
+        <div>
+          <h2>{b.title}</h2>
+          <div className="muted small">
+            {plural(b.n_concepts_studied, "concept")} studied · {studied} of {plural(chapters.length, "chapter")} begun · placement quiz {b.diagnostic_bank.taken ? "taken" : "not taken"}
+          </div>
+        </div>
+        <button className="btn btn-danger" onClick={onReset} data-testid="reset-open">
+          Reset progress
+        </button>
+      </div>
+      {done && (
+        <div className="note note-ok" data-testid="reset-done">
+          <span>
+            {done.chapter_ids ? `Progress on ${plural(done.chapter_ids.length, "chapter")} reset` : "Progress on the whole book reset"}.{" "}
+            {removedLines(done.removed).length ? `Forgotten: ${removedLines(done.removed).join("; ")}.` : "There was nothing to forget."}
+          </span>
+        </div>
+      )}
+    </div>
   );
 }
 

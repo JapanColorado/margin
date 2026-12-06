@@ -1,8 +1,9 @@
 // Today's two doors, Practice, and what is opened from a concept, against the MOCK build (see
-// run.cjs): each book's line on Today (its next section, what waits, ▶) and the book's plan on its
-// page, reviews answered in Practice with the book's cards in the same queue, a section read from
-// the book's line, practice on what was just read, a chapter's and a concept's practice,
-// the apprentice and a mission opened from a concept (one written on first open). Screenshots into e2e/shots/. Exits non-zero on a
+// run.cjs): each book's line on Today (its next section, what waits, Practise in its menu) and the
+// book's plan on its page, reviews answered in Practice with the book's cards in the same queue, a
+// section read from the book's line, practice on what was just read, a chapter's and a concept's
+// practice (the concept's actions in its right-click menu, a long press on a phone), the
+// apprentice and a mission opened from a concept (one written on first open). Screenshots into e2e/shots/. Exits non-zero on a
 // failed check, a layout problem (see lib.cjs) or any browser console error.
 //
 //   VIEW=phone|desktop  SCHEME=light|dark
@@ -60,7 +61,7 @@ const { open, fillAnswer } = require("./lib.cjs");
   await step("today: a line per book, with both doors", async () => {
     await page.goto(BASE + "/today");
     await page.waitForSelector(`${book1} [data-testid="book-read"]`);
-    check("today: the book's line has Read and Practice", (await count(`${book1} [data-testid="book-read"]`)) === 1 && (await count(`${book1} [data-testid="book-play"]`)) === 1);
+    check("today: the book's line has Read, and Practise in its menu", (await count(`${book1} [data-testid="book-read"]`)) === 1 && (await t.menuLabels(book1)).includes("Practise"));
     check("today: Read names the next section", /6\.1 Conditional probability/.test(await text(`${book1} [data-testid="book-read"]`)), await text(`${book1} [data-testid="book-read"]`));
     check("today: what is waiting for the book, concepts and cards", /5 waiting · 3 new/.test(await text(`${book1} [data-testid="book-waiting"]`)), await text(`${book1} [data-testid="book-waiting"]`));
     const everywhere = await page.evaluate(() => window.__marginMock.today().then((v) => v.practice));
@@ -77,8 +78,8 @@ const { open, fillAnswer } = require("./lib.cjs");
     await page.waitForSelector('[data-testid="plan-card"]');
     check("book page: the plan's finish date", /reach your goal on/.test(await text('[data-testid="plan-card"]')), await text('[data-testid="plan-card"]'));
     await page.locator('.nav a:has-text("Today")').click(); // in the app: a reload would reset the mock
-    await page.waitForSelector(`${book1} [data-testid="book-play"]`);
-    await page.click(`${book1} [data-testid="book-play"]`);
+    await page.waitForSelector(`${book1} [data-testid="book-read"]`);
+    await t.menu(book1, "Practise");
     await page.waitForURL(/\/practice\?book=1$/);
   });
 
@@ -223,7 +224,7 @@ const { open, fillAnswer } = require("./lib.cjs");
     check("today: Read moves on to the next section", !/6\.1 Conditional probability/.test(await text(`${book1} [data-testid="book-next"]`)), await text(`${book1} [data-testid="book-next"]`));
     const afterRead = await page.evaluate(() => window.__marginMock.today().then((v) => v.practice));
     check("today: Practice has what was just read", /^1 waiting$/.test(await text(`${book1} [data-testid="book-waiting"]`)) && afterRead.practice === 1 && Number(await text('[data-testid="today-due"]')) === afterRead.due + afterRead.cards_due + afterRead.practice + afterRead.prove, `${await text(`${book1} [data-testid="book-waiting"]`)} / ${await text('[data-testid="today-due"]')} / ${JSON.stringify(afterRead)}`);
-    await page.click(`${book1} [data-testid="book-play"]`);
+    await t.menu(book1, "Practise");
     await waitItem(5101);
     check("practice: reason is new", (await text('[data-testid="reason-tag"]')) === "new");
     check("practice: a concept just read is named up front", /Conditional probability/.test(await text(".item-head")), await text(".item-head"));
@@ -248,10 +249,16 @@ const { open, fillAnswer } = require("./lib.cjs");
   await step("chapter: its practice and the concept's actions", async () => {
     await go("/chapters/6");
     await page.waitForSelector('[data-testid="concept-list"]');
-    const row = 'li[data-node="21"] [data-testid="concept-actions"]';
-    check("chapter: a concept read has its three actions", (await count(`${row} a`)) === 3 && /Argue with the apprentice/.test(await text(row)) && /Try a mission/.test(await text(row)), await text(row));
-    check("chapter: a concept not read yet has none", (await count('li[data-node="24"] [data-testid="concept-actions"]')) === 0);
+    check("chapter: the concepts carry no buttons", (await count('[data-testid="concept-list"] .btn')) === 0);
+    const read = await t.menuLabels('li[data-node="21"]');
+    check("chapter: a concept read has its three actions in its menu", read.slice(0, 3).join("|") === "Practise this concept|Argue with the apprentice|Try a mission" && read.includes("Show on the concept map"), read.join("|"));
+    const unread = await t.menuLabels('li[data-node="24"]');
+    check("chapter: a concept not read yet has none of them", !unread.includes("Practise this concept") && !unread.includes("Argue with the apprentice") && unread.includes("Show on the concept map"), unread.join("|"));
     await shot("practice-07-chapter");
+    await t.openMenu('li[data-node="21"]');
+    await shot("practice-07b-concept-menu", false);
+    await page.keyboard.press("Escape");
+    await page.waitForSelector('[data-testid="context-menu"]', { state: "detached" });
     await page.click('[data-testid="practise-chapter"]');
     await page.waitForURL(/\/practice\?chapter=6$/);
     await page.waitForSelector('[data-testid="practice-done"], .item-answer');
@@ -261,7 +268,8 @@ const { open, fillAnswer } = require("./lib.cjs");
   // ---------------------------------------------------------------- the apprentice, opened from a concept
   await step("apprentice: wrong, then right", async () => {
     await go("/chapters/6");
-    await page.locator('li[data-node="21"] a:has-text("Argue with the apprentice")').click();
+    await page.waitForSelector('li[data-node="21"]');
+    await t.menu('li[data-node="21"]', "Argue with the apprentice");
     await page.waitForURL(/\/concepts\/21\/apprentice$/);
     await page.waitForSelector('[data-testid="apprentice"]');
     check("apprentice: the concept is not named above the solution", !/Conditional probability/.test(await text("main .page-head")));

@@ -2,8 +2,8 @@ import { useState } from "react";
 import { api, BuildStatus, ChapterSummary, Job } from "../api";
 import { errText, fmtDate, fmtUntil, fmtUsd, plural } from "../lib/format";
 import { useNow } from "../lib/hooks";
+import { useContextMenu } from "./ContextMenu";
 import { Badge, Meter } from "./controls";
-import { MoreDetails } from "./help";
 import "../styles/library.css";
 
 export const isActive = (j: Job) => j.status === "queued" || j.status === "running" || j.status === "paused";
@@ -86,9 +86,15 @@ export function BuildBadge({ status }: { status: BuildStatus }) {
   return <Badge tone={tone}>{name}</Badge>;
 }
 
+/**
+ * A background job: its name, state, stage and progress. Its menu (right-click, or a long press)
+ * has Stop, Resume and the log; Resume is also a button where it is what the job waits for (a
+ * failure, or a pause with no time to resume at).
+ */
 export function JobCard({ job, bookTitle, chapters, onChanged }: { job: Job; bookTitle?: string; chapters?: ChapterSummary[]; onChanged?: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showLog, setShowLog] = useState(false);
   const now = useNow(job.status === "paused" && !!job.resume_at, 30_000);
   const act = async (fn: () => Promise<Job>) => {
     setBusy(true);
@@ -123,25 +129,32 @@ export function JobCard({ job, bookTitle, chapters, onChanged }: { job: Job; boo
   // The stage, unless it only repeats the job's name ("Finding the chapters").
   const stageNow = job.status === "running" ? stageText(job) : null;
   const stage = stageNow && stageNow.toLowerCase() !== label.toLowerCase() ? stageNow : null;
+  const resumable = job.status === "paused" || job.status === "error" || job.status === "cancelled";
+  // Up to 30 raw log lines: long, and only for working out what went wrong, so shown on request.
+  const hasLog = job.log_tail.length > 0;
+  const menu = useContextMenu(
+    () => [
+      isActive(job) && { label: "Stop", disabled: busy, onSelect: () => void act(() => api.cancelJob(job.id)), testid: "job-stop" },
+      resumable && { label: "Resume", disabled: busy, onSelect: () => void act(() => api.resumeJob(job.id)), testid: "job-resume" },
+      hasLog && "-",
+      hasLog && { label: showLog ? "Hide the log" : "Show the log", onSelect: () => setShowLog((x) => !x), testid: "job-log-toggle" },
+    ],
+    { title: label },
+  );
   return (
-    <div className="job" data-job-status={job.status}>
+    <div className="job" data-job-status={job.status} {...menu}>
       <div className="job-head">
         <div className="job-title">
           <b>{label}</b>
           {bookTitle && <span className="muted"> · {bookTitle}</span>}
         </div>
-        <div className="row job-actions">
-          {isActive(job) && (
-            <button className="btn btn-small" disabled={busy} onClick={() => act(() => api.cancelJob(job.id))}>
-              Cancel
-            </button>
-          )}
-          {(job.status === "paused" || job.status === "error" || job.status === "cancelled") && (
-            <button className="btn btn-small" disabled={busy} onClick={() => act(() => api.resumeJob(job.id))}>
+        {(job.status === "error" || (job.status === "paused" && !job.resume_at)) && (
+          <div className="row job-actions">
+            <button className="btn btn-small" disabled={busy} onClick={() => act(() => api.resumeJob(job.id))} data-testid="job-resume-button">
               Resume
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
       {state && <div className={job.status === "error" ? "job-say is-bad" : "job-say"}>{state}</div>}
       {stage && (
@@ -165,11 +178,10 @@ export function JobCard({ job, bookTitle, chapters, onChanged }: { job: Job; boo
         <span>updated {fmtDate(job.updated_at)}</span>
         <span>{fmtUsd(job.cost_usd)} at list price</span>
       </div>
-      {/* Up to 30 raw log lines: long, and only for working out what went wrong, so folded. */}
-      {job.log_tail.length > 0 && (
-        <MoreDetails label="Log">
-          <pre className="job-log">{job.log_tail.join("\n")}</pre>
-        </MoreDetails>
+      {hasLog && showLog && (
+        <pre className="job-log" data-testid="job-log">
+          {job.log_tail.join("\n")}
+        </pre>
       )}
     </div>
   );

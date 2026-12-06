@@ -5,7 +5,7 @@
 // What is the book's and what is the app's is always visible: the book's text is set as a page
 // (its page numbers in the margin), and everything the app adds is a card of its own, named.
 import { ReactNode, useEffect, useMemo, useState } from "react";
-import { FigureAsk } from "../chat/ReaderTools";
+import { useFigureAsk } from "../chat/ReaderTools";
 import { MoreDetails } from "../components/help";
 import { Markdown } from "../components/Markdown";
 import { errText, plural } from "../lib/format";
@@ -177,7 +177,7 @@ const sameTitle = (md: string, title: string) => norm(md) === norm(title);
 
 // ---------- the book's blocks ----------
 
-/** One block of the book. ask: offer "Ask about this figure" (not in a citation's excerpt, components/SourceModal.tsx). */
+/** One block of the book. ask: offer "Ask about this figure" in a figure's menu (not in a citation's excerpt, components/SourceModal.tsx). */
 export function BookBlock({ block, unitId, answer, ask = true }: { block: ReaderTextBlock; unitId: number; answer: boolean; ask?: boolean }) {
   const cls = `reader-block reader-${block.type}${answer ? " is-answer" : ""}`;
   // A description of a figure whose own drawing is shown: redundant, and not the book's words.
@@ -223,20 +223,21 @@ function BlockBody({ block, unitId, ask }: { block: ReaderTextBlock; unitId: num
 function BookFigure({ block, unitId, ask }: { block: ReaderTextBlock; unitId: number; ask: boolean }) {
   const [failed, setFailed] = useState(false);
   const text = figureText(block.md, block.label);
-  if (block.image && !failed) {
+  const drawn = !!block.image && !failed;
+  const fig = useFigureAsk(unitId, block, { ask, described: !drawn });
+  if (drawn) {
     return (
-      <figure className="reader-figure">
+      <figure className="reader-figure" data-testid="reader-figure" {...fig.menu}>
         <img src={api.readerFigureUrl(unitId, block.i)} alt={text} loading="lazy" onError={() => setFailed(true)} />
         {block.label && <figcaption>{block.label}</figcaption>}
-        {ask && <FigureAsk unitId={unitId} block={block} />}
       </figure>
     );
   }
   return (
-    <figure className="reader-figure is-described">
+    <figure className="reader-figure is-described" data-testid="reader-figure" {...fig.menu}>
       <figcaption>{block.label ?? "Figure"}</figcaption>
       <Markdown className="reader-prose">{text}</Markdown>
-      {ask && <FigureAsk unitId={unitId} block={block} />}
+      {fig.button}
     </figure>
   );
 }

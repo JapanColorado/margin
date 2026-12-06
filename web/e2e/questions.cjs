@@ -2,10 +2,12 @@
 // the browser with its sidebar and intro; Anki-style search (a deck, OR, a bad search, the help's
 // examples); the columns chosen and remembered, sorting; paging through 2,400 more cards
 // (?mockmany=1) quickly; the editor for every type with its live preview, a blank made from the
-// selection and an image uploaded; a reported card marked fixed; bulk actions (tags, set due date,
-// forget, move, suspend, delete) on a selection and on everything a search finds; decks made,
-// renamed into another, refused deletion while they hold cards and deleted when empty; on a phone,
-// the list and the Browse drawer.
+// selection and an image uploaded; a reported card marked fixed; a card's menu (right-click, or a
+// long press on a phone: its items, Suspend and Unsuspend, Edit, Delete…; a selected row's acting
+// on the selection, another row's on its card alone); bulk actions (tags, set due date, forget,
+// move, suspend, delete) on a selection and on everything a search finds; decks made, renamed into
+// another from a deck's menu, refused deletion while they hold cards and deleted when empty; on a
+// phone, the list and the Browse drawer.
 // Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see lib.cjs)
 // or any browser console error.
 //
@@ -236,6 +238,75 @@ const { open } = require("./lib.cjs");
     else await page.click('[data-testid="editor-close"]');
   });
 
+  await step("a card's menu (right-click, or a long press on a phone)", async () => {
+    await page.goto(BASE + "/questions");
+    await page.waitForSelector(rows);
+    const ODDS = '"deck:Odds and Ends"';
+    await search(ODDS);
+    // The card's own text, not its box: a right-click on a box gives the browser's menu.
+    const at = (id) => (phone ? `[data-testid="card-row-${id}"]` : `[data-testid="card-row-${id}"] td.wide`);
+    const title = () => text('[data-testid="context-menu"] .ctx-menu-title');
+    const card = (id) => mock((id) => window.__marginMock.card(id), id);
+    const cards = await cardsOf(ODDS);
+    const learnt = cards.find((c) => c.state !== "new" && !c.suspended);
+    const fresh = cards.find((c) => c.state === "new" && !c.suspended);
+    const m = await t.openMenu(at(learnt.id));
+    const labels = (await m.getByRole("menuitem").allTextContents()).map((x) => x.trim());
+    const want = ["Edit", "Suspend", "Move to deck…", "Add tags…", ...(learnt.tags.length ? ["Remove tags…"] : []), "Set due date…", "Forget…", "Improve with Claude…", "Delete…"];
+    check("a card's menu: every action on it", labels.join("|") === want.join("|"), labels.join("|"));
+    check("headed by its question", (await title()).length > 0 && !/selected/.test(await title()), await title());
+    await shot("questions-card-menu", false);
+    await page.keyboard.press("Escape");
+    await m.waitFor({ state: "detached" });
+    const freshLabels = await t.menuLabels(at(fresh.id));
+    check("a new card: no due date to set, nothing to forget", !freshLabels.includes("Set due date…") && !freshLabels.includes("Forget…") && freshLabels.includes("Delete…"), freshLabels.join("|"));
+    await t.menu(at(learnt.id), "Suspend");
+    await settle();
+    check("Suspend", (await card(learnt.id)).suspended === true && /suspended/.test(await text('[data-testid="bulk-message"]')));
+    check("the menu then offers Unsuspend", (await t.menuLabels(at(learnt.id))).includes("Unsuspend"));
+    await t.menu(at(learnt.id), "Unsuspend");
+    await settle();
+    check("Unsuspend", (await card(learnt.id)).suspended === false);
+    await t.menu(at(learnt.id), "Edit");
+    await page.waitForSelector('[data-testid="card-editor"]');
+    check("Edit opens it in the editor", Number(new URL(page.url()).searchParams.get("card")) === learnt.id);
+    if (phone) await page.click('.modal-head button:has-text("Close")');
+    else await page.click('[data-testid="editor-close"]');
+    await page.waitForFunction(() => !new URLSearchParams(location.search).get("card"));
+
+    // With two cards selected, a selected row's menu acts on both; another row's on itself alone.
+    const [a, b, c] = cards.filter((x) => x.id !== learnt.id).map((x) => x.id);
+    await page.check(`[data-card-id="${a}"] input[type=checkbox]`);
+    await page.check(`[data-card-id="${b}"] input[type=checkbox]`);
+    await page.waitForSelector('[data-testid="bulk-bar"]');
+    const sm = await t.openMenu(at(b));
+    check("a selected row's menu is the selection's", (await title()) === "2 cards selected", await title());
+    const selLabels = (await sm.getByRole("menuitem").allTextContents()).map((x) => x.trim());
+    check("the selection's actions", selLabels.join("|") === "Suspend|Unsuspend|Move to deck…|Add tags…|Remove tags…|Set due date…|Forget…|Improve with Claude…|Delete…", selLabels.join("|"));
+    await shot("questions-selection-menu", false);
+    await sm.getByRole("menuitem", { name: "Add tags…", exact: true }).click();
+    await page.fill('[data-testid="bulk-text"]', "from-menu");
+    await page.click('[data-testid="bulk-ok"]');
+    await page.waitForSelector('[data-testid="bulk-dialog"]', { state: "detached" });
+    await settle();
+    const tagged = (await cardsOf("tag:from-menu")).map((x) => x.id).sort();
+    check("both tagged, the selection cleared", tagged.join(",") === [a, b].sort().join(",") && (await count('[data-testid="bulk-bar"]')) === 0, tagged.join(","));
+    await page.check(`[data-card-id="${a}"] input[type=checkbox]`);
+    await page.check(`[data-card-id="${b}"] input[type=checkbox]`);
+    await t.menu(at(c), "Move to deck…");
+    await page.fill('[data-testid="bulk-text"]', "Moved by menu");
+    await page.click('[data-testid="bulk-ok"]');
+    await page.waitForSelector('[data-testid="bulk-dialog"]', { state: "detached" });
+    await settle();
+    check("another row's menu: that card alone, the selection kept", (await card(c)).deck.name === "Moved by menu" && (await card(a)).deck.name !== "Moved by menu" && /2 cards selected/.test(await text('[data-testid="bulk-bar"]')));
+    await page.click('[data-testid="select-clear"]');
+    await search('"deck:Moved by menu"');
+    await t.menu(at(c), "Delete…");
+    await page.click('[data-testid="bulk-delete-ok"]');
+    await settle();
+    check("Delete… behind its confirmation", (await total()) === 0 && !(await mock(async (id) => (await window.__marginMock.cards({ q: `qid:${id}` })).total, c)));
+  });
+
   await step("bulk actions", async () => {
     await page.goto(BASE + "/questions");
     await page.waitForSelector(rows);
@@ -299,23 +370,27 @@ const { open } = require("./lib.cjs");
     const decks = await mock(() => window.__marginMock.decks());
     const spare = decks.find((d) => d.name === "Spare");
     check("a deck made", !!spare);
-    await page.locator(`${scope}.qside-deck`, { has: page.locator(`[data-testid="side-deck-${spare.id}"]`) }).locator(".qside-more").click();
-    await page.click(`${scope}[data-testid="deck-rename-${spare.id}"]`);
+    const deck = (id) => `${scope}.qside-deck[data-deck-id="${id}"]`;
+    check("no ⋯ beside a deck", (await count(`${scope}.qside-deck button:has-text("⋯")`)) === 0);
+    const dm = await t.openMenu(deck(spare.id));
+    const dl = (await dm.getByRole("menuitem").allTextContents()).map((x) => x.trim());
+    check("a deck's menu", dl.join("|") === "Rename or move…|New deck inside…|Delete…", dl.join("|"));
+    check("headed by the deck's name", (await text('[data-testid="context-menu"] .ctx-menu-title')) === "Spare");
+    await shot("questions-deck-menu", false);
+    await dm.getByRole("menuitem", { name: "Rename or move…", exact: true }).click();
     await page.fill('[data-testid="deck-name"]', "Physics::Spare");
     await page.click('[data-testid="deck-save"]');
     await page.waitForFunction(() => [...document.querySelectorAll(".qside-label")].some((e) => e.textContent === "Spare"));
     const moved = (await mock(() => window.__marginMock.decks())).find((d) => d.id === spare.id);
     check("renamed into another deck", moved && moved.name === "Physics::Spare" && moved.depth === 1, moved && moved.name);
     const physics = (await mock(() => window.__marginMock.decks())).find((d) => d.name === "Physics");
-    await page.locator(`${scope}.qside-deck`, { has: page.locator(`[data-testid="side-deck-${physics.id}"]`) }).locator(".qside-more").click();
-    await page.click(`${scope}[data-testid="deck-delete-${physics.id}"]`);
+    await t.menu(deck(physics.id), "Delete…");
     await page.waitForSelector('[data-testid="deck-not-empty"]');
     check("a deck with cards is not deleted", /holds \d+ cards/.test(await text('[data-testid="deck-not-empty"]')) && (await count('[data-testid="deck-delete-ok"]')) === 0);
     await shot("questions-deck-not-empty", false);
     await page.keyboard.press("Escape");
     if (phone && !(await count(".modal .qside"))) await openSide();
-    await page.locator(`${scope}.qside-deck`, { has: page.locator(`[data-testid="side-deck-${spare.id}"]`) }).locator(".qside-more").click();
-    await page.click(`${scope}[data-testid="deck-delete-${spare.id}"]`);
+    await t.menu(deck(spare.id), "Delete…");
     await page.click('[data-testid="deck-delete-ok"]');
     await page.waitForFunction(() => ![...document.querySelectorAll(".qside-label")].some((e) => e.textContent === "Spare"));
     check("an empty deck deleted", !(await mock(() => window.__marginMock.decks())).some((d) => d.id === spare.id));

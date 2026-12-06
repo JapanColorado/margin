@@ -106,6 +106,9 @@ export function HelpPage() {
       </dl>
 
       <h2>What each screen is for</h2>
+      <p className="muted" data-testid="help-menus">
+        Right-click anything in a list (a book, a chapter, a deck, a card, a chat) for what you can do with it; on a phone, press and hold it.
+      </p>
       <dl className="glossary">
         {SCREENS.map((s) => (
           <div key={s.to}>

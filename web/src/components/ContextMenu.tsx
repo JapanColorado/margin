@@ -275,8 +275,13 @@ function Menu({ open }: { open: Open }) {
         close(true);
       } else if (e.key === "Tab") close(false);
     };
+    // Scrolling closes it once the element it belongs to has moved: a scroll event is sent a
+    // frame late, so one from just before the right-click can arrive after the menu opened.
+    const at = open.from?.getBoundingClientRect();
     const onScroll = (e: Event) => {
       if (box.current?.contains(e.target as Node)) return;
+      const now = open.from?.isConnected ? open.from.getBoundingClientRect() : null;
+      if (at && now && Math.abs(now.top - at.top) < 2 && Math.abs(now.left - at.left) < 2) return;
       close(false);
     };
     const onBlur = () => close(false);
