@@ -1,10 +1,20 @@
-"""SQLite access. One short-lived connection per operation keeps this safe to call from the
-API event loop, job tasks and worker threads alike; WAL mode keeps readers unblocked."""
+"""SQLite access, safe to call from the API event loop, job tasks and worker threads alike; WAL mode
+keeps readers unblocked.
+
+The one-statement helpers (all, one, val, run and what is built on them) reuse one connection per
+thread and process: opening a connection costs about 2 ms (SQLite reads the schema afresh), against
+about 0.01 ms for the query itself, and a page such as Today makes several hundred of them. Each
+statement still commits on its own (autocommit) and its cursor is closed at once, so no statement
+holds a read snapshot or a lock after it returns. A transaction (tx, or connect() by hand) always
+gets a connection of its own."""
 
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
+import threading
+import weakref
 from contextlib import closing, contextmanager
 from importlib import resources
 from pathlib import Path
@@ -15,6 +25,10 @@ class DB:
     def __init__(self, path: Path | str):
         self.path = str(path)
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        self._local = threading.local()
+        self._open: list[tuple[threading.Thread, sqlite3.Connection]] = []  # the reused connections, by thread
+        self._open_lock = threading.Lock()
+        weakref.finalize(self, _close_all, self._open, self._open_lock)
         with closing(self.connect()) as con:
             con.execute("PRAGMA journal_mode=WAL")
             con.executescript(resources.files("margin").joinpath("schema.sql").read_text())
@@ -108,13 +122,39 @@ class DB:
         con.execute("PRAGMA synchronous=NORMAL")
         return con
 
+    def _shared(self) -> sqlite3.Connection:
+        """This thread's reused connection (see the module's note), opened on first use."""
+        local = self._local
+        con = getattr(local, "con", None)
+        if con is None or local.pid != os.getpid():
+            # check_same_thread is off only so that a connection can be closed from another thread
+            # once its own has ended (worker threads come and go); it is used by its own thread alone.
+            con = sqlite3.connect(self.path, timeout=30, isolation_level=None, check_same_thread=False)
+            con.row_factory = sqlite3.Row
+            con.execute("PRAGMA foreign_keys=ON")
+            con.execute("PRAGMA synchronous=NORMAL")
+            local.con, local.pid = con, os.getpid()
+            with self._open_lock:
+                for thread, old in [(t, c) for t, c in self._open if not t.is_alive()]:
+                    old.close()
+                    self._open.remove((thread, old))
+                self._open.append((threading.current_thread(), con))
+        elif con.in_transaction:  # never expected: each statement commits by itself
+            con.rollback()
+        return con
+
+    def _execute(self, sql: str, params: Iterable[Any], fetch):
+        cur = self._shared().execute(sql, tuple(params))
+        try:
+            return fetch(cur)
+        finally:
+            cur.close()  # ends the statement, so it holds no read snapshot
+
     def all(self, sql: str, params: Iterable[Any] = ()) -> list[sqlite3.Row]:
-        with closing(self.connect()) as con:
-            return con.execute(sql, tuple(params)).fetchall()
+        return self._execute(sql, params, lambda cur: cur.fetchall())
 
     def one(self, sql: str, params: Iterable[Any] = ()) -> sqlite3.Row | None:
-        with closing(self.connect()) as con:
-            return con.execute(sql, tuple(params)).fetchone()
+        return self._execute(sql, params, lambda cur: cur.fetchone())
 
     def val(self, sql: str, params: Iterable[Any] = (), default: Any = None) -> Any:
         row = self.one(sql, params)
@@ -122,9 +162,7 @@ class DB:
 
     def run(self, sql: str, params: Iterable[Any] = ()) -> int:
         """Execute one statement; returns lastrowid."""
-        with closing(self.connect()) as con:
-            cur = con.execute(sql, tuple(params))
-            return cur.lastrowid or 0
+        return self._execute(sql, params, lambda cur: cur.lastrowid or 0)
 
     def insert(self, table: str, **cols: Any) -> int:
         names = ", ".join(cols)
@@ -160,6 +198,17 @@ class DB:
             "INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             [key, json.dumps(value)],
         )
+
+
+def _close_all(cons: list[tuple[threading.Thread, sqlite3.Connection]], lock: threading.Lock) -> None:
+    """Close the reused connections when the DB is dropped (tests open many)."""
+    with lock:
+        for _, con in cons:
+            try:
+                con.close()
+            except sqlite3.Error:
+                pass
+        cons.clear()
 
 
 _db: DB | None = None

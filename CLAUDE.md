@@ -252,8 +252,10 @@ cards for Practice, `reading.py` choosing what to read next) → `api/` (FastAPI
   timings land in `$MARGIN_HOME/audio/<book>/` and `audio_parts`. A held passage is never left out
   of a narration: it is marked `held` and the player skips it, so the no-leak rule holds in the
   page, as for the text.
-- **`db.py`**: one short-lived SQLite connection per operation (WAL), safe from the event loop,
-  job tasks and threads. Schema is `schema.sql` (`CREATE TABLE IF NOT EXISTS`); a column added to
+- **`db.py`**: SQLite in WAL mode, safe from the event loop, job tasks and threads. The
+  one-statement helpers (`all`, `one`, `val`, `run`) reuse one autocommit connection per thread
+  (opening one costs ~2 ms, and Today makes hundreds of queries); `tx()` and `connect()` get a
+  connection of their own, so a transaction never shares one. Schema is `schema.sql` (`CREATE TABLE IF NOT EXISTS`); a column added to
   an existing table must also be listed in `DB._ADDED_COLUMNS`, since databases are migrated in
   place and never rewritten.
 - **`config.py`**: defaults ← `$MARGIN_HOME/config.toml` ← `MARGIN_*` environment variables.
