@@ -333,37 +333,16 @@
 .reader-contents .is-passed .reader-entry-title {
   color: var(--muted);
 }
-/* A section, with its Mark read (or Mark unread) beside it. */
-.reader-contents-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
+/* A section (Mark read or unread is in its menu). */
 .reader-contents-item > .reader-entry {
-  flex: 1 1 auto;
-  min-width: 0;
   /* Title and facts on the left, the read badge on the right. */
   flex-direction: row;
 }
-.reader-contents-item > .reader-mark {
-  flex: none;
-}
-/* On a phone the button sits inside the section's card, at its bottom right, under room kept for it. */
 @media (max-width: 640px) {
-  .reader-contents-item {
-    position: relative;
-    display: block;
-  }
   .reader-contents-item > .reader-entry {
     flex-direction: column;
     align-items: flex-start;
     gap: 6px;
-    padding-bottom: 52px;
-  }
-  .reader-contents-item > .reader-mark {
-    position: absolute;
-    right: 8px;
-    bottom: 8px;
   }
 }
 

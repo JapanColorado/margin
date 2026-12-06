@@ -5,10 +5,11 @@
 //  - the popup on a selection of the book's text: Ask in new chat, Add to current chat, Note;
 //  - the highlights: passages chats asked about in violet, notes in blue (the CSS Custom Highlight
 //    API, so the book's text is never rewritten); tapping one opens its chat or note;
-//  - "Ask about this figure" under each of the book's figures (FigureAsk, placed by UnitView).
+//  - "Ask about this figure" in each of the book's figures' menu (useFigureAsk, used by UnitView).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { api, type ReaderTextBlock, type ReaderUnit, type UnitMarks } from "../api";
+import { useContextMenu, useFinePointer } from "../components/ContextMenu";
 import { ChatIcon, showBlock } from "./ChatPanel";
 import { addToChat, hasCurrentChat, newChat, openChat, openNotes, openPanel, setPlace, useChatState, writeNote, type DraftPassage } from "./store";
 import { blockOf, findQuote, sourceText } from "./text";
@@ -304,14 +305,34 @@ function pointAt(x: number, y: number): [Node, number] | null {
 
 // ---------- figures ----------
 
-/** "Ask about this figure": a new chat with the figure (its picture goes to Claude). */
-export function FigureAsk({ unitId, block }: { unitId: number; block: ReaderTextBlock }) {
+/**
+ * "Ask about this figure" (a new chat with the figure; its picture goes to Claude) and "Add to
+ * current chat", in the figure's menu: spread `menu` on the figure, render `button` under it. A
+ * drawing's menu opens by right-click or a long press, with no button. A figure described in words
+ * is the book's text, which a long press selects on a touch screen: its menu opens by right-click
+ * only, and on a touch screen "Ask about this figure" stays a button under it. `ask` false (a
+ * citation's excerpt) or no chat panel offered: nothing.
+ */
+export function useFigureAsk(unitId: number, block: ReaderTextBlock, { ask, described }: { ask: boolean; described: boolean }) {
   const s = useChatState();
-  if (!s.place) return null;
-  const passage: DraftPassage = { kind: "figure", unit_id: unitId, block: block.i, label: block.label ?? "Figure", image_url: block.image ? api.readerFigureUrl(unitId, block.i) : null };
-  return (
-    <button type="button" className="btn btn-small btn-ghost figure-ask" onClick={() => newChat({ passages: [passage] })} data-testid="figure-ask">
-      <ChatIcon /> Ask about this figure
-    </button>
+  const fine = useFinePointer();
+  const on = ask && !!s.place;
+  const passage = (): DraftPassage => ({ kind: "figure", unit_id: unitId, block: block.i, label: block.label ?? "Figure", image_url: block.image ? api.readerFigureUrl(unitId, block.i) : null });
+  const menu = useContextMenu(
+    () =>
+      on
+        ? [
+            { label: "Ask about this figure", onSelect: () => newChat({ passages: [passage()] }), testid: "figure-ask-item" },
+            hasCurrentChat(s) && { label: "Add to current chat", onSelect: () => addToChat(passage()), testid: "figure-add-item" },
+          ]
+        : [],
+    { title: block.label ?? "Figure", selectable: described },
   );
+  const button =
+    on && described && !fine ? (
+      <button type="button" className="btn btn-small btn-ghost figure-ask" onClick={() => newChat({ passages: [passage()] })} data-testid="figure-ask">
+        <ChatIcon /> Ask about this figure
+      </button>
+    ) : null;
+  return { menu, button };
 }

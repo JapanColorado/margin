@@ -1,14 +1,16 @@
 // The self-experiment, for any book: matched pairs of unread chapters, a pre-registration
 // frozen before anything is assigned, a random assignment within each pair (read with Margin, or
 // reading only), and a report by delay (+1, +7, +28 days). A registered experiment can be
-// withdrawn: it is kept as the record and its chapters become ordinary ones.
+// withdrawn: it is kept as the record and its chapters become ordinary ones. A chapter of a
+// registered one and a withdrawn one in the list have right-click menus (a long press on a phone).
 //
 // /books/:id/experiment   a book's experiment: set one up, the draft, the running one, past ones
 // /experiments/:id        one experiment, also a withdrawn one (the record)
 import { useEffect, useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, BookExperiments, Experiment, ExperimentUnitView, Job, SealedTestSummary } from "../api";
-import { WithdrawModal } from "../components/BookExperiment";
+import { PastExperiment, WithdrawModal } from "../components/BookExperiment";
+import { useContextMenu } from "../components/ContextMenu";
 import { Badge, ErrorNote, Modal, Spinner, Stat } from "../components/controls";
 import { Hint, MoreDetails, Term } from "../components/help";
 import { BuildBadge, isActive, JobCard } from "../components/JobCard";
@@ -76,12 +78,11 @@ export function BookExperimentPage() {
               <h3>Withdrawn</h3>
               <ul className="past-list">
                 {d.past.map((p) => (
-                  <li key={p.id}>
-                    <Link to={`/experiments/${p.id}`}>{p.name}</Link>
+                  <PastExperiment key={p.id} id={p.id} name={p.name}>
                     <span className="muted small">
                       {plural(p.n_pairs, "pair")} · registered {fmtDay(p.registered_at, false)} · withdrawn {fmtDay(p.withdrawn_at, false)}
                     </span>
-                  </li>
+                  </PastExperiment>
                 ))}
               </ul>
             </div>
@@ -667,7 +668,17 @@ function Report({ exp, mode, jobIds, onReload, onWithdrawn }: { exp: Experiment;
   );
 }
 
+/** A chapter of the experiment: its arm, study, unseen tests and next step. Its menu has Open, Read and the tests that can be taken. */
 function UnitRow({ unit: u, withdrawn }: { unit: ExperimentUnitView; withdrawn: boolean }) {
+  const navigate = useNavigate();
+  const menu = useContextMenu(
+    () => [
+      { label: "Open", onSelect: () => navigate(`/chapters/${u.chapter_id}`) },
+      { label: "Read", onSelect: () => navigate(`/chapters/${u.chapter_id}/read`) },
+      ...u.tests.filter((t) => t.status === "available").map((t) => ({ label: `Take the +${t.delay_days}-day test`, onSelect: () => navigate(`/tests/${t.id}`) })),
+    ],
+    { title: chapterLabel(u) },
+  );
   const eff = Object.entries(u.efficiency);
   // Every test still waiting for the chapter to be marked complete: the delays, and that once.
   const waiting = u.tests.length > 0 && u.tests.every((t) => t.status === "locked" && !t.available_at);
@@ -678,7 +689,7 @@ function UnitRow({ unit: u, withdrawn }: { unit: ExperimentUnitView; withdrawn: 
         ? "Read it in the Reader (its questions and practice are off), then mark it complete. Make no cards on it, and do not study it elsewhere, until its last test."
         : "Read it in the Reader with its questions, practise what it teaches, then mark it complete.";
   return (
-    <div className="unit" data-unit={u.chapter_id} data-condition={u.condition ?? "none"}>
+    <div className="unit" data-unit={u.chapter_id} data-condition={u.condition ?? "none"} {...menu}>
       <div className="unit-head">
         <Link className="unit-title" to={`/chapters/${u.chapter_id}`}>
           {chapterLabel(u)}

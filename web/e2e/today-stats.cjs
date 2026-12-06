@@ -1,7 +1,8 @@
 // Today and Stats, against the MOCK build (see run.cjs): Today's counts across books and decks,
-// Start practice and Continue reading, the streak, goal and XP, one line per book, a deck started
-// from its ▶, and nothing more (no plan, preparing card, week or calendar), within about a screen
-// on a phone; the Reader's entry in the bar; Stats for every card, one deck and one book (charts
+// Start practice and Continue reading, the streak, goal and XP, one line per book (no buttons; its
+// right-click menu, a long press on a phone, has Open, Continue reading, Practise, the map and
+// Progress), a deck started from its ▶ and its menu (Practise, Show its cards), and nothing more
+// (no plan, preparing card, week or calendar), within about a screen on a phone; the Reader's entry in the bar; Stats for every card, one deck and one book (charts
 // drawn), the coming week and the one practice calendar (the rewards'), rewards with achievements,
 // and the links to Progress and unseen tests. Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see
 // lib.cjs) or any browser console error.
@@ -41,10 +42,10 @@ const { open } = require("./lib.cjs");
     const book1 = '[data-testid="today-books"] .book-row[data-book-id="1"]';
     check("today: one line per book", (await count('[data-testid="today-books"] .book-row')) === 3); // the Read-only book (3) has one too
     check(
-      "today: a book's line opens its next section, its page and its practice",
+      "today: a book's line opens its next section and its page, with no buttons",
       /^\/read\/\d+$/.test(await page.getAttribute(`${book1} [data-testid="book-read"]`, "href")) &&
         (await page.getAttribute(`${book1} .book-row-title`, "href")) === "/books/1" &&
-        (await page.getAttribute(`${book1} [data-testid="book-play"]`, "href")) === "/practice?book=1",
+        (await count(`[data-testid="today-books"] .book-row .btn:not([data-testid="book-prepare"])`)) === 0,
     );
     check("today: what waits for the book", /\d+ waiting · \d+ new/.test(await text(`${book1} [data-testid="book-waiting"]`)), await text(`${book1} [data-testid="book-waiting"]`));
     check(
@@ -65,6 +66,33 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector('[data-testid="card"]');
     check("deck: a Physics card first", /Electrostatics/.test(await text('[data-testid="card"] .card-meta')), await text('[data-testid="card"] .card-meta'));
     check("deck: Practice is lit in the bar", (await page.getAttribute('.nav a:has-text("Practice")', "class")) === "active");
+    await page.locator('.nav a:has-text("Today")').click();
+    await page.waitForSelector('[data-testid="today-practice"]');
+  });
+
+  await step("today: a book's menu and a deck's (right-click, or a long press on a phone)", async () => {
+    const book1 = '[data-testid="today-books"] .book-row[data-book-id="1"]';
+    await page.waitForSelector(book1);
+    const m = await t.openMenu(book1);
+    const labels = (await m.getByRole("menuitem").allTextContents()).map((x) => x.trim());
+    check("a Study book's menu", labels.join("|") === "Open|Continue reading|Practise|Concept map|Progress", labels.join("|"));
+    check("headed by the book's title", /\S/.test(await text('[data-testid="context-menu"] .ctx-menu-title')));
+    await shot("today-02-book-menu", false);
+    await page.keyboard.press("Escape");
+    await m.waitFor({ state: "detached" });
+    const read = await t.menuLabels('[data-testid="today-books"] .book-row[data-book-id="3"]');
+    check("a Read-only book's menu: no map, no Progress", !read.includes("Concept map") && !read.includes("Progress") && read.includes("Practise"), read.join("|"));
+    await t.menu(book1, "Practise");
+    await page.waitForURL(/\/practice\?book=1$/);
+    check("Practise starts the book's practice", true);
+    await page.locator('.nav a:has-text("Today")').click();
+    const deck = '[data-testid="today-decks"] [data-deck="3"]';
+    await page.waitForSelector(deck);
+    const dl = await t.menuLabels(deck);
+    check("a deck's menu", dl.join("|") === "Practise|Show its cards", dl.join("|"));
+    await t.menu(deck, "Show its cards");
+    await page.waitForURL(/\/questions\?q=/);
+    check("Show its cards searches the deck in Questions", /^"deck:Physics/.test(new URL(page.url()).searchParams.get("q") || ""), page.url());
     await page.locator('.nav a:has-text("Today")').click();
     await page.waitForSelector('[data-testid="today-practice"]');
   });
@@ -114,6 +142,21 @@ const { open } = require("./lib.cjs");
     await page.locator('[data-testid="stats-more"] a[href="/books/1/progress"]').click();
     await page.waitForURL(/\/books\/1\/progress$/);
     check("progress: Stats stays lit", (await page.getAttribute('.nav a:has-text("Stats")', "class")) === "active");
+  });
+
+  await step("unseen tests: a test's name opens it; Details and the rest in its menu", async () => {
+    await page.goto(BASE + "/tests");
+    const row = 'tr[data-test-id="1"]';
+    await page.waitForSelector(row);
+    check("tests: a test not open yet has no button, its name opens it", (await count(`${row} .btn`)) === 0 && (await page.getAttribute(`${row} [data-testid="test-name"]`, "href")) === "/tests/1");
+    const labels = await t.menuLabels(row);
+    check("tests: its menu", labels.join("|") === "Details|Open the chapter|Open the book", labels.join("|"));
+    await t.menu(row, "Details");
+    await page.waitForURL(/\/tests\/1$/);
+    await page.goto(BASE + "/chapters/1");
+    await page.waitForSelector('[data-testid="chapter-tests"] tr[data-test-id="1"]');
+    const crow = '[data-testid="chapter-tests"] tr[data-test-id="1"]';
+    check("chapter: its tests the same way", (await count(`${crow} .btn`)) === 0 && (await page.getAttribute(`${crow} a`, "href")) === "/tests/1" && (await t.menuLabels(crow)).join("|") === "Details");
   });
 
   await t.finish("today-stats");

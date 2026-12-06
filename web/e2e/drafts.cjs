@@ -1,7 +1,8 @@
 // Make a deck and Improve with Claude (/questions, /questions/drafts/:id) against the MOCK build
 // (see run.cjs; mock_drafts.ts): a deck asked for from a book's section, the draft written by a
 // job and listed under Questions meanwhile; the draft with a calculation the Verifier failed
-// (flagged, unticked, the checks shown), that card changed by hand, another dropped, a follow-up to
+// (flagged, unticked, the checks shown), each card's menu (right-click, or a long press: Tick or
+// Untick, Edit, Drop), that card changed by hand, another dropped, a follow-up to
 // Claude ("drop #1", rename), and saving into the deck; improving cards chosen in the browser (a
 // rewrite beside the card as it is, a split, a card kept), applied, and one rewrite undone from the
 // card; a request that fails, tried again, and a draft discarded.
@@ -18,6 +19,9 @@ const { open } = require("./lib.cjs");
   const mock = (fn, arg) => page.evaluate(fn, arg);
   const rows = phone ? '[data-testid="card-list"] > li' : '[data-testid="card-table"] tbody tr';
   const item = (n) => `[data-testid="draft-item-${n}"]`;
+  // Where a card's menu is opened: its proposal, not its tick box (a right-click there is the browser's).
+  const card = (n) => `${item(n)} :is(.dpart, .dcompare)`;
+  const near = async (n) => card(n);
   const ready = () => page.waitForSelector('[data-testid="draft-page"][data-status="ready"]', { timeout: 15000 });
   const saveText = () => text('[data-testid="draft-save"]');
 
@@ -60,7 +64,15 @@ const { open } = require("./lib.cjs");
     check("the deck under the parent asked for", (await page.inputValue('[data-testid="draft-deck"]')) === "Probability::Conditional Probability");
     check("saving adds the ticked cards: 6", (await saveText()) === "Add 6 cards", await saveText());
     await shot("drafts-flagged");
-    await page.click(`${item(3)} [data-testid="draft-edit"]`);
+    check("no Edit or Drop buttons on the cards: they are in each card's menu", (await count('.ditems [data-testid="draft-edit"], .ditems [data-testid="draft-drop"]')) === 0);
+    const m = await t.openMenu(await near(3));
+    const labels = (await m.getByRole("menuitem").allTextContents()).map((x) => x.trim());
+    check("an unticked card's menu", labels.join("|") === "Tick|Edit|Drop", labels.join("|"));
+    await shot("drafts-item-menu", false);
+    await page.keyboard.press("Escape");
+    await m.waitFor({ state: "detached" });
+    check("a ticked card's menu", (await t.menuLabels(await near(1))).join("|") === "Untick|Edit|Drop");
+    await t.menu(await near(3), "Edit");
     await page.waitForSelector('[data-testid="draft-item-editor"]');
     await page.fill(`${item(3)} [data-field="answer"]`, "1/221");
     await shot("drafts-edit-item", false);
@@ -68,10 +80,10 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector('[data-testid="draft-item-editor"]', { state: "detached" });
     check("my version kept and ticked", /Changed by you/.test(await text(item(3))) && (await page.isChecked(`${item(3)} [data-testid="draft-tick"]`)) && /1\/221/.test(await text(item(3))));
     check("now 7 cards", (await saveText()) === "Add 7 cards", await saveText());
-    await page.click(`${item(6)} [data-testid="draft-drop"]`);
+    await t.menu(await near(6), "Drop");
     await page.waitForSelector(item(6), { state: "detached" });
     check("dropped", (await saveText()) === "Add 6 cards", await saveText());
-    await page.click(`${item(4)} [data-testid="draft-tick"]`);
+    await t.menu(await near(4), "Untick");
     await page.waitForFunction(() => document.querySelector('[data-testid="draft-save"]')?.textContent === "Add 5 cards");
     await page.click(`${item(4)} [data-testid="draft-tick"]`);
     await page.waitForFunction(() => document.querySelector('[data-testid="draft-save"]')?.textContent === "Add 6 cards");
@@ -115,6 +127,7 @@ const { open } = require("./lib.cjs");
     check("a rewrite beside the card as it is", (await count(`${item(1)} .dcompare`)) === 1 && /Now.*Proposed/s.test(await text(item(1))) && /Calculation/.test(await text(item(1))));
     check("a split into two", /Split into 2/.test(await text(item(2))));
     check("one kept as it is", /Kept as it is/.test(await text(item(3))) && (await count(`${item(3)} [data-testid="draft-tick"]`)) === 0);
+    check("a rewrite's menu keeps the card as it is instead of dropping", (await t.menuLabels(await near(1))).join("|") === "Untick|Edit|Keep as it is");
     check("saving applies two rewrites", (await saveText()) === "Apply 2 rewrites", await saveText());
     check("no deck to name (nothing new)", (await count('[data-testid="draft-deck"]')) === 0);
     await shot("drafts-improve");

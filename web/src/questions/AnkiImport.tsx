@@ -3,10 +3,12 @@
 // interrupted upload carries on from what the server has when the same file is chosen again),
 // read into a list of its decks, the decks picked with the options Study Reader's dialog offered,
 // brought over by a job the page follows, and reported in plain sentences. Earlier imports are
-// listed below, to open again or forget (docs/api.md, "Questions: migrating from Anki").
+// listed below, to open again or forget, from its menu (docs/api.md, "Questions: migrating from
+// Anki").
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { AnkiDeckSummary, AnkiImport, AnkiImportOptions, AnkiReport, AnkiSummary, api, ApiError } from "../api";
+import { useContextMenu } from "../components/ContextMenu";
 import { ErrorNote, Meter, Spinner } from "../components/controls";
 import { MoreDetails } from "../components/help";
 import { errText, fmtDate, plural } from "../lib/format";
@@ -506,7 +508,38 @@ const STATUS_WORDS: Record<AnkiImport["status"], string> = {
   error: "failed",
 };
 
-/** Earlier uploads: open one again (its decks, its progress or its report), or forget it. */
+/** An earlier upload: Report or Open as its button, and in its menu (right-click, or a long press) with Forget. */
+function EarlierRow({ m, busy, onOpen, onForget }: { m: AnkiImport; busy: boolean; onOpen: () => void; onForget: () => void }) {
+  const label = m.status === "done" ? "Report" : "Open";
+  const menu = useContextMenu(
+    () => [
+      m.status !== "uploading" && { label: m.status === "done" ? "Open the report" : "Open", onSelect: onOpen, testid: "anki-menu-open" },
+      "-",
+      { label: "Forget", disabled: busy || m.status === "importing", onSelect: onForget, testid: "anki-forget" },
+    ],
+    { title: m.filename },
+  );
+  return (
+    <li data-import={m.id} {...menu}>
+      <div className="anki-earlier-what">
+        <b className="anki-filename">{m.filename}</b>
+        <span className="muted small">
+          {fmtDate(m.created_at)} · {STATUS_WORDS[m.status]}
+          {m.status === "done" && m.report ? `, ${plural(m.report.cards, "card")}` : ""}
+        </span>
+      </div>
+      {m.status !== "uploading" && (
+        <div className="anki-earlier-actions">
+          <button type="button" className="btn btn-small" onClick={onOpen}>
+            {label}
+          </button>
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** Earlier uploads: open one again (its decks, its progress or its report), or forget it (in its menu). */
 function Earlier({ list, current, onOpen }: { list: AsyncState<AnkiImport[]>; current: number | null; onOpen: (m: AnkiImport) => void }) {
   const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -529,25 +562,7 @@ function Earlier({ list, current, onOpen }: { list: AsyncState<AnkiImport[]>; cu
       <h2>Earlier imports</h2>
       <ul className="anki-earlier-list">
         {rows.map((m) => (
-          <li key={m.id} data-import={m.id}>
-            <div className="anki-earlier-what">
-              <b className="anki-filename">{m.filename}</b>
-              <span className="muted small">
-                {fmtDate(m.created_at)} · {STATUS_WORDS[m.status]}
-                {m.status === "done" && m.report ? `, ${plural(m.report.cards, "card")}` : ""}
-              </span>
-            </div>
-            <div className="anki-earlier-actions">
-              {m.status !== "uploading" && (
-                <button type="button" className="btn btn-small" onClick={() => onOpen(m)}>
-                  {m.status === "done" ? "Report" : "Open"}
-                </button>
-              )}
-              <button type="button" className="btn btn-small btn-ghost" disabled={busy === m.id || m.status === "importing"} onClick={() => void forget(m)} data-testid="anki-forget">
-                Forget
-              </button>
-            </div>
-          </li>
+          <EarlierRow key={m.id} m={m} busy={busy === m.id} onOpen={() => onOpen(m)} onForget={() => void forget(m)} />
         ))}
       </ul>
       {error && <div className="field-error">{error}</div>}

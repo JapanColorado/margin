@@ -18,10 +18,12 @@ import { ModeBadge, ModeSwitch } from "../components/BookMode";
 import { BookExperimentControls } from "../components/BookExperiment";
 import { MaterialCard, PlanLine } from "../components/BookStanding";
 import { bookState, BookState, chapterLabel, chapterState, ChapterState, inExperiment, readingLink, readSome, readWhole, STATE_NAME, waitingFor, webHost } from "../components/bookState";
-import { Badge, ErrorNote, Modal, Spinner } from "../components/controls";
+import { Badge, ErrorNote, Spinner } from "../components/controls";
 import { Term } from "../components/help";
 import { isActive, JobCard } from "../components/JobCard";
-import { chapterList, doneText, MarkButton, MarkReport } from "../components/MarkRead";
+import { chapterList, doneText, MarkReport, useMarkDialog } from "../components/MarkRead";
+import { MenuItem, useContextMenu } from "../components/ContextMenu";
+import { useDeleteBook } from "../components/DeleteBook";
 import { RenderControls } from "../components/RenderControls";
 import { WebBookControls } from "../components/WebBookControls";
 import { rememberBook } from "../lib/book";
@@ -237,7 +239,7 @@ function BookHead({ ctx }: { ctx: BookCtx }) {
   );
 }
 
-/** Study today (or the next step of a book being set up), Continue reading, Map and Progress. */
+/** The next step of a book being set up (or Continue reading), Map and Progress. */
 function MainActions({ ctx }: { ctx: BookCtx }) {
   const { book: b, s, busy, build } = ctx;
   const reading = readingLink(b);
@@ -268,21 +270,18 @@ function MainActions({ ctx }: { ctx: BookCtx }) {
           <Link className="btn btn-primary" to={`/books/${b.id}/diagnostic`}>
             Take the placement quiz
           </Link>
-          <Link className="btn" to={`/books/${b.id}/today`}>
-            Skip and start studying
-          </Link>
-        </>
-      ) : next.kind === "study" ? (
-        <>
-          <Link className="btn btn-primary" to={`/books/${b.id}/today`}>
-            Study today
-          </Link>
           {reading && (
             <Link className="btn" to={reading} data-testid="book-continue">
               {s.started ? "Continue reading" : "Start reading"}
             </Link>
           )}
         </>
+      ) : next.kind === "study" ? (
+        reading && (
+          <Link className="btn btn-primary" to={reading} data-testid="book-continue">
+            {s.started ? "Continue reading" : "Start reading"}
+          </Link>
+        )
       ) : null}
       {b.graph.n_nodes > 0 && (
         <Link className="btn" to={`/books/${b.id}/graph`} data-testid="book-open-map">
@@ -374,40 +373,31 @@ function JobsSection({ ctx }: { ctx: BookCtx }) {
 
 /**
  * A chapter's Mark read, or Mark unread once every section of it is read (or, in a Study book, its
- * reading is complete). None while a job is marking it, nor on a chapter of a self-experiment.
+ * reading is complete), as an item of its row's menu with the confirmation it opens. None while a
+ * job is marking it (the row says so instead), nor on a chapter of a self-experiment.
  */
-function ChapterMark({ ctx, chapter: c, onDone }: { ctx: BookCtx; chapter: ChapterSummary; onDone: (m: MarkReport) => void }) {
+function useChapterMark(ctx: BookCtx, c: ChapterSummary, onDone: (m: MarkReport) => void): { item: MenuItem; marking: ReactNode; dialog: ReactNode } {
   const { book: b, s } = ctx;
-  if (c.condition !== null || inExperiment(c)) return null;
-  if (s.active.some((j) => j.kind === "mark_read" && j.chapter_ids.includes(c.id)))
-    return (
-      <span className="muted small nowrap chapter-mark" data-testid="chapter-marking">
-        Marking read…
-      </span>
-    );
   const undo = readWhole(c) || (b.mode === "study" && !!c.study.completed_at);
   const name = chapterLabel(c);
-  return undo ? (
-    <MarkButton
-      bookId={b.id}
-      request={{ kind: "unread", body: { chapter_ids: [c.id] } }}
-      label="Mark unread"
-      title={`Mark ${name} unread?`}
-      className="btn btn-small btn-ghost chapter-mark"
-      testid="chapter-mark-unread"
-      onDone={onDone}
-    />
-  ) : (
-    <MarkButton
-      bookId={b.id}
-      request={{ kind: "read", body: { chapter_ids: [c.id] } }}
-      label="Mark read"
-      title={`Mark ${name} read?`}
-      className="btn btn-small btn-ghost chapter-mark"
-      testid="chapter-mark-read"
-      onDone={onDone}
-    />
-  );
+  const { ask, dialog } = useMarkDialog({
+    bookId: b.id,
+    request: undo ? { kind: "unread", body: { chapter_ids: [c.id] } } : { kind: "read", body: { chapter_ids: [c.id] } },
+    title: undo ? `Mark ${name} unread?` : `Mark ${name} read?`,
+    onDone,
+  });
+  if (c.condition !== null || inExperiment(c)) return { item: null, marking: null, dialog: null };
+  if (s.active.some((j) => j.kind === "mark_read" && j.chapter_ids.includes(c.id)))
+    return {
+      item: null,
+      marking: (
+        <span className="muted small nowrap chapter-mark" data-testid="chapter-marking">
+          Marking read…
+        </span>
+      ),
+      dialog,
+    };
+  return { item: { label: undo ? "Mark unread" : "Mark read", onSelect: ask, testid: undo ? "chapter-mark-unread" : "chapter-mark-read" }, marking: null, dialog };
 }
 
 /** One table of the book's chapters: what each holds, Open or Prepare (or where its preparing stands, or what it comes after), and Mark read. */
@@ -464,32 +454,16 @@ function ChaptersSection({ ctx }: { ctx: BookCtx }) {
               study ? (
                 <StudyRow
                   key={c.id}
+                  ctx={ctx}
                   chapter={c}
                   reading={c.id === readingId}
                   paged={paged}
                   busy={busy}
                   onBuild={() => void build({ kind: "chapter", chapter_ids: [c.id] })}
-                  mark={<ChapterMark ctx={ctx} chapter={c} onDone={onMarked} />}
+                  onMarked={onMarked}
                 />
               ) : (
-                <tr key={c.id} data-chapter-id={c.id} data-chapter={c.id}>
-                  <td className="stack-head">
-                    <ChapterTitle chapter={c} to={`/chapters/${c.id}/read`} reading={c.id === readingId} />
-                  </td>
-                  {paged && <PagesCell chapter={c} />}
-                  <td className="chapter-action">
-                    <div className="table-actions">
-                      {waitingFor(c).length ? (
-                        <AfterNote chapter={c} />
-                      ) : (
-                        <Link className="btn btn-small" to={`/chapters/${c.id}/read`}>
-                          Open
-                        </Link>
-                      )}
-                      <ChapterMark ctx={ctx} chapter={c} onDone={onMarked} />
-                    </div>
-                  </td>
-                </tr>
+                <ReadRow key={c.id} ctx={ctx} chapter={c} reading={c.id === readingId} paged={paged} onMarked={onMarked} />
               ),
             )}
           </tbody>
@@ -580,17 +554,15 @@ function AfterNote({ chapter: c }: { chapter: ChapterSummary }) {
   );
 }
 
-/** What a chapter shows in place of Open: where its preparing stands, what it comes after, or Prepare. */
+/** Whether a Study chapter offers Prepare (or Try again, after a failure). */
+const preparable = (c: ChapterSummary, state: ChapterState) =>
+  !(state === "building" || state === "queued" || state === "ready" || state === "studied" || state === "read") && !waitingFor(c).length && !inExperiment(c);
+
+/** What a chapter shows beside its numbers: where its preparing stands, what it comes after, or Prepare. Open is its title (and its menu). */
 function StudyAction({ chapter: c, state, busy, onBuild }: { chapter: ChapterSummary; state: ChapterState; busy: boolean; onBuild: () => void }) {
   if (state === "building" || state === "queued") return <span className="muted small">{STATE_NAME[state]}</span>;
   if (waitingFor(c).length) return <AfterNote chapter={c} />;
-  if (state === "ready" || state === "studied" || state === "read")
-    return (
-      <Link className="btn btn-small" to={`/chapters/${c.id}`}>
-        Open
-      </Link>
-    );
-  if (inExperiment(c)) return null;
+  if (!preparable(c, state)) return null;
   return (
     <>
       {state === "error" && <span className="is-bad small chapter-failed">Failed</span>}
@@ -601,21 +573,48 @@ function StudyAction({ chapter: c, state, busy, onBuild }: { chapter: ChapterSum
   );
 }
 
+/** A Read-only book's chapter: its title opens it; its menu has Open and Mark read or unread. */
+function ReadRow({ ctx, chapter: c, reading, paged, onMarked }: { ctx: BookCtx; chapter: ChapterSummary; reading: boolean; paged: boolean; onMarked: (m: MarkReport) => void }) {
+  const navigate = useNavigate();
+  const mark = useChapterMark(ctx, c, onMarked);
+  const to = `/chapters/${c.id}/read`;
+  const menu = useContextMenu(() => [{ label: "Open", onSelect: () => navigate(to) }, mark.item], { title: chapterLabel(c) });
+  return (
+    <tr data-chapter-id={c.id} data-chapter={c.id} {...menu}>
+      <td className="stack-head">
+        <ChapterTitle chapter={c} to={to} reading={reading} />
+      </td>
+      {paged && <PagesCell chapter={c} />}
+      <td className="chapter-action">
+        <div className="table-actions">
+          {waitingFor(c).length > 0 && <AfterNote chapter={c} />}
+          {mark.marking}
+        </div>
+        {mark.dialog}
+      </td>
+    </tr>
+  );
+}
+
+/** A Study book's chapter: its numbers, Prepare (or how its preparing stands), and a menu with Open, Read, Prepare and Mark read or unread. */
 function StudyRow({
+  ctx,
   chapter: c,
   reading,
   paged,
   busy,
   onBuild,
-  mark,
+  onMarked,
 }: {
+  ctx: BookCtx;
   chapter: ChapterSummary;
   reading: boolean;
   paged: boolean;
   busy: boolean;
   onBuild: () => void;
-  mark: ReactNode;
+  onMarked: (m: MarkReport) => void;
 }) {
+  const navigate = useNavigate();
   const state = chapterState(c);
   const ready = c.stage0.status === "ready";
   const s = c.stage0;
@@ -623,10 +622,22 @@ function StudyRow({
   const minutes = c.study.total_seconds > 0 ? Math.max(1, Math.round(c.study.total_seconds / 60)) : 0;
   // A reading-only chapter of an experiment has no questions by design: no count of nothing.
   const counted = ready && (s.n_items > 0 || c.condition !== "baseline");
+  const to = ready || readSome(c) || waitingFor(c).length > 0 ? `/chapters/${c.id}` : null;
+  const mark = useChapterMark(ctx, c, onMarked);
+  const menu = useContextMenu(
+    () => [
+      to && { label: "Open", onSelect: () => navigate(to) },
+      ready && !waitingFor(c).length && { label: "Read", onSelect: () => navigate(`/chapters/${c.id}/read`) },
+      preparable(c, state) && { label: state === "error" ? "Prepare again" : "Prepare", onSelect: onBuild, disabled: busy },
+      "-",
+      mark.item,
+    ],
+    { title: chapterLabel(c) },
+  );
   return (
-    <tr data-chapter-id={c.id} data-chapter-state={state}>
+    <tr data-chapter-id={c.id} data-chapter-state={state} {...menu}>
       <td className="stack-head">
-        <ChapterTitle chapter={c} to={ready || readSome(c) || waitingFor(c).length > 0 ? `/chapters/${c.id}` : null} reading={reading} studied={state === "studied"} readingOnly={c.condition === "baseline"} />
+        <ChapterTitle chapter={c} to={to} reading={reading} studied={state === "studied"} readingOnly={c.condition === "baseline"} />
       </td>
       {paged && <PagesCell chapter={c} />}
       <td className={`num chapter-fact${concepts > 0 ? "" : " stack-hide"}`} data-label="Concepts">
@@ -642,8 +653,9 @@ function StudyRow({
       <td className="chapter-action">
         <div className="table-actions">
           <StudyAction chapter={c} state={state} busy={busy} onBuild={onBuild} />
-          {mark}
+          {mark.marking}
         </div>
+        {mark.dialog}
       </td>
     </tr>
   );
@@ -798,43 +810,13 @@ function ReadAloudSection({ ctx }: { ctx: BookCtx }) {
 function DeleteSection({ ctx }: { ctx: BookCtx }) {
   const { book: b } = ctx;
   const navigate = useNavigate();
-  const [asking, setAsking] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const remove = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.deleteBook(b.id);
-      navigate("/", { replace: true });
-    } catch (e) {
-      setError(errText(e));
-      setBusy(false);
-    }
-  };
+  const del = useDeleteBook(b, () => navigate("/", { replace: true }));
   return (
     <div className="book-delete" data-testid="book-delete">
-      <button className="btn btn-ghost btn-small btn-danger" onClick={() => setAsking(true)}>
+      <button className="btn btn-ghost btn-small btn-danger" onClick={del.ask}>
         Delete this book
       </button>
-      {asking && (
-        <Modal title={`Delete “${b.title}”?`} onClose={() => setAsking(false)}>
-          <p>
-            {b.mode === "study"
-              ? "This removes the book, its questions, the concept map, your notes and chats on it and all your study records for it. Its cards stay, without their book. It cannot be undone."
-              : "This removes the book, with your notes and chats on it. Its cards stay, without their book. It cannot be undone."}
-          </p>
-          {error && <ErrorNote error={error} />}
-          <div className="actions actions-end">
-            <button className="btn" onClick={() => setAsking(false)}>
-              Keep it
-            </button>
-            <button className="btn btn-danger" disabled={busy} onClick={() => void remove()} data-testid="delete-confirm">
-              Delete book
-            </button>
-          </div>
-        </Modal>
-      )}
+      {del.dialog}
     </div>
   );
 }

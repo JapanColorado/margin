@@ -1,8 +1,10 @@
-// The browser's sidebar (Study Reader's browser.py Sidebar): saved searches, flags, decks (with
-// their management: new, rename or move, delete when empty), tags and types. A click searches for
-// it; Ctrl or Cmd adds it to the search (AND), Shift offers it as an alternative (OR).
+// The browser's sidebar (Study Reader's browser.py Sidebar): saved searches, flags, decks (New deck,
+// and each deck's menu, a right-click or a long press: rename or move, a deck inside, delete when
+// empty), tags and types. A click searches for it; Ctrl or Cmd adds it to the search (AND), Shift
+// offers it as an alternative (OR).
 import { useState } from "react";
 import { api, CardDeck } from "../api";
+import { useContextMenu } from "../components/ContextMenu";
 import { ErrorNote, Modal } from "../components/controls";
 import { plural } from "../lib/format";
 import { FLAG_COLORS, FLAG_NAMES } from "../practice/CardAnswer";
@@ -50,17 +52,40 @@ function Entry({ label, q, active, onPick, count, dot, depth = 0, testid }: { la
 
 type DeckDialog = { kind: "new"; parent: string } | { kind: "rename"; deck: CardDeck } | { kind: "delete"; deck: CardDeck };
 
+/** A deck in the tree: a click searches for it; its menu renames or moves it, adds a deck inside, deletes it. */
+function DeckRow({ deck: d, parent, folded, onFold, active, onPick, onDialog }: { deck: CardDeck; parent: boolean; folded: boolean; onFold: () => void; active: boolean; onPick: OnPick; onDialog: (d: DeckDialog) => void }) {
+  const menu = useContextMenu(
+    () => [
+      { label: "Rename or move…", onSelect: () => onDialog({ kind: "rename", deck: d }), testid: `deck-rename-${d.id}` },
+      { label: "New deck inside…", onSelect: () => onDialog({ kind: "new", parent: d.name }), testid: `deck-new-inside-${d.id}` },
+      "-",
+      { label: "Delete…", danger: true, onSelect: () => onDialog({ kind: "delete", deck: d }), testid: `deck-delete-${d.id}` },
+    ],
+    { title: d.name },
+  );
+  return (
+    <div className="qside-deck" data-deck-id={d.id} {...menu}>
+      {parent ? (
+        <button type="button" className="qside-fold" aria-label={folded ? `Show the decks in ${d.short}` : `Hide the decks in ${d.short}`} aria-expanded={!folded} onClick={onFold} style={{ marginLeft: d.depth * 14 }}>
+          {folded ? "▸" : "▾"}
+        </button>
+      ) : (
+        <span className="qside-fold-space" style={{ marginLeft: d.depth * 14 }} />
+      )}
+      <Entry label={d.short} q={term("deck", d.name)} active={active} onPick={onPick} count={d.total} testid={`side-deck-${d.id}`} />
+    </div>
+  );
+}
+
 export function Sidebar({ query, onPick, decks, tags, onDecksChanged }: { query: string; onPick: OnPick; decks: CardDeck[]; tags: string[]; onDecksChanged: () => void }) {
   const [dialog, setDialog] = useState<DeckDialog | null>(null);
   const [name, setName] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [folded, setFolded] = useState<Set<number>>(new Set());
   const [allTags, setAllTags] = useState(false);
-  const [menu, setMenu] = useState<number | null>(null);
   const hidden = (d: CardDeck) => decks.some((p) => folded.has(p.id) && d.name.startsWith(p.name + "::"));
   const open = (d: DeckDialog) => {
     setError(null);
-    setMenu(null);
     setName(d.kind === "rename" ? d.deck.name : d.kind === "new" && d.parent ? `${d.parent}::` : "");
     setDialog(d);
   };
@@ -99,45 +124,18 @@ export function Sidebar({ query, onPick, decks, tags, onDecksChanged }: { query:
             New deck
           </button>
         </div>
-        {decks.filter((d) => !hidden(d)).map((d) => {
-          const parent = decks.some((x) => x.parent_id === d.id);
-          return (
-            <div key={d.id} className="qside-deck">
-              {parent ? (
-                <button type="button" className="qside-fold" aria-label={folded.has(d.id) ? `Show the decks in ${d.short}` : `Hide the decks in ${d.short}`} aria-expanded={!folded.has(d.id)} onClick={() => setFolded((f) => new Set(f.has(d.id) ? [...f].filter((x) => x !== d.id) : [...f, d.id]))} style={{ marginLeft: d.depth * 14 }}>
-                  {folded.has(d.id) ? "▸" : "▾"}
-                </button>
-              ) : (
-                <span className="qside-fold-space" style={{ marginLeft: d.depth * 14 }} />
-              )}
-              <Entry label={d.short} q={term("deck", d.name)} active={query.trim() === term("deck", d.name)} onPick={onPick} count={d.total} testid={`side-deck-${d.id}`} />
-              <button
-                type="button"
-                className={`qside-more${menu === d.id ? " is-on" : ""}`}
-                aria-label={`What to do with ${d.short}`}
-                aria-expanded={menu === d.id}
-                title="Rename, move, add a deck inside, delete"
-                onClick={() => setMenu(menu === d.id ? null : d.id)}
-                data-testid={`deck-menu-${d.id}`}
-              >
-                ⋯
-              </button>
-              {menu === d.id && (
-                <div className="qside-menu-list" style={{ marginLeft: 20 + d.depth * 14 }}>
-                  <button type="button" className="btn btn-ghost btn-small" onClick={() => open({ kind: "rename", deck: d })} data-testid={`deck-rename-${d.id}`}>
-                    Rename or move
-                  </button>
-                  <button type="button" className="btn btn-ghost btn-small" onClick={() => open({ kind: "new", parent: d.name })}>
-                    New deck inside
-                  </button>
-                  <button type="button" className="btn btn-ghost btn-small" onClick={() => open({ kind: "delete", deck: d })} data-testid={`deck-delete-${d.id}`}>
-                    Delete
-                  </button>
-                </div>
-              )}
-            </div>
-          );
-        })}
+        {decks.filter((d) => !hidden(d)).map((d) => (
+          <DeckRow
+            key={d.id}
+            deck={d}
+            parent={decks.some((x) => x.parent_id === d.id)}
+            folded={folded.has(d.id)}
+            onFold={() => setFolded((f) => new Set(f.has(d.id) ? [...f].filter((x) => x !== d.id) : [...f, d.id]))}
+            active={query.trim() === term("deck", d.name)}
+            onPick={onPick}
+            onDialog={open}
+          />
+        ))}
       </div>
       {tags.length > 0 && (
         <div className="qside-group">

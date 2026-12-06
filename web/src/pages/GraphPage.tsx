@@ -7,10 +7,11 @@
 // The address holds the place: ?chapter=<id> (a chapter is open), &node=<id> (a concept is
 // selected), ?check=1 (the link check).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, EdgeType, Graph, GraphEdge, GraphNode, LearnerView, MasteryState, NodeDetail, NodeKind, ReviewNext, ReviewStats, ReviewVerdict, Weather } from "../api";
 import { Badge, Citations, ErrorNote, MarkUnknownButton, Meter, Modal, Spinner, Stat, UnmarkUnknownButton } from "../components/controls";
 import { waitingFor } from "../components/bookState";
+import { useContextMenu } from "../components/ContextMenu";
 import { ChapterInfo, chaptersOf, GraphCanvas, GraphColorMode, GraphView, RECALL_ORDER, recallOf, STATUS_ORDER } from "../components/GraphCanvas";
 import { chapterList } from "../components/MarkRead";
 import { MorePractice } from "../components/MorePractice";
@@ -421,24 +422,90 @@ function BookPanel({
         <h4>Chapters</h4>
         <ul className="chapter-list" data-testid="chapter-list">
           {chapters.map((c) => (
-            <li key={c.id}>
-              <button type="button" className={`chapter-row${locked.has(c.id) ? " chapter-row-locked" : ""}`} onClick={() => onOpenChapter(c.id)} data-chapter={c.id}>
-                <span className="chapter-row-name">{chapterTitle(c.id)}</span>
-                <span className="chapter-row-count">
-                  {mode === "status" ? `${c.status.cleared} of ${c.nodes.length} known` : `${c.recall.clear} of ${c.nodes.length} fresh`}
-                </span>
-                <ShareBar counts={mode === "status" ? c.status : c.recall} mode={mode} />
-                {locked.has(c.id) && (
-                  <span className="chapter-row-after" data-testid="map-chapter-after">
-                    {locked.get(c.id)}
-                  </span>
-                )}
-              </button>
-            </li>
+            <ChapterRow key={c.id} chapter={c} locked={locked.get(c.id)} mode={mode} title={chapterTitle(c.id)} onOpen={() => onOpenChapter(c.id)} />
           ))}
         </ul>
       </div>
     </div>
+  );
+}
+
+/** A chapter in the side panel's list: a press shows its concepts; its menu also opens the chapter's page and its sections. */
+function ChapterRow({ chapter: c, locked, mode, title, onOpen }: { chapter: ChapterInfo; locked: string | undefined; mode: GraphColorMode; title: string; onOpen: () => void }) {
+  const navigate = useNavigate();
+  const menu = useContextMenu(
+    () => [
+      { label: "Show its concepts", onSelect: onOpen },
+      { label: "Open the chapter", onSelect: () => navigate(`/chapters/${c.id}`) },
+      { label: "Read", onSelect: () => navigate(`/chapters/${c.id}/read`) },
+    ],
+    { title },
+  );
+  return (
+    <li {...menu}>
+      <button type="button" className={`chapter-row${locked ? " chapter-row-locked" : ""}`} onClick={onOpen} data-chapter={c.id}>
+        <span className="chapter-row-name">{title}</span>
+        <span className="chapter-row-count">
+          {mode === "status" ? `${c.status.cleared} of ${c.nodes.length} known` : `${c.recall.clear} of ${c.nodes.length} fresh`}
+        </span>
+        <ShareBar counts={mode === "status" ? c.status : c.recall} mode={mode} />
+        {locked && (
+          <span className="chapter-row-after" data-testid="map-chapter-after">
+            {locked}
+          </span>
+        )}
+      </button>
+    </li>
+  );
+}
+
+/** A link in the correction form: its type is a field; Reverse direction and Delete link are in its menu. */
+function EdgeRow({
+  edge: e,
+  self,
+  otherName,
+  busy,
+  onReverse,
+  onType,
+  onDelete,
+}: {
+  edge: GraphEdge;
+  self: number;
+  otherName: string;
+  busy: boolean;
+  onReverse: () => void;
+  onType: (t: EdgeType) => void;
+  onDelete: () => void;
+}) {
+  const menu = useContextMenu(
+    () => [
+      (e.type === "prerequisite" || e.type === "part_of") && { label: "Reverse direction", onSelect: onReverse, disabled: busy, testid: "edge-reverse" },
+      { label: "Delete link", onSelect: onDelete, disabled: busy, danger: true, testid: "edge-delete" },
+    ],
+    { title: `${relation(e, self)} ${otherName}` },
+  );
+  return (
+    <li {...menu} data-edge={e.id}>
+      <span>
+        <span className="muted">{relation(e, self)} </span>
+        {otherName}
+        {e.origin === "user" && <span className="muted small"> · yours</span>}
+      </span>
+      <select
+        className="input"
+        style={{ padding: "2px 4px", fontSize: "0.8rem" }}
+        value={e.type}
+        disabled={busy}
+        aria-label="Link type"
+        onChange={(ev) => onType(ev.target.value as EdgeType)}
+      >
+        {EDGE_TYPES.map((t) => (
+          <option key={t} value={t}>
+            {EDGE_LABEL[t]}
+          </option>
+        ))}
+      </select>
+    </li>
   );
 }
 
@@ -697,39 +764,17 @@ function NodePanel({
           <ul className="edge-list">
             {edges.map((e) => {
               const otherId = e.src === node.id ? e.dst : e.src;
-              const other = byId.get(otherId);
               return (
-                <li key={e.id}>
-                  <span>
-                    <span className="muted">{relation(e, node.id)} </span>
-                    {other?.name ?? `#${otherId}`}
-                    {e.origin === "user" && <span className="muted small"> · yours</span>}
-                  </span>
-                  <span className="row" style={{ gap: 4, flexWrap: "nowrap" }}>
-                    {(e.type === "prerequisite" || e.type === "part_of") && (
-                      <button className="btn btn-ghost btn-small" disabled={busy} aria-label="Reverse direction" onClick={() => run(() => api.patchEdge(e.id, { reverse: true }))}>
-                        ⇄
-                      </button>
-                    )}
-                    <select
-                      className="input"
-                      style={{ padding: "2px 4px", fontSize: "0.8rem" }}
-                      value={e.type}
-                      disabled={busy}
-                      aria-label="Link type"
-                      onChange={(ev) => run(() => api.patchEdge(e.id, { type: ev.target.value as EdgeType }))}
-                    >
-                      {EDGE_TYPES.map((t) => (
-                        <option key={t} value={t}>
-                          {EDGE_LABEL[t]}
-                        </option>
-                      ))}
-                    </select>
-                    <button className="btn btn-ghost btn-small btn-danger" disabled={busy} aria-label="Delete link" onClick={() => run(() => api.deleteEdge(e.id))}>
-                      ✕
-                    </button>
-                  </span>
-                </li>
+                <EdgeRow
+                  key={e.id}
+                  edge={e}
+                  self={node.id}
+                  otherName={byId.get(otherId)?.name ?? `#${otherId}`}
+                  busy={busy}
+                  onReverse={() => run(() => api.patchEdge(e.id, { reverse: true }))}
+                  onType={(t) => run(() => api.patchEdge(e.id, { type: t }))}
+                  onDelete={() => run(() => api.deleteEdge(e.id))}
+                />
               );
             })}
           </ul>

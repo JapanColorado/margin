@@ -5,7 +5,8 @@
 // here, a deck's subdecks following it, the button counting the new cards) and the options sent
 // to start; the job followed to its report (every kind of line, the folds, the link to Questions
 // with a search the cards mock finds); a collection file's hint about images; a file that can't be
-// read; earlier imports opened again and forgotten.
+// read; earlier imports opened again (Report) and forgotten (from the import's menu: right-click,
+// or a long press on a phone).
 // Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see lib.cjs)
 // or any browser console error.
 //
@@ -117,7 +118,11 @@ const { open } = require("./lib.cjs");
     await page.click('[data-testid="anki-another"]');
     await page.waitForSelector('[data-testid="anki-pick"]');
     await page.waitForFunction(() => document.querySelectorAll('[data-testid="anki-earlier"] li').length === 2);
-    await page.click('[data-testid="anki-earlier"] li:has-text("Japanese.apkg") [data-testid="anki-forget"]');
+    const jp = '[data-testid="anki-earlier"] li:has-text("Japanese.apkg")';
+    check("one button a row: Forget is in its menu", (await count(`${jp} button`)) === 1);
+    const labels = await t.menuLabels(jp);
+    check("an import's menu", labels.join("|") === "Open the report|Forget", labels.join("|"));
+    await t.menu(jp, "Forget");
     await page.waitForFunction(() => !/Japanese/.test(document.querySelector('[data-testid="anki-earlier"]')?.textContent || ""));
     check("forgotten", !(await imports()).some((m) => m.filename === "Japanese.apkg"));
   });

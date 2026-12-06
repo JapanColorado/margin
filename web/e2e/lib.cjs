@@ -122,7 +122,47 @@ async function open(opts = {}) {
     console.log(`${label} ok (${VIEW}, ${SCHEME})`);
   };
 
-  return { page, ctx, browser, BASE, VIEW, SCHEME, check, text, count, shot, step, finish, errors, fails };
+  // Right-click menus (components/ContextMenu.tsx). `openMenu` opens the menu of `target` (a
+  // selector, its first match, or a locator) as the viewport would: a long press on a phone, a
+  // right-click on a desktop, and returns the menu. `menu` opens it and picks the item `label`
+  // (a string matched exactly, or a RegExp). `menuLabels` reads the items and closes it again.
+  let cdp = null;
+  async function longPress(loc) {
+    // In the middle of the screen: at its edge, the phone's bottom bar would take the press.
+    await loc.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const b = await loc.boundingBox();
+    if (!b) throw new Error("long press: the element is not on screen");
+    const x = b.x + Math.min(b.width / 2, 40);
+    const y = b.y + b.height / 2;
+    cdp = cdp || (await ctx.newCDPSession(page));
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    await page.waitForTimeout(650);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
+  async function openMenu(target) {
+    const loc = typeof target === "string" ? page.locator(target).first() : target;
+    if (phone) await longPress(loc);
+    else await loc.click({ button: "right", position: { x: 8, y: 8 } });
+    const m = page.locator("[data-testid=context-menu]");
+    await m.waitFor({ state: "visible", timeout: 4000 });
+    // A long press's menu takes taps once the finger has lifted (a moment after).
+    if (phone) await page.waitForTimeout(400);
+    return m;
+  }
+  async function menu(target, label) {
+    const m = await openMenu(target);
+    await m.getByRole("menuitem", { name: label, exact: typeof label === "string" }).click();
+    await m.waitFor({ state: "detached", timeout: 4000 });
+  }
+  async function menuLabels(target) {
+    const m = await openMenu(target);
+    const labels = (await m.getByRole("menuitem").allTextContents()).map((t) => t.trim());
+    await page.keyboard.press("Escape");
+    await m.waitFor({ state: "detached", timeout: 4000 });
+    return labels;
+  }
+
+  return { page, ctx, browser, BASE, VIEW, SCHEME, check, text, count, shot, step, finish, errors, fails, openMenu, menu, menuLabels };
 }
 
 // The numeric answer box is a MathLive field (calc/AnswerField.tsx), not an <input>: set what it

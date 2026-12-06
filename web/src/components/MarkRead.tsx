@@ -1,7 +1,7 @@
 // Mark read and Mark unread (POST /api/books/{id}/mark-read and /mark-unread). A chapter's button
-// on the book's page (MarkButton) first asks the server what it would do (a dry run) and says it
-// in a line or two before doing it; a section's on its chapter's contents page (MarkToggle) acts
-// at once. Either ends with one line on what was done (`doneText`).
+// on the book's page (its row's menu, useMarkDialog) first asks the server what it would do (a dry run) and says it
+// in a line or two before doing it; a section's on its chapter's contents page (its row's menu,
+// markNow) acts at once. Either ends with one line on what was done (`doneText`).
 import { ReactNode, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, ChapterRef, MarkReadBody, MarkReadReport, MarkUnreadBody, MarkUnreadReport } from "../api";
@@ -84,26 +84,11 @@ const run = (bookId: number, request: MarkRequest, dryRun: boolean): Promise<Mar
     : api.markUnread(bookId, { ...request.body, dry_run: dryRun }).then((report) => ({ kind: "unread" as const, report }));
 
 /**
- * A chapter's Mark read or Mark unread. Pressed, it shows what the action would do (`title` heads
- * the confirmation) and does it on confirmation; `onDone` gets the report.
+ * A chapter's Mark read or Mark unread, behind its confirmation: `ask()` shows what the action
+ * would do (`title` heads the confirmation) and does it on confirmation; `onDone` gets the report.
+ * Render `dialog`. The book's page asks from a chapter's right-click menu.
  */
-export function MarkButton({
-  bookId,
-  request,
-  label,
-  title,
-  className = "btn btn-small",
-  testid,
-  onDone,
-}: {
-  bookId: number;
-  request: MarkRequest;
-  label: string;
-  title: string;
-  className?: string;
-  testid?: string;
-  onDone: (m: MarkReport) => void;
-}) {
+export function useMarkDialog({ bookId, request, title, onDone }: { bookId: number; request: MarkRequest; title: string; onDone: (m: MarkReport) => void }) {
   const [open, setOpen] = useState(false);
   const [dry, setDry] = useState<MarkReport | null>(null);
   const [busy, setBusy] = useState(false);
@@ -136,12 +121,9 @@ export function MarkButton({
   const lines = dry ? (dry.kind === "read" ? readLines(dry.report) : unreadLines(dry.report)) : [];
   const idle = dry !== null && nothingToDo(dry);
 
-  return (
+  // On the page's body: a chapter is a table row whose styles (no wrapping, right-aligned) the dialog must not take.
+  const dialog = (
     <>
-      <button className={className} onClick={() => void ask()} data-testid={testid}>
-        {label}
-      </button>
-      {/* On the page's body: the button sits in table cells whose styles (no wrapping, right-aligned) the dialog must not take. */}
       {open &&
         createPortal(
           <Modal title={title} onClose={close}>
@@ -171,40 +153,8 @@ export function MarkButton({
         )}
     </>
   );
+  return { ask: () => void ask(), dialog };
 }
 
-/** A section's Mark read or Mark unread: acts at once, with no confirmation; `onDone` gets the report, `onError` the message. */
-export function MarkToggle({
-  bookId,
-  request,
-  label,
-  className = "btn btn-small btn-ghost",
-  testid,
-  onDone,
-  onError,
-}: {
-  bookId: number;
-  request: MarkRequest;
-  label: string;
-  className?: string;
-  testid?: string;
-  onDone: (m: MarkReport) => void;
-  onError: (message: string) => void;
-}) {
-  const [busy, setBusy] = useState(false);
-  const act = async () => {
-    setBusy(true);
-    try {
-      onDone(await run(bookId, request, false));
-    } catch (e) {
-      onError(errText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <button className={className} disabled={busy} onClick={() => void act()} data-testid={testid}>
-      {label}
-    </button>
-  );
-}
+/** A section's Mark read or Mark unread (its menu on a chapter's contents page): done at once, with no confirmation. */
+export const markNow = (bookId: number, request: MarkRequest): Promise<MarkReport> => run(bookId, request, false);

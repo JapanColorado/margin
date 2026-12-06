@@ -1,13 +1,15 @@
 // The ways in to a book's self-experiment (pages/Experiment.tsx), outside its own page: the
-// book page's section (BookExperimentControls: where it stands, set one up or open it, Withdraw,
-// the withdrawn ones), the card on the book's Progress (BookExperiment), and, with a book picker,
-// Stats (ExperimentPicker). WithdrawModal is the one confirmation before withdrawing, used here
+// book page's section (BookExperimentControls: where it stands, set one up or open it, Withdraw in
+// its menu, the withdrawn ones), the card on the book's Progress (BookExperiment), and, with a book
+// picker, Stats (ExperimentPicker). Each experiment listed has a right-click menu (a long press on
+// a touch screen). WithdrawModal is the one confirmation before withdrawing, used here
 // and on the experiment's page.
-import { useState } from "react";
-import { Link } from "react-router-dom";
+import { ReactNode, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { api, BookMode, Experiment, ExperimentBrief } from "../api";
 import { errText, fmtDay, plural } from "../lib/format";
 import { useAsync } from "../lib/hooks";
+import { useContextMenu } from "./ContextMenu";
 import { ErrorNote, Modal, Spinner } from "./controls";
 import "../styles/experiment.css";
 
@@ -47,11 +49,35 @@ export function BookExperiment({ bookId }: { bookId: number }) {
   );
 }
 
-/** The book page's section: where the experiment stands, set one up or open it, Withdraw
- * behind its confirmation, and the withdrawn ones, each opening its record. */
+/** A withdrawn experiment in a list: its name opens its record, as does its menu. */
+export function PastExperiment({ id, name, children }: { id: number; name: string; children: ReactNode }) {
+  const navigate = useNavigate();
+  const to = `/experiments/${id}`;
+  const menu = useContextMenu(() => [{ label: "Open", onSelect: () => navigate(to) }], { title: name });
+  return (
+    <li data-experiment={id} {...menu}>
+      <Link to={to}>{name}</Link>
+      {children}
+    </li>
+  );
+}
+
+/** The book page's section: where the experiment stands, set one up or open it (with Withdraw,
+ * behind its confirmation, in its menu), and the withdrawn ones, each opening its record. */
 export function BookExperimentControls({ bookId, onChanged }: { bookId: number; onChanged?: () => void }) {
   const data = useAsync(() => api.bookExperiments(bookId), [bookId]);
   const [withdrawing, setWithdrawing] = useState(false);
+  const navigate = useNavigate();
+  const cur = data.data?.current ?? null;
+  const open = cur === null ? "Set one up" : cur.status === "draft" ? "Continue setting up" : "Open it";
+  const menu = useContextMenu(
+    () => [
+      { label: open, onSelect: () => navigate(`/books/${bookId}/experiment`) },
+      cur?.status === "registered" && "-",
+      cur?.status === "registered" && { label: "Withdraw…", danger: true, onSelect: () => setWithdrawing(true), testid: "book-experiment-withdraw" },
+    ],
+    { title: cur?.name ?? "Self-experiment" },
+  );
   if (data.error) return <ErrorNote error={data.error} onRetry={data.reload} />;
   if (!data.data) return <Spinner />;
   const d = data.data;
@@ -66,28 +92,22 @@ export function BookExperimentControls({ bookId, onChanged }: { bookId: number; 
         : `${e.name} · running since ${fmtDay(e.registered_at, false)} · ${plural(e.pairs.length, "pair")} · ${taken} of ${plural(tests.length, "unseen test")} taken`;
   return (
     <div className="book-experiment-controls" data-testid="book-experiment-controls" data-status={e?.status ?? "none"}>
-      <div className="book-control">
+      <div className="book-control" data-testid="book-experiment-current" {...menu}>
         <p className="small" data-testid="book-experiment-state">
           {line}
         </p>
         <span className="book-control-actions">
           <Link className="btn btn-small" to={`/books/${bookId}/experiment`} data-testid="open-experiment">
-            {e === null ? "Set one up" : e.status === "draft" ? "Continue setting up" : "Open it"}
+            {open}
           </Link>
-          {e?.status === "registered" && (
-            <button className="btn btn-small btn-danger" onClick={() => setWithdrawing(true)} data-testid="book-experiment-withdraw">
-              Withdraw…
-            </button>
-          )}
         </span>
       </div>
       {d.past.length > 0 && (
         <ul className="past-list" data-testid="book-experiments-past">
           {d.past.map((p) => (
-            <li key={p.id}>
-              <Link to={`/experiments/${p.id}`}>{p.name}</Link>
+            <PastExperiment key={p.id} id={p.id} name={p.name}>
               <span className="muted small">withdrawn {fmtDay(p.withdrawn_at, false)}</span>
-            </li>
+            </PastExperiment>
           ))}
         </ul>
       )}
@@ -177,6 +197,29 @@ export function WithdrawModal({ exp, mode, preparing, onClose, onDone }: { exp: 
   );
 }
 
+/** One experiment in Stats' list: its name opens it; its menu also has the book's experiments and the book. */
+function ListedExperiment({ exp: e }: { exp: ExperimentBrief }) {
+  const navigate = useNavigate();
+  const to = e.status === "draft" ? `/books/${e.book_id}/experiment` : `/experiments/${e.id}`;
+  const menu = useContextMenu(
+    () => [
+      { label: e.status === "draft" ? "Continue setting up" : "Open", onSelect: () => navigate(to) },
+      e.status !== "draft" && { label: "The book's experiments", onSelect: () => navigate(`/books/${e.book_id}/experiment`) },
+      { label: "Open the book", onSelect: () => navigate(`/books/${e.book_id}`) },
+    ],
+    { title: e.name },
+  );
+  return (
+    <li data-experiment={e.id} data-status={e.status} {...menu}>
+      <Link to={to}>{e.name}</Link>
+      <span className="muted small">
+        {e.book_title} · {plural(e.n_pairs, "pair")} ·{" "}
+        {e.status === "draft" ? "draft" : e.status === "registered" ? `running since ${fmtDay(e.registered_at, false)}` : `withdrawn ${fmtDay(e.withdrawn_at, false)}`}
+      </span>
+    </li>
+  );
+}
+
 /** Stats: every experiment, and a book picker to set one up or open a book's. */
 export function ExperimentPicker() {
   const books = useAsync(() => api.books(), []);
@@ -191,13 +234,7 @@ export function ExperimentPicker() {
       {all.length > 0 && (
         <ul className="past-list" data-testid="experiment-list">
           {all.map((e) => (
-            <li key={e.id} data-experiment={e.id} data-status={e.status}>
-              <Link to={e.status === "draft" ? `/books/${e.book_id}/experiment` : `/experiments/${e.id}`}>{e.name}</Link>
-              <span className="muted small">
-                {e.book_title} · {plural(e.n_pairs, "pair")} ·{" "}
-                {e.status === "draft" ? "draft" : e.status === "registered" ? `running since ${fmtDay(e.registered_at, false)}` : `withdrawn ${fmtDay(e.withdrawn_at, false)}`}
-              </span>
-            </li>
+            <ListedExperiment key={e.id} exp={e} />
           ))}
         </ul>
       )}

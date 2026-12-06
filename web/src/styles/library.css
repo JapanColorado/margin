@@ -2,7 +2,7 @@
 
 /* ---------- background jobs ---------- */
 
-/* The job's name (and book), wrapping as text, with its button beside it even on a phone. */
+/* The job's name (and book), wrapping as text, with its one button (Resume) beside it even on a phone. */
 .job-head > .job-title {
   flex: 1 1 10em;
   min-width: 0;
@@ -28,13 +28,6 @@
 .job-progress .small {
   flex: none;
   font-variant-numeric: tabular-nums;
-}
-.job .more-details {
-  margin-top: 6px;
-}
-.job .more-details .job-meta {
-  margin-top: 0;
-  align-items: center;
 }
 
 /* ---------- the Library: one row per book ---------- */

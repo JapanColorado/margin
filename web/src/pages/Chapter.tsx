@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, ChapterDetail, SealedTestSummary } from "../api";
+import { useContextMenu } from "../components/ContextMenu";
 import { Badge, ErrorNote, Spinner } from "../components/controls";
 import { waitingFor } from "../components/bookState";
 import { Term } from "../components/help";
@@ -142,10 +143,10 @@ type Run = (fn: () => Promise<unknown>) => Promise<void>;
 type ConceptStatus = "known" | "read" | "unread";
 
 /**
- * The chapter's concepts as a status list: known, read, or not read yet, and what to do with each.
- * A concept read or known, with practice problems, can be practised, argued over with the
- * apprentice, or tried in a mission; one not read yet links to the section of the book that
- * introduces it.
+ * The chapter's concepts as a status list: known, read, or not read yet. What to do with each is
+ * in its right-click menu (a long press on a phone): a concept read or known, with practice
+ * problems, can be practised, argued over with the apprentice, or tried in a mission; any can be
+ * read in the section of the book that introduces it, or found on the concept map.
  */
 function ConceptList({ chapter: c }: { chapter: ChapterDetail }) {
   const contents = useAsync(() => api.readerContents(c.id), [c.id]);
@@ -176,51 +177,41 @@ function ConceptList({ chapter: c }: { chapter: ChapterDetail }) {
         <p className="muted">No concepts mapped in this chapter yet.</p>
       ) : (
         <ol className="concepts" data-testid="concept-list">
-          {c.concepts.map((k, i) => {
-            const st = status(k);
-            const unit = st === "unread" ? unitOf(k.node_id) : null;
-            return (
-              <li key={k.node_id} data-node={k.node_id} data-status={st}>
-                <span className="concept-idx">{i + 1}</span>
-                <div>
-                  <div className="concept-name">{k.name}</div>
-                  <div className="concept-desc">{k.description}</div>
-                  {st !== "unread" && k.n_variants > 0 && (
-                    <div className="row concept-actions" data-testid="concept-actions">
-                      <Link className="btn btn-small" to={`/practice?node=${k.node_id}`}>
-                        Practise this concept
-                      </Link>
-                      <Link className="btn btn-small btn-ghost" to={`/concepts/${k.node_id}/apprentice`}>
-                        Argue with the apprentice
-                      </Link>
-                      <Link className="btn btn-small btn-ghost" to={`/concepts/${k.node_id}/mission`}>
-                        Try a mission
-                      </Link>
-                    </div>
-                  )}
-                </div>
-                <div className="concept-side">
-                  {st === "known" ? (
-                    <Badge tone="ok">
-                      known
-                    </Badge>
-                  ) : st === "read" ? (
-                    <Badge tone="info">read</Badge>
-                  ) : (
-                    <Badge>not read yet</Badge>
-                  )}
-                  {st !== "unread" ? null : unit ? (
-                    <Link className="btn btn-small" to={`/read/${unit.id}`}>
-                      Read its section
-                    </Link>
-                  ) : null}
-                </div>
-              </li>
-            );
-          })}
+          {c.concepts.map((k, i) => (
+            <ConceptRow key={k.node_id} chapter={c} concept={k} index={i} status={status(k)} unit={unitOf(k.node_id)} />
+          ))}
         </ol>
       )}
     </>
+  );
+}
+
+/** One concept: its name, what it is, and its status; the rest is in its menu. */
+function ConceptRow({ chapter: c, concept: k, index, status: st, unit }: { chapter: ChapterDetail; concept: ChapterDetail["concepts"][number]; index: number; status: ConceptStatus; unit: { id: number } | null }) {
+  const navigate = useNavigate();
+  const practised = st !== "unread" && k.n_variants > 0;
+  const menu = useContextMenu(
+    () => [
+      practised && { label: "Practise this concept", onSelect: () => navigate(`/practice?node=${k.node_id}`), testid: "concept-practise" },
+      practised && { label: "Argue with the apprentice", onSelect: () => navigate(`/concepts/${k.node_id}/apprentice`), testid: "concept-apprentice" },
+      practised && { label: "Try a mission", onSelect: () => navigate(`/concepts/${k.node_id}/mission`), testid: "concept-mission" },
+      "-",
+      unit && { label: "Read its section", onSelect: () => navigate(`/read/${unit.id}`), testid: "concept-read" },
+      { label: "Show on the concept map", onSelect: () => navigate(`/books/${c.book_id}/graph?chapter=${c.id}&node=${k.node_id}`) },
+    ],
+    { title: k.name },
+  );
+  return (
+    <li data-node={k.node_id} data-status={st} {...menu}>
+      <span className="concept-idx">{index + 1}</span>
+      <div>
+        <div className="concept-name">{k.name}</div>
+        <div className="concept-desc">{k.description}</div>
+      </div>
+      <div className="concept-side">
+        {st === "known" ? <Badge tone="ok">known</Badge> : st === "read" ? <Badge tone="info">read</Badge> : <Badge>not read yet</Badge>}
+      </div>
+    </li>
   );
 }
 
@@ -306,39 +297,49 @@ function SealedTests({ tests, completed, untilRead }: { tests: SealedTestSummary
       <table className="stack chapter-tests">
         <tbody>
           {tests.map((t) => (
-            <tr key={t.id}>
-              <td className="stack-head">
-                <span>
-                  <b>{t.label}</b>&nbsp;<span className="muted">· {plural(t.n_items, "question")}</span>
-                </span>
-              </td>
-              <td className="stack-wide">
-                {t.status === "taken" ? (
-                  <>
-                    <Badge tone="ok">{TEST_STATUS.taken}</Badge> <b>{fmtPct(t.score)}</b>{" "}
-                    <span className="muted">
-                      ({t.n_correct}/{t.n_items}) · {fmtDate(t.taken_at)}
-                    </span>
-                  </>
-                ) : t.status === "available" ? (
-                  <Badge tone="info">{TEST_STATUS.available}</Badge>
-                ) : t.available_at || completed ? (
-                  <span className="muted">{t.available_at ? `opens ${fmtDate(t.available_at)} (${fmtUntil(t.available_at, now) || "now"})` : TEST_STATUS.locked}</span>
-                ) : untilRead ? (
-                  <span className="muted">opens once the chapter is read</span>
-                ) : null}
-              </td>
-              <td className="right">
-                {t.status !== "taken" && (
-                  <Link className={`btn btn-small${t.status === "available" ? " btn-primary" : ""}`} to={`/tests/${t.id}`}>
-                    {t.status === "available" ? "Take test" : "Details"}
-                  </Link>
-                )}
-              </td>
-            </tr>
+            <ChapterTestRow key={t.id} test={t} completed={completed} untilRead={untilRead} now={now} />
           ))}
         </tbody>
       </table>
     </div>
+  );
+}
+
+/** A test: its name (opening it, until taken), where it stands, and Take test once it is ready; its menu has Take test or Details. */
+function ChapterTestRow({ test: t, completed, untilRead, now }: { test: SealedTestSummary; completed: boolean; untilRead: boolean; now: number }) {
+  const navigate = useNavigate();
+  const to = `/tests/${t.id}`;
+  const menu = useContextMenu(() => [t.status !== "taken" && { label: t.status === "available" ? "Take test" : "Details", onSelect: () => navigate(to) }], { title: t.label });
+  return (
+    <tr data-test-id={t.id} {...menu}>
+      <td className="stack-head">
+        <span>
+          {t.status === "taken" ? <b>{t.label}</b> : <Link to={to}><b>{t.label}</b></Link>}&nbsp;<span className="muted">· {plural(t.n_items, "question")}</span>
+        </span>
+      </td>
+      <td className="stack-wide">
+        {t.status === "taken" ? (
+          <>
+            <Badge tone="ok">{TEST_STATUS.taken}</Badge> <b>{fmtPct(t.score)}</b>{" "}
+            <span className="muted">
+              ({t.n_correct}/{t.n_items}) · {fmtDate(t.taken_at)}
+            </span>
+          </>
+        ) : t.status === "available" ? (
+          <Badge tone="info">{TEST_STATUS.available}</Badge>
+        ) : t.available_at || completed ? (
+          <span className="muted">{t.available_at ? `opens ${fmtDate(t.available_at)} (${fmtUntil(t.available_at, now) || "now"})` : TEST_STATUS.locked}</span>
+        ) : untilRead ? (
+          <span className="muted">opens once the chapter is read</span>
+        ) : null}
+      </td>
+      <td className="right">
+        {t.status === "available" && (
+          <Link className="btn btn-small btn-primary" to={to}>
+            Take test
+          </Link>
+        )}
+      </td>
+    </tr>
   );
 }

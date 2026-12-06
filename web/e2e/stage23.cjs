@@ -295,7 +295,8 @@ const { open } = require("./lib.cjs");
     const book2 = '.book-row[data-book-id="2"]';
     await page.waitForSelector(`${book2} [data-testid="book-prepare"]`);
     check("today: the book's line says its next sections are not prepared, with Prepare now", /not prepared yet/.test(await text(`${book2} [data-testid="book-next"]`)) && (await count(`${book2} [data-testid="book-read"]`)) === 0);
-    check("today: its Practice is there, with nothing waiting", /nothing waiting/.test(await text(`${book2} [data-testid="book-waiting"]`)) && (await count(`${book2} [data-testid="book-play"]`)) === 1);
+    const labels = await t.menuLabels(book2);
+    check("today: nothing waiting; Prepare now and Practise in its menu too", /nothing waiting/.test(await text(`${book2} [data-testid="book-waiting"]`)) && labels.includes("Prepare now") && labels.includes("Practise") && !labels.includes("Continue reading"), labels.join("|"));
     // Its page says why at more length, with the same Prepare now.
     await page.click(`${book2} .book-row-title`);
     await page.waitForURL(/\/books\/2$/);
@@ -308,6 +309,7 @@ const { open } = require("./lib.cjs");
     await page.click(`${book2} [data-testid="book-prepare"]`);
     await page.waitForSelector(`${book2} [data-testid="book-preparing"]`);
     check("today: the line says it is being prepared", /being prepared/.test(await text(`${book2} [data-testid="book-next"]`)) && (await count(`${book2} [data-testid="book-prepare"]`)) === 0);
+    check("today: and its menu no longer offers Prepare now", !(await t.menuLabels(book2)).includes("Prepare now"));
     await shot("today-preparing");
     // The job, labelled and with its progress, is on the book's page.
     await page.click(`${book2} .book-row-title`);

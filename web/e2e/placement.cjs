@@ -1,6 +1,6 @@
 // A book's way from upload to study, against the MOCK build (see run.cjs): upload in the Library →
 // the book's page → map its concepts → prepare chapter 1 (its placement questions come with it) →
-// the placement quiz → Study today; then chapter 2, queued behind another job ("Waiting to
+// the placement quiz → Start reading; then chapter 2, queued behind another job ("Waiting to
 // prepare", no second job), prepared later → its top-up offer on the book's page and on the
 // chapter page → the top-up quiz, scoped to that chapter. On the way: the progress trail
 // advancing while the book is set up, exactly one primary button in the page's header, the job
@@ -71,7 +71,7 @@ const { open, fillAnswer, answerOf } = require("./lib.cjs");
     check("the placement step is marked optional", /optional/.test(await text(`${card()} [data-step="placement"]`)));
     check("next: map its concepts, the only primary button", (await next()) === "map" && (await primaries()) === 1 && /Map its concepts/.test(await text(`${card()} [data-testid="book-next"] .btn-primary`)));
     check("says it uses model time and runs in the background", /model time/.test(await text(`${card()} [data-testid="book-next-note"]`)) && /background/.test(await text(`${card()} [data-testid="book-next-note"]`)));
-    check("no Study today yet", (await count(`${card()} a:has-text("Study today")`)) === 0);
+    check("no reading yet", (await count(`${card()} [data-testid="book-continue"]`)) === 0);
     await shot("placement-1-added");
   });
 
@@ -98,7 +98,7 @@ const { open, fillAnswer, answerOf } = require("./lib.cjs");
     const tr = await trail();
     check("trail: first chapter ready", tr.chapter === "done" && tr.placement === "todo", JSON.stringify(tr));
     check("one primary: take the placement quiz", (await primaries()) === 1 && /Take the placement quiz/.test(await text(`${card()} [data-testid="book-next"] .btn-primary`)));
-    check("with a way to skip it", (await count(`${card()} [data-testid="book-next"] a:has-text("Skip and start studying")`)) === 1);
+    check("with a way to skip it: Start reading", /Start reading/.test(await text(`${card()} [data-testid="book-next"] [data-testid="book-continue"]`)));
     const placement = await text(`${card()} [data-testid="placement-state"]`);
     check("placement: coverage as M of N concepts, in view", /4 of 8 concepts have placement questions/.test(placement), placement);
     await shot("placement-4-quiz-offered");
@@ -132,12 +132,12 @@ const { open, fillAnswer, answerOf } = require("./lib.cjs");
     check("Back stays back: the summary does not return", (await count('[data-testid="diagnostic-summary"]')) === 0 && (await count("[data-diagnostic-item]")) === 0);
   });
 
-  await step("after the quiz: Study today, and the book is set up", async () => {
+  await step("after the quiz: Start reading, and the book is set up", async () => {
     await toBook();
     await waitNext("study");
     check("set up: the trail is gone", (await count(`${card()} [data-testid="book-trail"]`)) === 0);
     check("placement: taken", /· taken/.test(await text(`${card()} [data-testid="placement-state"]`)), await text(`${card()} [data-testid="placement-state"]`));
-    check("one primary: Study today", (await primaries()) === 1 && /Study today/.test(await text(`${card()} [data-testid="book-next"] .btn-primary`)));
+    check("one primary: Start reading", (await primaries()) === 1 && /(Start|Continue) reading/.test(await text(`${card()} [data-testid="book-next"] .btn-primary`)));
     check("no top-up yet", (await count(`${card()} [data-testid="placement-topup"]`)) === 0);
   });
 
@@ -188,7 +188,7 @@ const { open, fillAnswer, answerOf } = require("./lib.cjs");
     await toBook();
     await page.waitForTimeout(500);
     check("the offer is gone", (await count(`${card()} [data-testid="placement-topup"]`)) === 0);
-    check("still one primary: Study today", (await primaries()) === 1 && /Study today/.test(await text(`${card()} [data-testid="book-next"] .btn-primary`)));
+    check("still one primary: Start reading", (await primaries()) === 1 && /(Start|Continue) reading/.test(await text(`${card()} [data-testid="book-next"] .btn-primary`)));
     await shot("placement-10-done");
   });
 

@@ -4,8 +4,9 @@
 // open it (chat/store.ts); it lives in the app shell so a reply keeps arriving while the reader
 // moves on, and it closes when the page that offered it is left.
 import { FormEvent, KeyboardEvent, ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api, ApiError, type ChatDetail, type ChatEvent, type ChatMessage, type ChatPassage, type ChatQuestion, type ChatSummary, type ChatUsage } from "../api";
+import { type MenuItem, useContextMenu, useFinePointer } from "../components/ContextMenu";
 import { Badge, ErrorNote, Spinner } from "../components/controls";
 import { Markdown } from "../components/Markdown";
 import { fmtDate, fmtUsd } from "../lib/format";
@@ -89,32 +90,93 @@ function ChatList({ place }: { place: ChatPlace }) {
       ) : (
         <ul className="chat-list">
           {list.map((c) => (
-            <li key={c.id}>
-              <button type="button" className="chat-list-item" onClick={() => openChat(c.id)} data-testid="chat-list-item" data-chat={c.id}>
-                <span className="chat-list-title">
-                  {(c.card_id !== null || c.item_id !== null) && <QuestionIcon />}
-                  {c.title}
-                </span>
-                <span className="chat-list-meta muted small">
-                  {[c.chapter_title ?? (c.card_id !== null || c.item_id !== null ? "Practice question" : c.book_title), fmtDate(c.updated_at), `${c.n_messages} messages`].filter(Boolean).join(" · ")}
-                  {c.imported && (
-                    <>
-                      {" "}
-                      <Badge>from Study Reader</Badge>
-                    </>
-                  )}
-                  {c.streaming && (
-                    <>
-                      {" "}
-                      <Badge tone="info">replying</Badge>
-                    </>
-                  )}
-                </span>
-              </button>
-            </li>
+            <ChatRow key={c.id} c={c} onChanged={load} />
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+/** A chat in the list: tapping it opens it; its menu (right-click, a long press) has Open, Rename and Delete. */
+function ChatRow({ c, onChanged }: { c: ChatSummary; onChanged: () => void }) {
+  const [renaming, setRenaming] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const menu = useContextMenu(
+    () =>
+      renaming
+        ? []
+        : [
+            { label: "Open", onSelect: () => openChat(c.id) },
+            { label: "Rename", onSelect: () => setRenaming(true), testid: "chat-rename" },
+            "-",
+            { label: "Delete…", danger: true, onSelect: () => setConfirm(true), testid: "chat-delete" },
+          ],
+    { title: c.title },
+  );
+  const rename = async (title: string) => {
+    setRenaming(false);
+    try {
+      await api.patchChat(c.id, { title });
+      onChanged();
+    } catch (e) {
+      setError(e);
+    }
+  };
+  const remove = async () => {
+    try {
+      await api.deleteChat(c.id);
+      chatGone(c.id);
+      marksChanged();
+      onChanged();
+    } catch (e) {
+      setError(e);
+    }
+  };
+  return (
+    <li data-chat={c.id} {...menu}>
+      {renaming ? (
+        <RenameForm title={c.title} onSave={(t) => void rename(t)} onCancel={() => setRenaming(false)} />
+      ) : (
+        <button type="button" className="chat-list-item" onClick={() => openChat(c.id)} data-testid="chat-list-item" data-chat={c.id}>
+          <span className="chat-list-title">
+            {(c.card_id !== null || c.item_id !== null) && <QuestionIcon />}
+            {c.title}
+          </span>
+          <span className="chat-list-meta muted small">
+            {[c.chapter_title ?? (c.card_id !== null || c.item_id !== null ? "Practice question" : c.book_title), fmtDate(c.updated_at), `${c.n_messages} messages`].filter(Boolean).join(" · ")}
+            {c.imported && (
+              <>
+                {" "}
+                <Badge>from Study Reader</Badge>
+              </>
+            )}
+            {c.streaming && (
+              <>
+                {" "}
+                <Badge tone="info">replying</Badge>
+              </>
+            )}
+          </span>
+        </button>
+      )}
+      {confirm && <DeleteConfirm onDelete={() => void remove()} onKeep={() => setConfirm(false)} />}
+      {error ? <ErrorNote error={error} /> : null}
+    </li>
+  );
+}
+
+function DeleteConfirm({ onDelete, onKeep }: { onDelete: () => void; onKeep: () => void }) {
+  return (
+    <div className="note note-warn chat-confirm" role="alert">
+      <span>Delete this chat and its messages?</span>
+      <button type="button" className="btn btn-small btn-danger" onClick={onDelete} data-testid="chat-delete-yes">
+        Delete
+      </button>
+      <button type="button" className="btn btn-small" onClick={onKeep}>
+        Keep it
+      </button>
     </div>
   );
 }
@@ -355,6 +417,20 @@ function ChatView({ place, chatId, throwaway }: { place: ChatPlace; chatId: numb
     }
   };
 
+  // The chat's own menu, on its title: Rename, Save (a throwaway one), Delete.
+  const headMenu = useContextMenu(
+    () =>
+      chat && !renaming
+        ? [
+            { label: "Rename", onSelect: () => setRenaming(true), testid: "chat-rename" },
+            chat.throwaway && { label: "Save chat", onSelect: () => void save() },
+            "-",
+            { label: "Delete…", danger: true, onSelect: () => setConfirmDelete(true), testid: "chat-delete" },
+          ]
+        : [],
+    { title: chat?.title },
+  );
+
   if (chatId !== null && !chat) return <div className="chat-body">{error ? <ErrorNote error={error} /> : <Spinner />}</div>;
   const isThrowaway = chat ? chat.throwaway : throwaway;
   const messages = chat?.messages ?? [];
@@ -362,44 +438,28 @@ function ChatView({ place, chatId, throwaway }: { place: ChatPlace; chatId: numb
 
   return (
     <div className="chat-body chat-view" data-testid="chat-view" data-chat={chat?.id ?? ""}>
-      {renaming && chat ? (
-        <RenameForm title={chat.title} onSave={rename} onCancel={() => setRenaming(false)} />
-      ) : (
-        <h2 className="chat-title" data-testid="chat-title">
-          {chat ? chat.title : isThrowaway ? "New throwaway chat" : "New chat"}
-        </h2>
-      )}
-      <div className="chat-facts muted small">
-        {isThrowaway && <Badge tone="warn">throwaway</Badge>}
-        {chat?.imported && <Badge>from Study Reader</Badge>}
-        <span className="chat-about">{chat ? (chat.chapter_title ?? chat.book_title ?? "Not about a book") : place.unitId ? "About this chapter" : question ? "About this question" : "About this book"}</span>
-        {chat && (
-          <span className="chat-facts-actions">
-            {isThrowaway && (
+      <div className="chat-head" data-testid="chat-head" {...headMenu}>
+        {renaming && chat ? (
+          <RenameForm title={chat.title} onSave={rename} onCancel={() => setRenaming(false)} />
+        ) : (
+          <h2 className="chat-title" data-testid="chat-title">
+            {chat ? chat.title : isThrowaway ? "New throwaway chat" : "New chat"}
+          </h2>
+        )}
+        <div className="chat-facts muted small">
+          {isThrowaway && <Badge tone="warn">throwaway</Badge>}
+          {chat?.imported && <Badge>from Study Reader</Badge>}
+          <span className="chat-about">{chat ? (chat.chapter_title ?? chat.book_title ?? "Not about a book") : place.unitId ? "About this chapter" : question ? "About this question" : "About this book"}</span>
+          {chat && isThrowaway && (
+            <span className="chat-facts-actions">
               <button type="button" className="btn btn-small" onClick={() => void save()} data-testid="chat-save">
                 Save chat
               </button>
-            )}
-            <button type="button" className="btn btn-small btn-ghost" onClick={() => setRenaming(true)} data-testid="chat-rename">
-              Rename
-            </button>
-            <button type="button" className="btn btn-small btn-ghost" onClick={() => setConfirmDelete(true)} data-testid="chat-delete">
-              Delete
-            </button>
-          </span>
-        )}
-      </div>
-      {confirmDelete && (
-        <div className="note note-warn chat-confirm" role="alert">
-          <span>Delete this chat and its messages?</span>
-          <button type="button" className="btn btn-small btn-danger" onClick={() => void remove()} data-testid="chat-delete-yes">
-            Delete
-          </button>
-          <button type="button" className="btn btn-small" onClick={() => setConfirmDelete(false)}>
-            Keep it
-          </button>
+            </span>
+          )}
         </div>
-      )}
+      </div>
+      {confirmDelete && <DeleteConfirm onDelete={() => void remove()} onKeep={() => setConfirmDelete(false)} />}
       <div className="chat-messages" aria-live="polite">
         {messages.map((m) =>
           editing === m.id ? (
@@ -421,25 +481,19 @@ function ChatView({ place, chatId, throwaway }: { place: ChatPlace; chatId: numb
         {(s.draft.length > 0 || (question && withQuestion)) && (
           <div className="chat-chips">
             {question && withQuestion && (
-              <span className="chat-chip chat-chip-q" data-testid="chat-question-chip">
+              <Chip className="chat-chip chat-chip-q" testid="chat-question-chip" items={[{ label: "Send without the question", onSelect: () => setWithQuestion(false), testid: "chat-question-drop" }]}>
                 <QuestionIcon />
                 <span className="chat-chip-text">
                   {question.label}
                   {question.answered ? "" : " (not answered yet)"}
                 </span>
-                <button type="button" className="chat-chip-x" onClick={() => setWithQuestion(false)} aria-label="Send without the question">
-                  ×
-                </button>
-              </span>
+              </Chip>
             )}
             {s.draft.map((p, k) => (
-              <span className="chat-chip" key={k} data-testid="chat-draft-chip">
+              <Chip key={k} testid="chat-draft-chip" title={p.label} items={[{ label: "Remove", onSelect: () => dropDraft(k), testid: "chip-remove" }]}>
                 {p.kind === "figure" ? <span className="chat-chip-kind">Figure</span> : <span className="chat-chip-kind">Passage</span>}
                 <span className="chat-chip-text">{p.label}</span>
-                <button type="button" className="chat-chip-x" onClick={() => dropDraft(k)} aria-label="Remove this passage">
-                  ×
-                </button>
-              </span>
+              </Chip>
             ))}
           </div>
         )}
@@ -519,10 +573,31 @@ function RenameForm({ title, onSave, onCancel }: { title: string; onSave: (t: st
 
 // ---------- a message ----------
 
+/** Copy text to the clipboard (a message's or a note's own text, its Markdown as written). */
+export function copyText(text: string): void {
+  void navigator.clipboard?.writeText(text).catch(() => undefined);
+}
+
+/**
+ * A message. Its text is there to be selected and copied, so a long press is left to the system:
+ * with a mouse its actions (Copy, Edit or Regenerate) are in its right-click menu; on a touch
+ * screen Edit and Regenerate stay buttons under it. An error's Try again is always a button.
+ */
 function Message({ m, unitId, busy, last, onEdit, onRegenerate }: { m: ChatMessage; unitId: number | null; busy: boolean; last: boolean; onEdit: () => void; onRegenerate: () => void }) {
+  const fine = useFinePointer();
+  const again = () => {
+    if (last || window.confirm("Ask again for this reply? The messages after it are removed.")) onRegenerate();
+  };
+  const items = (): MenuItem[] => [
+    m.text && { label: "Copy", onSelect: () => copyText(m.text), testid: "chat-copy" },
+    m.role === "user"
+      ? { label: "Edit", onSelect: onEdit, disabled: busy, testid: "chat-edit" }
+      : { label: m.role === "error" ? "Try again" : "Regenerate", onSelect: again, disabled: busy, testid: "chat-regenerate" },
+  ];
+  const menu = useContextMenu(items, { selectable: true });
   if (m.role === "user") {
     return (
-      <div className="chat-msg chat-msg-user" data-testid="chat-msg" data-role="user">
+      <div className="chat-msg chat-msg-user" data-testid="chat-msg" data-role="user" {...menu}>
         <div className="chat-bubble">
           {m.question && (
             <div className="chat-msg-q muted small">
@@ -530,24 +605,23 @@ function Message({ m, unitId, busy, last, onEdit, onRegenerate }: { m: ChatMessa
             </div>
           )}
           {m.passages.map((p) => (
-            <PassageView key={p.id} p={p} unitId={unitId} />
+            <PassageView key={p.id} p={p} unitId={unitId} more={items} />
           ))}
           {m.text && <div className="chat-msg-text">{m.text}</div>}
         </div>
-        <div className="chat-msg-actions">
-          <button type="button" className="btn btn-small btn-ghost" onClick={onEdit} disabled={busy} data-testid="chat-edit">
-            Edit
-          </button>
-        </div>
+        {!fine && (
+          <div className="chat-msg-actions">
+            <button type="button" className="btn btn-small btn-ghost" onClick={onEdit} disabled={busy} data-testid="chat-edit">
+              Edit
+            </button>
+          </div>
+        )}
       </div>
     );
   }
-  const again = () => {
-    if (last || window.confirm("Ask again for this reply? The messages after it are removed.")) onRegenerate();
-  };
   if (m.role === "error") {
     return (
-      <div className="chat-msg chat-msg-error" data-testid="chat-msg" data-role="error">
+      <div className="chat-msg chat-msg-error" data-testid="chat-msg" data-role="error" {...menu}>
         <p>{m.text}</p>
         <div className="chat-msg-actions">
           <button type="button" className="btn btn-small" onClick={again} disabled={busy} data-testid="chat-regenerate">
@@ -558,14 +632,18 @@ function Message({ m, unitId, busy, last, onEdit, onRegenerate }: { m: ChatMessa
     );
   }
   return (
-    <div className="chat-msg chat-msg-assistant" data-testid="chat-msg" data-role="assistant" data-stopped={m.stopped ? "1" : "0"}>
+    <div className="chat-msg chat-msg-assistant" data-testid="chat-msg" data-role="assistant" data-stopped={m.stopped ? "1" : "0"} {...menu}>
       {m.text ? <ReplyBody text={m.text} /> : <p className="muted small">Nothing had arrived yet.</p>}
-      <div className="chat-msg-actions">
-        {m.stopped && <Badge tone="warn">stopped</Badge>}
-        <button type="button" className="btn btn-small btn-ghost" onClick={again} disabled={busy} data-testid="chat-regenerate">
-          Regenerate
-        </button>
-      </div>
+      {(m.stopped || !fine) && (
+        <div className="chat-msg-actions">
+          {m.stopped && <Badge tone="warn">stopped</Badge>}
+          {!fine && (
+            <button type="button" className="btn btn-small btn-ghost" onClick={again} disabled={busy} data-testid="chat-regenerate">
+              Regenerate
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -590,23 +668,40 @@ export function ReplyBody({ text }: { text: string }) {
   );
 }
 
-function PassageView({ p, unitId }: { p: ChatPassage; unitId: number | null }) {
+/**
+ * A passage a message asked about. With a mouse, its way to the text (Show in the text, or Open
+ * in the Reader) is in its right-click menu, with Copy and the message's own actions after them;
+ * on a touch screen it stays a button.
+ */
+function PassageView({ p, unitId, more }: { p: ChatPassage; unitId: number | null; more: () => MenuItem[] }) {
+  const fine = useFinePointer();
+  const navigate = useNavigate();
   const where = p.page ? `p. ${p.page}` : null;
-  const place =
-    p.unit_id !== null && p.start_block !== null ? (
-      p.unit_id === unitId ? (
-        <button type="button" className="btn btn-small btn-ghost chat-passage-go" onClick={() => showBlock(p.start_block as number)}>
-          Show in the text
-        </button>
-      ) : (
-        <Link className="btn btn-small btn-ghost chat-passage-go" to={`/read/${p.unit_id}#b${p.start_block}`}>
-          Open in the Reader
-        </Link>
-      )
-    ) : null;
+  const here = p.unit_id !== null && p.start_block !== null && p.unit_id === unitId;
+  const there = p.unit_id !== null && p.start_block !== null && p.unit_id !== unitId;
+  const to = `/read/${p.unit_id}#b${p.start_block}`;
+  const menu = useContextMenu(
+    () => [
+      here && { label: "Show in the text", onSelect: () => showBlock(p.start_block as number), testid: "passage-show" },
+      there && { label: "Open in the Reader", onSelect: () => navigate(to), testid: "passage-open" },
+      p.kind === "text" && p.quote && { label: "Copy passage", onSelect: () => copyText(p.quote) },
+      "-",
+      ...more(),
+    ],
+    { selectable: true },
+  );
+  const place = fine ? null : here ? (
+    <button type="button" className="btn btn-small btn-ghost chat-passage-go" onClick={() => showBlock(p.start_block as number)}>
+      Show in the text
+    </button>
+  ) : there ? (
+    <Link className="btn btn-small btn-ghost chat-passage-go" to={to}>
+      Open in the Reader
+    </Link>
+  ) : null;
   if (p.kind !== "text") {
     return (
-      <figure className="chat-passage chat-passage-figure">
+      <figure className="chat-passage chat-passage-figure" {...menu}>
         {p.image_url && <img src={p.image_url} alt={p.quote || "The picture asked about"} loading="lazy" />}
         <figcaption className="muted small">
           {p.quote || "A picture"}
@@ -616,7 +711,7 @@ function PassageView({ p, unitId }: { p: ChatPassage; unitId: number | null }) {
     );
   }
   return (
-    <blockquote className="chat-passage">
+    <blockquote className="chat-passage" {...menu}>
       <Markdown className="chat-passage-text">{p.quote}</Markdown>
       {(where || place) && (
         <div className="muted small chat-passage-meta">
@@ -649,14 +744,15 @@ function EditForm({ message, onSave, onCancel }: { message: ChatMessage; onSave:
         if (text.trim() || left.length) onSave(text.trim(), removed);
       }}
     >
-      {left.map((p) => (
-        <div key={p.id} className="chat-chip">
-          <span className="chat-chip-text">{p.quote || "A picture"}</span>
-          <button type="button" className="chat-chip-x" aria-label="Remove this passage" onClick={() => setRemoved([...removed, p.id])}>
-            ×
-          </button>
+      {left.length > 0 && (
+        <div className="chat-chips">
+          {left.map((p) => (
+            <Chip key={p.id} testid="chat-edit-chip" title={p.quote || "A picture"} items={[{ label: "Remove", onSelect: () => setRemoved([...removed, p.id]), testid: "chip-remove" }]}>
+              <span className="chat-chip-text">{p.quote || "A picture"}</span>
+            </Chip>
+          ))}
         </div>
-      ))}
+      )}
       <textarea className="chat-input" rows={3} value={text} onChange={(e) => setText(e.target.value)} aria-label="Your message" autoFocus data-testid="chat-edit-input" />
       <p className="muted small">Sending it again replaces the replies after it.</p>
       <div className="chat-msg-actions">
@@ -668,6 +764,16 @@ function EditForm({ message, onSave, onCancel }: { message: ChatMessage; onSave:
         </button>
       </div>
     </form>
+  );
+}
+
+/** A passage, figure or question waiting to be sent: its menu (right-click, a long press) has Remove. */
+function Chip({ className = "chat-chip", testid, title, items, children }: { className?: string; testid: string; title?: string; items: MenuItem[]; children: ReactNode }) {
+  const menu = useContextMenu(items, { title });
+  return (
+    <span className={className} data-testid={testid} tabIndex={0} {...menu}>
+      {children}
+    </span>
   );
 }
 

@@ -195,67 +195,18 @@
   padding: 0;
   font-size: 0.8rem;
 }
-.qside-deck {
-  flex-wrap: wrap;
-}
 .qside-deck > .qside-entry {
   flex: 1 1 0;
   width: auto;
   min-width: 0;
 }
-.qside-more {
-  flex-shrink: 0;
-  width: 28px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: var(--radius-s);
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  padding: 0;
-  font: inherit;
-}
-.qside-more:hover,
-.qside-more.is-on {
-  background: var(--surface-2);
-  color: var(--text);
-}
-.qside-menu-list {
-  flex-basis: 100%;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  padding: 2px 0 6px;
-}
-.qside-menu-list .btn {
-  color: var(--text);
-}
 /* In the phone's drawer: entries a finger can hit. */
 .modal .qside-entry,
-.modal .qside-fold,
-.modal .qside-menu-list .btn {
+.modal .qside-fold {
   min-height: 42px;
-}
-.modal .qside-more {
-  width: 42px;
-  height: 42px;
 }
 .modal .qside-flag {
   height: 42px;
-}
-/* A deck's ⋯ shows on hover or focus where there is a pointer that hovers. */
-@media (hover: hover) {
-  .qside-wrap .qside-more {
-    opacity: 0;
-  }
-  .qside-wrap .qside-deck:hover .qside-more,
-  .qside-wrap .qside-more:focus-visible,
-  .qside-wrap .qside-more.is-on {
-    opacity: 1;
-  }
 }
 
 /* search */
@@ -976,11 +927,6 @@ span.qth {
   font-weight: 700;
   flex-shrink: 0;
 }
-.ditem-actions {
-  display: flex;
-  gap: 6px;
-  margin-top: 10px;
-}
 .dedit {
   margin-top: 8px;
 }
@@ -1031,7 +977,6 @@ span.qth {
     grid-template-columns: minmax(0, 1fr);
   }
   .ditem-tick,
-  .ditem-actions .btn,
   .dsummary-tools .btn {
     min-height: 40px;
   }

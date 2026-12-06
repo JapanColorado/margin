@@ -118,6 +118,10 @@ require("fs").mkdirSync(OUT, { recursive: true });
     await mapReady("book");
     must((await mapCount(".chapter")) === 12 && (await mapCount(".concept")) === 0, "book view: one tile per chapter and no concepts");
     must((await page.locator('[data-testid="chapter-list"] .chapter-row').count()) === 12, "chapter list in the side panel");
+    await page.locator('[data-testid="chapter-list"] li').first().click({ button: "right", position: { x: 8, y: 8 } });
+    const rowMenu = (await page.locator('[data-testid="context-menu"] [role=menuitem]').allTextContents()).map((x) => x.trim());
+    must(rowMenu.join("|") === "Show its concepts|Open the chapter|Read", `a chapter's menu: ${rowMenu.join("|")}`);
+    await page.keyboard.press("Escape");
     // Chapters not open to read yet (their chapters on the map unread): faint tiles, "After …" in the list.
     const nLocked = await mapCount(".chapter.locked");
     const afterRows = page.locator('[data-testid="chapter-list"] [data-testid="map-chapter-after"]');
@@ -154,6 +158,13 @@ require("fs").mkdirSync(OUT, { recursive: true });
     await page.fill('[data-testid="node-panel"] form input.input', "Bayes' theorem (edited)");
     await page.click("button:has-text('Save')");
     await page.waitForSelector("h2:has-text(\"Bayes' theorem (edited)\")");
+    // a link's Reverse direction and Delete are in its right-click menu, not buttons beside it
+    const link = page.locator('[data-testid="fix-details"] li[data-edge]').first();
+    must((await link.locator("button").count()) === 0, "a link row has no buttons");
+    await link.click({ button: "right", position: { x: 8, y: 8 } });
+    const linkMenu = (await page.locator('[data-testid="context-menu"] [role=menuitem]').allTextContents()).map((x) => x.trim());
+    must(linkMenu.includes("Delete link"), `a link's menu: ${linkMenu.join("|")}`);
+    await page.keyboard.press("Escape");
     // the other kinds of link are an option
     await page.click('[data-testid="graph-options"] > summary');
     await page.locator("label.check", { hasText: "contrasts with" }).click();

@@ -1,14 +1,16 @@
 // A book's notes, in the chat panel (docs/margin-plan.md 5.1): in reading order, grouped by
 // chapter and section, each with the passage it is on; those whose passage could not be found in
 // the Reader's text (notes brought over from Study Reader whose page was transcribed differently)
-// listed apart, by page. Each opens its place in the Reader, can be edited or deleted, and the
-// whole list exports as Markdown (Study Reader's export).
+// listed apart, by page. Each opens its place in the Reader, can be copied, edited or deleted (in
+// its right-click menu with a mouse; buttons on a touch screen, where a long press selects its
+// text), and the whole list exports as Markdown (Study Reader's export).
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api, type BookNotes, type Note } from "../api";
+import { useContextMenu, useFinePointer } from "../components/ContextMenu";
 import { ErrorNote, Spinner } from "../components/controls";
 import { Markdown } from "../components/Markdown";
-import { showBlock } from "./ChatPanel";
+import { copyText, showBlock } from "./ChatPanel";
 import { marksChanged, noteDone, type NoteDraft, useChatState } from "./store";
 
 export function NotesPanel({ bookId, unitId, focus, draft }: { bookId: number; unitId: number | null; focus: number | null; draft: NoteDraft | null }) {
@@ -167,20 +169,37 @@ function NoteItem({ n, unitId, focused, onChanged }: { n: Note; unitId: number |
       setError(e);
     }
   };
-  const place =
-    n.unit_id !== null && n.start_block !== null ? (
-      n.unit_id === unitId ? (
-        <button type="button" className="btn btn-small btn-ghost" onClick={() => showBlock(n.start_block as number)} data-testid="note-show">
-          Show in the text
-        </button>
-      ) : (
-        <Link className="btn btn-small btn-ghost" to={`/read/${n.unit_id}#b${n.start_block}`} data-testid="note-open">
-          Open in the Reader
-        </Link>
-      )
-    ) : null;
+  const fine = useFinePointer();
+  const navigate = useNavigate();
+  const here = n.unit_id !== null && n.start_block !== null && n.unit_id === unitId;
+  const there = n.unit_id !== null && n.start_block !== null && n.unit_id !== unitId;
+  const to = `/read/${n.unit_id}#b${n.start_block}`;
+  // Its text is there to be selected: the menu opens by right-click only (not a long press).
+  const menu = useContextMenu(
+    () =>
+      editing || confirm
+        ? []
+        : [
+            { label: "Copy", onSelect: () => copyText(n.body.trim() ? n.body : n.quote), testid: "note-copy" },
+            here && { label: "Show in the text", onSelect: () => showBlock(n.start_block as number), testid: "note-show" },
+            there && { label: "Open in the Reader", onSelect: () => navigate(to), testid: "note-open" },
+            { label: "Edit", onSelect: () => setEditing(true), testid: "note-edit" },
+            "-",
+            { label: "Delete…", danger: true, onSelect: () => setConfirm(true), testid: "note-delete" },
+          ],
+    { title: n.unit_title ?? n.chapter_title ?? undefined, selectable: true },
+  );
+  const place = fine ? null : here ? (
+    <button type="button" className="btn btn-small btn-ghost" onClick={() => showBlock(n.start_block as number)} data-testid="note-show">
+      Show in the text
+    </button>
+  ) : there ? (
+    <Link className="btn btn-small btn-ghost" to={to} data-testid="note-open">
+      Open in the Reader
+    </Link>
+  ) : null;
   return (
-    <div ref={ref} className={`note-item${focused ? " is-focused" : ""}`} data-note={n.id} data-testid="note-item">
+    <div ref={ref} className={`note-item${focused ? " is-focused" : ""}`} data-note={n.id} data-testid="note-item" {...menu}>
       {n.quote && (
         <blockquote className="chat-passage note-quote">
           <Markdown className="chat-passage-text">{n.quote}</Markdown>
@@ -204,7 +223,7 @@ function NoteItem({ n, unitId, focused, onChanged }: { n: Note; unitId: number |
             Keep it
           </button>
         </div>
-      ) : (
+      ) : (n.page !== null || editing || !fine) && (
         <div className="chat-msg-actions">
           {n.page !== null && <span className="muted small">p. {n.page}</span>}
           {place}
@@ -218,14 +237,16 @@ function NoteItem({ n, unitId, focused, onChanged }: { n: Note; unitId: number |
               </button>
             </>
           ) : (
-            <>
-              <button type="button" className="btn btn-small btn-ghost" onClick={() => setEditing(true)} data-testid="note-edit">
-                Edit
-              </button>
-              <button type="button" className="btn btn-small btn-ghost" onClick={() => setConfirm(true)} data-testid="note-delete">
-                Delete
-              </button>
-            </>
+            !fine && (
+              <>
+                <button type="button" className="btn btn-small btn-ghost" onClick={() => setEditing(true)} data-testid="note-edit">
+                  Edit
+                </button>
+                <button type="button" className="btn btn-small btn-ghost" onClick={() => setConfirm(true)} data-testid="note-delete">
+                  Delete
+                </button>
+              </>
+            )
           )}
         </div>
       )}

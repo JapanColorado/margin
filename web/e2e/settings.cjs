@@ -3,8 +3,10 @@
 // last four characters, back to the plan, the key forgotten); chats' own monthly limit, and that
 // they use the key either way; a spending value saved and taken back to its default; a value set by the environment shown locked; the models card's guard
 // that the checker differs from the writer; the Studying tab's percentages; a book reset (whole
-// book and chosen chapters: counted first, confirmed by typing, then done); the access token;
-// the daily reminder on the General tab.
+// book and chosen chapters, from the book's right-click menu (a long press on a phone; its button
+// does the same): counted
+// first, confirmed by typing, then done); the access token; a failed job's Resume button and its
+// menu (Resume, the log); the daily reminder on the General tab.
 // Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see lib.cjs)
 // or any browser console error.
 //
@@ -14,6 +16,7 @@ const { open } = require("./lib.cjs");
 (async () => {
   const t = await open();
   const { page, BASE, check, text, count, shot, step } = t;
+  const { menuLabels, menu } = t;
   const path = () => new URL(page.url()).pathname;
   const mock = (fn) => page.evaluate(fn);
 
@@ -190,7 +193,10 @@ const { open } = require("./lib.cjs");
     await page.click('[data-testid="settings-tabs"] a:has-text("Books")');
     await page.waitForSelector('[data-testid="book-reset"][data-book="1"]');
     await shot("settings-books");
-    await page.click('[data-testid="book-reset"][data-book="1"] [data-testid="reset-open"]');
+    check("each book has Reset progress, the tab's one action", (await count('[data-testid="book-reset"] [data-testid="reset-open"]')) === (await count('[data-testid="book-reset"]')));
+    const labels = await menuLabels('[data-testid="book-reset"][data-book="1"]');
+    check("a book's menu: Open, Reset progress…", labels.join("|") === "Open|Reset progress…", labels.join("|"));
+    await menu('[data-testid="book-reset"][data-book="1"]', "Reset progress…");
     await page.waitForSelector('[data-testid="reset-dialog"]');
     await page.waitForSelector('[data-testid="reset-preview"] li');
     check("the whole book first, counted before anything happens", /back to not seen yet/.test(await text('[data-testid="reset-preview"]')) && /Kept: every prepared question/.test(await text('[data-testid="reset-preview"]')));
@@ -220,6 +226,16 @@ const { open } = require("./lib.cjs");
     check("set", (await mock(() => window.__marginMock.config())).token.set === true);
     await shot("settings-system");
     check("jobs are here", /Background jobs/.test(await text("main")));
+    const failed = '.job[data-job-status="error"]';
+    await page.waitForSelector(failed);
+    check("a failed job keeps Resume as its one button, the log folded away", (await count(`${failed} button`)) === 1 && (await count(`${failed} [data-testid="job-resume-button"]`)) === 1 && (await count(`${failed} [data-testid="job-log"]`)) === 0);
+    const labels = await menuLabels(failed);
+    check("its menu: Resume and the log", labels.join("|") === "Resume|Show the log", labels.join("|"));
+    await menu(failed, "Show the log");
+    await page.waitForSelector(`${failed} [data-testid="job-log"]`);
+    check("the log, shown from the menu", /transcribed 10 pages/.test(await text(`${failed} [data-testid="job-log"]`)));
+    await shot("settings-system-job-log");
+    check("then the menu offers Hide the log", (await menuLabels(failed)).includes("Hide the log"));
   });
 
   await step("the old address", async () => {

@@ -1,16 +1,18 @@
 // Today, the page opened every day, kept short (the owner's choice, 3 December 2026): what is waiting
 // in Practice across every book and deck with Start practice and Continue reading; the streak, daily
 // goal and XP (rewards.py, which Settings can switch off); one line per book in progress (the next
-// section to read, or why there is none, what waits in Practice for it, and ▶ to practise it); the
-// decks, each with its ▶; and offline practice once, for the scope Practice's picker remembers
-// (offline/OfflinePanel.tsx). Without a connection: the questions kept for it. A book's plan and
+// section to read, or why there is none, and what waits in Practice for it; its right-click menu, a
+// long press on a phone, has Open, Continue reading, Prepare now, Practise, the map and Progress);
+// the decks, each with its ▶ (and a menu: Practise, Show its cards); and offline practice once, for
+// the scope Practice's picker remembers (offline/OfflinePanel.tsx). Without a connection: the questions kept for it. A book's plan and
 // preparing ahead are on its own page (pages/Book.tsx, with components/BookStanding.tsx); the coming
 // week and the practice calendar on Stats; unseen tests and the placement quiz are reached from the
 // book. A missed day is planned around; a streak freeze covers one by itself.
 import { useEffect, useRef, useState } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import { api, PracticeScopes, TodayBook, TodayRead, TodayView } from "../api";
 import { blockedOnPreparing, usePrepare } from "../components/BookStanding";
+import { useContextMenu } from "../components/ContextMenu";
 import { ErrorNote, Spinner } from "../components/controls";
 import { lastBook, rememberBook } from "../lib/book";
 import { fmtDay } from "../lib/format";
@@ -125,7 +127,8 @@ function BookList({ books, onChanged }: { books: TodayBook[]; onChanged: () => v
 
 /**
  * One book: its title (to its page), the next section as a link that opens it, or why there is
- * none (being prepared, Prepare now, all read, nothing ready), what waits in Practice for it, and ▶.
+ * none (being prepared, Prepare now, all read, nothing ready), and what waits in Practice for it.
+ * Its menu: Open, Continue reading, Prepare now, Practise, the concept map and Progress.
  */
 function BookRow({ book: b, onChanged }: { book: TodayBook; onChanged: () => void }) {
   const p = b.practice;
@@ -136,8 +139,26 @@ function BookRow({ book: b, onChanged }: { book: TodayBook; onChanged: () => voi
   const prep = usePrepare(b, onChanged, b.read === null && !plain);
   const allRead = b.plan.forecast.n_remaining === 0 || (b.concepts.total > 0 && b.concepts.learned >= b.concepts.total);
   const remember = () => rememberBook(b.book_id);
+  const navigate = useNavigate();
+  const go = (to: string) => () => {
+    remember();
+    navigate(to);
+  };
+  const canPrepare = !b.read && !plain && !prep.running && blocked;
+  const menu = useContextMenu(
+    () => [
+      { label: "Open", onSelect: go(`/books/${b.book_id}`) },
+      b.read && { label: "Continue reading", onSelect: go(`/read/${b.read.unit_id}`) },
+      canPrepare && { label: "Prepare now", onSelect: () => void prep.prepare(), disabled: prep.busy },
+      { label: "Practise", onSelect: go(practiceUrl({ books: [b.book_id] })), testid: "book-practise" },
+      "-",
+      !plain && b.concepts.total > 0 && { label: "Concept map", onSelect: go(`/books/${b.book_id}/graph`) },
+      !plain && { label: "Progress", onSelect: go(`/books/${b.book_id}/progress`) },
+    ],
+    { title: b.title },
+  );
   return (
-    <div className="book-row" data-book-id={b.book_id}>
+    <div className="book-row" data-book-id={b.book_id} {...menu}>
       <Link className="book-row-title" to={`/books/${b.book_id}`} onClick={remember} title={b.title}>
         {b.title}
       </Link>
@@ -191,9 +212,6 @@ function BookRow({ book: b, onChanged }: { book: TodayBook; onChanged: () => voi
           </>
         )}
       </span>
-      <Link className="btn btn-small btn-ghost deck-play" to={practiceUrl({ books: [b.book_id] })} onClick={remember} aria-label={`Practise ${b.title}`} data-testid="book-play">
-        ▶
-      </Link>
     </div>
   );
 }
@@ -204,11 +222,13 @@ function TodayOffline({ t, onSynced }: { t: TodayView; onSynced: () => void }) {
   return <OfflineKeep scope={scope} counts={isEmpty(scope) ? t.practice : undefined} onSynced={onSynced} compact />;
 }
 
+type Deck = PracticeScopes["decks"][number];
+
 /** The decks, with what is waiting in each and a button that starts it straight away. */
 function DeckList({ scopes }: { scopes: PracticeScopes }) {
   const [open, setOpen] = useState<Set<number>>(new Set());
   const kids = (id: number | null) => scopes.decks.filter((d) => d.parent_id === id);
-  const rows: { d: PracticeScopes["decks"][number]; depth: number }[] = [];
+  const rows: { d: Deck; depth: number }[] = [];
   const add = (id: number | null, depth: number) => {
     for (const d of kids(id)) {
       rows.push({ d, depth });
@@ -228,39 +248,57 @@ function DeckList({ scopes }: { scopes: PracticeScopes }) {
         </span>
         <span />
       </div>
-      {rows.map(({ d, depth }) => {
-        const has = kids(d.id).length > 0;
-        return (
-          <div className="deck-row" key={d.id} data-deck={d.id} style={{ paddingLeft: depth * 16 }}>
-            {has ? (
-              <button
-                type="button"
-                className="picker-twist"
-                aria-expanded={open.has(d.id)}
-                aria-label={open.has(d.id) ? `Close ${d.short}` : `Open ${d.short}`}
-                onClick={() => {
-                  const next = new Set(open);
-                  if (next.has(d.id)) next.delete(d.id);
-                  else next.add(d.id);
-                  setOpen(next);
-                }}
-              >
-                {open.has(d.id) ? "▾" : "▸"}
-              </button>
-            ) : (
-              <span className="picker-twist-gap" />
-            )}
-            <span className="picker-name" title={d.name}>
-              {d.short}
-            </span>
-            <span className={`picker-n picker-due${d.due ? "" : " is-zero"}`}>{d.due}</span>
-            <span className={`picker-n picker-new${d.new ? "" : " is-zero"}`}>{d.new}</span>
-            <Link className="btn btn-small btn-ghost deck-play" to={practiceUrl({ decks: [d.id] })} aria-label={`Practise ${d.name.replace(/::/g, " › ")}`} title="Practise this deck now" data-testid="deck-play">
-              ▶
-            </Link>
-          </div>
-        );
-      })}
+      {rows.map(({ d, depth }) => (
+        <DeckRow
+          key={d.id}
+          deck={d}
+          depth={depth}
+          has={kids(d.id).length > 0}
+          open={open.has(d.id)}
+          onToggle={() => {
+            const next = new Set(open);
+            if (next.has(d.id)) next.delete(d.id);
+            else next.add(d.id);
+            setOpen(next);
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+/** The Questions search for a deck and the decks inside it, the whole term quoted ("deck:A::B c"). */
+const deckSearch = (name: string) => `/questions?q=${encodeURIComponent(`"deck:${name.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`)}`;
+
+/** A deck: its subdecks' twist, its name and counts, and ▶ (its one button); its menu has Practise and Show its cards. */
+function DeckRow({ deck: d, depth, has, open, onToggle }: { deck: Deck; depth: number; has: boolean; open: boolean; onToggle: () => void }) {
+  const navigate = useNavigate();
+  const play = practiceUrl({ decks: [d.id] });
+  const named = d.name.replace(/::/g, " › ");
+  const menu = useContextMenu(
+    () => [
+      { label: "Practise", onSelect: () => navigate(play), testid: "deck-practise" },
+      { label: "Show its cards", onSelect: () => navigate(deckSearch(d.name)), testid: "deck-cards" },
+    ],
+    { title: named },
+  );
+  return (
+    <div className="deck-row" data-deck={d.id} style={{ paddingLeft: depth * 16 }} {...menu}>
+      {has ? (
+        <button type="button" className="picker-twist" aria-expanded={open} aria-label={open ? `Close ${d.short}` : `Open ${d.short}`} onClick={onToggle}>
+          {open ? "▾" : "▸"}
+        </button>
+      ) : (
+        <span className="picker-twist-gap" />
+      )}
+      <span className="picker-name" title={d.name}>
+        {d.short}
+      </span>
+      <span className={`picker-n picker-due${d.due ? "" : " is-zero"}`}>{d.due}</span>
+      <span className={`picker-n picker-new${d.new ? "" : " is-zero"}`}>{d.new}</span>
+      <Link className="btn btn-small btn-ghost deck-play" to={play} aria-label={`Practise ${named}`} title="Practise this deck now" data-testid="deck-play">
+        ▶
+      </Link>
     </div>
   );
 }
