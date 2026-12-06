@@ -23,9 +23,11 @@ as a last resort, an already-seen problem is reused (and counted for less by the
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Iterator
 
 from fsrs import Rating
 
@@ -55,7 +57,36 @@ class Graph:
     chapters: dict[int, Any] = field(default_factory=dict)
 
 
+# A read-only request that asks the same book's graph and stock many times (Today: each book's
+# queue, plan, forecast and stock each load the graph) answers the repeats from memory inside
+# `read_memo()`. Only for code that writes nothing these depend on: concepts, edges, chapters,
+# items, attempts. What they return is shared, so callers must not change it (none does).
+_MEMO: ContextVar[dict | None] = ContextVar("margin_scheduler_memo", default=None)
+
+
+@contextmanager
+def read_memo() -> Iterator[None]:
+    token = _MEMO.set({})
+    try:
+        yield
+    finally:
+        _MEMO.reset(token)
+
+
+def _memoised(key: tuple, load):
+    memo = _MEMO.get()
+    if memo is None:
+        return load()
+    if key not in memo:
+        memo[key] = load()
+    return memo[key]
+
+
 def load_graph(db: DB, book_id: int) -> Graph:
+    return _memoised(("graph", db.path, book_id), lambda: _load_graph(db, book_id))
+
+
+def _load_graph(db: DB, book_id: int) -> Graph:
     rows = db.all(
         """SELECT n.*, c.ord AS ch_ord, c.number AS ch_number, c.title AS ch_title, c.study_completed_at AS ch_completed
            FROM nodes n JOIN chapters c ON c.id = n.chapter_id
@@ -92,6 +123,10 @@ def load_graph(db: DB, book_id: int) -> Graph:
 
 def unseen_items(db: DB, book_id: int, roles: tuple[str, ...] = ("variant", "recall")) -> dict[int, dict[str, list[Any]]]:
     """{node_id: {role: [item rows the learner has never attempted]}}"""
+    return _memoised(("unseen", db.path, book_id, tuple(roles)), lambda: _unseen_items(db, book_id, roles))
+
+
+def _unseen_items(db: DB, book_id: int, roles: tuple[str, ...]) -> dict[int, dict[str, list[Any]]]:
     marks = ",".join("?" * len(roles))
     rows = db.all(
         f"""SELECT i.* FROM items i WHERE i.book_id = ? AND i.status = 'verified' AND i.sealed = 0 AND i.role IN ({marks})

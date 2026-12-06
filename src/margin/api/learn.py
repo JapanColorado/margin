@@ -378,7 +378,8 @@ def today() -> dict:
            ORDER BY b.id"""
     )
     rows.sort(key=lambda r: max(r["answered"] or "", r["read"] or "", r["created_at"] or ""), reverse=True)
-    return {"day": local_day(when), "books": [_today_book(d, r, when) for r in rows], "practice": practice.counts(d, practice.Mix(), when)}
+    with scheduler.read_memo():  # each book's graph and stock are asked for several times over
+        return {"day": local_day(when), "books": [_today_book(d, r, when) for r in rows], "practice": practice.counts(d, practice.Mix(), when)}
 
 
 # ---------------------------------------------------------------- Practice

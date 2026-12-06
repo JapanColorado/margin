@@ -138,6 +138,7 @@ CREATE TABLE IF NOT EXISTS items (
 );
 CREATE INDEX IF NOT EXISTS items_node ON items(node_id, role, status);
 CREATE INDEX IF NOT EXISTS items_chapter ON items(chapter_id, role, status);
+CREATE INDEX IF NOT EXISTS items_book ON items(book_id, status, sealed, role);  -- Today, Practice and stock read a book's items
 
 
 CREATE TABLE IF NOT EXISTS item_reports (
