@@ -2150,6 +2150,11 @@ details[open] > summary {
   background: none;
   border: 1px dashed var(--muted);
 }
+.legend-locked {
+  width: 16px;
+  background: var(--surface);
+  border: 1.5px dashed var(--border-strong);
+}
 .legend-ring {
   background: none;
   border: 3px double var(--ok);
@@ -2572,6 +2577,17 @@ details[open] > summary {
   color: var(--muted);
   font-size: 0.82rem;
   white-space: nowrap;
+}
+.chapter-row-locked {
+  border-style: dashed;
+}
+.chapter-row-locked .chapter-row-name {
+  color: var(--muted);
+}
+.chapter-row-after {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 0.82rem;
 }
 .chapter-row .state-bar,
 .chapter-row .weather-bar {

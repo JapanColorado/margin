@@ -3,7 +3,8 @@
 //
 //   book view      one tile per chapter with a bar of what you know in it, and arrows for the
 //                  chapters it mainly builds on; a chapter with no link found yet hangs under the
-//                  one before it by a faint dashed line, and a full row wraps, so it grows down
+//                  one before it by a faint dashed line, and a full row wraps, so it grows down;
+//                  a chapter not open to read yet (its chapters on the map unread) is faint, dashed
 //   chapter view   that chapter's concepts, layered by what needs what; the other chapters it
 //                  touches are stubs in a row above (it builds on them) and below (they build on it)
 import { onSchemeChange } from "../lib/theme";
@@ -185,6 +186,8 @@ function buildStyle(p: Palette): StylesheetJson {
       style: { shape: "rectangle", width: 1, height: 1, "background-opacity": 0, "border-width": 0, label: "data(label)", color: p.muted, "font-size": 11, "font-family": font, "text-valign": "center", "text-halign": "center", events: "no" },
     },
     { selector: "node:selected", style: { "border-width": 3.5, "border-color": p.accent, "border-style": "solid" } },
+    // Not open to read yet: the chapters it comes after are unread.
+    { selector: "node.chapter.locked", style: { "border-style": "dashed", color: p.muted, "background-opacity": 0.6, "background-image-opacity": 0.6 } },
     { selector: "node.offpath", style: { opacity: 0.3 } },
     { selector: "node.dim", style: { opacity: 0.35 } },
     {
@@ -222,6 +225,8 @@ interface Props {
   edgeTypes: Record<EdgeType, boolean>;
   /** When set, concepts outside this set (the plan's goal) are drawn faintly. */
   pathIds?: ReadonlySet<number> | null;
+  /** Chapters not open to read yet, with what each comes after ("After Chapter 3"): faint, dashed tiles. */
+  locked?: ReadonlyMap<number, string>;
   /** "3. Conditional probability" */
   chapterLabel: (chapterId: number) => string;
   onSelect: (nodeId: number | null) => void;
@@ -230,7 +235,7 @@ interface Props {
   fitSignal: number;
 }
 
-export function GraphCanvas({ graph, chapters, view, selectedId, colorMode, edgeTypes, pathIds = null, chapterLabel, onSelect, onOpenChapter, fitSignal }: Props) {
+export function GraphCanvas({ graph, chapters, view, selectedId, colorMode, edgeTypes, pathIds = null, locked, chapterLabel, onSelect, onOpenChapter, fitSignal }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const tip = useRef<HTMLDivElement>(null);
   const cyRef = useRef<Core | null>(null);
@@ -260,15 +265,16 @@ export function GraphCanvas({ graph, chapters, view, selectedId, colorMode, edge
         const parts = colorMode === "recall" ? RECALL_ORDER.map((w) => ({ color: p.recall[w], n: c.recall[w] })) : STATUS_ORDER.map((s) => ({ color: p.status[s], n: c.status[s] }));
         const known = c.status.cleared;
         const offpath = pathIds ? !c.nodes.some((n) => pathIds.has(n.id)) : false;
+        const after = locked?.get(c.id);
         elements.push({
           group: "nodes",
-          classes: `chapter${offpath ? " offpath" : ""}`,
+          classes: `chapter${offpath ? " offpath" : ""}${after ? " locked" : ""}`,
           data: {
             id: `c${c.id}`,
             cid: c.id,
             label: label(c.id),
             bar: barImage(parts, p),
-            tip: `${label(c.id)} · ${c.nodes.length} concepts, ${known} ${STATUS_NAME.cleared}${c.status.borderline ? `, ${c.status.borderline} ${STATUS_NAME.borderline}` : ""}`,
+            tip: `${label(c.id)} · ${c.nodes.length} concepts, ${known} ${STATUS_NAME.cleared}${c.status.borderline ? `, ${c.status.borderline} ${STATUS_NAME.borderline}` : ""}${after ? ` · ${after}` : ""}`,
           },
         });
       }
@@ -420,7 +426,7 @@ export function GraphCanvas({ graph, chapters, view, selectedId, colorMode, edge
 
     return () => ro.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [graph, chapters, scheme, viewKey, colorMode, edgeTypes, pathIds]);
+  }, [graph, chapters, scheme, viewKey, colorMode, edgeTypes, pathIds, locked]);
 
   useEffect(
     () => () => {

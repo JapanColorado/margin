@@ -10,7 +10,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { api, EdgeType, Graph, GraphEdge, GraphNode, LearnerView, MasteryState, NodeDetail, NodeKind, ReviewNext, ReviewStats, ReviewVerdict, Weather } from "../api";
 import { Badge, Citations, ErrorNote, MarkUnknownButton, Meter, Modal, Spinner, Stat, UnmarkUnknownButton } from "../components/controls";
+import { waitingFor } from "../components/bookState";
 import { ChapterInfo, chaptersOf, GraphCanvas, GraphColorMode, GraphView, RECALL_ORDER, recallOf, STATUS_ORDER } from "../components/GraphCanvas";
+import { chapterList } from "../components/MarkRead";
 import { MorePractice } from "../components/MorePractice";
 import { MoreDetails, Term } from "../components/help";
 import { rememberBook } from "../lib/book";
@@ -99,6 +101,23 @@ export function GraphPage() {
       return c ? `${num !== null ? `${num}. ` : ""}${c.title}` : `Chapter ${num ?? id}`;
     },
     [book.data, chapters],
+  );
+
+  // Chapters not open to read yet (the chapters with an arrow into them unread): "After Chapter 3".
+  const locked = useMemo(() => {
+    const m = new Map<number, string>();
+    for (const c of book.data?.chapters ?? []) {
+      const after = waitingFor(c);
+      if (after.length) m.set(c.id, `After ${chapterList(after)}`);
+    }
+    return m;
+  }, [book.data]);
+  const nLocked = chapters.filter((c) => locked.has(c.id)).length;
+  const lockedKey = nLocked > 0 && (
+    <span>
+      <i className="legend-dot legend-locked" />
+      Not open yet {nLocked}
+    </span>
   );
 
   const checking = params.get("check") === "1";
@@ -284,6 +303,7 @@ export function GraphPage() {
               colorMode={colorMode}
               edgeTypes={edgeTypes}
               pathIds={pathIds}
+              locked={locked}
               chapterLabel={chapterTitle}
               onSelect={selectNode}
               onOpenChapter={openChapter}
@@ -298,6 +318,7 @@ export function GraphPage() {
                   {STATUS_NAME[s]} {statusCounts[s]}
                 </span>
               ))}
+              {!open && lockedKey}
               {pathIds && <span>faint = outside your plan's goal</span>}
             </div>
           ) : (
@@ -308,6 +329,7 @@ export function GraphPage() {
                   {RECALL_NAME[w]} {recallCounts[w]}
                 </span>
               ))}
+              {!open && lockedKey}
               {pathIds && <span>faint = outside your plan's goal</span>}
             </div>
           )}
@@ -331,9 +353,9 @@ export function GraphPage() {
             }}
           />
         ) : open ? (
-          <ChapterPanel chapter={open} mode={colorMode} chapterTitle={chapterTitle} onSelect={selectNode} onOpenChapter={openChapter} />
+          <ChapterPanel chapter={open} after={locked.get(open.id) ?? null} mode={colorMode} chapterTitle={chapterTitle} onSelect={selectNode} onOpenChapter={openChapter} />
         ) : (
-          <BookPanel graph={g} chapters={chapters} mode={colorMode} status={statusCounts} recall={recallCounts} chapterTitle={chapterTitle} onOpenChapter={openChapter} />
+          <BookPanel graph={g} chapters={chapters} locked={locked} mode={colorMode} status={statusCounts} recall={recallCounts} chapterTitle={chapterTitle} onOpenChapter={openChapter} />
         )}
       </aside>
     </div>
@@ -370,6 +392,7 @@ function SearchResults({ matches, chapterTitle, onSelect }: { matches: GraphNode
 function BookPanel({
   graph,
   chapters,
+  locked,
   mode,
   status,
   recall,
@@ -378,6 +401,7 @@ function BookPanel({
 }: {
   graph: Graph;
   chapters: ChapterInfo[];
+  locked: ReadonlyMap<number, string>;
   mode: GraphColorMode;
   status: Record<MasteryState, number>;
   recall: Record<Weather, number>;
@@ -398,12 +422,17 @@ function BookPanel({
         <ul className="chapter-list" data-testid="chapter-list">
           {chapters.map((c) => (
             <li key={c.id}>
-              <button type="button" className="chapter-row" onClick={() => onOpenChapter(c.id)} data-chapter={c.id}>
+              <button type="button" className={`chapter-row${locked.has(c.id) ? " chapter-row-locked" : ""}`} onClick={() => onOpenChapter(c.id)} data-chapter={c.id}>
                 <span className="chapter-row-name">{chapterTitle(c.id)}</span>
                 <span className="chapter-row-count">
                   {mode === "status" ? `${c.status.cleared} of ${c.nodes.length} known` : `${c.recall.clear} of ${c.nodes.length} fresh`}
                 </span>
                 <ShareBar counts={mode === "status" ? c.status : c.recall} mode={mode} />
+                {locked.has(c.id) && (
+                  <span className="chapter-row-after" data-testid="map-chapter-after">
+                    {locked.get(c.id)}
+                  </span>
+                )}
               </button>
             </li>
           ))}
@@ -415,7 +444,7 @@ function BookPanel({
 
 // ---------- side panel: one chapter ----------
 
-function ChapterPanel({ chapter, mode, chapterTitle, onSelect, onOpenChapter }: { chapter: ChapterInfo; mode: GraphColorMode; chapterTitle: (id: number) => string; onSelect: (id: number) => void; onOpenChapter: (id: number) => void }) {
+function ChapterPanel({ chapter, after, mode, chapterTitle, onSelect, onOpenChapter }: { chapter: ChapterInfo; after: string | null; mode: GraphColorMode; chapterTitle: (id: number) => string; onSelect: (id: number) => void; onOpenChapter: (id: number) => void }) {
   const chips = (list: { id: number; n: number }[]) => (
     <span className="chapter-chips">
       {list.map((x) => (
@@ -430,6 +459,11 @@ function ChapterPanel({ chapter, mode, chapterTitle, onSelect, onOpenChapter }: 
       <div>
         <h2>{chapterTitle(chapter.id)}</h2>
         <ShareBar counts={mode === "status" ? chapter.status : chapter.recall} mode={mode} />
+        {after && (
+          <p className="muted small" style={{ marginTop: 8 }} data-testid="map-chapter-after">
+            {after}
+          </p>
+        )}
         <Link className="btn btn-small" style={{ marginTop: 10 }} to={`/chapters/${chapter.id}`}>
           Open this chapter
         </Link>
