@@ -180,20 +180,23 @@ const { open } = require("./lib.cjs");
 
   await step("book page: Rename", async () => {
     const before = (await text('[data-testid="book-page"] h1')).trim();
-    await page.click('[data-testid="book-rename"]');
+    check("no Rename button", (await count('[data-testid="book-page"] button[data-testid="book-rename"]')) === 0);
+    await page.dblclick('[data-testid="book-title"]');
     await page.waitForSelector('[data-testid="book-rename-form"]');
-    check("the form starts with the title", (await page.inputValue('[data-testid="book-rename-input"]')) === before);
+    check("a double-click on the title opens the form, which starts with the title", (await page.inputValue('[data-testid="book-rename-input"]')) === before);
     await page.fill('[data-testid="book-rename-input"]', "   ");
     check("an empty title cannot be saved", await page.isDisabled('[data-testid="book-rename-form"] button[type="submit"]'));
     await page.fill('[data-testid="book-rename-input"]', "Something else");
     await page.keyboard.press("Escape");
-    await page.waitForSelector('[data-testid="book-rename"]');
+    await page.waitForSelector('[data-testid="book-title"]');
     check("Escape leaves it as it was", (await text('[data-testid="book-page"] h1')).trim() === before);
-    await page.click('[data-testid="book-rename"]');
+    check("the title's menu: Rename", (await t.menuLabels('[data-testid="book-title"]')).join("|") === "Rename");
+    await t.menu('[data-testid="book-title"]', "Rename");
+    await page.waitForSelector('[data-testid="book-rename-form"]');
     await page.fill('[data-testid="book-rename-input"]', "  My   logic notes ");
     await shot("library-08-rename");
     await page.keyboard.press("Enter");
-    await page.waitForSelector('[data-testid="book-rename"]');
+    await page.waitForSelector('[data-testid="book-title"]');
     await page.waitForFunction(() => document.querySelector('[data-testid="book-page"] h1')?.textContent?.trim() === "My logic notes");
     check("renamed, spaces tidied, and the crumb too", /My logic notes/.test(await text(".crumbs")));
     await go("/");

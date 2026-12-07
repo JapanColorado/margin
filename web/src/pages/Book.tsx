@@ -131,7 +131,7 @@ export function BookSection({ title, testid, aside, children }: { title: ReactNo
 
 // ---------- the header ----------
 
-/** The title, with Rename beside it: an inline form (Enter saves, Escape cancels). */
+/** The title: a double-click (or Rename in its menu, a long press on a phone) turns it into an inline form (Enter saves, Escape cancels). */
 function BookTitle({ book: b, onRenamed }: { book: Book; onRenamed: () => void }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(b.title);
@@ -142,6 +142,7 @@ function BookTitle({ book: b, onRenamed }: { book: Book; onRenamed: () => void }
     setError(null);
     setEditing(true);
   };
+  const menu = useContextMenu([{ label: "Rename", onSelect: start, testid: "book-rename" }], { title: b.title });
   const save = async () => {
     if (value.trim() === b.title) {
       setEditing(false);
@@ -162,10 +163,9 @@ function BookTitle({ book: b, onRenamed }: { book: Book; onRenamed: () => void }
   if (!editing)
     return (
       <div className="book-title-line">
-        <h1>{b.title}</h1>
-        <button type="button" className="btn btn-small btn-ghost" onClick={start} data-testid="book-rename">
-          Rename
-        </button>
+        <h1 {...menu} onDoubleClick={start} title="Double-click to rename" data-testid="book-title">
+          {b.title}
+        </h1>
       </div>
     );
   return (

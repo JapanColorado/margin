@@ -204,9 +204,6 @@
   align-items: baseline;
   gap: 4px 10px;
 }
-.book-title-line .btn-ghost {
-  color: var(--muted);
-}
 .book-rename {
   display: grid;
   gap: 8px;

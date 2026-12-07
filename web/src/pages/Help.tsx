@@ -107,7 +107,7 @@ export function HelpPage() {
 
       <h2>What each screen is for</h2>
       <p className="muted" data-testid="help-menus">
-        Right-click anything in a list (a book, a chapter, a deck, a card, a chat) for what you can do with it; on a phone, press and hold it.
+        Right-click anything in a list (a book, a chapter, a deck, a card, a chat) for what you can do with it; on a phone, press and hold it. Double-click a book's title on its page to rename it.
       </p>
       <dl className="glossary">
         {SCREENS.map((s) => (
