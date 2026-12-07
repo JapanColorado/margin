@@ -632,6 +632,7 @@ const config: ConfigView = {
     "prepare.max_usd_per_day": f(3, "float", 0, 100),
     "prepare.lookahead_days": f(3, "int", 1, 14),
     "prepare.ahead_units": f(2, "int", 1, 4),
+    "prepare.formula_cards": f(true, "bool"),
     "review.target_retention": f(0.9, "float", 0.7, 0.97),
     "review.stock": f(2, "int", 0, 6),
     "calibration.levels": f([...CALIBRATION_LEVELS], "floats", 0.01, 0.99),

@@ -184,6 +184,11 @@ RECALL = {
     "model_answer_md": "Conditioning keeps only the outcomes where the condition holds; the probability is the share of those remaining outcomes that are in the event.",
     "wrong_answer_md": "Conditioning multiplies the two probabilities together, so the answer always gets smaller.",
 }
+FORMULA_CARD = {  # a formula card's back, rubric and slip (Scripted, "Write formula cards")
+    "back_md": "$$P(A \\mid B) = P(A \\cap B)/P(B)$$\n\nConditioning keeps only the outcomes where the condition holds; the probability is the share of those remaining outcomes in the event.",
+    "points": RECALL_POINTS,
+    "wrong_answer_md": "Conditioning multiplies the two probabilities together, so the answer always gets smaller.",
+}
 SOLUTIONS = {  # phrase in the question text -> solver code / choice
     "all three land heads": "from fractions import Fraction\ndef solve():\n    return Fraction(1, 8)\n",
     "sum to seven": "from fractions import Fraction\ndef solve():\n    return Fraction(1, 6)\n",
@@ -491,6 +496,21 @@ class Scripted:
             cite = [{"chunk": cid, "quote": _quote(text)}]
             keys = re.findall(r"^- ([a-z0-9-]+): ", prompt, re.M)
             return {"items": [{"node": k, "variants": [REVIEW_1, REVIEW_2], "recall": {**RECALL, "citations": cite}} for k in keys]}
+        if "Write formula cards" in prompt:
+            # The first component has a formula, the second none; a third's front shows its formula.
+            self.calls.append((role, "formulas"))
+            cid, text = _chunks(system)[1]
+            keys = re.findall(r"^- ([a-z0-9-]+): ", prompt, re.M)
+            out = []
+            for i, k in enumerate(keys):
+                if i % 3 == 1:
+                    out.append({"node": k, "has_formula": False, "front_md": "", "back_md": "", "points": [], "wrong_answer_md": "", "citations": []})
+                    continue
+                front = "What is the probability of an event $A$ given an event $B$, and what does it measure?"
+                if i % 3 == 2:
+                    front += " Is it $$P(A \\mid B) = P(A \\cap B)/P(B)$$?"
+                out.append({"node": k, "has_formula": True, "front_md": front, **FORMULA_CARD, "citations": [{"chunk": cid, "quote": _quote(text)}]})
+            return {"items": out}
         if "placement-test items" in prompt:
             self.calls.append((role, "diagnostic"))
             keys = re.findall(r"^- ([a-z0-9-]+): ", prompt, re.M)
@@ -545,6 +565,7 @@ def env(tmp_path, monkeypatch):
     s = config_mod.get_settings()
     s.transcribe = "none"
     s.sealed_delays_days = [7]
+    s.prepare_formula_cards = False  # on in tests/test_formulas.py: elsewhere its cards would change the card counts
     db_mod.set_db(None)
     d = db_mod.get_db()
     script = Scripted()

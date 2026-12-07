@@ -17,6 +17,7 @@ const SPENDING: FieldSpec[] = [
   { key: "prepare.ahead_units", label: "Prepare ahead of your reading", unit: "sections" },
   { key: "prepare.max_usd_per_day", label: "Most background preparing may spend a day", as: "usd" },
   { key: "prepare.lookahead_days", label: "Write review problems for concepts due within", unit: "days" },
+  { key: "prepare.formula_cards", label: "Write formula cards for concepts you read", hint: "In the deck Formulas, one per key formula." },
   { key: "limits.concurrency", label: "Model calls at once", hint: "More is faster, and reaches your plan's limits sooner." },
 ];
 

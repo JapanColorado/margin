@@ -644,6 +644,54 @@ REVIEW_STOCK_SCHEMA = _obj(
     {"items": _arr(_obj({"node": STR, "variants": _arr(REVIEW_PROBLEM_SCHEMA), "recall": FREE_SCHEMA}))}
 )
 
+# ------------------------------------------------------------------ Smith: formula cards (pipeline/formulas.py)
+
+FORMULA_CARDS_TASK = """\
+Write formula cards for the knowledge components listed below. The learner has read them and \
+practises them with worked problems; a formula card is a flashcard that makes them recall the \
+formula itself, so they need not rebuild it each time. It is shown again and again on a spaced \
+schedule: the front is a question they answer in their head, the back is what they check \
+against before rating themselves.
+
+For EACH component decide `has_formula`: true only when the component centres on a formula \
+the chapter states: an equation, identity, definition in symbols or symbolic rule (for example \
+$MRTS = -MP_L/MP_K$, $AC = AVC + AFC$, $\\varepsilon = (dQ/dp)(p/Q)$). False for a component \
+that is an idea, a classification, a graph's shape or a verbal rule, and for one whose only \
+equation is a single example's arithmetic. When two components share a formula, it belongs \
+to the one that introduces it; the other is false. When false, leave the other fields empty \
+("" and []).
+
+When true, write one card on the component's key formula:
+
+- `front_md`: asks for the formula, in the book's own notation and setting ("For a \
+Cobb-Douglas production function $q = AL^aK^b$, what is the marginal rate of technical \
+substitution, and what does it measure?"). It names everything needed to write the formula, \
+but never states the formula or gives it away. One or two sentences.
+- `back_md`: the formula in display math ($$...$$) first, then in plain language what each \
+symbol means and when the formula holds (any condition the book attaches). At most 70 words.
+- `points`: 2 to 4 short, concrete statements a grader can check against an answer: the \
+formula itself (written out), what it measures, and any condition. Nothing beyond the back.
+- `wrong_answer_md`: the answer a learner with the commonest slip would give: the ratio \
+inverted, a sign lost, a factor or condition missing. Fluent and confident, but wrong on at \
+least half of the points. It is used to check that the points tell a wrong answer from a \
+right one.
+- `citations`: one or two passages of the chapter that state the formula, quoted verbatim.
+
+Write maths as $LaTeX$ with single backslashes. Use the symbols the book uses.
+
+Components:
+{nodes}
+
+Return `items` with `node` set to the component's key, one for every component."""
+
+FORMULA_CARDS_SCHEMA = _obj(
+    {
+        "items": _arr(
+            _obj({"node": STR, "has_formula": BOOL, "front_md": STR, "back_md": STR, "points": _arr(STR), "wrong_answer_md": STR, "citations": _arr(CITATION)})
+        )
+    }
+)
+
 # ------------------------------------------------------------------ Flawed Apprentice (Stage 3)
 
 APPRENTICE_TASK = """\

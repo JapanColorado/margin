@@ -663,6 +663,18 @@ CREATE TABLE IF NOT EXISTS card_reschedules (
 );
 CREATE INDEX IF NOT EXISTS card_reschedules_card ON card_reschedules(card_id, at);
 
+-- Formula cards (pipeline/formulas.py): for each concept read, whether its key formula has a
+-- card. A row with status card or none is final (a card deleted by the learner is not written
+-- again); rejected is tried again up to formulas.MAX_TRIES.
+CREATE TABLE IF NOT EXISTS concept_formulas (
+  node_id INTEGER PRIMARY KEY REFERENCES nodes(id) ON DELETE CASCADE,
+  status TEXT NOT NULL,              -- card | none (no key formula) | rejected (the Verifier turned it down)
+  group_id INTEGER REFERENCES card_groups(id) ON DELETE SET NULL,
+  tries INTEGER NOT NULL DEFAULT 0,
+  verification TEXT NOT NULL DEFAULT '{}', -- JSON: the last try's checks
+  updated_at TEXT NOT NULL
+);
+
 -- Migrations from Anki (cards/anki.py): a file uploaded in pieces, what it holds, the decks and
 -- options chosen, and the report of what came and what was skipped.
 CREATE TABLE IF NOT EXISTS card_imports (

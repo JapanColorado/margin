@@ -129,7 +129,7 @@ interface ConfigBody {
 ```
 
 Editable keys: `auth.mode`, `server.token` (write-only), `chat.monthly_usd`, `limits.max_job_usd`, `limits.concurrency`,
-`limits.transcribe`, `prepare.auto`, `prepare.ahead_units`, `prepare.max_usd_per_day`, `prepare.lookahead_days`,
+`limits.transcribe`, `prepare.auto`, `prepare.ahead_units`, `prepare.max_usd_per_day`, `prepare.lookahead_days`, `prepare.formula_cards`,
 `review.target_retention`, `review.stock`, `calibration.levels`, `session.minutes` (the daily
 study time a new plan starts with), `diagnostic.time_budget_min`, `diagnostic.max_items`,
 `apprentice.clean_share`, `apprentice.max_turns`, `stage0.target_concepts`,

@@ -720,8 +720,9 @@ class Builder:
         """Write what the reading needs next (learner/ahead.py): the next units' chapter text and
         concepts, their layout and stops, their concepts' practice pools; each chapter's once-only
         material when a unit of it has been opened; fresh review material for concepts coming due;
-        practice pools for concepts already read without one. A plain chapter (all of a Read-only
-        book's, an experiment's reading-only ones) gets its text and units and nothing else.
+        practice pools for concepts already read without one; formula cards for concepts read
+        (pipeline/formulas.py). A plain chapter (all of a Read-only book's, an experiment's
+        reading-only ones) gets its text and units and nothing else.
         `start`: a unit to prepare with the one after it (Prepare now on Today's next section);
         `chapter_ids`: chapters whose text is wanted now (their contents were opened). Apprentice
         episodes and missions are written when they are first opened (run_material_job)."""
@@ -748,7 +749,7 @@ class Builder:
         await self.link_chapters(book_id, force)
         if text:
             need = stock.needs(self.db, book_id, start=start)  # their units are known now
-        if not any(need[k] for k in ("units", "pools", "chapter", "review")):
+        if not any(need[k] for k in ("units", "pools", "chapter", "review", "formulas")):
             return
         self._note_targets(need["units"])
 
@@ -789,6 +790,16 @@ class Builder:
 
                 await rgrp(groups[0])
                 await asyncio.gather(*(rgrp(g) for g in groups[1:]))
+
+        # 6. Formula cards for concepts read (pipeline/formulas.py), one request per chapter.
+        if need.get("formulas"):
+            from . import formulas
+
+            self.ctx.stage("formula cards", len(need["formulas"]))
+            for cid, ids in self._by_chapter(need["formulas"]).items():
+                self._prepare_cap(force)
+                await formulas.build(self, cid, ids)
+                self.ctx.tick(len(ids))
 
     async def run_mark_read_job(self, book_id: int, chapter_ids: list[int]) -> None:
         """Chapters marked read before they were cut into sections (learner/marking.py): each one's

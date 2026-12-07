@@ -157,7 +157,9 @@ cards for Practice, `reading.py` choosing what to read next) → `api/` (FastAPI
   `plain_chapters` for a book) is the per-chapter check the Reader, the scheduler, Practice and
   generation ask: a Read-only book's chapter, or the reading-only arm of a registered
   experiment (a Read-only book's Margin arm is studied while it runs). More practice is a job of
-  kind `more` (`run_more_job`).
+  kind `more` (`run_more_job`). The prepare job also writes formula cards (`pipeline/formulas.py`):
+  a verified self-check card in the deck `Formulas::<book>` for each concept read whose key
+  formula the book states, each concept's outcome kept in `concept_formulas` (design.md 2.1a).
 - **The self-experiment (`experiment.py`)**: any book; arms come from the registered
   experiment's units (`experiment.arms`), never from `chapters.condition`, which is unused.
   Registering starts one job of kind `experiment` (`run_experiment_job`) that prepares the same
