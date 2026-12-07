@@ -1,9 +1,9 @@
 // The calculator (calc/Panel.tsx, after Study Reader's), against the MOCK build (see run.cjs):
 // opened from an item of a sealed test, the level each item allows, typing in its MathLive field,
 // results with their decimal / fraction switch and thousands separators (thin spaces in the typed
-// line), Greek letters typed by name, functions with their derivative and plot, solutions to
-// click, ↑ for earlier lines, the history kept per book, the formulas of a question taken over in
-// one click, a result put into the answer box, and the answer box (a MathLive field too) reading
+// line, gaps in both math fields as typed), Greek letters typed by name, functions with their
+// derivative and plot, solutions to click, ↑ for earlier lines, the history kept per book, the
+// formulas of a question taken over in one click, a result put into the answer box, and the answer box (a MathLive field too) reading
 // expressions. Screenshots into e2e/shots/. Exits non-zero on a
 // failed check, a layout problem (see lib.cjs) or any browser console error.
 //
@@ -45,6 +45,18 @@ const { open, fillAnswer, answerOf } = require("./lib.cjs");
       ([sel, n]) => document.querySelectorAll(sel).length > n || !!document.querySelector('[data-testid="calculator"] .calc-preview.is-bad'),
       [`${calc} [data-testid="calc-row"]`, before],
     );
+  };
+  /** A math field's digits as drawn, with ␣ where a digit group starts (calc/mathlive.ts, groupDigits). */
+  const gaps = (loc) => loc.evaluate((el) => [...el.shadowRoot.querySelectorAll("[data-atom-id]")].filter((e) => !e.childElementCount && e.textContent).map((e) => (e.style.paddingLeft ? "␣" : "") + e.textContent).join(""));
+  /** `gaps` once it is `want`, or as it is after 3 s: MathLive redraws a moment after its value is set. */
+  const gapsBecome = async (loc, want) => {
+    const until = Date.now() + 3000;
+    let got = await gaps(loc);
+    while (!want.includes(got) && Date.now() < until) {
+      await page.waitForTimeout(50);
+      got = await gaps(loc);
+    }
+    return got;
   };
   const fieldValue = () => page.locator(field).evaluate((el) => el.value);
   // MathLive's own keyboard comes up on a phone while its field has focus, over the lower part of
@@ -114,6 +126,12 @@ const { open, fillAnswer, answerOf } = require("./lib.cjs");
     await enter("12345\\cdot10");
     check("thousands separators as Desmos shows them", (await tex(lastRow().locator(".calc-value"))) === "=123{,}450", await tex(lastRow().locator(".calc-value")));
     check("the typed line grouped with a thin space, not a comma", (await tex(lastRow().locator(".calc-expr"))) === "12\\,345\\cdot10", await tex(lastRow().locator(".calc-expr")));
+    await page.locator(field).evaluate((el) => {
+      el.value = "1234567.891234+1234+x_{12345}";
+      el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+    });
+    const drawn = await gapsBecome(page.locator(field), ["1␣234␣567.891234+1234+x12345"]);
+    check("the input spaces long numbers as they are typed, not its value", drawn === "1␣234␣567.891234+1234+x12345" && (await fieldValue()) === "1234567.891234+1234+x_{12345}", drawn);
     await enter("\\frac{15}{36}");
     await page.locator(field).evaluate((el) => {
       el.value = "";
@@ -266,6 +284,9 @@ const { open, fillAnswer, answerOf } = require("./lib.cjs");
 
   await step("the answer box reads expressions", async () => {
     const inputs = page.locator(".test-item .input-answer");
+    await fillAnswer(page, inputs.nth(0), "-12345.6789");
+    const answerDrawn = await gapsBecome(inputs.nth(0), ["−12␣345.6789", "-12␣345.6789"]);
+    check("the answer box spaces long numbers too", ["−12␣345.6789", "-12␣345.6789"].includes(answerDrawn), answerDrawn);
     await fillAnswer(page, inputs.nth(0), "\\frac{\\operatorname{comb}\\left(6,2\\right)}{6^2}");
     await page.locator(".test-item").nth(0).locator(".conf-btn").nth(2).click();
     if (VIEW === "desktop") {

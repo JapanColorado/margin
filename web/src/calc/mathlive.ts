@@ -68,6 +68,53 @@ export function configureMathField(mf: MathfieldElement, shortcuts: Shortcuts): 
   mf.menuItems = [];
 }
 
+/** The gap before each group of three digits in a field: about a thin space (\,). */
+export const DIGIT_GAP = "0.18em";
+
+const isDigit = (el: Element): boolean => el.hasAttribute("data-atom-id") && el.childElementCount === 0 && /^[0-9]$/.test(el.textContent ?? "");
+
+/** Space a field's long numbers as Desmos does while typing (1234567 shows as 1 234 567; 1234 stays,
+ * as in the calculator's results), by padding on the rendered digits only: the field's value, what is
+ * copied and where the caret goes are unchanged. Not after a decimal point, nor in a sub- or
+ * superscript. MathLive draws each digit as its own span among its siblings, the caret as a span
+ * between them. */
+export function groupDigits(root: ParentNode): void {
+  const parents = new Set<Element>();
+  for (const el of root.querySelectorAll("[data-atom-id]")) {
+    if (el.parentElement && isDigit(el)) parents.add(el.parentElement);
+  }
+  for (const parent of parents) {
+    if (parent.closest(".ML__msubsup")) continue;
+    let run: HTMLElement[] = [];
+    let afterPoint = false;
+    const close = () => {
+      if (!afterPoint && run.length >= 5) run.forEach((d, i) => i > 0 && (run.length - i) % 3 === 0 && (d.style.paddingLeft = DIGIT_GAP));
+      run = [];
+    };
+    for (const child of parent.children) {
+      if (child.classList.contains("ML__caret")) continue;
+      if (child instanceof HTMLElement && isDigit(child)) {
+        child.style.removeProperty("padding-left");
+        run.push(child);
+        continue;
+      }
+      close();
+      afterPoint = child.textContent === ".";
+    }
+    close();
+  }
+}
+
+/** Keep a field's digits grouped (`groupDigits`) through every render. Returns the function that stops. */
+export function watchDigitGroups(mf: MathfieldElement): () => void {
+  const root = mf.shadowRoot;
+  if (!root) return () => undefined;
+  groupDigits(root);
+  const observer = new MutationObserver(() => groupDigits(root)); // only children change in a render; the padding is a style
+  observer.observe(root, { childList: true, subtree: true, characterData: true });
+  return () => observer.disconnect();
+}
+
 /** Whether this is a touch screen, where MathLive's keyboard comes up on a tap (and a field should not take focus by itself). */
 export const touchScreen = (): boolean => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
 

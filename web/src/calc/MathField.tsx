@@ -2,7 +2,7 @@
 // once and kept (React would only set its attributes); the callbacks are read from a ref, so a
 // parent can pass new ones on every render.
 import { useEffect, useRef, useState, type MutableRefObject } from "react";
-import { configureMathField, makeMathField, shortcutsFor, type MathfieldElement, type Shortcuts } from "./mathlive";
+import { configureMathField, makeMathField, shortcutsFor, watchDigitGroups, type MathfieldElement, type Shortcuts } from "./mathlive";
 import "../styles/mathfield.css";
 
 export interface MathFieldProps {
@@ -42,6 +42,7 @@ export default function MathField(props: MathFieldProps) {
     host.current?.appendChild(mf);
     configureMathField(mf, p.shortcuts);
     if (p.initial) mf.value = p.initial;
+    const unwatch = watchDigitGroups(mf);
     mfRef.current = mf;
     if (p.field) p.field.current = mf;
     const onInput = () => {
@@ -62,6 +63,7 @@ export default function MathField(props: MathFieldProps) {
     mf.addEventListener("move-out", onMove);
     mf.addEventListener("focus", onFocus);
     return () => {
+      unwatch();
       mf.removeEventListener("input", onInput);
       mf.removeEventListener("change", onChange);
       mf.removeEventListener("keydown", onKey, { capture: true });
