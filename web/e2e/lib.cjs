@@ -58,10 +58,14 @@ async function open(opts = {}) {
   const count = (sel) => page.locator(sel).count();
 
   // What must hold on every screen: nothing wider than the viewport; on a phone, nothing meant
-  // to be tapped is under 40px tall; and the copy stays plain (no exclamation marks).
+  // to be tapped is under 40px tall; the copy stays plain (no exclamation marks); and every
+  // formula is drawn, by the KaTeX whose stylesheet the page loads (a second copy, such as one
+  // rehype-katex brought with it, writes class names that stylesheet does not style).
   async function audit(name) {
     const r = await page.evaluate((isPhone) => {
-      const out = { overflow: document.documentElement.scrollWidth - window.innerWidth, small: [], shout: [] };
+      const out = { overflow: document.documentElement.scrollWidth - window.innerWidth, small: [], shout: [], tex: [] };
+      for (const el of document.querySelectorAll(".katex-error")) out.tex.push(`not drawn: ${(el.getAttribute("title") || el.textContent || "").slice(0, 80)}`);
+      for (const el of document.querySelectorAll(".katex-html")) if (el.children.length && !el.querySelector(".katex-base")) out.tex.push(`another KaTeX: ${(el.textContent || "").slice(0, 40)}`);
       const visible = (el) => {
         const b = el.getBoundingClientRect();
         const cs = getComputedStyle(el);
@@ -93,6 +97,7 @@ async function open(opts = {}) {
     if (r.overflow > 1) check(`${name}: no sideways overflow`, false, `${r.overflow}px wider than the viewport`);
     if (r.small.length) check(`${name}: tap targets at least 40px`, false, r.small.slice(0, 6).join(" | "));
     if (r.shout.length) check(`${name}: plain copy`, false, r.shout.slice(0, 3).join(" | "));
+    if (r.tex.length) check(`${name}: formulas drawn`, false, r.tex.slice(0, 3).join(" | "));
   }
 
   const shot = async (name, full = true) => {

@@ -1,17 +1,18 @@
 import { Fragment, memo, useMemo } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
+import { katexCompat } from "../lib/tex";
 
 // One line of a card's text as a browser row gives it (cards/model.py `plain(math=True)`): plain
-// text with each formula as \(…\). Formulas are drawn by KaTeX at text size; one KaTeX can't read is
-// shown as written, without its delimiters.
+// text with each formula as \(…\). Formulas are drawn by KaTeX at text size (MathJax's forms
+// rewritten, lib/tex.ts); one KaTeX still can't read is shown as written, without its delimiters.
 const FORMULA = /\\\(([\s\S]+?)\\\)/g;
 
 type Part = string | { tex: string; html: string | null };
 
 function draw(tex: string): string | null {
   try {
-    return katex.renderToString(tex, { throwOnError: true, strict: "ignore", output: "html" });
+    return katex.renderToString(katexCompat(tex, false), { throwOnError: true, strict: "ignore", output: "html" });
   } catch {
     return null;
   }

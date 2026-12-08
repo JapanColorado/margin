@@ -25,6 +25,13 @@ node scripts/make-icons.cjs   # redraw public/icons/ (only when the mark or colo
 Nothing is loaded from a CDN: KaTeX (with its fonts), cytoscape and the Markdown pipeline are
 bundled, so the UI works offline.
 
+There is one KaTeX: `package.json`'s `overrides` makes rehype-katex and remark-math use the
+page's own, whose stylesheet is the one loaded (another version writes class names that stylesheet
+does not style: vector arrows vanish, fractions fall apart). The e2e audit checks it on every
+screenshot, with no formula left undrawn. TeX written for MathJax (Anki's cards: `align` inside a
+line, `_\vec{a}`, `\unicode`, `\array`, an inline `\tag`) is rewritten into what KaTeX draws by
+`lib/tex.ts::katexCompat`, in `Markdown.tsx` and `MathText.tsx` alike.
+
 ## Layout
 
 | Path | What |

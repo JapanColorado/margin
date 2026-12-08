@@ -64,7 +64,7 @@ const { open } = require("./lib.cjs");
     }
     // Coulomb's law: a formula in the question of its reverse side and in the answer of its front.
     const formulas = await page.locator(`${rows} .math-inline .katex`).count();
-    const raw = await page.locator(rows).evaluateAll((els) => els.filter((el) => /\\dfrac|\$F =/.test(el.innerText)).length);
+    const raw = await page.locator(rows).evaluateAll((els) => els.filter((el) => /\\dfrac|\$\\begin|\$F =/.test(el.innerText)).length);
     check("formulas in a row are drawn, not shown as TeX", formulas >= 2 && raw === 0, `${formulas} drawn, ${raw} rows with TeX`);
     await shot("questions-browser");
   });

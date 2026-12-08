@@ -8,6 +8,7 @@ import rehypeRaw from "rehype-raw";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import "katex/dist/katex.min.css";
 import { CalcImport } from "./CalcImport";
+import { katexCompat } from "../lib/tex";
 
 const isSpace = (c: string | undefined) => c === undefined || /\s/.test(c);
 const isDigit = (c: string | undefined) => c !== undefined && c >= "0" && c <= "9";
@@ -58,7 +59,7 @@ function fixSegment(input: string): string {
         i += 2;
         continue;
       }
-      const body = moneyInMath(s.slice(i + 2, close).trim());
+      const body = katexCompat(moneyInMath(s.slice(i + 2, close).trim()), true);
       out += `\n\n$$\n${body}\n$$\n\n`;
       i = close + 2;
       continue;
@@ -82,7 +83,7 @@ function fixSegment(input: string): string {
       out += "\\$";
       i++;
     } else {
-      out += "$" + moneyInMath(s.slice(i + 1, j)) + "$";
+      out += "$" + katexCompat(moneyInMath(s.slice(i + 1, j)), false) + "$";
       i = j + 1;
     }
   }
