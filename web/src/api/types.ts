@@ -222,6 +222,8 @@ export interface ChapterPlacement {
   n_nodes_covered: number;
   /** Offer a short quiz over this chapter alone (see Book.diagnostic_bank.topup_chapter_ids). */
   topup: boolean;
+  /** Offer the placement check after Mark read (see Book.diagnostic_bank.check_chapter_ids). */
+  check: boolean;
 }
 
 /** study: concept map, questions between paragraphs, generated practice. read: the Reader, chats,
@@ -262,6 +264,13 @@ export interface Book {
     taken: boolean;
     /** Chapters prepared after the quiz was taken, not yet studied: offer a short top-up quiz. */
     topup_chapter_ids: number[];
+    /**
+     * Chapters marked read whose placement check is ready: concepts of them were marked read and
+     * nothing has shown yet whether they are known, their placement questions are written, and no
+     * quiz covering them has finished since. Offer a quiz over them (`chapter_ids`; the server
+     * asks at most 8 questions a chapter).
+     */
+    check_chapter_ids: number[];
   };
   /** Concepts with study evidence (not placement, profile or unseen tests). */
   n_concepts_studied: number;
@@ -742,6 +751,8 @@ export interface TodayBook {
   concepts: { total: number; learned: number; mastered: number };
   /** Shown on the book's page (the concept map), with `stock`. */
   plan: Plan;
+  /** Chapters marked read whose placement check is ready (Book.diagnostic_bank.check_chapter_ids). */
+  placement_check: number[];
   /** What is still to be written just ahead of the reading. */
   stock: {
     /** Concepts already met, coming due with too few unseen problems left. */
@@ -978,6 +989,8 @@ export interface MarkReadReport {
   completed: (ChapterRef & { test_days: number[] })[];
   /** Study: practice still to be written in the background (concepts without any, chapters, rough model minutes). */
   practice: { concepts: number; chapters: number; minutes: number };
+  /** Study: concepts are newly marked read in a chapter the placement quiz may cover, so a placement check is offered once their placement questions are written. */
+  placement_check: boolean;
   /** Chapters of a running self-experiment: never marked. */
   left_out: ChapterRef[];
   job_id: number | null;

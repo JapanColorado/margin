@@ -253,8 +253,9 @@ def chapter_summary(d: DB, c, sc=None, st=None) -> dict:
         # Is this chapter in the placement quiz? "excluded": never (front or back matter), or not
         # while a self-experiment it is in is drafted or running; "none": no placement questions yet; "ready": questions not yet
         # in a finished quiz; "taken": placed by a finished quiz. `topup`: offer a short quiz on
-        # this chapter alone (the book's quiz was taken before it had placement questions).
-        "placement": {"status": pstatus, "excluded_reason": excluded, "n_nodes_covered": covered, "topup": c["id"] in sc.topup},
+        # this chapter alone (the book's quiz was taken before it had placement questions);
+        # `check`: offer the placement check after Mark read (diagnostic/scope.py::check_chapter_ids).
+        "placement": {"status": pstatus, "excluded_reason": excluded, "n_nodes_covered": covered, "topup": c["id"] in sc.topup, "check": c["id"] in sc.check},
     }
 
 
@@ -339,6 +340,7 @@ def book_view(d: DB, b) -> dict:
             "n_nodes_total": n_total,
             "taken": sc.taken,
             "topup_chapter_ids": sc.topup,
+            "check_chapter_ids": sc.check,
         },
         "n_concepts_studied": n_studied,
     }

@@ -365,7 +365,7 @@ export const books: Book[] = [
     created_at: iso(-9 * DAY),
     chapters,
     graph: { status: "ready", n_nodes: 0, n_edges: 0 },
-    diagnostic_bank: { status: "ready", n_items: 88, n_nodes_covered: 44, n_nodes_total: 44, taken: false, topup_chapter_ids: [] },
+    diagnostic_bank: { status: "ready", n_items: 88, n_nodes_covered: 44, n_nodes_total: 44, taken: false, topup_chapter_ids: [], check_chapter_ids: [] },
     n_concepts_studied: 0,
   },
   {
@@ -381,7 +381,7 @@ export const books: Book[] = [
     created_at: iso(-2 * DAY),
     chapters: bigChapters,
     graph: { status: "ready", n_nodes: 0, n_edges: 0 },
-    diagnostic_bank: { status: "none", n_items: 0, n_nodes_covered: 0, n_nodes_total: 0, taken: false, topup_chapter_ids: [] },
+    diagnostic_bank: { status: "none", n_items: 0, n_nodes_covered: 0, n_nodes_total: 0, taken: false, topup_chapter_ids: [], check_chapter_ids: [] },
     n_concepts_studied: 0,
   },
   {
@@ -397,7 +397,7 @@ export const books: Book[] = [
     created_at: iso(-20 * DAY),
     chapters: riverChapters,
     graph: { status: "none", n_nodes: 0, n_edges: 0 },
-    diagnostic_bank: { status: "none", n_items: 0, n_nodes_covered: 0, n_nodes_total: 0, taken: false, topup_chapter_ids: [] },
+    diagnostic_bank: { status: "none", n_items: 0, n_nodes_covered: 0, n_nodes_total: 0, taken: false, topup_chapter_ids: [], check_chapter_ids: [] },
     n_concepts_studied: 0,
   },
 ];
@@ -1019,7 +1019,7 @@ if (fullLibrary) {
       resume: { chapter_id: chs[at]?.id ?? null, unit_id: null },
       last_read_at: lastRead === null ? null : iso(-lastRead), n_pages: Math.max(1, chs.length * 6), created_at: iso(-created), chapters: chs,
       graph: { status: "none", n_nodes: 0, n_edges: 0 },
-      diagnostic_bank: { status: "none", n_items: 0, n_nodes_covered: 0, n_nodes_total: 0, taken: false, topup_chapter_ids: [] }, n_concepts_studied: 0,
+      diagnostic_bank: { status: "none", n_items: 0, n_nodes_covered: 0, n_nodes_total: 0, taken: false, topup_chapter_ids: [], check_chapter_ids: [] }, n_concepts_studied: 0,
     };
   };
   const sequence = (n: number, first: string[]) => [...first, ...Array.from({ length: n - first.length }, (_v, i) => `Essay ${first.length + i + 1}`)];
@@ -1078,12 +1078,25 @@ interface MockPlacement {
   taken: boolean;
   studied: Set<number>; // chapters with study evidence
   bankError: boolean;
+  checks?: Set<number>; // chapters marked read awaiting their placement check
 }
 const placementState: Record<number, MockPlacement> = {
   // Odds & Ends: questions for every chapter but the second (prepared before placement questions
   // came with a chapter); chapter 1 is being studied.
   1: { questions: new Set(chapters.filter((c) => c.id !== 2).map((c) => c.id)), covered: new Set(), taken: false, studied: new Set([1]), bankError: false },
 };
+/** Mark read (mock_reader.ts): chapters whose concepts were newly marked read await a placement check; Mark unread drops them. */
+export function noteMarked(bookId: number, chapterIds: number[], marked: boolean): void {
+  const b = books.find((x) => x.id === bookId);
+  if (!b) return;
+  const st = placementOf(b);
+  st.checks ??= new Set();
+  for (const id of chapterIds) {
+    if (marked) st.checks.add(id);
+    else st.checks.delete(id);
+  }
+}
+
 /** The chapters of drafted or running experiments (set by mock_stage4.ts): not in the placement quiz. */
 let experimentChapterIds: () => Set<number> = () => new Set();
 export const setExperimentChapters = (fn: () => Set<number>) => {
@@ -1118,6 +1131,7 @@ export function deriveBook(b: Book): Book {
   let nTotal = 0;
   let nCovered = 0;
   const topup: number[] = [];
+  const check: number[] = [];
   for (const c of b.chapters) {
     const inJob = builds.some((j) => j.kind === "chapter" && j.chapter_ids.includes(c.id));
     if (inJob && c.stage0.status !== "building" && c.stage0.status !== "ready") c.stage0 = { ...c.stage0, status: "queued" };
@@ -1129,9 +1143,11 @@ export function deriveBook(b: Book): Book {
       nTotal += n;
       nCovered += covered;
     }
-    const topupHere = st.taken && !why && covered > 0 && !st.covered.has(c.id) && !st.studied.has(c.id) && !writing.has(c.id) && !bankJob;
+    const checkHere = !why && covered > 0 && !!st.checks?.has(c.id) && !writing.has(c.id) && !bankJob;
+    if (checkHere) check.push(c.id);
+    const topupHere = !checkHere && st.taken && !why && covered > 0 && !st.covered.has(c.id) && !st.studied.has(c.id) && !writing.has(c.id) && !bankJob;
     if (topupHere) topup.push(c.id);
-    c.placement = { status: why ? "excluded" : !covered ? "none" : st.covered.has(c.id) ? "taken" : "ready", excluded_reason: why, n_nodes_covered: covered, topup: topupHere };
+    c.placement = { status: why ? "excluded" : !covered ? "none" : st.covered.has(c.id) ? "taken" : "ready", excluded_reason: why, n_nodes_covered: covered, topup: topupHere, check: checkHere };
   }
   const building = bankJob || [...writing].some((id) => !excludedReason(b.chapters.find((c) => c.id === id) as ChapterSummary));
   b.diagnostic_bank = {
@@ -1141,6 +1157,7 @@ export function deriveBook(b: Book): Book {
     n_nodes_total: nTotal,
     taken: st.taken,
     topup_chapter_ids: topup,
+    check_chapter_ids: check,
   };
   b.n_concepts_studied = b.chapters.filter((c) => st.studied.has(c.id)).reduce((k, c) => k + Math.max(1, nodesOf(b.id, c.id).filter((n) => n.studied_at !== null).length || 3), 0);
   reading.fill(b);
@@ -1237,7 +1254,7 @@ export const mockCore = {
     const chs = [mkChapter(id * 100 + 1, 1, "Chapter one", 1), mkChapter(id * 100 + 2, 2, "Chapter two", 11)].map((c) => ({ ...c, graph: { status: "none" as const, n_nodes: 0 } }));
     const book: Book = {
       id, title, author: null, format: /\.epub$/i.test(file.name) ? "epub" : "pdf", source_url: null, mode: "study", resume: { chapter_id: chs[0].id, unit_id: null }, last_read_at: null, n_pages: 20, created_at: iso(), chapters: chs, graph: { status: "none", n_nodes: 0, n_edges: 0 },
-      diagnostic_bank: { status: "none", n_items: 0, n_nodes_covered: 0, n_nodes_total: 0, taken: false, topup_chapter_ids: [] }, n_concepts_studied: 0,
+      diagnostic_bank: { status: "none", n_items: 0, n_nodes_covered: 0, n_nodes_total: 0, taken: false, topup_chapter_ids: [], check_chapter_ids: [] }, n_concepts_studied: 0,
     };
     books.push(book);
     graphs[id] = { nodes: [], edges: [], citations: {}, reviews: {}, sample: [] };
@@ -1612,6 +1629,8 @@ export const mockCore = {
     for (const r of diagRuns.values()) if (r.bookId === bookId && r.progress.status === "running") r.progress.status = "abandoned";
     const n = scopeNodes(book, scope).length;
     const asked = scope ? diagItems.slice(0, 2) : diagItems;
+    // A top-up or a check after Mark read is short: at most 8 questions a chapter.
+    const maxItems = body.max_items ?? (scope ? Math.min(40, 8 * scope.length) : asked.length);
     const run: DiagRun = {
       bookId,
       asked: 0,
@@ -1623,7 +1642,7 @@ export const mockCore = {
         n_answered: 0,
         elapsed_seconds: 0,
         time_budget_seconds: (body.time_budget_min ?? 30) * 60,
-        max_items: body.max_items ?? asked.length,
+        max_items: maxItems,
         counts: { unknown: n, cleared: 0, borderline: 0, not_mastered: 0 },
         expected_remaining: asked.length,
         chapter_ids: scope,
@@ -1687,6 +1706,7 @@ export const mockCore = {
       const inScope = r.progress.chapter_ids ?? book.chapters.filter((c) => !excludedReason(c)).map((c) => c.id);
       const covered = inScope.filter((id) => st.questions.has(id));
       covered.forEach((id) => st.covered.add(id));
+      covered.forEach((id) => st.checks?.delete(id));
       st.taken = true;
       const nodes = scopeNodes(book, r.progress.chapter_ids);
       r.progress.status = "finished";

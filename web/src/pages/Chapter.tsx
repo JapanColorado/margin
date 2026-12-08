@@ -79,6 +79,14 @@ export function ChapterPage() {
 
       {error && <ErrorNote error={error} />}
 
+      {c.placement?.check && (
+        <p className="note note-info" data-testid="chapter-check">
+          <span>
+            {c.number !== null ? `Chapter ${c.number}` : "This chapter"} is marked read. <Link to={`/books/${c.book_id}/diagnostic?chapters=${c.id}`}>Check what you already know in it</Link>.
+          </span>
+        </p>
+      )}
+
       {c.placement?.topup && (
         <p className="note note-info" data-testid="chapter-topup">
           <span>

@@ -84,11 +84,17 @@ def run_chapters(db: DB, run) -> list[int]:
 
 
 def _scope_nodes(db: DB, run) -> set[int]:
+    """The concepts the run places. A top-up or a check after Mark read leaves out those its
+    chapters' answers have shown already (practised, answered in the Reader, marked not known):
+    the quiz would not change them (`finish_run`), so it asks nothing about them."""
     chs = run_chapters(db, run)
     if not chs:
         return set()
     marks = ",".join("?" for _ in chs)
-    return {r["id"] for r in db.all(f"SELECT id FROM nodes WHERE status = 'active' AND chapter_id IN ({marks})", chs)}
+    shown = (
+        f"AND NOT EXISTS (SELECT 1 FROM learner_events e WHERE e.node_id = nodes.id AND e.source NOT IN {scope.EVIDENCE_SQL})" if jload(run["chapter_ids"], None) else ""
+    )
+    return {r["id"] for r in db.all(f"SELECT id FROM nodes WHERE status = 'active' AND chapter_id IN ({marks}) {shown}", chs)}
 
 
 def _observe_response(db: DB, m: DiagnosticModel, r) -> None:
@@ -163,6 +169,8 @@ def start_run(db: DB, book_id: int, time_budget_min: float | None, max_items: in
             scoped.append(cid)
         if _items_in(db, book_id, scoped) == 0:
             raise DiagnosticError("These chapters have no placement questions yet. They are written when a chapter is prepared.")
+        # A top-up or a check after Mark read is short: a few questions a chapter.
+        max_items = max_items or min(s.diag_max_items, scope.CHECK_ITEMS_PER_CHAPTER * len(scoped))
     elif _items_in(db, book_id, scope.eligible_chapter_ids(db, book_id)) == 0:
         raise DiagnosticError("This book has no placement questions yet. They are written when a chapter is prepared.")
     # One quiz at a time per book: starting again sets aside the one in progress.
@@ -213,6 +221,7 @@ def _candidates(db: DB, run) -> list[tuple[Candidate, int]]:
     if not chs:
         return []
     asked = {r["node_id"] for r in db.all("SELECT node_id FROM diagnostic_responses WHERE run_id = ?", [run["id"]])}
+    placing = _scope_nodes(db, run)
     marks = ",".join("?" for _ in chs)
     rows = db.all(
         f"""SELECT i.id, i.node_id, i.kind, i.payload FROM items i JOIN nodes n ON n.id = i.node_id
@@ -222,7 +231,7 @@ def _candidates(db: DB, run) -> list[tuple[Candidate, int]]:
     )
     out, seen = [], set()
     for r in rows:
-        if r["node_id"] in asked or r["node_id"] in seen:
+        if r["node_id"] in asked or r["node_id"] in seen or r["node_id"] not in placing:
             continue
         seen.add(r["node_id"])
         out.append((Candidate(r["node_id"], *_kind_opts(r)), r["id"]))

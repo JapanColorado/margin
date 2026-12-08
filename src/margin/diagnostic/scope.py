@@ -21,6 +21,16 @@ from ..util import jload
 # learner marking a placed concept as not known.
 NOT_STUDY_SQL = "('diagnostic', 'prior', 'sealed', 'unknown')"
 ACTIVE_JOB_SQL = "('queued', 'running', 'paused')"
+# Learner events that show what a concept is, beside the placement quiz's: any answer on it (in
+# the Reader, Practice, a mission ...) or the learner's own "not known" mark.
+EVIDENCE_SQL = "('diagnostic', 'prior', 'sealed')"
+# A concept marked read (not read here) that nothing has shown known or not known yet: what a
+# placement check after Mark read places. `n` is the nodes row.
+UNPROVEN_MARKED_SQL = f"""(n.marked_read_at IS NOT NULL AND n.studied_at IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM learner_events e WHERE e.node_id = n.id AND e.source NOT IN {EVIDENCE_SQL}))"""
+# A placement check after Mark read asks at most this many questions per chapter (and never more
+# than the quiz's own limit, diagnostic.max_items).
+CHECK_ITEMS_PER_CHAPTER = 8
 
 
 def experiment_chapter_ids(db: DB, book_id: int) -> set[int]:
@@ -116,6 +126,7 @@ class BookScope:
     writing: set[int] = field(default_factory=set)  # eligible chapters whose placement items a running job may still write
     bank_job: bool = False
     topup: list[int] = field(default_factory=list)  # see topup_chapter_ids
+    check: list[int] = field(default_factory=list)  # see check_chapter_ids
     arms: dict[int, str] = field(default_factory=dict)  # chapter id -> its arm in a running experiment (experiment.arms)
 
 
@@ -135,7 +146,8 @@ def book_scope(db: DB, book_id: int) -> BookScope:
     for _jid, ids in active_chapter_jobs(db, book_id):
         sc.queued |= set(ids)
         sc.writing |= {c for c in ids if c not in sc.excluded}
-    sc.topup = topup_chapter_ids(db, book_id, sc)
+    sc.check = check_chapter_ids(db, book_id, sc)
+    sc.topup = [c for c in topup_chapter_ids(db, book_id, sc) if c not in sc.check]
     return sc
 
 
@@ -156,3 +168,35 @@ def topup_chapter_ids(db: DB, book_id: int, sc: BookScope | None = None) -> list
             continue
         out.append(c)
     return out
+
+
+def check_chapter_ids(db: DB, book_id: int, sc: BookScope | None = None) -> list[int]:
+    """Chapters to offer a placement check for after Mark read: concepts of them were marked read
+    and nothing has shown yet whether they are known (`UNPROVEN_MARKED_SQL`), every one of those
+    has its placement items (or has been given up on, `pipeline.build.placement_need`), and no
+    quiz covering the chapter has finished since it was marked. Not for a chapter the quiz must
+    leave alone (an experiment's, front or back matter), nor while a job may still write its items."""
+    from ..config import get_settings
+
+    sc = sc or book_scope(db, book_id)
+    if sc.bank_job:
+        return []
+    per_node = max(1, get_settings().diag_items_per_node)
+    rows = db.all(
+        f"""SELECT n.chapter_id, MAX(n.marked_read_at) AS marked,
+                   SUM(CASE WHEN EXISTS (SELECT 1 FROM items i WHERE i.node_id = n.id AND i.role = 'diagnostic' AND i.status = 'verified') THEN 1 ELSE 0 END) AS covered,
+                   SUM(CASE WHEN NOT EXISTS (SELECT 1 FROM items i WHERE i.node_id = n.id AND i.role = 'diagnostic' AND i.status = 'verified')
+                             AND (SELECT COUNT(*) FROM items i WHERE i.node_id = n.id AND i.role = 'diagnostic' AND i.status = 'rejected') < ? THEN 1 ELSE 0 END) AS pending
+            FROM nodes n WHERE n.book_id = ? AND n.status = 'active' AND {UNPROVEN_MARKED_SQL}
+            GROUP BY n.chapter_id""",
+        [2 * per_node, book_id],
+    )
+    if not rows:
+        return []
+    placed_at: dict[int, str] = {}
+    for run in db.all("SELECT * FROM diagnostic_runs WHERE book_id = ? AND status = 'finished'", [book_id]):
+        for c in run_covered(db, run):
+            placed_at[c] = max(placed_at.get(c, ""), run["finished_at"] or "")
+    want = {r["chapter_id"]: r for r in rows if r["covered"] and not r["pending"] and placed_at.get(r["chapter_id"], "") < r["marked"]}
+    order = [r["id"] for r in db.all("SELECT id FROM chapters WHERE book_id = ? ORDER BY ord", [book_id])]
+    return [c for c in order if c in want and c not in sc.excluded and c not in sc.writing]

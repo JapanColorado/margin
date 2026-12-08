@@ -708,6 +708,7 @@ function PlacementSection({ ctx }: { ctx: BookCtx }) {
   const hasQuestions = bank.n_items > 0;
   const rest = bank.n_nodes_total > 0 && bank.n_nodes_covered < bank.n_nodes_total && bank.status !== "building";
   const topups = (bank.topup_chapter_ids ?? []).map((id) => b.chapters.find((c) => c.id === id)).filter((c): c is ChapterSummary => !!c);
+  const checks = (bank.check_chapter_ids ?? []).map((id) => b.chapters.find((c) => c.id === id)).filter((c): c is ChapterSummary => !!c);
   return (
     <BookSection title="Placement quiz" testid="book-placement">
       <div className="book-control">
@@ -736,6 +737,12 @@ function PlacementSection({ ctx }: { ctx: BookCtx }) {
           )}
         </div>
       </div>
+      {checks.length > 0 && (
+        <p className="book-suggest" data-testid="placement-check">
+          {chapterList(checks)} {checks.length === 1 ? "is" : "are"} marked read.{" "}
+          <Link to={`/books/${b.id}/diagnostic?chapters=${checks.map((c) => c.id).join(",")}`}>Check what you already know in {checks.length === 1 ? "it" : "them"}</Link>.
+        </p>
+      )}
       {topups.map((c) => (
         <p className="book-suggest" data-testid="placement-topup" key={c.id}>
           {chapterLabel(c)} is ready. <Link to={`/books/${b.id}/diagnostic?chapters=${c.id}`}>Check what you already know in it</Link>.

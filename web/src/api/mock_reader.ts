@@ -15,7 +15,7 @@
 // unit whose questions a prepare job is writing says so (`writing`); More practice at a section's
 // end starts a job of kind "more" (mockReader.moreForUnit).
 import type { Api, Book, ChapterRef, ChapterSummary, Citation, ItemView, MarkReadReport, MarkUnreadReport, ReaderAnswerBody, ReaderAnswerKey, ReaderContents, ReaderExcerpt, ReaderPlace, ReaderResult, ReaderTextBlock, ReaderUnit } from "./types";
-import { books, chapterOrder, DAY, delay, fail, graphs, iso, items, jobs, learners, newId, preparing, READ_ONLY_BOOK, reading, recordLearner, sealedTests, startJob, tickJobs } from "./mock";
+import { books, chapterOrder, DAY, delay, fail, graphs, iso, items, jobs, learners, newId, noteMarked, preparing, READ_ONLY_BOOK, reading, recordLearner, sealedTests, startJob, tickJobs } from "./mock";
 import { askable, FullStop, FullUnit, gradeReaderAnswer, questionsOf, ReaderAnswerError, viewOf } from "../reader/engine";
 
 export const READER_CHAPTER = 6;
@@ -796,11 +796,13 @@ export const mockMarking: MarkApi = {
       unmapped: unmapped.map(refOf),
       completed: complete.map((c) => ({ ...refOf(c), test_days: testDays(c.id) })),
       practice: study ? { concepts: noPractice.length, chapters: needChapters.size, minutes: PRACTICE_MINUTES_PER_CHAPTER * needChapters.size } : { concepts: 0, chapters: 0, minutes: 0 },
+      placement_check: study && (fresh.length > 0 || unmapped.length > 0),
       left_out: left.map(refOf),
       job_id: null,
       prepare_job_id: null,
     };
     if (body.dry_run) return delay(report);
+    if (report.placement_check) noteMarked(bookId, [...new Set([...fresh.map((n) => n.chapter_id), ...unmapped.map((c) => c.id)])], true);
     applyRead(b, wholeCut, scope, complete.filter((c) => !toPrepare.includes(c)));
     if (toPrepare.length) {
       // Their text is prepared and cut into sections first, then they are marked (the `mark_read` job).
@@ -850,6 +852,7 @@ export const mockMarking: MarkApi = {
     if (body.dry_run) return delay(report);
     for (const u of list) u.read_at = null;
     for (const n of out) n.studied_at = null;
+    noteMarked(bookId, [...new Set(out.map((n) => n.chapter_id))], false);
     for (const c of done.filter((x) => !taken(x))) {
       c.study = { ...c.study, completed_at: null };
       for (const t of sealedTests) if (t.chapter_id === c.id && t.kind === "chapter" && t.status !== "taken") t.available_at = null;

@@ -268,7 +268,7 @@ def _reset(con: sqlite3.Connection, book_id: int, chapter_ids: list[int] | None)
     removed["apprentice_turns"] = con.execute("DELETE FROM apprentice_turns WHERE id IN (SELECT id FROM _r_turns)").rowcount
     removed["apprentice_episodes"] = con.execute("UPDATE apprentice_episodes SET used_at = NULL WHERE node_id IN (SELECT id FROM _r_nodes) AND used_at IS NOT NULL").rowcount
     removed["missions"] = con.execute("UPDATE missions SET used_at = NULL WHERE node_id IN (SELECT id FROM _r_nodes) AND used_at IS NOT NULL").rowcount
-    con.execute("UPDATE nodes SET p_mastery = NULL, mastery_source = NULL, studied_at = NULL, study_seconds = 0 WHERE id IN (SELECT id FROM _r_nodes)")
+    con.execute("UPDATE nodes SET p_mastery = NULL, mastery_source = NULL, studied_at = NULL, marked_read_at = NULL, study_seconds = 0 WHERE id IN (SELECT id FROM _r_nodes)")
     con.execute("UPDATE chapters SET study_seconds = 0 WHERE id IN (SELECT id FROM _r_ch)")
     removed["readings"] = con.execute(
         "UPDATE reader_units SET read_at = NULL, read_seconds = 0 WHERE chapter_id IN (SELECT id FROM _r_ch) AND (read_at IS NOT NULL OR read_seconds > 0)"

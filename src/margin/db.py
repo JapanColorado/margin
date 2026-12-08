@@ -63,6 +63,7 @@ class DB:
         ("experiments", "withdrawn_at", "TEXT"),
         ("experiment_units", "study_seconds", "REAL"),
         ("experiment_units", "completed_at", "TEXT"),
+        ("nodes", "marked_read_at", "TEXT"),  # when Mark read counted it as studied (learner/marking.py); NULL: read here, or not read
     ]
 
     def _migrate(self, con: sqlite3.Connection) -> None:
@@ -70,6 +71,13 @@ class DB:
             have = {r["name"] for r in con.execute(f"PRAGMA table_info({table})")}
             if column not in have:
                 con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+                if (table, column) == ("nodes", "marked_read_at"):
+                    # Marked read before this was recorded: studied with no reading time and no
+                    # answer while reading or practising (the Reader counts time to its concepts).
+                    con.execute(
+                        """UPDATE nodes SET marked_read_at = studied_at WHERE studied_at IS NOT NULL AND study_seconds = 0
+                           AND NOT EXISTS (SELECT 1 FROM learner_events e WHERE e.node_id = nodes.id AND e.source NOT IN ('diagnostic', 'prior', 'sealed'))"""
+                    )
         # New material is read in the book's own text (the Reader). The model-written
         # explanation and worked example that scenarios used to carry are no longer served,
         # and are dropped from databases built before that.

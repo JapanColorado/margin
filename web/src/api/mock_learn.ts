@@ -42,6 +42,7 @@ import {
   chapterTitles,
   cite,
   delay,
+  deriveBook,
   dueAtOf,
   fail,
   flagUnknown,
@@ -529,6 +530,7 @@ function todayBook(bookId: number): TodayBook {
     practice: practiceCounts({ books: [bookId] }),
     concepts: plain ? { total: 0, learned: 0, mastered: 0 } : { total: nodesOf(bookId).length, learned: c.learned, mastered: c.mastered },
     plan: planView(bookId),
+    placement_check: plain ? [] : (deriveBook(book).diagnostic_bank.check_chapter_ids ?? []),
     stock: {
       review_needed: needs.review,
       units_needed: plain ? 0 : units,

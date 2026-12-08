@@ -5,7 +5,8 @@ Every possible activity is scored by its expected gain in verified mastery per m
 
   learn   a frontier node (never studied, all prerequisites learned): gains most of a node.
   prove   a node the placement quiz left borderline: a couple of fresh problems
-          can settle it for a fraction of the time a full lesson takes. "Borderline" is
+          can settle it for a fraction of the time a full lesson takes. The same holds for a
+          node marked read whose placement is still all there is to go on. "Borderline" is
           0.5 <= p < learned, and a node whose mastery came from the placement quiz alone counts
           as learned only from the quiz's "known" (0.90, model.PLACED_LEARNED), so one it placed
           at 0.80-0.90 is checked with the pair too instead of being skipped.
@@ -245,6 +246,12 @@ def candidates(
         n, st = g.nodes[nid], states[nid]
         w = 1.0 if path is None or nid in path else OFF_PATH_WEIGHT
         n_unseen = sum(len(v) for v in stock.get(nid, {}).values())
+        # Marked read (read elsewhere) with the placement quiz still all there is to go on: its
+        # verdict decides, as for a concept not read. Known: reviewed when its memory says;
+        # borderline: the two-question check; not known: practised as just read. Any answer on
+        # it since (st.placed is then False) decides instead.
+        placed_read = st.placed and n["studied_at"] is not None and n["marked_read_at"] is not None
+        checkable = st.p >= PROVE_MIN_P and len(stock.get(nid, {}).get("variant", [])) >= 2
         if st.stability is not None and st.last_review_at is not None and nid not in owed:
             recall = st.recall(when) or 0.0
             elapsed = (when - st.last_review_at).total_seconds() / 86400
@@ -253,11 +260,25 @@ def candidates(
             over = max(0.0, (st.calib_conf - st.calib_hit) / st.calib_n) if st.calib_n >= 3 else 0.0
             gain = w * st.p * max(0.0, lift) * (1 + OVERCONFIDENCE_BOOST * over)
             shaky = (n["studied_at"] is not None or nid in assume_studied) and not st.learned
+            if shaky and placed_read and checkable:
+                gain = w * st.p * (0.95 - st.p)
+                out.append(Candidate("prove", nid, gain / (2 * r_min), gain, 2 * r_min, None, True, "borderline", ready=True))
+                continue
             if shaky:
                 gain += w * 0.5 * (lm.LEARNED - st.p)
             due = recall < s.target_retention or shaky
             reason = "shaky" if shaky else ("overconfident" if over > 0.15 and due else ("due" if due else "not due"))
             out.append(Candidate("review", nid, gain / r_min, gain, r_min, recall, due, reason, ready=n_unseen > 0))
+            continue
+        if n["studied_at"] is not None and placed_read and (st.learned or checkable):
+            if st.learned:
+                # Placed as known with no memory to say when to come back (the quiz gives a cleared
+                # concept one, so this is rare): reviewed now, which starts one.
+                gain = w * st.p * 0.5
+                out.append(Candidate("review", nid, gain / r_min, gain, r_min, None, True, "due", ready=n_unseen > 0))
+            else:
+                gain = w * st.p * (0.95 - st.p)
+                out.append(Candidate("prove", nid, gain / (2 * r_min), gain, 2 * r_min, None, True, "borderline", ready=True))
             continue
         if n["studied_at"] is not None:
             # Studied, but no graded retrieval yet (the session ended before practice): practise now.

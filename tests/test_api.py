@@ -46,7 +46,7 @@ def test_health_and_library(built):
     assert by_id[ch2]["stage0"] == {"status": "ready", "n_concepts": 3, "n_items": 10, "n_rejected": 0}
     assert by_id[ch1]["condition"] == "baseline"
     assert by_id[ch1]["placement"]["status"] == "excluded" and by_id[ch1]["placement"]["excluded_reason"] == "experiment"
-    assert by_id[ch2]["placement"] == {"status": "ready", "excluded_reason": None, "n_nodes_covered": 3, "topup": False}
+    assert by_id[ch2]["placement"] == {"status": "ready", "excluded_reason": None, "n_nodes_covered": 3, "topup": False, "check": False}
     bank = books[0]["diagnostic_bank"]
     assert bank["n_nodes_total"] == 3 and bank["taken"] is False and bank["topup_chapter_ids"] == [] and books[0]["n_concepts_studied"] == 0
     assert client.get("/api/usage").json()["calls"] == 0  # the scripted model records nothing

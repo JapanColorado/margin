@@ -172,6 +172,7 @@ interface ChapterPlacement {                   // is this chapter in the placeme
       // a chapter of a drafted or registered self-experiment, or front/back matter
   n_nodes_covered: number;                     // its concepts with a verified placement question
   topup: boolean;                              // offer a short quiz over this chapter (see topup_chapter_ids)
+  check: boolean;                              // offer the placement check after Mark read (see check_chapter_ids)
 }
 interface Book {
   id: number; title: string; author: string | null; format: "pdf" | "epub" | "web";
@@ -214,7 +215,13 @@ interface Book {
     topup_chapter_ids: number[];
       // chapters the quiz may cover that have placement questions, were not covered by any
       // finished quiz, have no study evidence yet, and no job is still writing questions for;
-      // empty until the quiz has been taken
+      // empty until the quiz has been taken; never a chapter in check_chapter_ids
+    check_chapter_ids: number[];
+      // the placement check after Mark read: chapters the quiz may cover with concepts marked
+      // read (nodes.marked_read_at) that nothing has shown known or not known yet (no answer on
+      // them, no "not known" mark), every one of which has its placement questions (or was given
+      // up on), and no quiz covering the chapter finished since it was marked; never while a job
+      // may still write their questions. Offer one quiz over them (`chapter_ids`)
   };
   n_concepts_studied: number;                  // concepts with study evidence (not placement or unseen tests)
 }
@@ -325,6 +332,9 @@ interface MarkReadReport {
                                                // Study: practice still to be written in the background: concepts with no
                                                // practice problems, the chapters with anything to write, and a rough
                                                // model time (13 minutes a chapter, measured on the server)
+  placement_check: boolean;                    // Study: concepts are newly marked read in a chapter the quiz may
+                                               // cover, so a placement check is offered once their placement
+                                               // questions are written (Book.diagnostic_bank.check_chapter_ids)
   left_out: ChapterRef[];                      // chapters of a running self-experiment: never marked
   job_id: number | null;                       // the mark_read job, when to_prepare is not empty
   prepare_job_id: number | null;               // otherwise the prepare job started (or joined), if any
@@ -358,7 +368,11 @@ kind `mark_read`: it prepares the text (in a Study book with its concepts found 
 cartographer call where it has none; nothing is transcribed by the model and nothing is laid out
 with stops), cuts the sections, marks them as above, then starts the prepare job. Otherwise the
 prepare job is started (`prepare_job_id`; within `prepare.auto` and the daily budget), as a
-finished section starts it. The book's `last_read_at` moves to the time of marking, so it rises in
+finished section starts it. In a Study book the concepts that marking counts as studied are
+recorded as marked read (`nodes.marked_read_at`; Mark unread clears it): the prepare job writes
+their placement questions with the chapter's once-only material, and once those are written the
+placement check is offered (`Book.diagnostic_bank.check_chapter_ids`, Today's
+`placement_check`). The book's `last_read_at` moves to the time of marking, so it rises in
 the Library (Mark unread takes that time away again with the marks). A dry run reports the same
 counts and changes nothing.
 
@@ -595,6 +609,14 @@ interface DiagnosticProgress {
 
 A run covers the chapters the quiz may cover (never a chapter of a drafted or running
 experiment, or front and back matter), or, with `chapter_ids`, a top-up over those chapters only.
+A run with `chapter_ids` and no `max_items` asks at most 8 questions a chapter (and never more
+than `diagnostic.max_items`). It also leaves out the concepts its chapters' answers have shown
+already (an answer in the Reader or Practice, a "not known" mark): they are not asked about,
+counted or placed. This is how the placement check after Mark read runs
+(`Book.diagnostic_bank.check_chapter_ids`). Its verdict decides what Practice does with a
+concept marked read and not answered since: known (0.90 or more) leaves "just read" and is
+reviewed when its provisional memory comes due; borderline (0.5 to 0.90) gets the two-question
+"prove" check; below that it is practised as just read. The first answer on it decides instead.
 The model always spans the whole graph; a top-up also starts from the latest answer per concept
 of the book's earlier finished runs, asks only about its own chapters, and on finish writes
 estimates (and builds its placement check) only for them, so earlier placement of other chapters
@@ -656,6 +678,8 @@ interface TodayBook {
   practice: PracticeCounts;
   concepts: { total: number; learned: number; mastered: number };
   plan: Plan;                                  // shown on the book's page (the concept map), not on Today
+  placement_check: number[];                   // chapters marked read whose placement check is ready
+                                               // (Book.diagnostic_bank.check_chapter_ids; [] for a Read-only book)
   stock: {                                     // what is still to be written just ahead of the reading (learner/ahead.py)
     review_needed: number;                     // concepts already met, coming due with too few unseen problems left
     units_needed: number;                      // the next units (the one being read, the ones after it) not laid out yet
@@ -675,7 +699,8 @@ interface MoreStarted { job_id: number; node_ids: number[] }
 interface PracticeCounts {                     // the Practice door, and PracticeNext.counts
   due: number;                                 // concepts with a review due now
   practice: number;                            // concepts read and not yet known
-  prove: number;                               // concepts the placement quiz left borderline (a two-question check)
+  prove: number;                               // concepts the placement quiz left borderline (a two-question check),
+                                               // also those marked read that it placed so
   extra: number;                               // with chapters or concepts chosen: their unanswered problems beyond the queue
   cards_due: number;                           // cards due today (learning ones due now)
   cards_new: number;                           // new cards that can be introduced today (cards.new_per_day less those introduced)

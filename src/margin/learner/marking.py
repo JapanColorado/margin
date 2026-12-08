@@ -279,6 +279,7 @@ def mark_read(db: DB, book_id: int, chapter_ids: list[int] | None = None, unit_i
         "unmapped": [_chapter_ref(db, c) for c in unmapped],
         "completed": [],
         "practice": {"concepts": 0, "chapters": 0, "minutes": 0},
+        "placement_check": False,
         "left_out": [_chapter_ref(db, c) for c in sc.left_out],
         "job_id": None,
         "prepare_job_id": None,
@@ -297,6 +298,13 @@ def mark_read(db: DB, book_id: int, chapter_ids: list[int] | None = None, unit_i
         need |= set(unmapped)
         need |= {c for c in to_prepare if c not in unmapped and _chapter_concepts(db, [c]) and ahead.chapter_material_missing(db, c, placement=False)}
         report["practice"] = {"concepts": len(no_practice), "chapters": len(need), "minutes": PRACTICE_MINUTES_PER_CHAPTER * len(need)}
+        # Concepts newly marked read in a chapter the placement quiz may cover: a short placement
+        # check is offered once their placement questions are written (diagnostic/scope.py).
+        from ..diagnostic import scope as dscope
+
+        eligible = set(dscope.eligible_chapter_ids(db, book_id))
+        marked_in = {db.val("SELECT chapter_id FROM nodes WHERE id = ?", [n]) for n in new} | set(unmapped)
+        report["placement_check"] = bool(marked_in & eligible)
     if dry_run:
         return report
     _apply(db, book_id, whole_cut, scope_units, study)
@@ -314,6 +322,8 @@ def _apply(db: DB, book_id: int, whole: list[int], unit_ids: list[int], study: b
         concepts = set(_anchored(con, unit_ids)) | (set(_chapter_concepts(con, whole)) if study else set())
         if concepts:
             ids = sorted(concepts)
+            # Marked, not read here: the placement check may say what is known (diagnostic/scope.py).
+            con.execute(f"UPDATE nodes SET marked_read_at = ? WHERE id IN ({_marks(ids)}) AND studied_at IS NULL", [stamp, *ids])
             con.execute(f"UPDATE nodes SET studied_at = COALESCE(studied_at, ?) WHERE id IN ({_marks(ids)})", [stamp, *ids])
         if study:
             complete_if_read(con, list(dict.fromkeys([*whole, *_chapters_of(con, unit_ids)])))
@@ -352,7 +362,7 @@ def mark_unread(db: DB, book_id: int, chapter_ids: list[int] | None = None, unit
         kept = practised(con, studied)
         out_ = [n for n in studied if n not in kept]
         if out_:
-            con.execute(f"UPDATE nodes SET studied_at = NULL WHERE id IN ({_marks(out_)})", out_)
+            con.execute(f"UPDATE nodes SET studied_at = NULL, marked_read_at = NULL WHERE id IN ({_marks(out_)})", out_)
         out["concepts_out"], out["concepts_kept"] = (len(out_), len(kept)) if study else (0, 0)
         reopened: list[int] = []
         tests_kept: list[int] = []

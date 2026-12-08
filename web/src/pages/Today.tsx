@@ -194,6 +194,14 @@ function BookRow({ book: b, onChanged }: { book: TodayBook; onChanged: () => voi
         ) : (
           <span className="muted">Nothing ready to read</span>
         )}
+        {b.placement_check?.length > 0 && (
+          <>
+            <span className="muted"> · </span>
+            <Link to={`/books/${b.book_id}/diagnostic?chapters=${b.placement_check.join(",")}`} onClick={remember} data-testid="book-check">
+              Placement check
+            </Link>
+          </>
+        )}
         {prep.note && <span className="field-hint"> {prep.note}</span>}
         {prep.error && <span className="field-error"> {prep.error}</span>}
       </span>

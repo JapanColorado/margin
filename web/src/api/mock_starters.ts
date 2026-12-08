@@ -154,6 +154,7 @@ function buildBook(s: MockStarter): Book {
       n_nodes_total: nodes.length,
       taken: false,
       topup_chapter_ids: [],
+      check_chapter_ids: [],
     },
     n_concepts_studied: 0,
   };

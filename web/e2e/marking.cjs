@@ -4,7 +4,8 @@
 // whole book; a chapter that comes after one not read yet says "After Chapter 7" in place of Prepare
 // (on its row, its chapter page and its contents, whose sections still open); a chapter marked
 // read from its row's menu (right-click, or a long press on a phone) behind a confirmation of two lines at most (concepts into Practice and the
-// model time), which opens the chapter after it, and marked unread again (what leaves Practice,
+// model time), which opens the chapter after it and brings the placement check (the book's page,
+// the chapter's, Today's book line), and marked unread again (what leaves Practice,
 // its unseen test locked again); a chapter with no sections yet, marked by a job that prepares
 // its text first; sections marked read and unread from their menus on the contents page at once, with no dialog,
 // the last one completing the chapter and an unmarked one taking that back. A Read-only book
@@ -91,7 +92,11 @@ const { open } = require("./lib.cjs");
     await t.menu(row(6), "Mark read");
     const s = await summary();
     check("titled with the chapter", /Mark Chapter 6 read/.test(await text(".modal-head h3")), await text(".modal-head h3"));
-    check("concepts into Practice, and the model time", /^\d+ concepts go into Practice\. Writing their questions takes about 13 min of model time\.$/.test(s), s);
+    check(
+      "concepts into Practice, the placement check, and the model time",
+      /^\d+ concepts go into Practice; a placement check can take out the ones you know\. Writing their questions takes about 13 min of model time\.$/.test(s),
+      s,
+    );
     check("short: no more than two lines", (await lines()) <= 2);
     await shot("marking-03-chapter-confirm", false);
     await confirm();
@@ -101,7 +106,25 @@ const { open } = require("./lib.cjs");
     check("the chapter is studied, and offers Mark unread", (await markOf(6)) === "Mark unread");
     await page.waitForFunction(() => !document.querySelector('tr[data-chapter-id="7"] [data-testid="chapter-after"]'));
     check("the chapter after it opens; the one after that waits for it", (await opens(7)) === 1 && /^After Chapter 7$/.test(await text(`${row(8)} [data-testid="chapter-after"]`)));
+    await page.waitForSelector('[data-testid="placement-check"]');
+    check("a placement check is offered", /^Chapter 6 is marked read\. Check what you already know in it\.$/.test(await text('[data-testid="placement-check"]')), await text('[data-testid="placement-check"]'));
+    check("over that chapter", (await page.getAttribute('[data-testid="placement-check"] a', "href")) === "/books/1/diagnostic?chapters=6");
     await shot("marking-04-chapter-read");
+  });
+
+  await step("the placement check on the chapter's page and Today", async () => {
+    await go("/chapters/6");
+    await page.waitForSelector('[data-testid="chapter-check"]');
+    check("the chapter's page offers it", /^Chapter 6 is marked read\. Check what you already know in it\.$/.test(await text('[data-testid="chapter-check"]')), await text('[data-testid="chapter-check"]'));
+    await go("/today");
+    await page.waitForSelector('[data-book-id="1"] [data-testid="book-check"]');
+    check("Today's book line links to it", (await page.getAttribute('[data-book-id="1"] [data-testid="book-check"]', "href")) === "/books/1/diagnostic?chapters=6");
+    await shot("marking-04b-today-check");
+    await page.click('[data-book-id="1"] [data-testid="book-check"]');
+    await page.waitForSelector('[data-testid="placement-scope"]');
+    check("it opens the placement quiz on that chapter", /Placement quiz: Chapter 6/.test(await text("h1")), await text("h1"));
+    await go("/books/1");
+    await page.waitForSelector(row(6));
   });
 
   await step("the chapter's sections show it, and Continue reading goes on", async () => {
@@ -130,6 +153,7 @@ const { open } = require("./lib.cjs");
     check("done, in a line", /^3 sections marked unread\. Chapter 6 is no longer complete\.$/.test(await done()), await done());
     await page.waitForSelector(`${row(7)} [data-testid="chapter-after"]`);
     check("the chapter after it waits again", (await opens(7)) === 0);
+    check("no placement check any more", (await count('[data-testid="placement-check"]')) === 0);
   });
 
   await step("a chapter with no sections yet: a job prepares its text, then marks it", async () => {

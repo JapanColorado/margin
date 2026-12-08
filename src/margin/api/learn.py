@@ -333,6 +333,7 @@ def _next_reading(d, book_id: int, g: scheduler.Graph | None = None, states: dic
 
 
 def _today_book(d, b, when) -> dict:
+    from ..diagnostic import scope as dscope
     from ..learner import stock
 
     book_id = b["id"]
@@ -355,6 +356,8 @@ def _today_book(d, b, when) -> dict:
         "practice": counts,
         "concepts": {"total": len(live), "learned": sum(1 for n in live if states[n].learned), "mastered": sum(1 for n in live if states[n].mastered)},
         "plan": plan_view(d, book_id),
+        # Chapters marked read whose placement check is ready (diagnostic/scope.py::check_chapter_ids).
+        "placement_check": [] if plain else dscope.check_chapter_ids(d, book_id),
         "stock": {
             "review_needed": len(needs["review"]), "units_needed": len(needs["units"]), "pools_needed": len(needs["pools"]), "text_needed": len(needs["text"]),
             "job_id": active_prepare_job(d, book_id), "spent_today_usd": round(prepare_spend_today(d), 3), "auto": get_settings().prepare_auto,

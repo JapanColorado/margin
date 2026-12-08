@@ -451,14 +451,18 @@ def pools_needed(db: DB, book_id: int, unit_ids: list[int]) -> list[int]:
 
 
 def placement_wanted(db: DB, chapter_id: int) -> bool:
-    """The placement quiz may cover this chapter and something in it is still to be learned: a
-    chapter whose every concept has been studied (read, or marked read) needs no placement items."""
+    """The placement quiz may cover this chapter and something in it is still to be learned or
+    placed: a concept not read, or one marked read that nothing has shown known or not known yet
+    (the placement check after Mark read, diagnostic/scope.py). A chapter read here throughout
+    needs no placement items."""
     from ..diagnostic import scope
 
     book_id = db.val("SELECT book_id FROM chapters WHERE id = ?", [chapter_id])
     if chapter_id not in set(scope.eligible_chapter_ids(db, book_id)):
         return False
-    return bool(db.val("SELECT COUNT(*) FROM nodes WHERE chapter_id = ? AND status = 'active' AND studied_at IS NULL", [chapter_id], 0))
+    return bool(
+        db.val(f"SELECT COUNT(*) FROM nodes n WHERE n.chapter_id = ? AND n.status = 'active' AND (n.studied_at IS NULL OR {scope.UNPROVEN_MARKED_SQL})", [chapter_id], 0)
+    )
 
 
 def chapter_material_missing(db: DB, chapter_id: int, placement: bool = True) -> bool:

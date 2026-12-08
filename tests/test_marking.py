@@ -192,13 +192,97 @@ async def test_unread_keeps_concepts_with_practice_history_and_a_taken_unseen_te
     assert db.val("SELECT taken_at FROM sealed_tests WHERE id = ?", [t["id"]]) is not None
 
 
+def practice_counts(client, chapter_id: int) -> dict:
+    return client.get("/api/practice/next", params={"chapter": chapter_id}).json()["counts"]
+
+
+async def test_a_chapter_marked_read_is_offered_a_placement_check(graph_book):
+    """Chapter 2 has its placement questions (its chapter job wrote them). Marked read, its
+    concepts wait as just read, and a short placement check over them is offered on the book's
+    page, the chapter's and Today, until a quiz covering it finishes. The check asks at most 8
+    questions a chapter, and its verdict decides: concepts it finds known leave Practice and come
+    back as reviews when their memory says."""
+    from margin.learner import model as lm
+    from tests.test_api import _answer_all
+
+    client, db, book_id, ch1, ch2, script = graph_book
+    ids = [n["id"] for n in concepts(db, ch2)]
+    assert mark(client, book_id, chapter_ids=[ch2], dry_run=True)["placement_check"] is True
+    mark(client, book_id, chapter_ids=[ch2])
+    assert all(n["marked_read_at"] for n in concepts(db, ch2))
+    assert practice_counts(client, ch2)["practice"] == len(ids)
+    bank = book_view(client, book_id)["diagnostic_bank"]
+    assert bank["check_chapter_ids"] == [ch2] and bank["topup_chapter_ids"] == []
+    assert client.get(f"/api/chapters/{ch2}").json()["placement"]["check"] is True
+    assert next(b for b in client.get("/api/today").json()["books"] if b["book_id"] == book_id)["placement_check"] == [ch2]
+
+    run = client.post(f"/api/books/{book_id}/diagnostic", json={"chapter_ids": [ch2]}).json()
+    assert run["max_items"] == 8 and sum(run["counts"].values()) == len(ids)
+    asked = _answer_all(client, db, run["run_id"], right=True)
+    assert asked and set(asked) <= set(ids)
+    client.post(f"/api/diagnostic/{run['run_id']}/finish")
+    assert book_view(client, book_id)["diagnostic_bank"]["check_chapter_ids"] == []
+    assert next(b for b in client.get("/api/today").json()["books"] if b["book_id"] == book_id)["placement_check"] == []
+    known = [n for n in ids if lm.get_state(db, n).learned]
+    assert known, "right answers place concepts as known"
+    for n in known:
+        assert lm.get_state(db, n).due_at is not None, "a concept found known has a review coming"
+    counts = practice_counts(client, ch2)
+    assert counts["practice"] + counts["prove"] == len(ids) - len(known) and counts["due"] == 0
+    util.shift_clock(timedelta(days=40))
+    assert practice_counts(client, ch2)["due"] >= len(known), "and is reviewed when it comes due"
+
+
+async def test_a_placement_decides_for_a_concept_marked_read_until_it_is_answered(graph_book):
+    """A concept marked read that the quiz placed as borderline gets the two-question check, not
+    just-read practice; one read here keeps its practice whatever the quiz said. Once the check
+    is answered, its answers decide."""
+    from margin.learner import model as lm
+    from tests.test_stage2 import answer_item
+
+    client, db, book_id, ch1, ch2, script = graph_book
+    mark(client, book_id, chapter_ids=[ch2])
+    marked, read_here, *_ = [n["id"] for n in concepts(db, ch2)]
+    db.run("UPDATE nodes SET marked_read_at = NULL WHERE id = ?", [read_here])  # as if read in the Reader
+    lm.apply_diagnostic(db, book_id, {marked: 0.6, read_here: 0.6})
+    db.run(f"UPDATE nodes SET p_mastery = 0.6, mastery_source = 'diagnostic' WHERE id IN ({marked}, {read_here})")
+    n = len(concepts(db, ch2))
+    counts = practice_counts(client, ch2)
+    assert (counts["practice"], counts["prove"]) == (n - 1, 1)
+
+    nxt = client.get("/api/practice/next", params={"node": marked}).json()["next"]
+    assert nxt["context"] == "prove" and nxt["reason"] == "borderline"
+    answer_item(client, None, nxt["item"], db, right=False, context=nxt["context"])
+    st = lm.get_state(db, marked)
+    assert not st.placed and not st.learned
+    nxt = client.get("/api/practice/next", params={"node": marked}).json()["next"]
+    assert nxt is None or nxt["context"] in ("prove", "practice"), "a pair begun is finished, then it is practised as just read"
+
+
+async def test_concepts_marked_before_it_was_recorded_are_found(graph_book):
+    """A database from before `nodes.marked_read_at`: the column is added in place, and concepts
+    studied with no reading time and no answer count as marked read."""
+    from margin.db import DB
+
+    client, db, book_id, ch1, ch2, script = graph_book
+    mark(client, book_id, chapter_ids=[ch2])
+    marked, read_here, *_ = [n["id"] for n in concepts(db, ch2)]
+    db.run("UPDATE nodes SET study_seconds = 30 WHERE id = ?", [read_here])
+    with db.tx() as con:
+        con.execute("ALTER TABLE nodes DROP COLUMN marked_read_at")
+    again = DB(db.path)
+    assert again.val("SELECT marked_read_at FROM nodes WHERE id = ?", [marked]) == again.val("SELECT studied_at FROM nodes WHERE id = ?", [marked])
+    assert again.val("SELECT marked_read_at FROM nodes WHERE id = ?", [read_here]) is None
+    assert again.val("SELECT COUNT(*) FROM nodes WHERE studied_at IS NULL AND marked_read_at IS NOT NULL") == 0
+
+
 async def test_a_chapter_without_sections_is_cut_and_marked_by_a_job(graph_book, env):
     """Chapter 1 has concepts (the map) but no sections. Marking it read starts a `mark_read` job:
     its text, its sections cut without a model (none laid out), then all of it marked, every
     concept studied (those anchored to no section too) and its reading complete. Its concepts were
     found already, so nothing goes to the cartographer, and no page is transcribed again. The
     prepare job it then starts writes their practice and the chapter's unseen test, which opens
-    7 days after the completion; no stops, and no placement questions for a chapter read whole."""
+    7 days after the completion, and its placement questions for the check after Mark read; no stops."""
     client, db, book_id, ch1, ch2, script = graph_book
     env[0].prepare_auto = True
     assert units(db, ch1) == [] and concepts(db, ch1)
@@ -215,7 +299,8 @@ async def test_a_chapter_without_sections_is_cut_and_marked_by_a_job(graph_book,
     assert client.get(f"/api/jobs/{rep['job_id']}").json()["status"] == "done"
     assert db.val("SELECT COUNT(*) FROM jobs WHERE book_id = ? AND kind = 'prepare' AND status = 'done'", [book_id], 0) == 1
     made = script.calls[calls:]
-    assert not [c for c in made if c[1] in ("extract", "reconcile", "transcribe", "reader", "ladder", "diagnostic")], made
+    assert not [c for c in made if c[1] in ("extract", "reconcile", "transcribe", "reader", "ladder")], made
+    assert book_view(client, book_id)["diagnostic_bank"]["check_chapter_ids"] == [ch1], "its placement questions are written: the check is offered"
     cut = units(db, ch1)
     assert cut and all(u["read_at"] for u in cut) and all(u["status"] == "text" for u in cut), "cut and marked, none laid out"
     assert all(n["studied_at"] for n in concepts(db, ch1)), "every concept, anchored or not"

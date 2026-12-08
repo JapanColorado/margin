@@ -635,7 +635,7 @@ class Builder:
         _ch, _book, system, chunk_text = self.chapter_context(chapter_id)
         await self.build_sealed(chapter_id, system)
         await self.build_exercise_practice(chapter_id, system, chunk_text)
-        if ahead.placement_wanted(self.db, chapter_id):  # not for a chapter read whole (or marked read)
+        if ahead.placement_wanted(self.db, chapter_id):  # not for a chapter read here throughout
             await self.build_placement_items([chapter_id])
 
     # ================================================================== just ahead of the reading (learner/ahead.py)
