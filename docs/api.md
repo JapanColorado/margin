@@ -1783,8 +1783,10 @@ Everything is keyed by Anki's ids (`source_ref` `anki:note:<id>`, `anki:card:<id
 only what is not here (counted `already`). Cards that came from Anki through Study Reader's import
 (same creation moment and text) are left as they are (`from_study_reader`). Note types map as
 Study Reader maps them: cloze types to `fill_in`, image occlusion to `image_labels`, Front/Back with
-two templates to `both_ways`, Front/Back to `self_check`, anything else to a self-check from its
-fields (first field front, the rest back: `fallback_types`). Field HTML becomes Markdown; images a
+two templates to `both_ways`, Front/Back to `self_check`, anything else to a self-check read
+through its first card template (the question side on the front, what the answer side adds below
+its `<hr id=answer>` or after `{{FrontSide}}` on the back), or, where that side shows no field,
+from its fields (first field front, the rest back: `fallback_types`). Field HTML becomes Markdown; images a
 note shows are copied to the media store and referred to by `/api/media/<name>`. With `history`,
 Anki's reviews become card reviews (source `import`) and its Forget / Set due date entries
 reschedulings, and each card's schedule is replayed from them; a learned card that Anki has due
@@ -1813,7 +1815,7 @@ interface AnkiReport {
   notes: number; cards: number; reviews: number; decks: number;           // brought over (decks: made here)
   media_copied: number; media_present: number;
   missing_media: string[]; missing_media_count: number;                   // at most 50 names
-  fallback_types: Record<string, number>;      // note type -> notes read as first field front, the rest back
+  fallback_types: Record<string, number>;      // note type -> notes with no readable template, read as first field front, the rest back
   already: number; from_study_reader: number;  // cards left as they were
   kept_anki_due: number; schedule_only: number;
   skipped: number; errors: string[]; error_count: number;                 // at most 50 messages

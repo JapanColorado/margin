@@ -337,7 +337,7 @@ def test_a_modern_package_imported_twice_and_with_more_decks(client, tmp_path):
     assert (decks["Physics"]["already"], decks["Physics::Waves"]["already"], decks["Languages"]["already"]) == (2, 3, 1)
     report = run_import(c, again["id"], [d["id"] for d in again["summary"]["decks"]], fsrs=True)
     assert (report["cards"], report["notes"], report["already"], report["from_study_reader"], report["reviews"]) == (3, 2, 5, 1, 0)
-    assert report["fallback_types"] == {"Vocab": 1} and report["sounds"] == 1 and report["media_copied"] == 1
+    assert report["fallback_types"] == {} and report["sounds"] == 1 and report["media_copied"] == 1  # Vocab is read through its template
     assert report["parameters"][:19] == pytest.approx(WEIGHTS, abs=1e-4) and report["retention"] == 0.85
     assert schedule.parameters(db)[:19] == pytest.approx(WEIGHTS, abs=1e-4) and get_settings().cards_desired_retention == 0.85
     c3 = by_ref(db, C["c3"])
@@ -428,3 +428,27 @@ def test_markdown_from_anki_html():
     assert anki.to_markdown("<ol><li>a</li><li>b</li></ol>") == "1. a\n2. b"
     assert anki.media_entries(json.dumps({"0": "a.png"}).encode()) == {"a.png": "0"}
     assert anki.media_entries(zstandard.ZstdCompressor().compress(pb((1, pb((1, "a.png"))), (1, pb((1, "b c.jpg")))))) == {"a.png": "0", "b c.jpg": "1"}
+
+
+def test_a_custom_note_type_is_read_through_its_template():
+    """A type not Anki's own shows what its card template showed: a sort field no side shows is left
+    out, the answer side is what follows the line (or {{FrontSide}}), sections and filters apply."""
+    fields = ["Order", "Event", "Date", "Significance", "Era"]
+    question = '<div class="era">{{Era}}</div><div>{{Event}}</div>{{#Hint}}{{hint:Hint}}{{/Hint}}<div>When? Why does it matter?</div>'
+    answer = '<div class="era">{{Era}}</div><div>{{Event}}</div><hr id=answer><b>{{Date}}</b>{{type:Date}}<div>{{Significance}}</div>{{^Era}}No era{{/Era}}<!-- {{Order}} -->'
+    nt = anki.NoteType(1, "Timeline", fields, [question], afmts=[answer])
+    values = ["001", "Big Bang", "~13.8 billion years ago", "Space and time begin.", "Cosmos"]
+    assert nt.generic
+    assert anki.note_fields(nt, values) == (
+        "self_check", {"front": "Cosmos\nBig Bang\nWhen? Why does it matter?", "back": "**~13.8 billion years ago**\nSpace and time begin.", "extra": ""},
+    )  # fmt: skip
+    kind, f = anki.note_fields(nt, ["002", "Earth", "~4.5 Gya", "", ""])
+    assert f["front"] == "Earth\nWhen? Why does it matter?" and f["back"] == "**~4.5 Gya**\nNo era"
+    # {{FrontSide}} with no line: what follows it; nothing at all: the fields the question doesn't show.
+    nt = anki.NoteType(2, "Word", ["Word", "Meaning", "Note"], ["{{Word}}"], afmts=["{{FrontSide}}<br>{{Meaning}}"])
+    assert anki.note_fields(nt, ["Hund", "dog", "n."])[1] == {"front": "Hund", "back": "dog", "extra": ""}
+    nt = anki.NoteType(2, "Word", ["Word", "Meaning", "Note"], ["{{Word}}"], afmts=["{{FrontSide}}"])
+    assert anki.note_fields(nt, ["Hund", "dog", "n."])[1] == {"front": "Hund", "back": "dog\n\nn.", "extra": ""}
+    # A question side that shows no field of the note: the fallback.
+    nt = anki.NoteType(3, "Odd", ["A", "B"], ["{{Tags}}"])
+    assert anki.from_template(nt, ["a", "b"]) is None and anki.note_fields(nt, ["a", "b"])[1] == {"front": "a", "back": "b", "extra": ""}

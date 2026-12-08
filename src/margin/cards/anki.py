@@ -12,7 +12,8 @@ and what it holds becomes the summary the learner picks decks from. `start` and 
 written to, and nothing of the file is kept but the report.
 
 Anki's notes become card groups and its cards cards: note types map onto Margin's types by their
-fields (NoteType.kind), field HTML becomes Markdown (to_markdown), and the images a note shows are
+fields (NoteType.kind; a type not Anki's own is read through its first card template, from_template),
+field HTML becomes Markdown (to_markdown), and the images a note shows are
 copied to the media store. Everything is keyed by Anki's ids (`source_ref` 'anki:note:<id>',
 'anki:card:<id>', 'anki:revlog:<id>'), so importing again (the same file, or more decks) adds only
 what is not here yet. Cards that came from Anki through Study Reader's import are recognised by
@@ -155,6 +156,7 @@ class NoteType:
     qfmts: list[str]
     is_cloze: bool = False
     stock_kind: int = 0
+    afmts: list[str] = field(default_factory=list)  # the answer side of each template, as qfmts
 
     @property
     def lower(self) -> list[str]:
@@ -173,7 +175,8 @@ class NoteType:
 
     @property
     def generic(self) -> bool:
-        """Mapped by the fallback (first field front, the rest back)."""
+        """Not one of Anki's stock types: read through its first card template (from_template), or
+        failing that by the fallback (first field front, the rest back)."""
         return self.kind == "self_check" and "front" not in self.lower
 
 
@@ -221,9 +224,77 @@ def note_fields(nt: NoteType, values: list[str]) -> tuple[str, dict]:
         if not back:
             back = _join(*(to_markdown(v) for k, v in raw.items() if k not in used))
         return kind, {"front": front, "back": back, "extra": _join(md("back extra"), md("extra"), md("comments"), source)}
-    texts = [to_markdown(v) for v in values]
-    filled = [t for t in texts if t]
-    return "self_check", {"front": filled[0] if filled else "", "back": _join(*filled[1:]), "extra": ""}
+    sides = from_template(nt, values)
+    if sides is not None:
+        return "self_check", {"front": sides[0], "back": sides[1], "extra": ""}
+    return "self_check", fallback_fields(values)
+
+
+def fallback_fields(values: list[str]) -> dict:
+    """A note of a type with no readable template: its first filled field on the front, the rest
+    on the back (Study Reader's only rule for such types)."""
+    filled = [t for t in (to_markdown(v) for v in values) if t]
+    return {"front": filled[0] if filled else "", "back": _join(*filled[1:]), "extra": ""}
+
+
+_SECTION = re.compile(r"\{\{([#^])\s*([^}]+?)\s*\}\}(.*?)\{\{/\s*\2\s*\}\}", re.DOTALL)
+_REPLACEMENT = re.compile(r"\{\{(?![#^/!])\s*([^}]+?)\s*\}\}")
+_ANSWER_RULE = re.compile(r"<hr\b[^>]*\bid\s*=\s*[\"']?answer\b[^>]*>", re.I)
+_FRONT_SIDE = "\ue020"
+
+
+def _blank(value: str) -> bool:
+    return not re.sub(r"<[^>]*>|&nbsp;|\s", "", value)
+
+
+def render_side(template: str, raw: dict[str, str], front: str = "") -> str:
+    """One side of an Anki card template filled in with a note's fields (raw HTML), enough of Anki's
+    template language to read what the card showed: sections ({{#F}} shown when F is filled,
+    {{^F}} when it is blank), fields with their filters (type answers and speech give nothing),
+    and {{FrontSide}}; Tags, Deck and the other special fields, which are no field of the note, give
+    nothing."""
+
+    def value(name: str) -> str:
+        name = name.strip()
+        return raw[name] if name in raw else next((v for k, v in raw.items() if k.lower() == name.lower()), "")
+
+    s = re.sub(r"<!--.*?-->", "", template, flags=re.DOTALL)
+    while (inner := _SECTION.sub(lambda m: m[3] if _blank(value(m[2].split(":")[-1])) == (m[1] == "^") else "", s)) != s:
+        s = inner
+
+    def replace(m: re.Match) -> str:
+        *filters, name = m[1].split(":")
+        if name.strip() == "FrontSide" and not filters:
+            return front
+        if any(f.strip() == "type" or f.strip().startswith("tts") for f in filters):
+            return ""
+        return value(name)
+
+    return _REPLACEMENT.sub(replace, s)
+
+
+def from_template(nt: NoteType, values: list[str]) -> tuple[str, str] | None:
+    """(front, back) as Markdown, read from the note type's first card template: what the question
+    side shows, and what the answer side adds below the line (<hr id=answer>) or after
+    {{FrontSide}}. With no answer template, or one adding nothing, the back is the fields the
+    question side doesn't show. None if the question side shows nothing."""
+    if not nt.qfmts:
+        return None
+    raw = {name: (values[i] if i < len(values) else "") for i, name in enumerate(nt.fields)}
+    question = render_side(nt.qfmts[0], raw)
+    front = to_markdown(question)
+    if not front:
+        return None
+    answer = render_side(nt.afmts[0], raw, _FRONT_SIDE) if nt.afmts else ""
+    if (rule := _ANSWER_RULE.search(answer)) is not None:
+        answer = answer[rule.end() :]
+    elif _FRONT_SIDE in answer:
+        answer = answer.rsplit(_FRONT_SIDE, 1)[1]
+    back = to_markdown(answer.replace(_FRONT_SIDE, ""))
+    if not back:
+        shown = {m[1].split(":")[-1].strip().lower() for m in _REPLACEMENT.finditer(nt.qfmts[0])}
+        back = _join(*(to_markdown(raw[name]) for name in nt.fields if name.lower() not in shown))
+    return front, back
 
 
 # ---------------------------------------------------------------- HTML to Markdown (Study Reader's, unchanged)
@@ -656,19 +727,25 @@ class Collection:
         if self.schema == 18:
             for row in self.conn.execute("SELECT id, name, config FROM notetypes"):
                 names = [r[0] for r in self.conn.execute("SELECT name FROM fields WHERE ntid = ? ORDER BY ord", (row["id"],))]
-                qfmts = []
+                qfmts, afmts = [], []
                 for (cfg,) in self.conn.execute("SELECT config FROM templates WHERE ntid = ? ORDER BY ord", (row["id"],)):
-                    q = _pb_get(cfg, 1, b"")
-                    qfmts.append(q.decode("utf-8", "replace") if isinstance(q, bytes) else "")
+                    for side, number in ((qfmts, 1), (afmts, 2)):
+                        f = _pb_get(cfg, number, b"")
+                        side.append(f.decode("utf-8", "replace") if isinstance(f, bytes) else "")
                 cfg = row["config"] or b""
-                out[row["id"]] = NoteType(row["id"], row["name"], names, qfmts, is_cloze=_pb_get(cfg, 1, 0) == 1, stock_kind=_pb_get(cfg, 9, 0) or 0)
+                out[row["id"]] = NoteType(
+                    row["id"], row["name"], names, qfmts, is_cloze=_pb_get(cfg, 1, 0) == 1, stock_kind=_pb_get(cfg, 9, 0) or 0, afmts=afmts,
+                )  # fmt: skip
         else:
             for mid, m in self.legacy["models"].items():
                 if not isinstance(m, dict):
                     continue
                 names = [f.get("name", "") for f in sorted(m.get("flds") or [], key=lambda f: f.get("ord", 0))]
-                qfmts = [t.get("qfmt", "") for t in sorted(m.get("tmpls") or [], key=lambda t: t.get("ord", 0))]
-                out[int(mid)] = NoteType(int(mid), str(m.get("name") or ""), names, qfmts, is_cloze=m.get("type") == 1, stock_kind=int(m.get("originalStockKind") or 0))
+                tmpls = sorted(m.get("tmpls") or [], key=lambda t: t.get("ord", 0))
+                qfmts, afmts = [str(t.get("qfmt") or "") for t in tmpls], [str(t.get("afmt") or "") for t in tmpls]
+                out[int(mid)] = NoteType(
+                    int(mid), str(m.get("name") or ""), names, qfmts, is_cloze=m.get("type") == 1, stock_kind=int(m.get("originalStockKind") or 0), afmts=afmts,
+                )  # fmt: skip
         self._types = out
         return out
 
@@ -689,7 +766,7 @@ class Report:
     media_present: int = 0  # images that were here already
     missing_media: list[str] = field(default_factory=list)  # names of images the file didn't hold (at most LIST_CAP)
     missing_media_count: int = 0
-    fallback_types: dict[str, int] = field(default_factory=dict)  # note types read by the fallback (first field front, the rest back): notes
+    fallback_types: dict[str, int] = field(default_factory=dict)  # note types read by the fallback (no readable template: first field front, the rest back): notes
     already: int = 0  # cards brought over by an earlier import
     from_study_reader: int = 0  # cards that came from Anki through Study Reader's import
     kept_anki_due: int = 0  # learned cards given Anki's due date rather than the replay's
@@ -822,20 +899,30 @@ class Known:
     def candidate(self, cid: int) -> bool:
         return any(k in self.by_ms for k in (cid - 1, cid, cid + 1))
 
-    def from_study_reader(self, cid: int, kind: str, sort: str) -> bool:
+    def from_study_reader(self, cid: int, kind: str, sorts: set[str]) -> bool:
         return any(
-            abs(created - cid / 1000) < 0.001 and model.kind_name(k) == kind and s == sort
+            abs(created - cid / 1000) < 0.001 and model.kind_name(k) == kind and s in sorts
             for key in (cid - 1, cid, cid + 1) for created, k, s in self.by_ms.get(key, ())
         )  # fmt: skip
 
 
-def _converted(col: Collection, types: dict[int, NoteType], cache: dict, nid: int) -> tuple[str, dict] | None:
-    """A note as (kind, fields), images still named as in Anki; None if it can't be read."""
+def _converted(col: Collection, types: dict[int, NoteType], cache: dict, nid: int) -> tuple[str, dict, set[str]] | None:
+    """A note as (kind, fields, the sort texts Study Reader may have given it), images still named
+    as in Anki; None if it can't be read. Study Reader read every note of a type not Anki's own by
+    the fallback, so its sort text is a second candidate there."""
     if nid not in cache:
         note = col.note(nid)
         nt = types.get(note["mid"]) if note is not None else None
         try:
-            cache[nid] = note_fields(nt, note["flds"].split("\x1f")) if nt is not None else None
+            if nt is None:
+                cache[nid] = None
+            else:
+                values = note["flds"].split("\x1f")
+                kind, fields = note_fields(nt, values)
+                sorts = {model.sort_text(kind, fields)}
+                if nt.generic:
+                    sorts.add(model.sort_text("self_check", fallback_fields(values)))
+                cache[nid] = (kind, fields, sorts)
         except (ValueError, KeyError, TypeError):
             cache[nid] = None
     return cache[nid]
@@ -856,7 +943,7 @@ def summarize(db: DB, col: Collection, fmt: str, media: int) -> dict:
         if known.imported(cid):
             already[c["home"]] += 1
         elif known.candidate(cid) and (conv := _converted(col, types, cache, c["nid"])) is not None:
-            if known.from_study_reader(cid, conv[0], model.sort_text(*conv)):
+            if known.from_study_reader(cid, conv[0], conv[2]):
                 already[c["home"]] += 1
     return {
         "format": fmt, "schema": col.schema, "notes": col.count("SELECT COUNT(*) FROM notes"), "cards": col.count("SELECT COUNT(*) FROM cards"),
@@ -1047,11 +1134,10 @@ def migrate(
         if conv is None:
             report.error(f"Anki note {nid} ({nt.name}): it couldn't be read", len(todo))
             continue
-        kind, fields = conv
-        sort = model.sort_text(kind, fields)
+        kind, fields, sorts = conv
         rest = []
         for c in todo:
-            if known.candidate(c["id"]) and known.from_study_reader(c["id"], kind, sort):
+            if known.candidate(c["id"]) and known.from_study_reader(c["id"], kind, sorts):
                 report.from_study_reader += 1
             else:
                 rest.append(c)
@@ -1105,7 +1191,7 @@ def migrate(
         if group is None:
             report.notes += 1
             report.sounds += sum(v.count("[sound:") for v in note["flds"].split("\x1f"))
-            if nt.generic:
+            if nt.generic and from_template(nt, note["flds"].split("\x1f")) is None:
                 fallback[nt.name] += 1
     if progress:
         progress(len(note_ids), len(note_ids))
