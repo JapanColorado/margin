@@ -85,9 +85,7 @@ def patch_node(node_id: int, body: NodePatch) -> dict:
 def delete_node(node_id: int) -> dict:
     d = db()
     n = need(d.one("SELECT * FROM nodes WHERE id = ? AND status = 'active'", [node_id]), "node")
-    d.update("nodes", node_id, status="deleted")
-    d.run("UPDATE edges SET status = 'deleted' WHERE src = ? OR dst = ?", [node_id, node_id])
-    d.run("UPDATE items SET status = 'retired' WHERE node_id = ? AND status = 'verified'", [node_id])
+    graphops.delete_node(d, node_id)
     graphops.log_edit(d, n["book_id"], "node_deleted", name=n["name"])
     return {"ok": True}
 

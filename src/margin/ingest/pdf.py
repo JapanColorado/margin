@@ -112,9 +112,10 @@ def render_page_png(path: str | Path, page_no: int, zoom: float = 1.6) -> bytes:
 _PART = re.compile(r"^\s*(part|section|unit|book)\b", re.I)
 _NUM_TITLE = re.compile(r"^\s*(?:chapter\s+)?(\d{1,3})[\s.:\-–—]+\S", re.I)
 _FRONT_BACK = re.compile(
-    r"^\s*(the\s+)?(front\s+|back\s+)?(cover|half[\s-]*title|title|copyright|(brief\s+|table\s+of\s+|detailed\s+)?contents|preface|foreword|"
+    r"^\s*(the\s+)?(inside\s+)?(front\s+|back\s+)?(cover|half[\s-]*title|title|copyright|(brief\s+|table\s+of\s+|detailed\s+)?contents|preface|foreword|"
     r"acknowledge?ments?|dedication|about\s+the\s+authors?|about\s+this\s+(book|text(book)?|edition)|how\s+to\s+use\s+this\s+(book|text(book)?)|to\s+the\s+(student|instructor|reader)s?|index|bibliography|references|glossary|definitions|credits|colophon|"
-    r"notation|list\s+of\s+(figures|tables)|answers?\b.*|solutions?\b.*|sources?\s+for\b.*)(\s+page)?\s*$",
+    r"notation|list\s+of\s+(figures|tables)|(end\s*)?notes|last\s+book|(extended|image|figure)\s+descriptions?|"
+    r"answers?\b.*|solutions?\b.*|sources?\s+for\b.*)(\s+page)?\s*$",
     re.I,
 )
 

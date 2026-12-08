@@ -328,9 +328,10 @@ def test_dangling_bookmarks_of_cut_chapters_are_ignored():
     numbered = [(s.number, s.title, s.page_start, s.page_end) for s in spans if s.number]
     assert numbered == [(1, "Topic 1", 26, 65), (2, "Topic 2", 66, 105), (3, "Topic 3", 106, 145), (4, "Topic 4", 146, 200)]
     assert not any("Cut" in s.title for s in spans)
-    for title in ("Cover", "Half-Title Page", "Title Page", "Copyright Page", "Brief Contents", "Contents", "Answers to Selected Exercises", "Sources for Applications and Challenges", "Definitions", "Credits", "About this Book", "How to Use This Textbook", "To the Student"):
+    for title in ("Cover", "Half-Title Page", "Title Page", "Copyright Page", "Brief Contents", "Contents", "Answers to Selected Exercises", "Sources for Applications and Challenges", "Definitions", "Credits", "About this Book", "How to Use This Textbook", "To the Student",
+                  "Notes", "Endnotes", "Last Book Page", "Inside Back Cover", "Inside Front Cover", "Back Cover", "Extended Descriptions", "Image Descriptions"):
         assert is_front_or_back_matter(title), title
-    for title in ("Supply and Demand", "Title Insurance Markets", "Indexing and Inflation", "Calculus Appendix"):
+    for title in ("Supply and Demand", "Title Insurance Markets", "Indexing and Inflation", "Calculus Appendix", "Epilogue: What We Know, What We Don’t", "Notes on Probability", "Describing Data"):
         assert not is_front_or_back_matter(title), title
 
 

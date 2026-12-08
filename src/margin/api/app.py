@@ -46,6 +46,14 @@ async def lifespan(app: FastAPI):
     chat_mod.reset_service()  # replies belong to the process (and event loop) that started them
     tidy = asyncio.create_task(chat_mod.service().drop_throwaway(get_db()))
     try:
+        from ..pipeline import graphops
+
+        graphops.drop_matter_concepts(get_db())  # concepts mapped in back matter before the title check knew it
+    except Exception as e:  # noqa: BLE001 - never keep the server from starting
+        import logging
+
+        logging.getLogger("margin").warning("could not drop concepts mapped in front or back matter: %s", e)
+    try:
         from ..audio import colab
 
         colab.resume()  # rendering on Colab carries on after a restart

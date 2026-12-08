@@ -80,6 +80,29 @@ def prerequisite_pairs(db: DB, book_id: int) -> list[tuple[int, int]]:
     return [(r["src"], r["dst"]) for r in rows]
 
 
+def delete_node(db: DB, node_id: int) -> None:
+    """Delete a concept: its links go with it and its verified problems are retired."""
+    with db.tx() as con:
+        con.execute("UPDATE nodes SET status = 'deleted' WHERE id = ?", [node_id])
+        con.execute("UPDATE edges SET status = 'deleted' WHERE src = ? OR dst = ?", [node_id, node_id])
+        con.execute("UPDATE items SET status = 'retired' WHERE node_id = ? AND status = 'verified'", [node_id])
+
+
+def drop_matter_concepts(db: DB) -> int:
+    """Delete the concepts mapped in chapters the title check now calls front or back matter
+    (ingest/pdf.py::is_front_or_back_matter): a book mapped before the check knew a title
+    ("Notes", "Inside Back Cover", ...) has concepts there, which would otherwise stay on the
+    concept map and in practice. Not logged as the learner's edits, which the Cartographer is told
+    of. Idempotent; the server runs it at start. Returns how many were deleted."""
+    from ..ingest.pdf import is_front_or_back_matter
+
+    rows = db.all("SELECT n.id, c.title FROM nodes n JOIN chapters c ON c.id = n.chapter_id WHERE n.status = 'active'")
+    ids = [r["id"] for r in rows if is_front_or_back_matter(r["title"])]
+    for nid in ids:
+        delete_node(db, nid)
+    return len(ids)
+
+
 def log_edit(db: DB, book_id: int, action: str, **payload) -> None:
     db.insert("graph_edits", book_id=book_id, ts=now_iso(), action=action, payload=jdump(payload))
 

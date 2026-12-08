@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from margin import util
 from margin.learner import ahead
+from margin.pipeline import graphops
 
 
 @pytest.fixture
@@ -73,6 +74,25 @@ def test_an_unnumbered_opening_holds_nothing_back(book):
     links = ahead.chapter_links(db, book_id)
     assert links[about] == ([], False) and links[ch[1]] == ([], False)
     assert links[ch[2]] == ([ch[1]], False) and links[appendix] == ([ch[5]], False)
+
+
+def test_concepts_mapped_in_back_matter_are_deleted(book):
+    """A book mapped before the title check knew "Notes" and "Inside Back Cover": their concepts
+    are deleted (their links and problems with them), the chapters leave the order of reading,
+    and running it again changes nothing."""
+    db, book_id, ch, units, nodes = book
+    gone = []
+    for ord_, title in ((10, "Notes"), (11, "Inside Back Cover")):
+        cid = db.insert("chapters", book_id=book_id, number=None, ord=ord_, title=title, page_start=10, page_end=10)
+        nid = db.insert("nodes", book_id=book_id, chapter_id=cid, key=f"m{ord_}", name=title, description="-", status="active")
+        db.insert("edges", book_id=book_id, src=nodes[2][0], dst=nid, type="prerequisite", status="active")
+        gone.append(nid)
+    assert graphops.drop_matter_concepts(db) == 2
+    assert {r["status"] for r in db.all(f"SELECT status FROM nodes WHERE id IN ({gone[0]}, {gone[1]})")} == {"deleted"}
+    assert db.val(f"SELECT COUNT(*) FROM edges WHERE dst IN ({gone[0]}, {gone[1]}) AND status = 'active'") == 0
+    assert db.val("SELECT COUNT(*) FROM nodes WHERE book_id = ? AND status = 'active'", [book_id]) == 5, "the book's own concepts stay"
+    assert list(ahead.chapter_links(db, book_id)) == [ch[n] for n in range(1, 6)]
+    assert graphops.drop_matter_concepts(db) == 0
 
 
 def test_a_chapter_opens_when_its_arrows_are_read_not_the_chapters_before_it(book):
