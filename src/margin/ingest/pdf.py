@@ -113,7 +113,7 @@ _PART = re.compile(r"^\s*(part|section|unit|book)\b", re.I)
 _NUM_TITLE = re.compile(r"^\s*(?:chapter\s+)?(\d{1,3})[\s.:\-–—]+\S", re.I)
 _FRONT_BACK = re.compile(
     r"^\s*(the\s+)?(front\s+|back\s+)?(cover|half[\s-]*title|title|copyright|(brief\s+|table\s+of\s+|detailed\s+)?contents|preface|foreword|"
-    r"acknowledge?ments?|dedication|about\s+the\s+authors?|index|bibliography|references|glossary|definitions|credits|colophon|"
+    r"acknowledge?ments?|dedication|about\s+the\s+authors?|about\s+this\s+(book|text(book)?|edition)|how\s+to\s+use\s+this\s+(book|text(book)?)|to\s+the\s+(student|instructor|reader)s?|index|bibliography|references|glossary|definitions|credits|colophon|"
     r"notation|list\s+of\s+(figures|tables)|answers?\b.*|solutions?\b.*|sources?\s+for\b.*)(\s+page)?\s*$",
     re.I,
 )

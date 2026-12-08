@@ -154,7 +154,7 @@ def chapter_links(db: DB, book_id: int) -> dict[int, tuple[list[int], bool]]:
     dropped when A -> B -> C is drawn). A chapter with no arrow (not mapped yet, or no link found)
     comes after the chapter before it, as the book view hangs it under that one (`linked` False;
     the first chapter comes after none); for a numbered chapter, the numbered one before it, so an
-    unnumbered opening such as "About this Book" holds back nothing. web/src/components/chapterLinks.ts draws these."""
+    unnumbered opening such as an "Introduction" holds back nothing. web/src/components/chapterLinks.ts draws these."""
     chapters = chapters_in_order(db, book_id)
     ids = [c["id"] for c in chapters]
     chapter_of = {r["id"]: r["chapter_id"] for r in db.all("SELECT id, chapter_id FROM nodes WHERE book_id = ? AND status = 'active'", [book_id])}
@@ -194,8 +194,8 @@ def chapter_links(db: DB, book_id: int) -> dict[int, tuple[list[int], bool]]:
         if drawn.get(cid):
             out[cid] = (drawn[cid], True)
         elif c["number"] is not None:
-            # A numbered chapter follows the numbered one before it: an unnumbered opening ("About
-            # this Book", a preface the title check let through) holds nothing back.
+            # A numbered chapter follows the numbered one before it: an unnumbered opening (an
+            # "Introduction", a preface the title check let through) holds nothing back.
             out[cid] = ([numbered] if numbered is not None else [], False)
         else:
             out[cid] = ([ids[i - 1]] if i > 0 else [], False)
