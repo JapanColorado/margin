@@ -272,7 +272,7 @@ cards for Practice, `reading.py` choosing what to read next) → `api/` (FastAPI
   every request first, the page included.
 - **Hosting**: the VPS at `margin.russelldwhite.com` runs `Dockerfile` + `compose.yml` (server and
   sandbox containers), deployed by `git push server main`; secrets in the server's `.env`
-  (`.env.example`). This repository sits in `~/Projects/rdwhite.fyi`, whose `../CLAUDE.md` (the
+  (`.env.example`). This repository sits in `~/Projects/russelldwhite.com`, whose `../CLAUDE.md` (the
   umbrella notes) loads with this file; design.md 3.5 has the rest.
 
 ### Server-enforced invariants
