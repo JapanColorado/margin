@@ -26,9 +26,6 @@ services:
       HOME: /app/data/home  # Claude Code's own config (~/.claude.json); builds keep no transcripts (llm.py), and chats use no Claude Code
       TMPDIR: /app/data/tmp  # uploads are spooled here, not in memory
       MARGIN_SANDBOX_SOCKET: /run/sandbox/sandbox.sock
-      # One model call at a time: each starts a Claude Code process of 200-400 MB, and the VPS is small.
-      # Set here, so the Settings page shows it locked.
-      MARGIN_CONCURRENCY: "1"
       MARGIN_PUSH_CONTACT: https://margin.rdwhite.fyi
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
     volumes:
@@ -38,7 +35,8 @@ services:
     tmpfs: ["/tmp:size=64m"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 1g  # the VPS has 1.8 GB and swap; keep a runaway build from taking the other apps down
+    mem_limit: 3g  # each model call is a Claude Code process of 200-400 MB (limits.concurrency, 3 by default, at most 8);
+                  # the VPS has 7.7 GB and 2 GB of swap: keep a runaway build from taking the other apps down
     networks: [edge]
     depends_on: [sandbox]
 
@@ -57,7 +55,7 @@ services:
     tmpfs: ["/tmp:size=64m"]  # each child's empty working directory
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    mem_limit: 640m  # two checks at a time (launch.py), each with SciPy or Node loaded
+    mem_limit: 1536m  # one check per CPU, 2 to 8 (launch.py; 4 on the VPS), each with SciPy or Node loaded
     pids_limit: 128
 
 volumes:
