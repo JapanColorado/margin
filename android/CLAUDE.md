@@ -7,7 +7,7 @@ adds only what a browser tab cannot: setup, the daily reminder as a notification
 other apps, and reading aloud with the screen off (lock-screen controls, and Android's text-to-speech for
 the speech fallback).
 
-A release build talks only to `https://margin.rdwhite.fyi` (`BuildConfig.SERVER`), the VPS behind
+A release build talks only to `https://margin.russelldwhite.com` (`BuildConfig.SERVER`), the VPS behind
 Cloudflare Access (`../docs/design.md` 3.5). Access's login page, on the team's `*.cloudflareaccess.com`
 domain, opens inside the WebView, and signing in is by the one-time code Cloudflare emails (passkeys cannot
 work in an app's WebView). The login lasts a month. A debug build has no fixed server: setup asks for a

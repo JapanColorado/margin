@@ -3,7 +3,7 @@
 #   docker network create edge        # once; shared with the cloudflared container
 #   docker compose up -d --build      # the deploy hook runs this on every push to main
 #
-# Nothing is published on the host: cloudflared, on the same `edge` network, forwards https://margin.rdwhite.fyi
+# Nothing is published on the host: cloudflared, on the same `edge` network, forwards https://margin.russelldwhite.com
 # to http://margin-web:8000, behind a Cloudflare Access login that the server checks too (src/margin/access.py).
 # Run this from the checkout, next to .env (CLAUDE_CODE_OAUTH_TOKEN, ANTHROPIC_API_KEY, MARGIN_ACCESS_*; see .env.example) and data/
 # (the Margin home: database, books, config.toml), which stay on the host.
@@ -26,7 +26,7 @@ services:
       HOME: /app/data/home  # Claude Code's own config (~/.claude.json); builds keep no transcripts (llm.py), and chats use no Claude Code
       TMPDIR: /app/data/tmp  # uploads are spooled here, not in memory
       MARGIN_SANDBOX_SOCKET: /run/sandbox/sandbox.sock
-      MARGIN_PUSH_CONTACT: https://margin.rdwhite.fyi
+      MARGIN_PUSH_CONTACT: https://margin.russelldwhite.com
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
     volumes:
       - ./data:/app/data

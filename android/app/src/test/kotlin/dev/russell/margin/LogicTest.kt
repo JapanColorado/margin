@@ -65,7 +65,7 @@ class LogicTest {
 
     @Test
     fun cloudflareAccess() {
-        assertTrue(isAccessLogin("https://team.cloudflareaccess.com/cdn-cgi/access/login/margin.rdwhite.fyi?redirect_url=%2Ftoday"))
+        assertTrue(isAccessLogin("https://team.cloudflareaccess.com/cdn-cgi/access/login/margin.russelldwhite.com?redirect_url=%2Ftoday"))
         assertFalse("only over https", isAccessLogin("http://team.cloudflareaccess.com/"))
         assertFalse(isAccessLogin("https://cloudflareaccess.com.evil.example/"))
         assertFalse(isAccessLogin("https://evil.example/team.cloudflareaccess.com"))
@@ -74,7 +74,7 @@ class LogicTest {
         assertTrue(isUnreachableStatus(502) && isUnreachableStatus(504) && isUnreachableStatus(530))
         assertFalse(isUnreachableStatus(404) || isUnreachableStatus(500) || isUnreachableStatus(403))
 
-        val login = "https://team.cloudflareaccess.com/cdn-cgi/access/login/margin.rdwhite.fyi"
+        val login = "https://team.cloudflareaccess.com/cdn-cgi/access/login/margin.russelldwhite.com"
         assertTrue(isAccessRefusal(302, login, "text/html"))
         assertTrue(isAccessRefusal(302, "/cdn-cgi/access/login?x=1", null))
         assertFalse("the server's own redirect", isAccessRefusal(307, "/api/books", "application/json"))

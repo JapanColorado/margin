@@ -270,7 +270,7 @@ cards for Practice, `reading.py` choosing what to read next) → `api/` (FastAPI
   `server.token` set, every `/api/*` call except `/api/auth` requires it. Behind Cloudflare Access
   (`MARGIN_ACCESS_TEAM` / `_AUD`, environment only), `access.py` checks Access's signed token on
   every request first, the page included.
-- **Hosting**: the VPS at `margin.rdwhite.fyi` runs `Dockerfile` + `compose.yml` (server and
+- **Hosting**: the VPS at `margin.russelldwhite.com` runs `Dockerfile` + `compose.yml` (server and
   sandbox containers), deployed by `git push server main`; secrets in the server's `.env`
   (`.env.example`). This repository sits in `~/Projects/rdwhite.fyi`, whose `../CLAUDE.md` (the
   umbrella notes) loads with this file; design.md 3.5 has the rest.

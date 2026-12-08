@@ -53,7 +53,7 @@ android {
         release {
             // The one server a release talks to: the VPS, behind Cloudflare Access (signed in by an
             // emailed code, in the WebView). Setup asks for nothing but notifications.
-            buildConfigField("String", "SERVER", "\"https://margin.rdwhite.fyi\"")
+            buildConfigField("String", "SERVER", "\"https://margin.russelldwhite.com\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

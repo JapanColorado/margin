@@ -1,4 +1,4 @@
-# Margin on the VPS (https://margin.rdwhite.fyi), run by compose.yml. One image, two containers: the server,
+# Margin on the VPS (https://margin.russelldwhite.com), run by compose.yml. One image, two containers: the server,
 # and the sandbox service that checks model-written code with no network (src/margin/sandbox/remote.py).
 #
 # Build stage: pixi resolves the locked environment (Python, Node and every library), the web UI is built, and
