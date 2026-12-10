@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from margin.pipeline import reader
-from margin.util import jload
+from margin.util import jdump, jload
 
 
 def test_blocks_leave_out_the_exercises_and_units_split_long_sections():
@@ -18,13 +18,6 @@ def test_blocks_leave_out_the_exercises_and_units_split_long_sections():
     assert all([b["i"] for b in u.blocks] == list(range(len(u.blocks))) for u in units)
     # Nothing of the book is lost or reordered by the split.
     assert [b["md"] for u in units for b in u.blocks] == [b["md"] for b in blocks]
-
-
-def test_fading_leaves_more_to_the_learner_each_time():
-    assert reader.fade_plan(1) == [1]
-    assert reader.fade_plan(2) == [1, 2]
-    assert reader.fade_plan(4) == [1, 2, 4]
-    assert reader.fade_plan(6) == [1, 3, 6]
 
 
 def test_layout_rules():
@@ -59,7 +52,7 @@ def _unit(db, ch):
 
 async def test_chapter_build_lays_out_the_reading(graph_book):
     _client, db, _book, _ch1, ch2, script = graph_book
-    assert ("smith", "reader") in script.calls and ("smith", "ladder") in script.calls
+    assert ("smith", "reader") in script.calls and ("smith", "example") in script.calls
     u = _unit(db, ch2)
     assert u["status"] == "ready"
     blocks = jload(u["blocks"], [])
@@ -70,12 +63,14 @@ async def test_chapter_build_lays_out_the_reading(graph_book):
     squash = lambda s: "".join(s.split())  # noqa: E731
     assert all(squash(b["md"]) in squash(page) for b in blocks)
     stops = db.all("SELECT * FROM reader_stops WHERE unit_id = ? ORDER BY ord", [u["id"]])
-    assert [s["kind"] for s in stops] == ["recall", "predict", "ladder"]
+    assert [s["kind"] for s in stops] == ["recall", "predict", "example"]
     items = db.all("SELECT * FROM items WHERE role = 'reader' AND chapter_id = ?", [ch2])
     assert items and all(i["status"] == "verified" for i in items)
-    # Two steps fade over two problems: the last step, then both.
-    rungs = jload(stops[2]["payload"], {})["rungs"]
-    assert [[st["item_id"] is not None for st in r["steps"]] for r in rungs] == [[False, True], [True, True]]
+    # After the book's worked example, one whole problem, its solution the full working.
+    example = stops[2]
+    assert example["reveal_to"] is None and example["payload"] is None
+    got = jload(db.val("SELECT payload FROM items WHERE id = ?", [example["item_id"]]), {})
+    assert got["stop"] == "example" and "Three of the four have a head" in got["solution_md"]
     # Every concept of the chapter has its place in the text.
     n_nodes = db.val("SELECT COUNT(*) FROM nodes WHERE chapter_id = ? AND status = 'active'", [ch2])
     assert db.val("SELECT COUNT(*) FROM reader_anchors a JOIN reader_units u ON u.id = a.unit_id WHERE u.chapter_id = ?", [ch2]) == n_nodes
@@ -113,16 +108,13 @@ async def test_nothing_is_shown_before_an_answer(graph_book):
     ev = db.one("SELECT * FROM learner_events WHERE attempt_id = ?", [att["id"]])
     assert ev is None or ev["source"] == "read"
 
-    # A faded problem: worked steps are shown, the asked step's working only once it is answered,
-    # and a later step's question (which shows the earlier working) only after that.
-    ladder = next(s for s in r["unit"]["stops"] if s["kind"] == "ladder")
-    first, last = ladder["rungs"]
-    assert [s["state"] for s in first["steps"]] == ["shown", "ask"] and first["steps"][1]["work_md"] is None
-    assert [s["state"] for s in last["steps"]] == ["ask", "locked"] and last["steps"][1]["item"] is None
-    r = client.post(f"/api/reader/items/{last['steps'][0]['item']['item_id']}/answer", json={"text": "36", "confidence": 3}).json()
-    assert r["result"]["correct"] is True and "36" in r["result"]["solution_md"]
-    last = next(s for s in r["unit"]["stops"] if s["kind"] == "ladder")["rungs"][1]
-    assert [s["state"] for s in last["steps"]] == ["done", "ask"] and "36" in last["steps"][0]["work_md"]
+    # The problem after a worked example: posed whole, its working only once it is answered.
+    example = next(s for s in r["unit"]["stops"] if s["kind"] == "example")
+    assert example["result"] is None and "solution_md" not in example["item"] and "exact" not in example["item"]
+    assert "Two fair coins" in example["item"]["setup_md"]
+    r = client.post(f"/api/reader/items/{example['item']['item_id']}/answer", json={"text": "1/2", "confidence": 2}).json()
+    assert r["result"]["correct"] is False and "only one of the two coins" in r["result"]["note_md"]
+    assert "Three of the four have a head" in r["result"]["solution_md"]
 
     # Only reader questions are answered here.
     other = db.one("SELECT id FROM items WHERE role = 'variant' AND status = 'verified' LIMIT 1")
@@ -248,10 +240,9 @@ def test_an_excerpt_moves_nothing_and_shows_only_what_the_reader_does(graph_book
     assert all("md" not in b and b["page"] is not None for b in held)
     hidden_md = {b["i"]: b["md"] for b in jload(u["blocks"], [])}
     assert not any(hidden_md[b["i"]] in str(ex) for b in held)
-    # A faded problem's working is in its stop, never in the excerpt.
-    ladder = jload(db.val("SELECT payload FROM reader_stops WHERE unit_id = ? AND kind = 'ladder'", [u["id"]]), {})
-    works = [st["work_md"] for r in ladder["rungs"] for st in r["steps"] if st["item_id"] is not None]
-    assert works and not any(w in str(ex) for w in works)
+    # The working of the problem after a worked example is in its stop, never in the excerpt.
+    item = db.val("SELECT item_id FROM reader_stops WHERE unit_id = ? AND kind = 'example'", [u["id"]])
+    assert item and jload(db.val("SELECT payload FROM items WHERE id = ?", [item]), {})["solution_md"] not in str(ex)
 
     # Once the predict stop is answered, its blocks are shown, as in the Reader.
     client.post(f"/api/reader/items/{predict['item_id']}/answer", json={"unknown": True})
@@ -266,3 +257,60 @@ def test_an_excerpt_moves_nothing_and_shows_only_what_the_reader_does(graph_book
     db.run("UPDATE reader_units SET opened_at = ? WHERE id = ?", ["2026-01-01T00:00:00+00:00", u["id"]])
     assert client.get(f"/api/reader/units/{u['id']}/excerpt").status_code == 200
     assert client.get("/api/reader/units/999999/excerpt").status_code == 404
+
+
+def _legacy_ladder(db, unit_id: int) -> int:
+    """A faded sequence as units laid out before December 2026 hold one, after the unit's
+    example stop: a problem with its first step worked and its last asked, then one with both
+    asked. Its items are copies of the example's."""
+    stop = db.one("SELECT * FROM reader_stops WHERE unit_id = ? AND kind = 'example'", [unit_id])
+    src = db.one("SELECT * FROM items WHERE id = ?", [stop["item_id"]])
+    copy = lambda: db.insert("items", **{c: src[c] for c in src.keys() if c != "id"})  # noqa: E731
+    a, b, c = copy(), copy(), copy()
+    payload = {
+        "from_block": stop["after_block"],
+        "step_names": ["Count the outcomes", "Divide"],
+        "rungs": [
+            {"title": "Two Coins", "setup_md": "Two fair coins are tossed.", "steps": [{"work_md": "There are four outcomes.", "item_id": None}, {"work_md": "Three of four: $3/4$.", "item_id": a}]},
+            {"title": "Two Coins Again", "setup_md": "Two fair coins are tossed.", "steps": [{"work_md": "Four outcomes, worked.", "item_id": b}, {"work_md": "Three of four, worked.", "item_id": c}]},
+        ],
+    }
+    return db.insert("reader_stops", unit_id=unit_id, ord=9, kind="ladder", after_block=stop["after_block"], node_id=stop["node_id"], payload=jdump(payload))
+
+
+def test_a_faded_sequence_laid_out_before_still_reads(graph_book):
+    client, db, _book, _ch1, ch2, _script = graph_book
+    u = _unit(db, ch2)
+    _legacy_ladder(db, u["id"])
+    v = client.get(f"/api/reader/units/{u['id']}").json()
+    ladder = next(s for s in v["stops"] if s["kind"] == "ladder")
+    first, last = ladder["rungs"]
+    assert [s["state"] for s in first["steps"]] == ["shown", "ask"] and first["steps"][1]["work_md"] is None
+    assert [s["state"] for s in last["steps"]] == ["ask", "locked"] and last["steps"][1]["item"] is None
+    r = client.post(f"/api/reader/items/{last['steps'][0]['item']['item_id']}/answer", json={"text": "3/4", "confidence": 3}).json()
+    assert r["result"]["correct"] is True
+    last = next(s for s in r["unit"]["stops"] if s["kind"] == "ladder")["rungs"][1]
+    assert [s["state"] for s in last["steps"]] == ["done", "ask"] and last["steps"][0]["work_md"] == "Four outcomes, worked."
+    # The excerpt never holds a step's working.
+    assert "worked." not in str(client.get(f"/api/reader/units/{u['id']}/excerpt").json())
+
+
+async def test_unread_units_with_a_faded_sequence_are_laid_out_again(graph_book):
+    from margin.db import DB
+    from margin.jobs import create_job
+    from margin.pipeline.build import Builder, JobCtx
+
+    _client, db, book_id, _ch1, ch2, _script = graph_book
+    uid = _unit(db, ch2)["id"]
+    _legacy_ladder(db, uid)
+    # Opened (or read), it keeps its stops.
+    db.run("UPDATE reader_units SET opened_at = '2026-12-01T00:00:00+00:00' WHERE id = ?", [uid])
+    DB(db.path)  # opening the database migrates it
+    assert db.val("SELECT COUNT(*) FROM reader_stops WHERE unit_id = ? AND kind = 'ladder'", [uid], 0) == 1
+    # Neither opened nor read: plain text again, its stops gone, until it is laid out again.
+    db.run("UPDATE reader_units SET opened_at = NULL WHERE id = ?", [uid])
+    DB(db.path)
+    assert db.val("SELECT status FROM reader_units WHERE id = ?", [uid]) == "text"
+    assert db.val("SELECT COUNT(*) FROM reader_stops WHERE unit_id = ?", [uid], 0) == 0
+    await reader.layout_units(Builder(JobCtx(db, create_job(db, "prepare", book_id))), ch2, [uid])
+    assert [r["kind"] for r in db.all("SELECT kind FROM reader_stops WHERE unit_id = ? ORDER BY ord", [uid])] == ["recall", "predict", "example"]

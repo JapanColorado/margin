@@ -104,34 +104,23 @@ const TAP = () => {
     await shot("reader-04-predicted");
   });
 
-  // ---------------------------------------------------------------- problems in the example's steps
-  await step("ladder: two problems, step by step", async () => {
-    const s = stop("ladder");
+  // ---------------------------------------------------------------- a problem like the book's example
+  await step("example: one whole problem after the worked example", async () => {
+    const s = stop("example");
     await page.waitForSelector(s);
-    check("ladder: after the book's worked example", /List the equally likely outcomes/.test(await flow()));
-    check("ladder: one problem open at a time", (await count(`${s} [data-testid="reader-rung"]`)) === 1);
-    check("ladder: the first step worked, the second asked", (await count(`${s} .reader-step[data-state="shown"]`)) === 1 && (await count(`${s} .reader-step[data-state="ask"]`)) === 1);
-    check("ladder: nothing after the problems yet", !/In each case the method is the same/.test(await flow()));
-    await shot("reader-05-ladder");
-    await fillAnswer(page, `${s} .reader-step[data-state="ask"] .input-answer`, "1/4");
-    await confidence(`${s} .reader-step[data-state="ask"]`, 2);
-    await page.locator(`${s} .reader-step[data-state="ask"] button:has-text("Check")`).click();
+    check("example: after the book's worked example", /List the equally likely outcomes/.test(await flow()));
+    check("example: the problem posed whole, no working shown", /Three fair coins are tossed/.test(await text(s)) && !/four have at least two heads/.test(await text(s)));
+    check("example: nothing after the problem yet", !/In each case the method is the same/.test(await flow()));
+    await shot("reader-05-example");
+    await fillAnswer(page, `${s} .input-answer`, "1/8");
+    await confidence(s, 2);
+    await page.locator(`${s} button:has-text("Check")`).click();
     await answered(7611);
-    check("ladder: step graded right", /Right/.test(await text(`${s} .reader-question[data-item-id="7611"] [data-testid="reader-result"]`)));
-    await page.waitForSelector(`${s} [data-testid="reader-rung"][data-rung="1"]`);
-    check("ladder: the second problem asks its first step, the next one locked", (await count(`${s} [data-rung="1"] .reader-step[data-state="ask"]`)) === 1 && (await count(`${s} [data-rung="1"] .reader-step[data-state="locked"]`)) === 1);
-    await fillAnswer(page, `${s} [data-rung="1"] .reader-step[data-state="ask"] .input-answer`, "3");
-    await page.keyboard.press("Enter");
-    await page.keyboard.press("2");
-    await page.keyboard.press("Enter");
-    await answered(7612);
-    await page.waitForSelector(`${s} [data-rung="1"] .reader-step[data-state="ask"] .reader-question[data-item-id="7613"]`);
-    check("ladder: the working of the step answered is shown", /Three of the 36 equally likely rolls total 4/.test(await text(`${s} [data-rung="1"]`)));
-    await page.locator(`${s} [data-rung="1"] .reader-step[data-state="ask"] [data-testid="reader-no-idea"]`).click();
-    await answered(7613);
-    check("ladder: no step left to ask", (await count(`${s} .reader-step[data-state="ask"]`)) === 0 && (await count(`${s} [data-testid="reader-ladder-skip"]`)) === 0);
+    const r = await text(`${s} [data-testid="reader-result"]`);
+    check("example: graded, with the note on the foreseen wrong answer", /Not right/.test(r) && (await count(`${s} [data-testid="reader-note"]`)) === 1, r);
+    check("example: the full working shown after the answer", /four have at least two heads/.test(await text(s)));
     check("read: the text goes on", /In each case the method is the same/.test(await flow()));
-    await shot("reader-06-ladder-done");
+    await shot("reader-06-example-done");
   });
 
   // ---------------------------------------------------------------- the end

@@ -104,6 +104,32 @@ class DB:
                 con.execute("ROLLBACK")
                 raise
         self._price_chat_turns(con)
+        self._drop_unread_ladders(con)
+
+    @staticmethod
+    def _drop_unread_ladders(con: sqlite3.Connection) -> None:
+        """Faded sequences after worked examples (`ladder` stops) gave way to one whole problem
+        (`example` stops, December 2026). A unit holding one that has been neither opened nor
+        read, and whose text no chat base holds (a new layout could hold back blocks the base
+        already sent), goes back to plain text with its stops, to be laid out again by the next
+        prepare job. Units already opened or read keep theirs."""
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            ids = [
+                r[0]
+                for r in con.execute(
+                    """SELECT u.id FROM reader_units u WHERE u.read_at IS NULL AND u.opened_at IS NULL AND u.status = 'ready'
+                       AND EXISTS (SELECT 1 FROM reader_stops s WHERE s.unit_id = u.id AND s.kind = 'ladder')
+                       AND NOT EXISTS (SELECT 1 FROM chat_base_texts b, json_each(b.units) j WHERE b.chapter_id = u.chapter_id AND j.value = u.id)"""
+                )
+            ]
+            for uid in ids:
+                con.execute("DELETE FROM reader_stops WHERE unit_id = ?", [uid])
+                con.execute("UPDATE reader_units SET status = 'text' WHERE id = ?", [uid])
+            con.execute("COMMIT")
+        except BaseException:
+            con.execute("ROLLBACK")
+            raise
 
     @staticmethod
     def _price_chat_turns(con: sqlite3.Connection) -> None:

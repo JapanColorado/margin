@@ -1,8 +1,9 @@
 """The Reader: the book's own text in sittings, with stops to answer (pipeline/reader.py).
 
 The rule that nothing is given away before an attempt holds here too: the blocks a `predict`
-stop keeps back, and the working of a faded problem's step, are left out of a unit's view
-until that question has been answered (or passed with "I have no idea", which is an answer).
+stop keeps back, and the working of a faded problem's step (in units laid out before December
+2026), are left out of a unit's view until that question has been answered (or passed with "I
+have no idea", which is an answer).
 """
 
 from __future__ import annotations

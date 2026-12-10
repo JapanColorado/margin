@@ -10,7 +10,7 @@ import type { ReaderAnswerBody, ReaderAnswerKey, ReaderResult, ReaderStop, Reade
 
 export interface FullQuestionStop {
   id: number;
-  kind: "recall" | "predict";
+  kind: "recall" | "predict" | "example";
   after_block: number;
   reveal_to: number | null;
   node_id: number | null;
@@ -75,7 +75,7 @@ export function viewOf(full: FullUnit, results: Results): ReaderUnit {
 export function questionsOf(full: FullUnit): Map<number, { item: ItemView; nodeId: number | null }> {
   const out = new Map<number, { item: ItemView; nodeId: number | null }>();
   for (const s of full.stops) {
-    if (s.kind === "recall" || s.kind === "predict") out.set(s.item.item_id, { item: s.item, nodeId: s.node_id });
+    if (s.kind !== "ladder") out.set(s.item.item_id, { item: s.item, nodeId: s.node_id });
     if (s.kind === "ladder") for (const r of s.rungs) for (const st of r.steps) if (st.item) out.set(st.item.item_id, { item: st.item, nodeId: s.node_id });
   }
   return out;
@@ -87,7 +87,7 @@ export function questionsOf(full: FullUnit): Map<number, { item: ItemView; nodeI
  */
 export function askable(view: ReaderUnit, itemId: number): boolean {
   for (const s of view.stops) {
-    if ((s.kind === "recall" || s.kind === "predict") && s.item.item_id === itemId) return true;
+    if (s.kind !== "ladder" && s.item.item_id === itemId) return true;
     if (s.kind === "ladder") for (const r of s.rungs) for (const st of r.steps) if (st.item?.item_id === itemId) return st.state === "ask" || st.state === "done";
   }
   return false;

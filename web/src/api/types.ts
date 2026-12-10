@@ -39,7 +39,7 @@ export type ItemRole =
   | "recall"
   | "mission"
   | "apprentice"
-  // The Reader: a stop's question or a faded problem's step
+  // The Reader: a stop's question (or a step of a faded problem written before December 2026)
   | "reader";
 
 export interface ItemView {
@@ -1674,7 +1674,8 @@ export interface LadderRung {
 
 export interface ReaderQuestionStop {
   id: number;
-  kind: "recall" | "predict";
+  /** example: one whole problem after the book's worked example, its solution the full working. */
+  kind: "recall" | "predict" | "example";
   after_block: number;
   /** predict: blocks after_block+1..reveal_to are "hidden" until answered. */
   reveal_to: number | null;
@@ -1683,6 +1684,7 @@ export interface ReaderQuestionStop {
   result: ReaderResult | null;
 }
 
+/** A faded sequence after a worked example: no longer written, kept in units laid out before December 2026. */
 export interface ReaderLadderStop {
   id: number;
   kind: "ladder";

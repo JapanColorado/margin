@@ -20,9 +20,11 @@ from . import model as lm
 def _unit_stats(db: DB, unit_ids: list[int]) -> dict[int, dict]:
     out: dict[int, dict] = {}
     for uid in unit_ids:
-        n_ladder = db.val("SELECT COUNT(*) FROM reader_stops WHERE unit_id = ? AND kind = 'ladder'", [uid], 0)
-        n_stops = db.val("SELECT COUNT(*) FROM reader_stops WHERE unit_id = ? AND kind != 'ladder'", [uid], 0)
-        out[uid] = {"n_stops": n_stops + n_ladder, "stop_load": n_stops + 5 * n_ladder}
+        # A stop is about a minute; a whole problem after a worked example about three; a faded
+        # sequence (written before December 2026) about five.
+        n = {r["kind"]: r["n"] for r in db.all("SELECT kind, COUNT(*) AS n FROM reader_stops WHERE unit_id = ? GROUP BY kind", [uid])}
+        n_ladder, n_example = n.get("ladder", 0), n.get("example", 0)
+        out[uid] = {"n_stops": sum(n.values()), "stop_load": sum(n.values()) + 2 * n_example + 4 * n_ladder}
     return out
 
 

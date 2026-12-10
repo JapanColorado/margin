@@ -138,9 +138,9 @@ cards for Practice, `reading.py` choosing what to read next) → `api/` (FastAPI
   wherever problems are written); a vague pointer ("the textbook's diagram") is rejected.
 - **The Reader (`pipeline/reader.py`, `learner/reading.py`, `api/reader.py`)** is how new
   material is taught: the book's own text, in units of one sitting, with stops (recall,
-  predict, faded sequences after worked examples) between its blocks. The model that lays a unit
-  out only labels block numbers and writes questions; it never emits a sentence of the reading,
-  and `clean_layout` holds it to that. Do not add a path by which model-written prose is shown
+  predict, one whole problem after each worked example) between its blocks. The model that lays
+  a unit out only labels block numbers and writes questions; it never emits a sentence of the
+  reading, and `clean_layout` holds it to that. Do not add a path by which model-written prose is shown
   as teaching text. "Continue reading" (Today, the book's page) opens the next unit in the order
   of reading (`learner/ahead.py::next_place`): on from the chapter read last, into the chapters
   the concept map has opened (a chapter opens once the chapters with an arrow into it are read;
@@ -281,8 +281,8 @@ These are rules of the product, enforced in the API and asserted in tests. Do no
 
 - No exact value, explanation or solution is returned before an attempt for that item is committed
   (403 otherwise). In the Reader the same holds for the blocks a predict stop keeps back and
-  for a faded problem's working: they are left out of the unit's view until answered ("I have no
-  idea" is an answer).
+  for a faded problem's working (units laid out before December 2026): they are left out of the
+  unit's view until answered ("I have no idea" is an answer).
 - Sealed items are served only inside their test, never with solutions, and sealed results are
   measurement only: they never feed back into teaching or scheduling (only the transfer flags).
 - A review is a fresh surface (new verified problem), not a repeat, until stock runs out.

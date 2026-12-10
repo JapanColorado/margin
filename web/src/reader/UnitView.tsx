@@ -46,7 +46,7 @@ function readPassed(unitId: number): Set<string> {
 
 const stopKey = (s: ReaderStop) => `stop-${s.id}`;
 
-const isQuestion = (s: ReaderStop): s is ReaderQuestionStop => s.kind === "recall" || s.kind === "predict";
+const isQuestion = (s: ReaderStop): s is ReaderQuestionStop => s.kind !== "ladder";
 
 /** Has the reading got past this question? */
 export function stopDealt(s: ReaderStop, passed: ReadonlySet<string>): boolean {
@@ -289,6 +289,7 @@ function StopCard(props: StopCardProps) {
 const STOP_NAME: Record<ReaderStop["kind"], string> = {
   recall: "Check yourself",
   predict: "Before you read on",
+  example: "Your turn",
   ladder: "Your turn",
 };
 
@@ -296,7 +297,8 @@ function QuestionStop({ stop, dealt, onAnswered }: StopCardProps & { stop: Reade
   return <ReaderQuestion item={stop.item} result={stop.result} predict={stop.kind === "predict"} active={!dealt} onAnswered={onAnswered} />;
 }
 
-/** Problems of the book's example's shape, more of the working left to the learner each time. */
+/** Problems of the book's example's shape, more of the working left to the learner each time
+ * (written before December 2026; now one whole problem follows a worked example). */
 function LadderStopCard({ stop, dealt, passed, onAnswered, onPass }: StopCardProps & { stop: ReaderLadderStop }) {
   const n = stop.rungs.length;
   const firstOpen = stop.rungs.findIndex((r) => r.steps.some((s) => s.state === "ask"));

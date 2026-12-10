@@ -1,11 +1,11 @@
 // Mock of the Reader (VITE_MOCK=1): chapter 6 of book 1, "Conditional Probability", in three
 // sittings. The text is written for the fixtures in the manner of a textbook. The rules (what a
-// predict stop holds back until it is answered, which step of a faded problem is asked, when a
-// note on a wrong answer is given) are reader/engine.ts.
+// predict stop holds back until it is answered, when a note on a wrong answer is given) are
+// reader/engine.ts.
 //
 //   6.1  every kind of stop: a question on what was just read (choice), a prediction before the
-//        book gives its result (numeric; two blocks held back), two faded problems after the
-//        book's worked example (two steps each); a passage folded as filler, an aside, a figure
+//        book gives its result (numeric; two blocks held back), a whole problem after the
+//        book's worked example; a passage folded as filler, an aside, a figure
 //        described in words and one drawn
 //   6.2  one question whose foreseen wrong answer (1/4) has a note; a table; a subsection
 //   6.3  plain text not laid out yet, and passed over by Today (its concept is known)
@@ -219,48 +219,17 @@ const stops601: FullStop[] = [
   },
   {
     id: 6103,
-    kind: "ladder",
+    kind: "example",
     after_block: 12,
+    reveal_to: null,
     node_id: 21,
-    from_block: 11,
-    rungs: [
-      {
-        title: "Three coins",
-        setup_md: "Three fair coins are tossed. Given that at least two land heads, what is the probability that all three do?",
-        steps: [
-          { name: "Keep the outcomes where the condition holds", work_md: "Of the eight equally likely outcomes, four have at least two heads: $HHH$, $HHT$, $HTH$, $THH$.", item: null },
-          {
-            name: "Count among those kept",
-            work_md: "One of the four outcomes kept is $HHH$, so the answer is $\\tfrac14$.",
-            item: numeric(7611, 21, "Given at least two heads, what is the probability that all three coins land heads?", {
-              exact: 0.25,
-              solution_md: "$HHH$ is one of the four outcomes kept: $\\tfrac14$.",
-              mistakes: [{ value: 1 / 8, why_md: "$\\tfrac18$ counts $HHH$ among all eight outcomes; the condition keeps only four of them." }],
-            }),
-          },
-        ],
-      },
-      {
-        title: "Two dice",
-        setup_md: "Two fair dice are rolled. Given that the total is 4, what is the probability that both dice show 2?",
-        steps: [
-          {
-            name: "Keep the outcomes where the condition holds",
-            work_md: "Three of the 36 equally likely rolls total 4: $(1, 3)$, $(2, 2)$ and $(3, 1)$.",
-            item: numeric(7612, 21, "Of the 36 equally likely rolls of two dice, how many have a total of 4?", { exact: 3, kind: "number", integer: true, solution_md: "$(1, 3)$, $(2, 2)$ and $(3, 1)$: three rolls." }),
-          },
-          {
-            name: "Count among those kept",
-            work_md: "One of the three rolls kept is $(2, 2)$, so the answer is $\\tfrac13$.",
-            item: numeric(7613, 21, "Given a total of 4, what is the probability that both dice show 2?", {
-              exact: 1 / 3,
-              solution_md: "$(2, 2)$ is one of the three rolls kept: $\\tfrac13$.",
-              mistakes: [{ value: 1 / 36, why_md: "$\\tfrac1{36}$ is the chance of $(2, 2)$ among all 36 rolls; the condition keeps only three." }],
-            }),
-          },
-        ],
-      },
-    ],
+    item: numeric(7611, 21, "Given that at least two land heads, what is the probability that all three do?", {
+      exact: 0.25,
+      setup_md: "Three fair coins are tossed.",
+      solution_md:
+        "Of the eight equally likely outcomes, four have at least two heads: $HHH$, $HHT$, $HTH$, $THH$.\n\nOne of the four outcomes kept is $HHH$, so the answer is $\\tfrac14$.",
+      mistakes: [{ value: 1 / 8, why_md: "$\\tfrac18$ counts $HHH$ among all eight outcomes; the condition keeps only four of them." }],
+    }),
   },
 ];
 
@@ -493,7 +462,7 @@ function view(u: MockUnit): ReaderUnit {
   const full = plain ? plainView(u) : (u.full as FullUnit);
   const v = viewOf(full, results);
   const nStops = full.stops.length;
-  const stopLoad = full.stops.reduce((n, s) => n + (s.kind === "ladder" ? 5 : 1), 0);
+  const stopLoad = full.stops.reduce((n, s) => n + (s.kind === "ladder" ? 5 : s.kind === "example" ? 3 : 1), 0);
   const siblings = chapterUnits(u.full.base.chapter_id);
   const i = siblings.indexOf(u);
   tickJobs();

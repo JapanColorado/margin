@@ -1061,7 +1061,7 @@ interface ReaderResult {
   graph?: GraphReveal;
 }
 type ReaderStop =
-  | { id: number; kind: "recall" | "predict"; after_block: number;
+  | { id: number; kind: "recall" | "predict" | "example"; after_block: number;
       reveal_to: number | null;                // predict: blocks after_block+1..reveal_to are "hidden" until answered
       node_id: number | null; item: ItemView; result: ReaderResult | null }
   | { id: number; kind: "ladder"; after_block: number; reveal_to: null; node_id: number | null;
@@ -1105,7 +1105,11 @@ The kinds of stop:
 - `recall`: a question on what the blocks so far established.
 - `predict`: asked just before the book states a result it has set up; the blocks that state it
   are withheld until the question is answered, then shown as the solution.
-- `ladder`: after a worked example of the book, read in full, a faded sequence: problems of the
+- `example`: after a worked example of the book, read in full, one new problem of the same
+  structure, posed whole and answered as one question; its `solution_md` is the full working,
+  step by step.
+- `ladder` (no longer written; units laid out before December 2026 may still hold one, and those
+  already opened or read show it): after a worked example, a faded sequence: problems of the
   same structure in which more of the working is left to the learner each time (the last step,
   then about half, then every step). The steps not asked for are shown worked. Each asked step is
   its own verified question; its working, and the next step's question, appear once it is answered.

@@ -537,18 +537,9 @@ class Scripted:
                 # Not allowed: it would hide a section heading.
                 stops.append({"kind": "predict", "after_block": paras[0], "reveal_to": paras[1], "concept": None, "problem": {**GOOD_C, "mistakes": []}})
             return {"cut": paras[:1] + [blocks[0][0]], "asides": [], "stops": stops, "examples": [{"from_block": paras[-1], "to_block": paras[-1], "concept": key}] if len(paras) >= 3 else []}
-        if "Write a faded sequence of practice problems" in prompt:
-            self.calls.append((role, "ladder"))
-            ask = lambda prob: {**prob, "setup_md": "", "solution_md": "", "mistakes": []}  # noqa: E731
-            return {
-                "n_steps": 2,
-                "step_names": ["Count the outcomes", "Divide"],
-                "rungs": [
-                    {"title": "Two Coins", "setup_md": "Two fair coins are tossed.", "steps": [{"work_md": "There are four outcomes.", "ask": None}, {"work_md": "Three of four have a head: $3/4$.", "ask": ask(GOOD_B)}]},
-                    {"title": "Skipped Middle", "setup_md": "Not used: two steps fade in two problems.", "steps": [{"work_md": "x", "ask": None}, {"work_md": "y", "ask": None}]},
-                    {"title": "Two Dice", "setup_md": "Two dice with six faces each are rolled.", "steps": [{"work_md": "There are $36$ ordered pairs.", "ask": ask(COUNT)}, {"work_md": "Two faces of six exceed four: $1/3$.", "ask": ask(GOOD_C)}]},
-                ],
-            }
+        if "Write one practice problem modelled on a worked example" in prompt:
+            self.calls.append((role, "example"))
+            return {**GOOD_B, "solution_md": "There are four equally likely outcomes. Three of the four have a head: $3/4$.", "mistakes": [{"option": None, "value": 0.5, "why_md": "One half counts only one of the two coins."}]}
         raise AssertionError(f"unscripted call: role={role} prompt={prompt[:120]!r}")
 
 

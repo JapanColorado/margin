@@ -176,6 +176,7 @@
   --stop: var(--accent);
   --stop-soft: var(--accent-soft);
 }
+.reader-stop-example,
 .reader-stop-ladder {
   --stop: var(--part-apply);
   --stop-soft: var(--part-apply-soft);

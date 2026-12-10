@@ -986,16 +986,11 @@ practice problems modelled on it are written separately. An empty list if there 
 {code_rules}
 {problem_fields}"""
 
-LADDER_STEP_SCHEMA = _obj({"work_md": STR, "ask": {"anyOf": [READER_PROBLEM_SCHEMA, {"type": "null"}]}})
-
-LADDER_SCHEMA = _obj({"n_steps": INT, "step_names": _arr(STR), "rungs": _arr(_obj({"title": STR, "setup_md": STR, "steps": _arr(LADDER_STEP_SCHEMA)}))})
-
-LADDER_TASK = """\
-Write a faded sequence of practice problems for one worked example of the book. The learner \
-has just read the example in full (it is reproduced below). They now get {n_rungs} new problems \
-of the same structure, solved by the same steps, in which more and more of the working is left \
-to them: in the first only the last step, then about the last half of the steps, and in the \
-last one every step.
+EXAMPLE_TASK = """\
+Write one practice problem modelled on a worked example of the book. The learner has just read \
+the example in full (it is reproduced below). They now get one new problem of the same \
+structure, solved by the same steps, and solve it whole: none of its working is shown until \
+they have answered.
 
 The book's worked example:
 
@@ -1003,31 +998,17 @@ The book's worked example:
 
 Knowledge component it exercises: {concept}
 
-Return:
+Rules for this problem (they take precedence over the fields below)
+- `setup_md`: the complete problem as posed: a new setting and new numbers, the same structure \
+and the same solution steps as the book's example. It stands on its own: do not refer to the \
+example or restate the book's passage.
+- `question_md`: asks for the result the book's example ends in (for this problem), as one \
+question. Prefer "numeric" with `exact_py` computing that result from the problem's numbers \
+written as literals; use "choice" only when the result is not a number.
+- `solution_md`: the problem worked out step by step, in the book's notation and in the order \
+of the book's steps, as it would appear in a worked example: at most 150 words, ending in the \
+answer.
+- A figure of the book is shown above the problem when the problem names it by its number.
 
-- `n_steps`: the number of solution steps the book's example takes, between 2 and 6. A step is \
-something that yields a result a learner could be asked for (an expression set up, a condition \
-derived, a quantity solved for). Keep the steps the book takes separately as separate steps: \
-most worked examples have 3 to 5, and only a one-line example has 2.
-- `step_names`: a name of at most 6 words for each step, in order, that does not give its \
-result away ("Set marginal revenue equal to marginal cost").
-- `rungs`: exactly {n_rungs} problems, each with:
-  - `title`: 3-6 words, naming the setting, not the method.
-  - `setup_md`: the complete problem as posed: a new setting and new numbers each time, the \
-same structure and the same solution steps as the book's example. Each problem stands on its \
-own.
-  - `steps`: exactly `n_steps` steps, in the same order as the book's. Each has:
-    - `work_md`: this step worked out for THIS problem, in the book's notation, as it would \
-appear in a worked example: at most 60 words, ending in the step's result.
-    - `ask`: the step as a question to the learner, or null. Problem k (counting from 1) asks \
-only its last steps: problem 1 its last step, problem {n_rungs} every step, the ones between \
-about half. A step that is shown worked has `ask` null. `question_md` asks for this step's \
-result given the problem and the results of the steps before it; `setup_md` is empty (the \
-learner sees the problem and the earlier steps' working above the question); `solution_md` is \
-empty (`work_md` is shown once the step is answered); `title` is the step's name. Prefer \
-"numeric" with `exact_py` whose code computes the step's result from the problem's numbers \
-written as literals; use "choice" only when the step's result is not a number.
-
-{reader_rules}
 {code_rules}
 {problem_fields}"""

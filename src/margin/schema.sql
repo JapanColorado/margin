@@ -481,13 +481,15 @@ CREATE TABLE IF NOT EXISTS reader_units (
   UNIQUE (chapter_id, ord)
 );
 
--- What the learner does between blocks. recall / predict: one verified item (role 'reader');
--- ladder: a faded sequence after a worked example, its problems and their items in payload.
+-- What the learner does between blocks. recall / predict / example: one verified item (role
+-- 'reader'; example: a whole problem after a worked example of the book). ladder (no longer
+-- written; kept in units read before December 2026): a faded sequence after a worked example,
+-- its problems and their items in payload.
 CREATE TABLE IF NOT EXISTS reader_stops (
   id INTEGER PRIMARY KEY,
   unit_id INTEGER NOT NULL REFERENCES reader_units(id) ON DELETE CASCADE,
   ord INTEGER NOT NULL,
-  kind TEXT NOT NULL,                -- recall | predict | ladder
+  kind TEXT NOT NULL,                -- recall | predict | example | ladder
   after_block INTEGER NOT NULL,
   reveal_to INTEGER,                 -- predict: blocks after_block+1 .. reveal_to are withheld until it is answered
   item_id INTEGER REFERENCES items(id) ON DELETE CASCADE,

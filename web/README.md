@@ -314,8 +314,9 @@ wrote is shown as reading; the model only labels blocks and places questions bet
   `alt` text) or, without one, its description in words under the figure's label. Blocks labelled
   `cut` (filler) and `aside` are folded to one quiet line ("Filler" / "Aside" and the first words).
 - The reading stops at the first question not yet dealt with: nothing after it is rendered. A
-  question card is dealt with once answered; the faded problems once no step is `ask` (or "Skip
-  these problems"). Skips are remembered on the device (`margin.reader.<unitId>.passed`).
+  question card (the problem after a worked example among them) is dealt with once answered; a
+  faded sequence (units laid out before December 2026) once no step is `ask` (or "Skip these
+  problems"). Skips are remembered on the device (`margin.reader.<unitId>.passed`).
 - The book's text is set as a page (a book face, about 68 characters a line) on the paper
   background; every question is a card of its own, its edge and its name a plain word in the
   stop's colour with no "?", so what is the author's and what is the app's is never in doubt:
@@ -612,7 +613,7 @@ State lives in memory and is lost on a full page load, so follow links rather th
 
 - The Reader: chapter 6 of book 1 ("Conditional Probability") has three sittings. 6.1 has every
   kind of question (a choice whose option B has a note on it, a guess before the book's result
-  with two blocks held back, two faded problems of two steps), filler, an aside, a figure
+  with two blocks held back, a whole problem after the book's worked example), filler, an aside, a figure
   described in words and one drawn; 6.2 has a question whose foreseen wrong answer (1/4) has a
   note, and a table; 6.3 is plain text and passed over by Today. Every other chapter has one
   plain sitting per concept. Today's line for the book offers 6.1 first.

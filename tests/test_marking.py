@@ -299,7 +299,7 @@ async def test_a_chapter_without_sections_is_cut_and_marked_by_a_job(graph_book,
     assert client.get(f"/api/jobs/{rep['job_id']}").json()["status"] == "done"
     assert db.val("SELECT COUNT(*) FROM jobs WHERE book_id = ? AND kind = 'prepare' AND status = 'done'", [book_id], 0) == 1
     made = script.calls[calls:]
-    assert not [c for c in made if c[1] in ("extract", "reconcile", "transcribe", "reader", "ladder")], made
+    assert not [c for c in made if c[1] in ("extract", "reconcile", "transcribe", "reader", "example")], made
     assert book_view(client, book_id)["diagnostic_bank"]["check_chapter_ids"] == [ch1], "its placement questions are written: the check is offered"
     cut = units(db, ch1)
     assert cut and all(u["read_at"] for u in cut) and all(u["status"] == "text" for u in cut), "cut and marked, none laid out"

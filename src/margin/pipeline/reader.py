@@ -11,10 +11,12 @@ A stop is a verified problem (role `reader`) placed after a block:
   recall   on what the blocks just read established
   predict  before the book states a result it has set up; the blocks that state it stay hidden
            until the learner has answered
-  ladder   after a worked example of the book, read in full: new problems of the same structure
-           in which more and more of the working is left to the learner (backward fading: the
-           last step, then about half the steps, then all of them). Every step asked for is a
-           verified problem of its own.
+  example  after a worked example of the book, read in full: one new problem of the same
+           structure, answered whole; its solution is the full working, step by step
+
+Units laid out before December 2026 may hold a `ladder` stop (a faded sequence: problems in
+which more and more of the working was left to the learner, each asked step a problem of its
+own). None is written any more; those in units already read are still shown (api/reader.py).
 
 Each concept of the chapter is anchored to the block that introduces it (from its citations).
 
@@ -41,9 +43,7 @@ MAX_WORDS = 2600
 MIN_WORDS = 300
 MAX_CUT_SHARE = 0.4  # more than this marked as filler means the editor misread its job
 MAX_REVEAL = 14  # blocks a stop may keep hidden
-N_RUNGS = 3  # problems in a faded sequence
-MAX_STEPS = 6
-MAX_LADDERS = 2  # per unit
+MAX_EXAMPLES = 2  # worked examples per unit followed by a problem
 READING_WPM = 180.0
 STOP_MINUTES = 1.0
 
@@ -506,11 +506,6 @@ def stop_budget(n_words: int) -> tuple[int, int]:
     return max(1, min(4, n_words // 600)), max(2, min(8, n_words // 280))
 
 
-def fade_plan(n_steps: int) -> list[int]:
-    """How many of its last steps each problem of a faded sequence leaves to the learner."""
-    return sorted({1, max(1, (n_steps + 1) // 2), n_steps})[:N_RUNGS]
-
-
 def clean_layout(out: dict, blocks: list[dict], protected: set[int]) -> tuple[set[int], set[int], list[dict], list[dict], list[str]]:
     """Hold the editor's labels and stops to the rules. Returns (cut, asides, stops, examples, notes).
     `protected` are blocks that may not be cut (they hold a concept's citation)."""
@@ -533,7 +528,7 @@ def clean_layout(out: dict, blocks: list[dict], protected: set[int]) -> tuple[se
         examples.append({"from_block": lo, "to_block": hi, "concept": e.get("concept")})
         cut -= set(range(lo, hi + 1))
         asides -= set(range(lo, hi + 1))  # a worked example is read in full, never folded
-    examples = examples[:MAX_LADDERS]
+    examples = examples[:MAX_EXAMPLES]
     stops: list[dict] = []
     taken: list[tuple[int, int]] = []
     for s in sorted(out.get("stops") or [], key=lambda s: (s.get("after_block") if isinstance(s.get("after_block"), int) else 0)):
@@ -613,7 +608,9 @@ async def layout_unit(b, unit_id: int, system: str, chunk_text: dict[int, str]) 
     from .bookfig import BookFigures
 
     figs = BookFigures(b.db, u["book_id"], u["chapter_id"])
-    ladders = [lad for lad in await asyncio.gather(*(write_ladder(b, blocks, e, by_key.get(e.get("concept") or ""), system, chunk_text, figs, unit_id) for e in examples)) if lad]
+    # After each worked example, one problem of the same structure, verified with the stops.
+    made = [s for s in await asyncio.gather(*(write_example(b, blocks, e, by_key.get(e.get("concept") or ""), system) for e in examples)) if s]
+    stops = stops + made
 
     # Verify the problems: the author's code locally, then a blind solver who has read exactly
     # what the learner has read when the stop comes (and, for a hidden passage, nothing of it).
@@ -648,99 +645,37 @@ async def layout_unit(b, unit_id: int, system: str, chunk_text: dict[int, str]) 
             payload = {**_problem_payload(p, facts), "mistakes": clean_mistakes(p, facts), "stop": s["kind"]}
             if s["kind"] == "predict":
                 payload["solution_md"] = ""  # the book's own hidden blocks are the solution
-            item_id = _insert_item(con, node, "reader", p.get("kind", "numeric"), "generated", 0, rep.ok, payload, facts.get("exact"), facts.get("correct_index"), rep.as_json(), chapter=ch, difficulty=-0.5)
+            difficulty = 0.0 if s["kind"] == "example" else -0.5
+            item_id = _insert_item(con, node, "reader", p.get("kind", "numeric"), "generated", 0, rep.ok, payload, facts.get("exact"), facts.get("correct_index"), rep.as_json(), chapter=ch, difficulty=difficulty)
             if rep.ok:
                 n_ok += 1
                 con.execute(
                     "INSERT INTO reader_stops (unit_id, ord, kind, after_block, reveal_to, item_id, node_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     [unit_id, k, s["kind"], s["after_block"], s["reveal_to"], item_id, node["id"] if node is not None else None],
                 )
-        for k, lad in enumerate(ladders):
-            node = lad["node"]
-            rungs = []
-            for rung in lad["rungs"]:
-                steps = []
-                for st in rung["steps"]:
-                    item_id = None
-                    if st["ask"] is not None:
-                        p, (rep, facts) = st["ask"]
-                        payload = {**_problem_payload(p, facts), "mistakes": clean_mistakes(p, facts), "stop": "ladder", "solution_md": st["work_md"]}
-                        item_id = _insert_item(con, node, "reader", p.get("kind", "numeric"), "generated", 0, True, payload, facts.get("exact"), facts.get("correct_index"), rep.as_json(), chapter=ch, difficulty=0.0)
-                    steps.append({"work_md": st["work_md"], "item_id": item_id})
-                rungs.append({"title": rung["title"], "setup_md": rung["setup_md"], "steps": steps})
-            con.execute(
-                "INSERT INTO reader_stops (unit_id, ord, kind, after_block, reveal_to, item_id, node_id, payload) VALUES (?, ?, 'ladder', ?, NULL, NULL, ?, ?)",
-                [unit_id, len(stops) + k, lad["after_block"], node["id"] if node is not None else None, jdump({"from_block": lad["from_block"], "step_names": lad["step_names"], "rungs": rungs})],
-            )
         con.execute("UPDATE reader_units SET blocks = ?, status = 'ready' WHERE id = ?", [jdump(blocks), unit_id])
     for note in notes:
         b.ctx.log(f"{u['title']}: {note}")
-    return {"stops": n_ok, "rejected": len(stops) - n_ok, "cut": len(cut), "ladders": len(ladders)}
+    return {"stops": n_ok, "rejected": len(stops) - n_ok, "cut": len(cut), "examples": len(made)}
 
 
-async def write_ladder(b, blocks: list[dict], example: dict, node, system: str, chunk_text: dict[int, str], figs=None, unit_id: int | None = None) -> dict | None:
-    """A faded sequence of problems modelled on one worked example of the book. Every step a
-    problem asks for is verified like any other problem, by a solver who sees the problem and
-    the working of the steps before it; a problem with a step that fails is left out. `figs`
-    (bookfig.BookFigures) and `unit_id`: the book's figures its questions may name, as a stop
-    after the example."""
+async def write_example(b, blocks: list[dict], example: dict, node, system: str) -> dict | None:
+    """One problem modelled on a worked example of the book, posed whole, as a stop after the
+    example. Verified with the unit's other stops (layout_unit): its solver has read the section
+    up to the end of the example."""
     text = "\n\n".join(x["md"] for x in blocks[example["from_block"] : example["to_block"] + 1])
-    task = prompts.LADDER_TASK.format(
-        n_rungs=N_RUNGS,
+    task = prompts.EXAMPLE_TASK.format(
         example=text,
         concept=f"{node['name']}. {node['description']}" if node is not None else "not one of the listed components",
-        reader_rules=prompts.READER_PROBLEM_RULES,
         code_rules=prompts.CODE_RULES,
         problem_fields=prompts.PROBLEM_FIELDS,
     )
     try:
-        out = await b.llm.structured("smith", system, task, prompts.LADDER_SCHEMA, job_id=b.job_id)
+        p = await b.llm.structured("smith", system, task, prompts.READER_PROBLEM_SCHEMA, job_id=b.job_id)
     except ValueError as e:
-        b.ctx.log(f"a faded sequence came back malformed ({e}); the example is shown without one")
+        b.ctx.log(f"a problem after a worked example came back malformed ({e}); the example is shown without one")
         return None
-    n = out.get("n_steps")
-    if not isinstance(n, int) or not 1 <= n <= MAX_STEPS:
-        return None
-    names = [str(x) for x in (out.get("step_names") or [])][:n]
-    names += [f"Step {i + 1}" for i in range(len(names), n)]
-    plan = fade_plan(n)
-    drafts = [r for r in out.get("rungs") or [] if len(r.get("steps") or []) == n]
-    # With fewer problems than planned, keep the gentlest fades; the last problem written is
-    # the one meant to be solved whole.
-    if len(drafts) > len(plan):
-        drafts = drafts[: len(plan) - 1] + [drafts[-1]]
-    asks: list[tuple[int, int, dict, dict]] = []  # (rung, step, problem, problem as the solver sees it)
-    for r, (rung, hidden) in enumerate(zip(drafts, plan)):
-        for j in range(n - hidden, n):
-            p = rung["steps"][j].get("ask")
-            if not p:
-                asks.append((r, j, {}, {}))
-                continue
-            p = {**p, "title": names[j]}
-            shown = "\n\n".join(f"**{names[i]}.** {rung['steps'][i].get('work_md') or ''}" for i in range(j))
-            asks.append((r, j, p, {**p, "setup_md": rung.get("setup_md", "") + (f"\n\nWorking so far:\n\n{shown}" if shown else "")}))
-    real = [a for a in asks if a[2]]
-    at = (unit_id, example["to_block"]) if unit_id is not None else None
-    locals_ = list(await asyncio.gather(*(verify.verify_local(a[2], figs, at) for a in real)))
-    passing = [i for i, (rep, _) in enumerate(locals_) if rep.ok]
-    solver_model = b.s.models["solver"]
-    solved = await verify.blind_solve(b.llm, [real[i][3] for i in passing], job_id=b.job_id, facts=[locals_[i][1] for i in passing])
-    for i, sv in zip(passing, solved):
-        rep, facts = locals_[i]
-        verify.judge_solver(real[i][2], facts.get("exact"), sv, rep, solver_model, facts)
-    await verify.check_diagrams(b.llm, system, [(a[2], rep, facts) for a, (rep, facts) in zip(real, locals_)], chunk_text, model=solver_model, job_id=b.job_id)
-    checked = {(a[0], a[1]): (a[2], res) for a, res in zip(real, locals_)}
-    rungs = []
-    for r, (rung, hidden) in enumerate(zip(drafts, plan)):
-        asked = range(n - hidden, n)
-        bad = [names[j] for j in asked if (r, j) not in checked or not checked[(r, j)][1][0].ok]
-        if bad or markdown_problem(rung.get("setup_md")) or any(markdown_problem(st.get("work_md")) for st in rung["steps"]):
-            b.ctx.log(f"faded problem {r + 1} was left out: " + (f"step(s) not verified: {', '.join(bad)}" if bad else "its text does not render"))
-            continue
-        rungs.append({"title": rung.get("title") or "", "setup_md": rung.get("setup_md") or "", "steps": [{"work_md": st.get("work_md") or "", "ask": checked[(r, j)] if j in asked else None} for j, st in enumerate(rung["steps"])]})
-    if not rungs:
-        return None
-    return {"after_block": example["to_block"], "from_block": example["from_block"], "step_names": names, "rungs": rungs, "node": node}
+    return {"kind": "example", "after_block": example["to_block"], "reveal_to": None, "concept": node["key"] if node is not None else None, "problem": p}
 
 
 async def prepare_units(b, chapter_id: int) -> bool:
