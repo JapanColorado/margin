@@ -17,6 +17,8 @@ A stop is a verified problem (role `reader`) placed after a block:
 Units laid out before December 2026 may hold a `ladder` stop (a faded sequence: problems in
 which more and more of the working was left to the learner, each asked step a problem of its
 own). None is written any more; those in units already read are still shown (api/reader.py).
+One in a unit not read yet, none of whose steps has been answered, is replaced by one whole
+problem when the prepare job reaches the unit (`swap_ladders`), the unit's other stops kept.
 
 Each concept of the chapter is anchored to the block that introduces it (from its citations).
 
@@ -612,24 +614,8 @@ async def layout_unit(b, unit_id: int, system: str, chunk_text: dict[int, str]) 
     made = [s for s in await asyncio.gather(*(write_example(b, blocks, e, by_key.get(e.get("concept") or ""), system) for e in examples)) if s]
     stops = stops + made
 
-    # Verify the problems: the author's code locally, then a blind solver who has read exactly
-    # what the learner has read when the stop comes (and, for a hidden passage, nothing of it).
-    # A figure of the book the question names is shown with it unless the learner has just read
-    # past it in this unit (bookfig.py).
     problems = [dict(s["problem"]) for s in stops]
-    locals_ = list(await asyncio.gather(*(verify.verify_local(p, figs, (unit_id, s["after_block"])) for s, p in zip(stops, problems))))
-
-    def as_read(s: dict, p: dict) -> dict:
-        passage = "\n\n".join(x["md"] for x in blocks[: s["after_block"] + 1] if x["i"] not in cut and x.get("role") != "described")
-        return {**p, "setup_md": f"The learner has just read this passage of the textbook:\n\n{passage}\n\n---\n\n{p.get('setup_md') or ''}"}
-
-    passing = [i for i, (rep, _) in enumerate(locals_) if rep.ok]
-    solver_model = b.s.models["solver"]
-    solved = await verify.blind_solve(b.llm, [as_read(stops[i], problems[i]) for i in passing], job_id=b.job_id, facts=[locals_[i][1] for i in passing])
-    for i, sv in zip(passing, solved):
-        rep, facts = locals_[i]
-        verify.judge_solver(problems[i], facts.get("exact"), sv, rep, solver_model, facts)
-    await verify.check_diagrams(b.llm, system, [(p, rep, facts) for p, (rep, facts) in zip(problems, locals_)], chunk_text, model=solver_model, job_id=b.job_id)
+    locals_ = await verify_stops(b, unit_id, blocks, cut, stops, problems, figs, system, chunk_text)
 
     for blk in blocks:
         if blk["i"] in cut:
@@ -657,6 +643,85 @@ async def layout_unit(b, unit_id: int, system: str, chunk_text: dict[int, str]) 
     for note in notes:
         b.ctx.log(f"{u['title']}: {note}")
     return {"stops": n_ok, "rejected": len(stops) - n_ok, "cut": len(cut), "examples": len(made)}
+
+
+async def verify_stops(b, unit_id: int, blocks: list[dict], cut: set[int], stops: list[dict], problems: list[dict], figs, system: str, chunk_text: dict[int, str]) -> list:
+    """Verify stops' problems: the author's code locally, then a blind solver who has read exactly
+    what the learner has read when the stop comes (and, for a hidden passage, nothing of it). A
+    figure of the book the question names is shown with it unless the learner has just read past
+    it in this unit (bookfig.py). Returns (report, facts) for each, in order."""
+    locals_ = list(await asyncio.gather(*(verify.verify_local(p, figs, (unit_id, s["after_block"])) for s, p in zip(stops, problems))))
+
+    def as_read(s: dict, p: dict) -> dict:
+        passage = "\n\n".join(x["md"] for x in blocks[: s["after_block"] + 1] if x["i"] not in cut and x.get("role") != "described")
+        return {**p, "setup_md": f"The learner has just read this passage of the textbook:\n\n{passage}\n\n---\n\n{p.get('setup_md') or ''}"}
+
+    passing = [i for i, (rep, _) in enumerate(locals_) if rep.ok]
+    solver_model = b.s.models["solver"]
+    solved = await verify.blind_solve(b.llm, [as_read(stops[i], problems[i]) for i in passing], job_id=b.job_id, facts=[locals_[i][1] for i in passing])
+    for i, sv in zip(passing, solved):
+        rep, facts = locals_[i]
+        verify.judge_solver(problems[i], facts.get("exact"), sv, rep, solver_model, facts)
+    await verify.check_diagrams(b.llm, system, [(p, rep, facts) for p, (rep, facts) in zip(problems, locals_)], chunk_text, model=solver_model, job_id=b.job_id)
+    return locals_
+
+
+def ladders_to_swap(db, unit_ids: list[int]) -> list[int]:
+    """Units among these, laid out and not read, that hold a faded sequence (written before
+    December 2026) none of whose steps has been answered: each such sequence is to give way to
+    one whole problem (swap_ladders)."""
+    marks = ",".join("?" * len(unit_ids)) or "NULL"
+    out = []
+    for r in db.all(
+        f"""SELECT u.id, s.payload FROM reader_units u JOIN reader_stops s ON s.unit_id = u.id
+            WHERE u.id IN ({marks}) AND u.status = 'ready' AND u.read_at IS NULL AND s.kind = 'ladder' ORDER BY u.ord""",
+        unit_ids,
+    ):
+        steps = [st["item_id"] for rung in (jload(r["payload"], {}) or {}).get("rungs") or [] for st in rung.get("steps") or [] if st.get("item_id") is not None]
+        marks2 = ",".join("?" * len(steps)) or "NULL"
+        if not db.val(f"SELECT 1 FROM attempts WHERE item_id IN ({marks2}) LIMIT 1", steps) and r["id"] not in out:
+            out.append(r["id"])
+    return out
+
+
+async def swap_ladders(b, unit_id: int, system: str, chunk_text: dict[int, str]) -> dict:
+    """Replace each unanswered faded sequence of a laid-out unit with one whole problem after its
+    worked example, leaving the unit's other stops, and so what they hold back, as they are (a
+    chat may already hold the unit's text). A sequence whose problem fails verification goes
+    all the same: the example is then read without a problem. Safe to run again."""
+    from .bookfig import BookFigures
+    from .build import _insert_item, _problem_payload
+
+    if unit_id not in ladders_to_swap(b.db, [unit_id]):
+        return {"skipped": True}
+    u = b.db.one("SELECT * FROM reader_units WHERE id = ?", [unit_id])
+    blocks = jload(u["blocks"], [])
+    cut = {x["i"] for x in blocks if x.get("role") == "cut"}
+    ladders = b.db.all("SELECT * FROM reader_stops WHERE unit_id = ? AND kind = 'ladder' ORDER BY ord", [unit_id])
+    nodes = {r["id"]: r for r in b.db.all("SELECT * FROM nodes WHERE id IN (SELECT node_id FROM reader_stops WHERE unit_id = ?)", [unit_id])}
+    examples = [{"from_block": (jload(s["payload"], {}) or {}).get("from_block", s["after_block"]), "to_block": s["after_block"]} for s in ladders]
+    made = await asyncio.gather(*(write_example(b, blocks, e, nodes.get(s["node_id"]), system) for e, s in zip(examples, ladders)))
+    kept = [(s, m) for s, m in zip(ladders, made) if m]
+    problems = [dict(m["problem"]) for _s, m in kept]
+    figs = BookFigures(b.db, u["book_id"], u["chapter_id"])
+    locals_ = await verify_stops(b, unit_id, blocks, cut, [m for _s, m in kept], problems, figs, system, chunk_text)
+    ch = b.db.one("SELECT * FROM chapters WHERE id = ?", [u["chapter_id"]])
+    n_ok = 0
+    with b.db.tx() as con:
+        top = con.execute("SELECT COALESCE(MAX(ord), 0) FROM reader_stops WHERE unit_id = ?", [unit_id]).fetchone()[0]
+        con.execute("DELETE FROM reader_stops WHERE unit_id = ? AND kind = 'ladder'", [unit_id])
+        for k, ((s, _m), p, (rep, facts)) in enumerate(zip(kept, problems, locals_)):
+            node = nodes.get(s["node_id"])
+            payload = {**_problem_payload(p, facts), "mistakes": clean_mistakes(p, facts), "stop": "example"}
+            item_id = _insert_item(con, node, "reader", p.get("kind", "numeric"), "generated", 0, rep.ok, payload, facts.get("exact"), facts.get("correct_index"), rep.as_json(), chapter=ch, difficulty=0.0)
+            if rep.ok:
+                n_ok += 1
+                con.execute(
+                    "INSERT INTO reader_stops (unit_id, ord, kind, after_block, reveal_to, item_id, node_id) VALUES (?, ?, 'example', ?, NULL, ?, ?)",
+                    [unit_id, top + 1 + k, s["after_block"], item_id, s["node_id"]],
+                )
+    b.ctx.log(f"{u['title']}: {len(ladders)} faded sequence(s) replaced by {n_ok} whole problem(s)")
+    return {"ladders": len(ladders), "examples": n_ok}
 
 
 async def write_example(b, blocks: list[dict], example: dict, node, system: str) -> dict | None:
@@ -699,11 +764,19 @@ async def layout_units(b, chapter_id: int, unit_ids: list[int]) -> dict:
     """Lay these units of one chapter out with their stops (those not laid out or read yet)."""
     marks = ",".join("?" * len(unit_ids)) or "NULL"
     todo = [r["id"] for r in b.db.all(f"SELECT id FROM reader_units WHERE chapter_id = ? AND id IN ({marks}) AND status = 'text' AND read_at IS NULL ORDER BY ord", [chapter_id, *unit_ids])]
+    swaps = ladders_to_swap(b.db, [r["id"] for r in b.db.all(f"SELECT id FROM reader_units WHERE chapter_id = ? AND id IN ({marks})", [chapter_id, *unit_ids])])
     totals = {"units": 0, "stops": 0}
-    if not todo:
+    if not todo and not swaps:
         return totals
     ch = b.db.one("SELECT * FROM chapters WHERE id = ?", [chapter_id])
     _ch, _book, system, chunk_text = b.chapter_context(chapter_id)
+    for uid in swaps:
+        try:
+            await swap_ladders(b, uid, system, chunk_text)
+        except (ValueError, KeyError, TypeError) as e:  # the faded sequence stays until the next run
+            b.ctx.log(f"unit {uid}: replacing its faded sequence failed ({type(e).__name__}: {e})")
+    if not todo:
+        return totals
     b.ctx.stage(f"laying out the reading: {ch['title']}", len(todo))
 
     async def one(uid: int) -> None:

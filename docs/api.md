@@ -1108,8 +1108,8 @@ The kinds of stop:
 - `example`: after a worked example of the book, read in full, one new problem of the same
   structure, posed whole and answered as one question; its `solution_md` is the full working,
   step by step.
-- `ladder` (no longer written; units laid out before December 2026 may still hold one, and those
-  already opened or read show it): after a worked example, a faded sequence: problems of the
+- `ladder` (no longer written; units read before December 2026 may still hold one, as may a unit
+  whose sequence had a step answered): after a worked example, a faded sequence: problems of the
   same structure in which more of the working is left to the learner each time (the last step,
   then about half, then every step). The steps not asked for are shown worked. Each asked step is
   its own verified question; its working, and the next step's question, appear once it is answered.

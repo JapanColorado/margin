@@ -314,3 +314,31 @@ async def test_unread_units_with_a_faded_sequence_are_laid_out_again(graph_book)
     assert db.val("SELECT COUNT(*) FROM reader_stops WHERE unit_id = ?", [uid], 0) == 0
     await reader.layout_units(Builder(JobCtx(db, create_job(db, "prepare", book_id))), ch2, [uid])
     assert [r["kind"] for r in db.all("SELECT kind FROM reader_stops WHERE unit_id = ? ORDER BY ord", [uid])] == ["recall", "predict", "example"]
+
+
+async def test_a_faded_sequence_not_yet_reached_gives_way_to_a_whole_problem(graph_book):
+    from margin.jobs import create_job
+    from margin.learner import ahead
+    from margin.pipeline.build import Builder, JobCtx
+
+    client, db, book_id, _ch1, ch2, _script = graph_book
+    uid = _unit(db, ch2)["id"]
+    _legacy_ladder(db, uid)
+    db.run("DELETE FROM reader_stops WHERE unit_id = ? AND kind = 'example'", [uid])  # as a unit laid out before had it
+    db.run("UPDATE reader_units SET opened_at = '2026-12-01T00:00:00+00:00' WHERE id = ?", [uid])  # being read, the problems not reached
+    others = [(s["id"], s["kind"], s["after_block"], s["reveal_to"], s["item_id"]) for s in db.all("SELECT * FROM reader_stops WHERE unit_id = ? AND kind != 'ladder' ORDER BY ord", [uid])]
+    assert others and reader.ladders_to_swap(db, [uid]) == [uid]
+    assert uid in ahead.needs(db, book_id, uid)["units"]  # the prepare job takes it up
+    await reader.layout_units(Builder(JobCtx(db, create_job(db, "prepare", book_id))), ch2, [uid])
+    stops = db.all("SELECT * FROM reader_stops WHERE unit_id = ? ORDER BY ord", [uid])
+    # The other stops, and so what they hold back, are as they were; the sequence is one whole problem.
+    assert [(s["id"], s["kind"], s["after_block"], s["reveal_to"], s["item_id"]) for s in stops if s["kind"] != "example"] == others
+    assert [s["kind"] for s in stops].count("example") == 1 and "ladder" not in [s["kind"] for s in stops]
+    assert uid not in ahead.needs(db, book_id, uid)["units"] and reader.ladders_to_swap(db, [uid]) == []
+    assert any(s["kind"] == "example" for s in client.get(f"/api/reader/units/{uid}").json()["stops"])
+
+    # A sequence with a step already answered stays.
+    _legacy_ladder(db, uid)
+    ladder = next(s for s in client.get(f"/api/reader/units/{uid}").json()["stops"] if s["kind"] == "ladder")
+    client.post(f"/api/reader/items/{ladder['rungs'][0]['steps'][1]['item']['item_id']}/answer", json={"unknown": True})
+    assert reader.ladders_to_swap(db, [uid]) == []

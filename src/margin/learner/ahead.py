@@ -508,8 +508,9 @@ def study_units(db: DB, book_id: int, unit_ids: list[int]) -> list[int]:
 
 def needs(db: DB, book_id: int, start: int | None = None) -> dict[str, list[int]]:
     """What the prepare job should write ahead of the reading: {"text": chapter ids, "units": unit
-    ids to lay out, "pools": node ids, "chapter": chapter ids}. Plain chapters (all of a Read-only
-    book's, an experiment's reading-only ones) only ever need text."""
+    ids to lay out (or whose faded sequence to replace), "pools": node ids, "chapter": chapter
+    ids}. Plain chapters (all of a Read-only book's, an experiment's reading-only ones) only ever
+    need text."""
     t = targets(db, book_id, start)
     units = study_units(db, book_id, t.units)
     plain = plain_chapters(db, book_id)
@@ -519,7 +520,10 @@ def needs(db: DB, book_id: int, start: int | None = None) -> dict[str, list[int]
         c for c in opened_chapters(db, book_id)
         if c not in plain and not is_front_or_back_matter(db.val("SELECT title FROM chapters WHERE id = ?", [c], "")) and chapter_material_missing(db, c)
     ]  # fmt: skip
-    return {"text": t.text, "units": [u for u in units if u not in laid], "pools": pools_needed(db, book_id, units), "chapter": chapters}
+    from ..pipeline.reader import ladders_to_swap
+
+    swap = set(ladders_to_swap(db, [u for u in units if u in laid]))  # a faded sequence to replace (pipeline/reader.swap_ladders)
+    return {"text": t.text, "units": [u for u in units if u not in laid or u in swap], "pools": pools_needed(db, book_id, units), "chapter": chapters}
 
 
 def anything_needed(db: DB, book_id: int, start: int | None = None) -> bool:
