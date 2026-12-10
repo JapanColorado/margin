@@ -51,7 +51,12 @@ function skipped(n: Node): boolean {
   return !el || !!el.closest("button, .reader-page, .katex-mathml, .calc-import, [aria-hidden='true']:not(.katex-html)");
 }
 
-/** What a range of the Reader says, its formulas written as $TeX$ ($$…$$ for a displayed one), blocks apart by a blank line. */
+/**
+ * What a range of the Reader says, its formulas written as $TeX$ ($$…$$ for a displayed one),
+ * blocks apart by a blank line. Rows of a table become a Markdown table (the first row selected
+ * as its header), so a passage taken from one reads as a table in the chat; the server's anchors
+ * read only letters and digits, so the pipes and rule change nothing there.
+ */
 export function sourceText(range: Range): string {
   const root = range.commonAncestorContainer;
   const top = root.nodeType === Node.ELEMENT_NODE ? (root as Element) : root.parentElement;
@@ -60,20 +65,68 @@ export function sourceText(range: Range): string {
   let out = "";
   let block: Element | null = null;
   const seen = new Set<Element>();
+  // A table being read: its rows of cells, written out when it ends.
+  let table: string[][] = [];
+  let tableEl: Element | null = null;
+  let row: Element | null = null;
+  let cell: HTMLTableCellElement | null = null;
+  const endTable = () => {
+    if (!table.length) return;
+    const width = Math.max(...table.map((r) => r.length));
+    const line = (r: string[]) => `| ${[...r, ...Array(width - r.length).fill("")].map((x) => x.replace(/\s+/g, " ").trim()).join(" | ")} |`;
+    if (out && !out.endsWith("\n\n")) out += "\n\n";
+    out += [line(table[0]), `|${" --- |".repeat(width)}`, ...table.slice(1).map(line)].join("\n") + "\n\n";
+    table = [];
+    tableEl = null;
+    row = null;
+    cell = null;
+  };
+  const add = (text: string) => {
+    if (!cell) out += text;
+    else {
+      const r = table[table.length - 1];
+      r[r.length - 1] += text;
+    }
+  };
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     if (!range.intersectsNode(n)) continue;
     const b = blockOf(n);
-    if (b !== block) {
-      if (block && out && !out.endsWith("\n\n")) out += "\n\n";
-      block = b;
+    const c = n.parentElement?.closest<HTMLTableCellElement>("td, th") ?? null;
+    const t0 = n.parentElement?.closest("table") ?? null;
+    if (b !== block || (tableEl && t0 !== tableEl)) {
+      endTable();
+      if (b !== block) {
+        if (block && out && !out.endsWith("\n\n")) out += "\n\n";
+        block = b;
+      }
+    }
+    if (t0 && !c) continue; // the space between a table's rows and cells
+    if (c && c !== cell) {
+      tableEl = t0;
+      const r = c.closest("tr");
+      if (r !== row) {
+        table.push([]);
+        row = r;
+        cell = null;
+      }
+      const cells = table[table.length - 1];
+      // cells with nothing selected in them (empty, or before the selection) still take their place
+      const skip = cell ? c.cellIndex - cell.cellIndex - 1 : c.cellIndex;
+      for (let i = 0; i < skip; i++) cells.push("");
+      cells.push("");
+      cell = c;
     }
     const k = n.parentElement?.closest(".katex");
     if (k) {
       if (!seen.has(k)) {
         seen.add(k);
-        const tex = texOf(k);
-        const display = !!k.closest(".katex-display");
-        if (tex) out += display ? `$$${tex}$$` : `$${tex}$`;
+        let tex = texOf(k);
+        // a pipe would end a Markdown table's cell
+        if (cell) tex = tex.replace(/\\\|/g, "\\Vert ").replace(/\|/g, "\\vert ");
+        const display = !!k.closest(".katex-display") && !cell;
+        // two formulas side by side must not run into "$$", which opens a displayed one
+        const last = cell ? (table[table.length - 1].at(-1) ?? "") : out;
+        if (tex) add((last.endsWith("$") ? " " : "") + (display ? `$$${tex}$$` : `$${tex}$`));
       }
       continue;
     }
@@ -81,8 +134,9 @@ export function sourceText(range: Range): string {
     const t = n.textContent ?? "";
     const a = n === range.startContainer ? range.startOffset : 0;
     const z = n === range.endContainer ? range.endOffset : t.length;
-    out += t.slice(a, z);
+    add(cell ? t.slice(a, z).replace(/\|/g, "\\|") : t.slice(a, z));
   }
+  endTable();
   return out.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
 }
 

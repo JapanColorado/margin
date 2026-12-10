@@ -381,7 +381,12 @@ phone's. Its tabs are the chat, All chats (the place's book's chats, newest firs
 New throwaway chat; a chat's right-click menu, a long press on a phone: Open, Rename in place,
 Delete… confirmed under its row) and Notes. It opens from the row under a Reader section's title (Ask Claude,
 Chats, Notes), a selection, a highlight, a figure, or Practice's Ask Claude; `chat/store.ts`
-holds which.
+holds which. As on claude.ai, the box to write in (and a note's or an edited message's) grows with
+its text up to 40% of the screen, then scrolls (`useAutoGrow` in `lib/hooks.ts`), and a reply
+follows the message it answers down the list only until that message reaches the top, so what was
+asked stays in view; scrolling by hand stops the following until the next send. A passage
+selected across a table is written as a Markdown table (`chat/text.ts`, `sourceText`), so the
+chat shows it, and Claude reads it, as one.
 
 - **Where it was opened.** A page sets the panel's place (`setPlace`): the Reader its book and
   unit, Practice the book and the question on screen (`card_id` or `item_id`, and whether it has

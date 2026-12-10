@@ -203,7 +203,7 @@ for (const sig of ["SIGINT", "SIGTERM"]) {
 
   // In its own process group: npx starts vite as a child, and killing npx alone leaves the
   // preview server running on the port.
-  server = spawn(npx, ["vite", "preview", "--outDir", OUTDIR, "--port", PORT, "--strictPort"], { cwd: root, stdio: "ignore", detached: process.platform !== "win32" });
+  server = spawn(npx, ["vite", "preview", "--outDir", OUTDIR, "--host", "127.0.0.1", "--port", PORT, "--strictPort"], { cwd: root, stdio: "ignore", detached: process.platform !== "win32" });
   let code = 0;
   try {
     await waitFor(BASE + "/");

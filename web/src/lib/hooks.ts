@@ -1,4 +1,4 @@
-import { DependencyList, useCallback, useEffect, useRef, useState } from "react";
+import { DependencyList, RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export interface AsyncState<T> {
   data: T | undefined;
@@ -116,4 +116,32 @@ export function leaveField(): void {
   let el = document.activeElement as HTMLElement | null;
   while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement as HTMLElement;
   el?.blur();
+}
+
+/** Fit a textarea's height to its text as it is typed, up to its CSS max-height, past which it scrolls. */
+export function useAutoGrow(ref: RefObject<HTMLTextAreaElement | null>, value: string): void {
+  const fit = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    const borders = el.offsetHeight - el.clientHeight;
+    const max = parseFloat(getComputedStyle(el).maxHeight) || Infinity;
+    const want = el.scrollHeight + borders;
+    el.style.height = `${Math.min(want, max)}px`;
+    el.style.overflowY = want > max ? "auto" : "hidden";
+  }, [ref]);
+  useLayoutEffect(fit, [fit, value]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let width = el.clientWidth;
+    const watch = new ResizeObserver(() => {
+      if (el.clientWidth !== width) {
+        width = el.clientWidth;
+        fit();
+      }
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [ref, fit]);
 }

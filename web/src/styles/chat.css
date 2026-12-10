@@ -252,6 +252,26 @@
 .chat-passage-text p {
   margin: 0;
 }
+/* a passage taken from a table (chat/text.ts writes it as a Markdown table) */
+.chat-passage-text table {
+  display: block;
+  overflow-x: auto;
+  width: auto;
+  margin: 2px 0;
+  font-size: 0.9em;
+}
+.chat-passage-text th,
+.chat-passage-text td {
+  padding: 2px 8px 2px 0;
+  vertical-align: top;
+}
+.chat-passage-text th {
+  font-size: inherit;
+  text-transform: none;
+  letter-spacing: 0;
+  white-space: normal;
+  color: var(--text);
+}
 .chat-passage-meta {
   display: flex;
   align-items: center;
@@ -344,7 +364,10 @@
   border-radius: var(--radius-s);
   background: var(--surface);
   color: var(--text);
-  resize: vertical;
+  box-sizing: border-box;
+  /* grows with its text (useAutoGrow) up to max-height, then scrolls */
+  resize: none;
+  overflow-y: hidden;
   min-height: 44px;
   max-height: 40vh;
 }

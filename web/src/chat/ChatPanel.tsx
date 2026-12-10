@@ -3,13 +3,14 @@
 // in), the list of the book's chats, or the book's notes (NotesPanel). The Reader and Practice
 // open it (chat/store.ts); it lives in the app shell so a reply keeps arriving while the reader
 // moves on, and it closes when the page that offered it is left.
-import { FormEvent, KeyboardEvent, ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { FormEvent, KeyboardEvent, ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, ApiError, type ChatDetail, type ChatEvent, type ChatMessage, type ChatPassage, type ChatQuestion, type ChatSummary, type ChatUsage } from "../api";
 import { type MenuItem, useContextMenu, useFinePointer } from "../components/ContextMenu";
 import { Badge, ErrorNote, Spinner } from "../components/controls";
 import { Markdown } from "../components/Markdown";
 import { fmtDate, fmtUsd } from "../lib/format";
+import { useAutoGrow } from "../lib/hooks";
 import { NotesPanel } from "./NotesPanel";
 import {
   type ChatPlace, type ChatView as View, type DraftPassage, chatGone, clearDraft, closePanel, dropDraft, kept, marksChanged, newChat, nowShowing, openChat, setDraft, showView, useChatState,
@@ -209,8 +210,12 @@ function ChatView({ place, chatId, throwaway }: { place: ChatPlace; chatId: numb
   const [renaming, setRenaming] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const shown = useRef<number | null>(chatId);
-  const bottom = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  // Whether the list still follows the reply; scrolling it by hand stops that until the next send.
+  const following = useRef(true);
   const box = useRef<HTMLTextAreaElement>(null);
+  // the box grows with what is typed (measured again once it is shown after a chat loads)
+  useAutoGrow(box, chatId !== null && !chat ? "" : input);
   const question = place.question ?? null;
 
   // Whether chats can be sent at all: a key, and this month's limit not reached. Read again after
@@ -291,14 +296,22 @@ function ChatView({ place, chatId, throwaway }: { place: ChatPlace; chatId: numb
   useEffect(() => {
     if (s.focus) box.current?.focus();
   }, [s.focus]);
-  useEffect(() => {
-    bottom.current?.scrollIntoView({ block: "nearest" });
+  // As on claude.ai: the reply follows the latest message down until that message reaches the top
+  // of the list, and stops there, so what was asked stays in view while the answer comes.
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el || !following.current) return;
+    const asked = [...el.querySelectorAll<HTMLElement>('[data-role="user"]')].pop();
+    const end = el.scrollHeight - el.clientHeight;
+    const top = asked ? asked.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 4 : end;
+    el.scrollTop = Math.min(end, Math.max(0, top));
   }, [chat?.messages.length, live?.text]);
 
   /** Run a reply-starting call; its events are handled as they come. False: it was refused or failed. */
   const run = async (id: number, call: (on: (e: ChatEvent) => void) => Promise<void>): Promise<boolean> => {
     setBusy(true);
     setError(null);
+    following.current = true;
     try {
       await call((e) => handle(id, e));
       return true;
@@ -460,7 +473,7 @@ function ChatView({ place, chatId, throwaway }: { place: ChatPlace; chatId: numb
         </div>
       </div>
       {confirmDelete && <DeleteConfirm onDelete={() => void remove()} onKeep={() => setConfirmDelete(false)} />}
-      <div className="chat-messages" aria-live="polite">
+      <div className="chat-messages" aria-live="polite" ref={list} onWheel={() => (following.current = false)} onTouchMove={() => (following.current = false)}>
         {messages.map((m) =>
           editing === m.id ? (
             <EditForm key={m.id} message={m} onSave={(t, r) => saveEdit(m, t, r)} onCancel={() => setEditing(null)} />
@@ -473,7 +486,6 @@ function ChatView({ place, chatId, throwaway }: { place: ChatPlace; chatId: numb
             {live.text ? <ReplyBody text={live.text} /> : <span className="chat-typing muted small">Claude is writing…</span>}
           </div>
         )}
-        <div ref={bottom} />
       </div>
       {error ? <div className="chat-error">{error instanceof ApiError && error.status === 409 ? "Claude is still replying in this chat." : <ErrorNote error={error} />}</div> : null}
       {usage && <ChatGate usage={usage} />}
@@ -506,7 +518,7 @@ function ChatView({ place, chatId, throwaway }: { place: ChatPlace; chatId: numb
           <textarea
             ref={box}
             className="chat-input"
-            rows={2}
+            rows={1}
             value={input}
             placeholder={s.draft.length ? "Ask about it, or send to have it explained" : "Ask Claude"}
             onChange={(e) => setInput(e.target.value)}
@@ -734,6 +746,8 @@ export function showBlock(i: number): void {
 function EditForm({ message, onSave, onCancel }: { message: ChatMessage; onSave: (text: string, remove: number[]) => void; onCancel: () => void }) {
   const [text, setText] = useState(message.text);
   const [removed, setRemoved] = useState<number[]>([]);
+  const box = useRef<HTMLTextAreaElement>(null);
+  useAutoGrow(box, text);
   const left = message.passages.filter((p) => !removed.includes(p.id));
   return (
     <form
@@ -753,7 +767,7 @@ function EditForm({ message, onSave, onCancel }: { message: ChatMessage; onSave:
           ))}
         </div>
       )}
-      <textarea className="chat-input" rows={3} value={text} onChange={(e) => setText(e.target.value)} aria-label="Your message" autoFocus data-testid="chat-edit-input" />
+      <textarea ref={box} className="chat-input" rows={3} value={text} onChange={(e) => setText(e.target.value)} aria-label="Your message" autoFocus data-testid="chat-edit-input" />
       <p className="muted small">Sending it again replaces the replies after it.</p>
       <div className="chat-msg-actions">
         <button type="submit" className="btn btn-small btn-primary" disabled={!text.trim() && !left.length} data-testid="chat-edit-save">

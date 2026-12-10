@@ -149,7 +149,14 @@ const TAP = () => {
 
   // ---------------------------------------------------------------- stop, edit, a visualisation, regenerate
   await step("stop: what arrived is kept", async () => {
+    // the box grows with what is typed, with no scrollbar, and shrinks back
+    const boxSize = () => page.$eval('[data-testid="chat-input"]', (el) => ({ h: el.offsetHeight, scrolls: el.scrollHeight > el.clientHeight + 1 }));
+    const one = await boxSize();
+    await page.fill('[data-testid="chat-input"]', "A longer question.\nOver\nseveral\nlines");
+    const four = await boxSize();
+    check("grow: the box grows as lines are typed, with nothing hidden", four.h > one.h + 40 && !four.scrolls, JSON.stringify({ one, four }));
     await page.fill('[data-testid="chat-input"]', "Tell me everything about it");
+    check("grow: and shrinks back to one line", (await boxSize()).h === one.h);
     await tap('[data-testid="chat-send"]');
     await page.waitForFunction(() => (document.querySelector('[data-testid="chat-live"] .chat-reply')?.textContent || "").length > 12);
     check("stop: Stop instead of Send while it comes", (await count('[data-testid="chat-stop"]')) === 1 && (await count('[data-testid="chat-send"]')) === 0);
@@ -196,6 +203,13 @@ const TAP = () => {
     check("viz: no network for it", /default-src 'none'/.test(await frame.getAttribute('meta[http-equiv="Content-Security-Policy"]', "content")));
     await frame.click("#even");
     check("viz: it can be played with", /1 in 6/.test(await frame.textContent("#read")));
+    // as on claude.ai, the reply follows its message down only until the message reaches the top
+    const askedInView = await page.$eval(".chat-messages", (el) => {
+      const u = [...el.querySelectorAll('[data-role="user"]')].pop().getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      return { inView: u.top >= box.top - 1 && u.top < box.bottom, overflows: el.scrollHeight > el.clientHeight };
+    });
+    check("viz: the message asked stays in view above its reply", askedInView.inView, JSON.stringify(askedInView));
     await shot("chat-06-viz", false);
     await page.click('[data-testid="viz-larger"]');
     await page.waitForSelector(".modal [data-testid] iframe, .modal iframe.viz-frame");
@@ -440,6 +454,45 @@ const TAP = () => {
     await tap('[data-testid="sel-ask"]');
     await page.waitForSelector(panel);
   };
+  await step("table: a passage from a table is sent and shown as a table", async () => {
+    // a fresh start: no chat left open in the panel from the steps before
+    await page.evaluate(() => {
+      localStorage.clear();
+      sessionStorage.clear();
+    });
+    await page.goto(BASE + "/read/602");
+    await page.locator('[data-testid="reader-stop"][data-kind="recall"] [data-testid="reader-no-idea"]').click();
+    await page.waitForSelector(".reader-table table");
+    // from the second header cell to the last cell, as dragging over it would
+    await page.evaluate(() => {
+      const table = document.querySelector(".reader-table table");
+      table.scrollIntoView({ block: "center" });
+      const cells = table.querySelectorAll("th, td");
+      const first = [...cells].find((c) => c.textContent.trim());
+      const last = cells[cells.length - 1];
+      const r = document.createRange();
+      r.setStart(first.firstChild, 0);
+      r.setEnd(last.lastChild, last.lastChild.textContent.length);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(r);
+    });
+    await page.waitForSelector('[data-testid="selection-popup"]');
+    await tap('[data-testid="sel-ask"]');
+    await page.waitForSelector(panel);
+    await tap('[data-testid="chat-send"]');
+    await page.waitForSelector(`${msgs}[data-role="user"] .chat-passage-text table`);
+    await page.waitForSelector('[data-testid="chat-live"]', { state: "detached" });
+    const quote = (await lastSent()).passages[0].quote;
+    check(
+      "table: sent as a Markdown table, a row a line",
+      /^\| \| Test positive \| Test negative \| Total \|\n\| --- \| --- \| --- \| --- \|\n\| Condition \| 8 \| 2 \| 10 \|/.test(quote) && /\| Total \| 17 \| 83 \| 100 \|$/.test(quote),
+      JSON.stringify(quote),
+    );
+    check("table: shown as a table in the message", (await page.locator(`${msgs}[data-role="user"]`).last().locator(".chat-passage-text table tr").count()) === 4);
+    await shot("chat-15-table", false);
+  });
+
   await step("no key: the panel says chats need one, and where it goes", async () => {
     await page.goto(BASE + "/read/601?mockchats=nokey");
     await askInReader();

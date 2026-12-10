@@ -10,6 +10,7 @@ import { api, type BookNotes, type Note } from "../api";
 import { useContextMenu, useFinePointer } from "../components/ContextMenu";
 import { ErrorNote, Spinner } from "../components/controls";
 import { Markdown } from "../components/Markdown";
+import { useAutoGrow } from "../lib/hooks";
 import { copyText, showBlock } from "./ChatPanel";
 import { marksChanged, noteDone, type NoteDraft, useChatState } from "./store";
 
@@ -104,6 +105,8 @@ export function NotesPanel({ bookId, unitId, focus, draft }: { bookId: number; u
 function NewNote({ draft }: { draft: NoteDraft }) {
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  useAutoGrow(box, body);
   const [error, setError] = useState<unknown>(null);
   const save = async () => {
     setBusy(true);
@@ -130,7 +133,7 @@ function NewNote({ draft }: { draft: NoteDraft }) {
       <blockquote className="chat-passage">
         <Markdown className="chat-passage-text">{draft.quote}</Markdown>
       </blockquote>
-      <textarea className="chat-input" rows={3} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Your note (Markdown, $maths$)" aria-label="Your note" autoFocus data-testid="note-body" />
+      <textarea ref={box} className="chat-input" rows={3} value={body} onChange={(e) => setBody(e.target.value)} placeholder="Your note (Markdown, $maths$)" aria-label="Your note" autoFocus data-testid="note-body" />
       {error ? <ErrorNote error={error} /> : null}
       <div className="chat-msg-actions">
         <button type="submit" className="btn btn-small btn-primary" disabled={busy} data-testid="note-save">
@@ -148,6 +151,8 @@ function NoteItem({ n, unitId, focused, onChanged }: { n: Note; unitId: number |
   const [editing, setEditing] = useState(false);
   const [body, setBody] = useState(n.body);
   const [confirm, setConfirm] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  useAutoGrow(box, editing ? body : "");
   const [error, setError] = useState<unknown>(null);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => setBody(n.body), [n.body]);
@@ -206,7 +211,7 @@ function NoteItem({ n, unitId, focused, onChanged }: { n: Note; unitId: number |
         </blockquote>
       )}
       {editing ? (
-        <textarea className="chat-input" rows={3} value={body} onChange={(e) => setBody(e.target.value)} aria-label="Your note" autoFocus data-testid="note-edit-body" />
+        <textarea ref={box} className="chat-input" rows={3} value={body} onChange={(e) => setBody(e.target.value)} aria-label="Your note" autoFocus data-testid="note-edit-body" />
       ) : n.body.trim() ? (
         <Markdown className="note-body">{n.body}</Markdown>
       ) : (
