@@ -1634,6 +1634,12 @@ export interface ReaderTextBlock {
 
 export type ReaderBlock = ReaderHiddenBlock | ReaderTextBlock;
 
+export interface ReaderFigureAhead {
+  after_block: number;
+  unit_id: number;
+  block: ReaderTextBlock;
+}
+
 export interface ReaderResult {
   attempt_id: number;
   correct: boolean;
@@ -1724,6 +1730,12 @@ export interface ReaderUnit extends ReaderUnitSummary {
   /** More practice being written for this section's concepts (Api.moreForUnit). */
   more_job_id: number | null;
   blocks: ReaderBlock[];
+  /**
+   * A figure the text names whose drawing the book printed past this unit's end (in a later
+   * unit of the same chapter): shown after `after_block` as well as in its own place. Its
+   * picture is `api.readerFigureUrl(unit_id, block.i)`.
+   */
+  figures_ahead: ReaderFigureAhead[];
   /** Sorted by after_block; show each right after that block. */
   stops: ReaderStop[];
   /** Where each concept has been introduced. */

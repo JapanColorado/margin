@@ -1082,6 +1082,11 @@ interface ReaderUnit extends ReaderUnitSummary {
   writing: boolean;                            // status "text" and a prepare job is writing its stops now
   more_job_id: number | null;                  // More practice being written for its concepts (POST .../more)
   blocks: ReaderBlock[];
+  figures_ahead: {                             // a figure the text names whose drawing the book printed past this
+    after_block: number;                       // unit's end: show it after this block too, as the figure `block`
+    unit_id: number;                           // (its picture: .../units/{unit_id}/figures/{block.i}) of the later
+    block: ReaderBlock;                        // unit of the same chapter; never one a predict stop holds back there
+  }[];
   stops: ReaderStop[];                         // sorted by after_block; show each right after that block
   concepts: { node_id: number; name: string; after_block: number }[];  // where each concept has been introduced
   prev_unit_id: number | null; next_unit_id: number | null;

@@ -28,7 +28,7 @@ export type FullStop = FullQuestionStop | FullLadderStop;
 
 /** Everything the server keeps for a unit: every block, every step's working, every key. */
 export interface FullUnit {
-  base: Omit<ReaderUnit, "blocks" | "stops">;
+  base: Omit<ReaderUnit, "blocks" | "stops" | "figures_ahead">;
   blocks: ReaderTextBlock[];
   stops: FullStop[];
   keys: Record<string, ReaderAnswerKey>;
@@ -37,8 +37,8 @@ export interface FullUnit {
 /** The answers given so far, by item id (the last one counts). */
 export type Results = ReadonlyMap<number, ReaderResult>;
 
-/** The unit as the learner may see it now: the server's `unit_view`. */
-export function viewOf(full: FullUnit, results: Results): ReaderUnit {
+/** The unit as the learner may see it now: the server's `unit_view`. `chapter`: every unit of its chapter, in order (for figures_ahead). */
+export function viewOf(full: FullUnit, results: Results, chapter: FullUnit[] = []): ReaderUnit {
   const hidden = new Map<number, number>();
   const stops: ReaderStop[] = [];
   for (const s of full.stops) {
@@ -68,7 +68,39 @@ export function viewOf(full: FullUnit, results: Results): ReaderUnit {
   // The server's order: by block.
   stops.sort((a, b) => a.after_block - b.after_block);
   const blocks = full.blocks.map((b) => (hidden.has(b.i) ? { i: b.i, type: "hidden" as const, stop_id: hidden.get(b.i) as number } : b));
-  return { ...full.base, blocks, stops };
+  return { ...full.base, blocks, stops, figures_ahead: figuresAhead(full, chapter, hidden) };
+}
+
+/** "as Figure 6.3 shows", "Figures 6.2 and 6.3": the numbers named. */
+function named(md: string): string[] {
+  const out: string[] = [];
+  for (const m of md.matchAll(/\bFigures?\s+(\d+(?:\.\d+)*(?:\s*(?:,|and|&)\s*\d+(?:\.\d+)*)*)/g)) out.push(...(m[1].match(/\d+(?:\.\d+)*/g) ?? []));
+  return out;
+}
+const labelKey = (label: string | null) => label?.match(/\d+(?:\.\d+)*/)?.[0] ?? null;
+
+/** pipeline/reader.py::figures_ahead: a figure the text names that the book printed in a later unit of the chapter, shown after the first body block naming it. */
+function figuresAhead(full: FullUnit, chapter: FullUnit[], hidden: Map<number, number>): ReaderUnit["figures_ahead"] {
+  const first = new Map<string, number>();
+  for (const b of full.blocks) {
+    if (hidden.has(b.i) || b.type === "figure" || b.type === "heading" || b.role !== "body") continue;
+    for (const k of named(b.md)) if (!first.has(k)) first.set(k, b.i);
+  }
+  for (const b of full.blocks) if (b.type === "figure") first.delete(labelKey(b.label) ?? "");
+  const out: ReaderUnit["figures_ahead"] = [];
+  for (const u of chapter) {
+    if (u === full || first.size === 0) continue;
+    const held = new Set<number>();
+    for (const s of u.stops) if (s.kind !== "ladder" && s.reveal_to !== null) for (let i = s.after_block + 1; i <= s.reveal_to; i++) held.add(i);
+    for (const b of u.blocks) {
+      const k = b.type === "figure" ? labelKey(b.label) : null;
+      if (k === null || !first.has(k)) continue;
+      const at = first.get(k) as number;
+      first.delete(k);
+      if (u.base.ord > full.base.ord && !held.has(b.i)) out.push({ after_block: at, unit_id: u.base.id, block: b });
+    }
+  }
+  return out.sort((a, b) => a.after_block - b.after_block);
 }
 
 /** Every question of a unit (stops and the asked steps of its faded problems), by item id. */

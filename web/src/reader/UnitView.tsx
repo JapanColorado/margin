@@ -113,6 +113,14 @@ export function UnitView({ unit, onUnit, bookId, finishLabel, onFinish, finished
         lastPage = b.page;
       }
       parts.push(<BookBlock key={`b-${b.i}`} block={b} unitId={unit.id} answer={answerBlocks.has(b.i)} />);
+      // A figure this block names that the book printed further on, past the section's end.
+      for (const f of unit.figures_ahead ?? [])
+        if (f.after_block === b.i)
+          parts.push(
+            <div key={`ahead-${f.unit_id}-${f.block.i}`} className="reader-block reader-figure-ahead" data-testid="reader-figure-ahead">
+              <BookFigure block={f.block} unitId={f.unit_id} ask />
+            </div>,
+          );
     }
     pushStops(b.i);
     if (at.open) break;

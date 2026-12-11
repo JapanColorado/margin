@@ -89,6 +89,16 @@ def _writing(d, u) -> bool:
     )
 
 
+def _block_view(b: dict, plain: bool) -> dict:
+    role = b.get("role") or "body"
+    if plain and role == "cut":
+        role = "body"
+    return {
+        "i": b["i"], "type": b["type"], "md": b["md"], "page": b.get("page"), "level": b.get("level"), "role": role,
+        "label": b.get("label"), "image": bool(b.get("figure")),
+    }  # fmt: skip
+
+
 def unit_view(d, unit_id: int) -> dict:
     from ..learner import ahead
     from .learn import more_job
@@ -136,15 +146,8 @@ def unit_view(d, unit_id: int) -> dict:
         if b["i"] in hidden:
             out_blocks.append({"i": b["i"], "type": "hidden", "stop_id": hidden[b["i"]]})
             continue
-        role = b.get("role") or "body"
-        if plain and role == "cut":
-            role = "body"
-        out_blocks.append(
-            {
-                "i": b["i"], "type": b["type"], "md": b["md"], "page": b.get("page"), "level": b.get("level"), "role": role,
-                "label": b.get("label"), "image": bool(b.get("figure")),
-            }
-        )
+        out_blocks.append(_block_view(b, plain))
+    ahead = [{**f, "block": _block_view(f["block"], plain)} for f in reader.figures_ahead(d, u, blocks, set(hidden))]
     book = d.one("SELECT format FROM books WHERE id = ?", [u["book_id"]])
     prev = d.one("SELECT id FROM reader_units WHERE chapter_id = ? AND ord < ? ORDER BY ord DESC LIMIT 1", [u["chapter_id"], u["ord"]])
     nxt = d.one("SELECT id FROM reader_units WHERE chapter_id = ? AND ord > ? ORDER BY ord LIMIT 1", [u["chapter_id"], u["ord"]])
@@ -161,6 +164,7 @@ def unit_view(d, unit_id: int) -> dict:
         "writing": not plain and _writing(d, u),
         "more_job_id": None if plain else more_job(d, unit_id=unit_id),
         "blocks": out_blocks,
+        "figures_ahead": ahead,
         "stops": stops,
         "concepts": concepts,
         "prev_unit_id": prev["id"] if prev else None,

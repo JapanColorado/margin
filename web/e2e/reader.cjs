@@ -219,11 +219,16 @@ const TAP = () => {
     const r = await text(`${s} [data-testid="reader-result"]`);
     check("page: the foreseen mistake explained", /Not right/.test(r) && /you answered 0\.25/.test(r) && (await count(`${s} [data-testid="reader-note"]`)) === 1, r);
     check("page: a table of the book", (await count(".reader-table table")) === 1);
+    // The paragraph names Figure 6.3, which the book printed in the next section: shown under it too.
+    const ahead = '[data-testid="reader-figure-ahead"]';
+    check("page: a figure the text names, printed further on, shown after it", (await count(`${ahead} img`)) === 1 && /Figure 6\.3/.test(await text(`${ahead} figcaption`)));
+    check("page: the figure follows the paragraph naming it", await page.$eval(ahead, (el) => /as Figure 6\.3 shows/.test(el.previousElementSibling?.textContent ?? "")));
     await shot("reader-09-page");
     await page.locator('[data-testid="reader-end"] button:has-text("Next")').click();
     await page.waitForSelector('[data-testid="reader-unit"][data-unit="603"]');
     check("page: Next goes straight on to the next section", (await count('[data-testid="reader-next"]')) === 0);
     check("page: a section not laid out yet says so", (await count('[data-testid="reader-plain"]')) === 1 && (await count('[data-testid="reader-stop"]')) === 0);
+    check("page: the figure in its own place as well", (await count('[data-testid="reader-figure"]')) === 1 && (await count('[data-testid="reader-figure-ahead"]')) === 0);
     await page.locator('[data-testid="reader-end"] button:has-text("Next")').click();
     await page.waitForSelector('[data-testid="reader-next"]');
     check("page: the last section has no next", /End of the chapter/.test(await text('[data-testid="reader-next"]')) && (await count('[data-testid="reader-next"] a.btn-primary')) === 0);

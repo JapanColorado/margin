@@ -7,7 +7,8 @@
 //        book gives its result (numeric; two blocks held back), a whole problem after the
 //        book's worked example; a passage folded as filler, an aside, a figure
 //        described in words and one drawn
-//   6.2  one question whose foreseen wrong answer (1/4) has a note; a table; a subsection
+//   6.2  one question whose foreseen wrong answer (1/4) has a note; a table; a subsection; a
+//        figure it names that the book printed in 6.3 (figures_ahead)
 //   6.3  plain text not laid out yet, and passed over by Today (its concept is known)
 //
 // Every other chapter has one plain sitting per concept (see chapterUnits). Book 3 is Read only:
@@ -253,7 +254,7 @@ const b602 = blocksOf(62, [
   {
     type: "para",
     p: 63,
-    md: "Given the condition, the test is positive in 8 cases out of 10. Given a positive test, the condition is present in 8 cases out of 17, a little under half. The two conditional probabilities answer different questions.",
+    md: "Given the condition, the test is positive in 8 cases out of 10. Given a positive test, the condition is present in 8 cases out of 17, a little under half. The two conditional probabilities answer different questions, as Figure 6.3 shows.",
   },
 ]);
 
@@ -285,6 +286,12 @@ const b603 = blocksOf(64, [
     md: "A test can be good at detecting a condition and still leave a positive result more likely to be a false alarm than not. That happens whenever the condition is rare enough that the few false positives among the many healthy outnumber the true positives among the few who are ill.",
   },
   { type: "para", md: "The next chapter turns this observation into a rule, Bayes' theorem, which says exactly how a base rate and the reliability of a test combine." },
+  {
+    type: "figure",
+    label: "Figure 6.3",
+    image: true,
+    md: "Figure 6.3: The table's 100 patients as squares: 10 with the condition, 8 of them positive, and 9 positives among the 90 without it.",
+  },
 ]);
 
 const chapter6: MockUnit[] = [
@@ -460,7 +467,7 @@ function plainView(u: MockUnit): FullUnit {
 function view(u: MockUnit): ReaderUnit {
   const plain = isReadOnly(u.full.base.book_id);
   const full = plain ? plainView(u) : (u.full as FullUnit);
-  const v = viewOf(full, results);
+  const v = viewOf(full, results, chapterUnits(u.full.base.chapter_id).map((x) => x.full as FullUnit));
   const nStops = full.stops.length;
   const stopLoad = full.stops.reduce((n, s) => n + (s.kind === "ladder" ? 5 : s.kind === "example" ? 3 : 1), 0);
   const siblings = chapterUnits(u.full.base.chapter_id);

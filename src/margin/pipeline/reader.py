@@ -198,14 +198,17 @@ def make_units(blocks: list[dict], chapter_title: str) -> list[UnitDraft]:
 
 def locate_figure(page, label: str) -> list[float] | None:
     """Where on a PDF page the figure with this label ("Figure 3.4") is drawn: the caption
-    together with the nearest drawing or image. Returns [x0, y0, x1, y1] in page points."""
+    together with the nearest drawing or image. Returns [x0, y0, x1, y1] in page points.
+    The text may begin a paragraph with the label too ("Figure 3.4 shows ..."): a block whose
+    label is followed by a capital (a title) is taken for the caption before one followed by a
+    word in lower case, and each is tried until one has a drawing beside it."""
     import pymupdf
 
     pat = re.compile(r"^\s*" + re.escape(label).replace(r"\ ", r"\s+") + r"(?![\d.])", re.I)
-    caps = [pymupdf.Rect(b[:4]) for b in page.get_text("blocks") if pat.match(b[4] or "")]
+    caps = [(b[4] or "", pymupdf.Rect(b[:4])) for b in page.get_text("blocks") if pat.match(b[4] or "")]
     if not caps:
         return None
-    cap = caps[0]
+    caps.sort(key=lambda c: pat.sub("", c[0], count=1).lstrip(" :.\u2002\u2003\t")[:1].islower())
     area = page.rect.width * page.rect.height
     rects = []
     try:
@@ -217,20 +220,21 @@ def locate_figure(page, label: str) -> list[float] | None:
             rects.append(pymupdf.Rect(page.get_image_bbox(img)))
         except Exception:
             continue
-    best, best_gap = None, 80.0
-    for r in rects:
-        if r.width < 40 or r.height < 40 or r.width * r.height > 0.9 * area:
-            continue
-        gap = r.y0 - cap.y1 if r.y0 >= cap.y0 - 4 else cap.y0 - r.y1
-        if r.contains(cap):
-            gap = 0.0
-        if -4 <= gap < best_gap:
-            best, best_gap = r, gap
-    if best is None:
-        return None
-    clip = (best | cap) + (-6, -6, 6, 6)
-    clip &= page.rect
-    return [round(v, 1) for v in clip]
+    for _text, cap in caps:
+        best, best_gap = None, 80.0
+        for r in rects:
+            if r.width < 40 or r.height < 40 or r.width * r.height > 0.9 * area:
+                continue
+            gap = r.y0 - cap.y1 if r.y0 >= cap.y0 - 4 else cap.y0 - r.y1
+            if r.contains(cap):
+                gap = 0.0
+            if -4 <= gap < best_gap:
+                best, best_gap = r, gap
+        if best is not None:
+            clip = (best | cap) + (-6, -6, 6, 6)
+            clip &= page.rect
+            return [round(v, 1) for v in clip]
+    return None
 
 
 def _shingles(text: str) -> set[str]:
@@ -252,16 +256,24 @@ def attach_figures(source_path: str, blocks: list[dict]) -> None:
         return
     with pdf_mod.open_pdf(source_path) as doc:
         for b in figs:
-            m = _FIGURE.match(b["md"].lstrip())
-            label = f"Figure {m.group(2)}"
-            b["label"] = label
-            for pno in (b["page"], b["page"] + 1, b["page"] - 1):
-                if 1 <= pno <= doc.page_count:
-                    clip = locate_figure(doc[pno - 1], label)
-                    if clip:
-                        b["figure"] = {"page": pno, "clip": clip}
-                        break
+            _attach(doc, b)
         mark_described(doc, blocks)
+
+
+def _attach(doc, b: dict) -> bool:
+    """Find a figure block's drawing on its page or a page beside it. True when found."""
+    m = _FIGURE.match(b["md"].lstrip())
+    if not m:
+        return False
+    label = f"Figure {m.group(2)}"
+    b["label"] = label
+    for pno in (b["page"], b["page"] + 1, b["page"] - 1):
+        if 1 <= pno <= doc.page_count:
+            clip = locate_figure(doc[pno - 1], label)
+            if clip:
+                b["figure"] = {"page": pno, "clip": clip}
+                return True
+    return False
 
 
 def mark_described(doc, blocks: list[dict]) -> int:
@@ -269,30 +281,52 @@ def mark_described(doc, blocks: list[dict]) -> int:
     itself that is redundant, and it is the transcriber's prose, not the book's. So when the
     drawing was found, the paragraphs after it that are not on the page (the description), or
     that lie inside the drawing's own box (the caption text, already in the picture), get the
-    role `described`: kept in place, so block numbers never move, and not shown."""
+    role `described`: kept in place, so block numbers never move, and not shown. "On the page"
+    is the drawing's page and the paragraph's own, each with the pages either side: the book's
+    next paragraph may be printed a page or two after the figure."""
     import pymupdf
 
-    n = 0
+    texts: dict[int, set[str]] = {}
+
+    def near(*pages: int) -> set[str]:
+        out: set[str] = set()
+        for q in {q for p in pages for q in (p - 1, p, p + 1) if 1 <= q <= doc.page_count}:
+            if q not in texts:
+                texts[q] = _shingles(doc[q - 1].get_text("text"))
+            out |= texts[q]
+        return out
+
+    want: set[int] = set()
     for at, b in enumerate(blocks):
         if b["type"] != "figure" or "figure" not in b:
             continue
         pno = b["figure"]["page"]
-        on_page = set().union(*(_shingles(doc[q - 1].get_text("text")) for q in (pno - 1, pno, pno + 1) if 1 <= q <= doc.page_count))
         in_box = _shingles(doc[pno - 1].get_text("text", clip=pymupdf.Rect(b["figure"]["clip"])))
-        for nxt in blocks[at + 1 : at + 5]:
+        for k in range(at + 1, min(at + 5, len(blocks))):
+            nxt = blocks[k]
             sh = _shingles(nxt["md"])
-            if nxt["type"] not in ("para", "list") or len(sh) < 4 or not (_share(sh, on_page) < 0.5 or _share(sh, in_box) > 0.6):
+            if nxt["type"] not in ("para", "list") or len(sh) < 4 or not (_share(sh, near(pno, nxt.get("page") or pno)) < 0.5 or _share(sh, in_box) > 0.6):
                 break
-            if nxt.get("role") != "described":
-                nxt["role"] = "described"
-                n += 1
+            want.add(k)
+    # Set where wanted, and given back where an earlier, narrower test took the book's own
+    # paragraph (printed a page after the figure) for a description.
+    n = 0
+    for k, b in enumerate(blocks):
+        if k in want and b.get("role") != "described":
+            b["role"] = "described"
+            n += 1
+        elif k not in want and b.get("role") == "described":
+            del b["role"]
+            n += 1
     return n
 
 
 def mark_described_in_units(db, chapter_id: int) -> None:
-    """Units written before figure descriptions were hidden: mark them once, in place."""
+    """Units written before figure descriptions were hidden, or before a caption could be told
+    from a paragraph that begins with the figure's label: find the drawings missed and mark the
+    descriptions once, in place (block numbers never move)."""
     key = f"reader:described:{chapter_id}"
-    if db.kv_get(key):
+    if db.kv_get(key) == 2:
         return
     book = db.one("SELECT b.* FROM books b JOIN chapters c ON c.book_id = b.id WHERE c.id = ?", [chapter_id])
     if book["format"] != "pdf" or not Path(book["source_path"]).exists():
@@ -300,9 +334,54 @@ def mark_described_in_units(db, chapter_id: int) -> None:
     with pdf_mod.open_pdf(book["source_path"]) as doc:
         for u in db.all("SELECT id, blocks FROM reader_units WHERE chapter_id = ?", [chapter_id]):
             blocks = jload(u["blocks"], [])
-            if mark_described(doc, blocks):
+            found = sum(_attach(doc, b) for b in blocks if b["type"] == "figure" and "figure" not in b and b.get("page"))
+            if mark_described(doc, blocks) or found:
                 db.run("UPDATE reader_units SET blocks = ? WHERE id = ?", [jdump(blocks), u["id"]])
-    db.kv_set(key, 1)
+    db.kv_set(key, 2)
+
+
+def figures_ahead(db, unit, blocks: list[dict], hidden: set[int]) -> list[dict]:
+    """A figure the text names ("as Figure 11.5 shows") whose drawing the book printed further
+    on, past the end of this unit (figures float to the top of the next page, often past a
+    section's end): shown after the first block that names it as well as in its own place.
+    [{after_block, unit_id, block}], `block` the figure block as stored in its own unit. Only a
+    figure of the same chapter not yet shown in this unit or one before it, and never one a
+    predict stop of its own unit holds back (whether answered or not)."""
+    from . import bookfig
+
+    first: dict[str, int] = {}
+    for b in blocks:
+        if b["i"] in hidden or b["type"] in ("figure", "heading") or (b.get("role") or "body") != "body":
+            continue
+        for k in bookfig.named(b.get("md") or ""):
+            first.setdefault(k, b["i"])
+    own = {bookfig.label_key(b.get("label")) for b in blocks if b["type"] == "figure"}
+    first = {k: i for k, i in first.items() if k not in own}
+    if not first:
+        return []
+    out: list[dict] = []
+    for r in db.all("SELECT id, ord, blocks FROM reader_units WHERE chapter_id = ? AND id != ? ORDER BY ord", [unit["chapter_id"], unit["id"]]):
+        figs = [b for b in jload(r["blocks"], []) if b["type"] == "figure" and bookfig.label_key(b.get("label")) in first]
+        if not figs:
+            continue
+        if r["ord"] < unit["ord"]:  # shown already, in a section before this one
+            for b in figs:
+                first.pop(bookfig.label_key(b.get("label")), None)
+            continue
+        held = {
+            i
+            for s in db.all("SELECT after_block, reveal_to FROM reader_stops WHERE unit_id = ? AND reveal_to IS NOT NULL", [r["id"]])
+            for i in range(s["after_block"] + 1, s["reveal_to"] + 1)
+        }
+        for b in figs:
+            k = bookfig.label_key(b.get("label"))
+            if k in first:
+                at = first.pop(k)
+                if b["i"] not in held:
+                    out.append({"after_block": at, "unit_id": r["id"], "block": b})
+        if not first:
+            break
+    return sorted(out, key=lambda f: f["after_block"])
 
 
 def render_clip_png(path: str | Path, page_no: int, clip: list[float], zoom: float = 2.2) -> bytes:

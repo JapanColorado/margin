@@ -185,6 +185,53 @@ def test_a_figure_shown_as_a_picture_drops_its_description(tmp_path):
     assert reader.render_clip_png(path, 1, fig["figure"]["clip"])[:4] == b"\x89PNG"
 
 
+def test_a_caption_is_told_from_a_paragraph_that_begins_with_the_label(tmp_path):
+    import pymupdf
+
+    doc = pymupdf.open()
+    page = doc.new_page()
+    # The text begins a paragraph with the label, far from the drawing; the caption is beside it.
+    page.insert_textbox(pymupdf.Rect(72, 60, 520, 120), "Figure 2.10 shows several curves that differ in how they respond to price.", fontsize=10)
+    page.insert_text((72, 300), "Figure 2.10 Constant-Elasticity Demand Curves", fontsize=10)
+    page.draw_rect(pymupdf.Rect(72, 310, 300, 460))
+    path = tmp_path / "cap.pdf"
+    doc.save(str(path))
+    with pymupdf.open(str(path)) as d:
+        clip = reader.locate_figure(d[0], "Figure 2.10")
+    assert clip is not None and clip[1] > 250 and clip[3] >= 460
+
+
+def test_a_figure_printed_past_the_section_is_shown_where_the_text_names_it(graph_book):
+    client, db, _book_id, _ch1, ch2, _script = graph_book
+    u = _unit(db, ch2)
+    blocks = jload(u["blocks"], [])
+    n = len(blocks)
+    blocks.append({"type": "para", "md": "The cases are counted in Figure 9.1, and Figures 9.2 and 9.3 count them again.", "page": blocks[-1]["page"], "i": n})
+    db.run("UPDATE reader_units SET blocks = ? WHERE id = ?", [jdump(blocks), u["id"]])
+    last = db.val("SELECT MAX(ord) FROM reader_units WHERE chapter_id = ?", [ch2])
+
+    def unit_with(ord_: int, labels: list[str]) -> int:
+        fb = [{"type": "heading", "md": "Elsewhere", "page": 1, "level": 2, "i": 0}]
+        fb += [{"type": "figure", "md": f"[{k}: A drawing.]", "page": 1, "label": k, "figure": {"page": 1, "clip": [0, 0, 100, 100]}, "i": j + 1} for j, k in enumerate(labels)]
+        return db.run(
+            "INSERT INTO reader_units (book_id, chapter_id, ord, title, page_start, page_end, n_words, blocks, status, created_at) VALUES (?, ?, ?, 'Elsewhere', 1, 1, 10, ?, 'text', ?)",
+            [u["book_id"], ch2, ord_, jdump(fb), "2026-01-01T00:00:00+00:00"],
+        )
+
+    before = unit_with(u["ord"] - 1, ["Figure 9.2"])  # shown already, before this section
+    after = unit_with(last + 1, ["Figure 9.1", "Figure 9.2", "Figure 9.3"])
+    v = client.get(f"/api/reader/units/{u['id']}").json()
+    got = [(f["after_block"], f["unit_id"], f["block"]["i"], f["block"]["label"], f["block"]["image"]) for f in v["figures_ahead"]]
+    assert got == [(n, after, 1, "Figure 9.1", True), (n, after, 3, "Figure 9.3", True)]
+    # Its own section still shows it, and names nothing further on.
+    assert client.get(f"/api/reader/units/{after}").json()["figures_ahead"] == []
+    assert before
+    # A figure a prediction holds back in its own section is not shown ahead of it.
+    db.run("INSERT INTO reader_stops (unit_id, ord, kind, after_block, reveal_to) VALUES (?, 0, 'predict', 0, 1)", [after])
+    v = client.get(f"/api/reader/units/{u['id']}").json()
+    assert [f["block"]["label"] for f in v["figures_ahead"]] == ["Figure 9.3"]
+
+
 # ---------------------------------------------------------------------- citations in the Reader
 
 
