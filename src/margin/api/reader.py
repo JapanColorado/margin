@@ -99,6 +99,48 @@ def _block_view(b: dict, plain: bool) -> dict:
     }  # fmt: skip
 
 
+def figure_refs(d, u, blocks: list[dict], hidden: set[int]) -> list[dict]:
+    """The book's figure for each figure number the unit's text names ("as Figure 11.5 shows",
+    "Figures 4.6 and 4.7"), so the page can show it when the reference is tapped: [{key,
+    unit_id, block}], `block` the figure block as stored in its unit. Searched in the whole book:
+    this unit first, then its chapter, then one with a picture, then the nearest chapter. Left
+    out when that figure is held back by a question not yet answered (in this unit, or any
+    other), and when the book has no figure of that number."""
+    from ..chat import hidden_now
+    from ..pipeline import bookfig
+
+    keys: list[str] = []
+    for b in blocks:
+        if b["i"] not in hidden and b["type"] != "figure":
+            keys += bookfig.named(b.get("md") or "")
+    keys = list(dict.fromkeys(keys))
+    if not keys:
+        return []
+    here = d.val("SELECT ord FROM chapters WHERE id = ?", [u["chapter_id"]], 0)
+    cands: dict[str, list[tuple[tuple, int, dict]]] = {}
+    for r in d.all(
+        """SELECT u.id, u.chapter_id, u.ord, c.ord AS chapter_ord, j.value AS block FROM reader_units u JOIN chapters c ON c.id = u.chapter_id, json_each(u.blocks) j
+           WHERE u.book_id = ? AND u.blocks LIKE '%"figure"%' AND json_extract(j.value, '$.type') = 'figure'""",
+        [u["book_id"]],
+    ):
+        b = jload(r["block"], {})
+        key = bookfig.label_key(b.get("label"))
+        if key in keys:
+            rank = (r["id"] != u["id"], r["chapter_id"] != u["chapter_id"], not b.get("figure"), abs(r["chapter_ord"] - here), r["chapter_ord"], r["ord"], b.get("i", 0))
+            cands.setdefault(key, []).append((rank, r["id"], b))
+    held: dict[int, set[int]] = {u["id"]: hidden}
+    out = []
+    for key in keys:
+        if key not in cands:
+            continue
+        _rank, uid, b = min(cands[key], key=lambda c: c[0])
+        if uid not in held:
+            held[uid] = hidden_now(d, uid)
+        if b.get("i") not in held[uid]:
+            out.append({"key": key, "unit_id": uid, "block": b})
+    return out
+
+
 def unit_view(d, unit_id: int) -> dict:
     from ..learner import ahead
     from .learn import more_job
@@ -148,6 +190,7 @@ def unit_view(d, unit_id: int) -> dict:
             continue
         out_blocks.append(_block_view(b, plain))
     ahead = [{**f, "block": _block_view(f["block"], plain)} for f in reader.figures_ahead(d, u, blocks, set(hidden))]
+    refs = [{**f, "block": _block_view(f["block"], plain)} for f in figure_refs(d, u, blocks, set(hidden))]
     book = d.one("SELECT format FROM books WHERE id = ?", [u["book_id"]])
     prev = d.one("SELECT id FROM reader_units WHERE chapter_id = ? AND ord < ? ORDER BY ord DESC LIMIT 1", [u["chapter_id"], u["ord"]])
     nxt = d.one("SELECT id FROM reader_units WHERE chapter_id = ? AND ord > ? ORDER BY ord LIMIT 1", [u["chapter_id"], u["ord"]])
@@ -165,6 +208,7 @@ def unit_view(d, unit_id: int) -> dict:
         "more_job_id": None if plain else more_job(d, unit_id=unit_id),
         "blocks": out_blocks,
         "figures_ahead": ahead,
+        "figure_refs": refs,
         "stops": stops,
         "concepts": concepts,
         "prev_unit_id": prev["id"] if prev else None,

@@ -223,6 +223,14 @@ const TAP = () => {
     const ahead = '[data-testid="reader-figure-ahead"]';
     check("page: a figure the text names, printed further on, shown after it", (await count(`${ahead} img`)) === 1 && /Figure 6\.3/.test(await text(`${ahead} figcaption`)));
     check("page: the figure follows the paragraph naming it", await page.$eval(ahead, (el) => /as Figure 6\.3 shows/.test(el.previousElementSibling?.textContent ?? "")));
+    // The reference itself can be tapped: the figure, in a dialog.
+    check("page: the figure's number in the text can be tapped", (await text('.reader-prose .figure-ref[data-figure="6.3"]')) === "Figure 6.3");
+    await page.click('.reader-prose .figure-ref[data-figure="6.3"]');
+    await page.waitForSelector('[data-testid="figure-ref-shown"] img');
+    check("page: tapping it shows the figure", /Figure 6\.3/.test(await text(".modal-head h3")));
+    await shot("reader-09b-figure-ref");
+    await page.locator('.modal-head button:has-text("Close")').click();
+    await page.waitForSelector('[data-testid="figure-ref-shown"]', { state: "detached" });
     await shot("reader-09-page");
     await page.locator('[data-testid="reader-end"] button:has-text("Next")').click();
     await page.waitForSelector('[data-testid="reader-unit"][data-unit="603"]');

@@ -226,10 +226,35 @@ def test_a_figure_printed_past_the_section_is_shown_where_the_text_names_it(grap
     # Its own section still shows it, and names nothing further on.
     assert client.get(f"/api/reader/units/{after}").json()["figures_ahead"] == []
     assert before
-    # A figure a prediction holds back in its own section is not shown ahead of it.
-    db.run("INSERT INTO reader_stops (unit_id, ord, kind, after_block, reveal_to) VALUES (?, 0, 'predict', 0, 1)", [after])
+    # Every figure number named can be tapped: the figure from wherever it is printed (9.2 is
+    # also earlier in the chapter, and that one comes first: same chapter, the earlier section).
+    assert sorted((f["key"], f["unit_id"], f["block"]["i"]) for f in v["figure_refs"]) == [("9.1", after, 1), ("9.2", before, 1), ("9.3", after, 3)]
+    # A figure a prediction holds back in its own section is not shown ahead of it, nor shown
+    # when tapped until that question is answered.
+    item = db.val("SELECT item_id FROM reader_stops WHERE unit_id = ? AND kind = 'predict'", [u["id"]])
+    db.run("INSERT INTO reader_stops (unit_id, ord, kind, after_block, reveal_to, item_id) VALUES (?, 0, 'predict', 0, 1, ?)", [after, item])
     v = client.get(f"/api/reader/units/{u['id']}").json()
     assert [f["block"]["label"] for f in v["figures_ahead"]] == ["Figure 9.3"]
+    assert sorted(f["key"] for f in v["figure_refs"]) == ["9.2", "9.3"]
+    client.post(f"/api/reader/items/{item}/answer", json={"unknown": True})
+    v = client.get(f"/api/reader/units/{u['id']}").json()
+    assert sorted(f["key"] for f in v["figure_refs"]) == ["9.1", "9.2", "9.3"]
+
+
+def test_a_figure_named_from_another_chapter_can_be_tapped(graph_book):
+    client, db, _book_id, ch1, ch2, _script = graph_book
+    u = _unit(db, ch2)
+    blocks = jload(u["blocks"], [])
+    n = len(blocks)
+    blocks.append({"type": "para", "md": "Recall Figure 8.1 from the last chapter; Figure 8.2 is not in the book.", "page": blocks[-1]["page"], "i": n})
+    db.run("UPDATE reader_units SET blocks = ? WHERE id = ?", [jdump(blocks), u["id"]])
+    ob = [{"type": "heading", "md": "Before", "page": 1, "level": 2, "i": 0}, {"type": "figure", "md": "[Figure 8.1: A tree of cases.]", "page": 1, "label": "Figure 8.1", "i": 1}]
+    other = db.run(
+        "INSERT INTO reader_units (book_id, chapter_id, ord, title, page_start, page_end, n_words, blocks, status, created_at) VALUES (?, ?, 0, 'Before', 1, 1, 10, ?, 'text', ?)",
+        [u["book_id"], ch1, jdump(ob), "2026-01-01T00:00:00+00:00"],
+    )
+    refs = client.get(f"/api/reader/units/{u['id']}").json()["figure_refs"]
+    assert refs == [{"key": "8.1", "unit_id": other, "block": {**refs[0]["block"], "i": 1, "label": "Figure 8.1", "image": False, "md": "[Figure 8.1: A tree of cases.]"}}]
 
 
 # ---------------------------------------------------------------------- citations in the Reader

@@ -7,11 +7,12 @@
 import { ReactNode, useEffect, useMemo, useState } from "react";
 import { useFigureAsk } from "../chat/ReaderTools";
 import { MoreDetails } from "../components/help";
-import { Markdown } from "../components/Markdown";
+import { Markdown, type FigureLinks } from "../components/Markdown";
+import { Modal } from "../components/controls";
 import { errText, plural } from "../lib/format";
 import { useActiveTimer } from "../lib/hooks";
 import { ReaderQuestion } from "./Question";
-import { api, type ReaderAnswerResponse, type ReaderLadderStop, type ReaderQuestionStop, type ReaderStop, type ReaderTextBlock, type ReaderUnit } from "../api";
+import { api, type ReaderAnswerResponse, type ReaderLadderStop, type ReaderFigureRef, type ReaderQuestionStop, type ReaderStop, type ReaderTextBlock, type ReaderUnit } from "../api";
 import "../styles/learn.css";
 import "../styles/reader.css";
 
@@ -64,6 +65,14 @@ export function UnitView({ unit, onUnit, bookId, finishLabel, onFinish, finished
   const [finishError, setFinishError] = useState<string | null>(null);
   useEffect(() => setPassed(readPassed(unit.id)), [unit.id]);
 
+  // A figure number in the text, tapped: the book's figure, from wherever it is printed.
+  const [shownFigure, setShownFigure] = useState<ReaderFigureRef | null>(null);
+  const figures = useMemo<FigureLinks | undefined>(() => {
+    const refs = new Map((unit.figure_refs ?? []).map((f) => [f.key, f]));
+    if (!refs.size) return undefined;
+    return { has: (k) => refs.has(k), open: (k) => setShownFigure(refs.get(k) ?? null) };
+  }, [unit.figure_refs]);
+
   const pass = (s: ReaderStop) => {
     const next = new Set(passed).add(stopKey(s));
     setPassed(next);
@@ -112,7 +121,7 @@ export function UnitView({ unit, onUnit, bookId, finishLabel, onFinish, finished
         );
         lastPage = b.page;
       }
-      parts.push(<BookBlock key={`b-${b.i}`} block={b} unitId={unit.id} answer={answerBlocks.has(b.i)} />);
+      parts.push(<BookBlock key={`b-${b.i}`} block={b} unitId={unit.id} answer={answerBlocks.has(b.i)} figures={figures} />);
       // A figure this block names that the book printed further on, past the section's end.
       for (const f of unit.figures_ahead ?? [])
         if (f.after_block === b.i)
@@ -157,6 +166,13 @@ export function UnitView({ unit, onUnit, bookId, finishLabel, onFinish, finished
         {tools}
       </header>
       <div className="reader-flow">{parts}</div>
+      {shownFigure && (
+        <Modal title={shownFigure.block.label ?? "Figure"} onClose={() => setShownFigure(null)} wide>
+          <div data-testid="figure-ref-shown">
+            <BookFigure block={shownFigure.block} unitId={shownFigure.unit_id} ask />
+          </div>
+        </Modal>
+      )}
       {open === null && !finished && (
         <div className="reader-end" data-testid="reader-end">
           <button type="button" className="btn btn-primary btn-large" disabled={finishing} onClick={() => void finish()}>
@@ -186,7 +202,7 @@ const sameTitle = (md: string, title: string) => norm(md) === norm(title);
 // ---------- the book's blocks ----------
 
 /** One block of the book. ask: offer "Ask about this figure" in a figure's menu (not in a citation's excerpt, components/SourceModal.tsx). */
-export function BookBlock({ block, unitId, answer, ask = true }: { block: ReaderTextBlock; unitId: number; answer: boolean; ask?: boolean }) {
+export function BookBlock({ block, unitId, answer, ask = true, figures }: { block: ReaderTextBlock; unitId: number; answer: boolean; ask?: boolean; figures?: FigureLinks }) {
   const cls = `reader-block reader-${block.type}${answer ? " is-answer" : ""}`;
   // A description of a figure whose own drawing is shown: redundant, and not the book's words.
   if (block.role === "described") return null;
@@ -202,29 +218,35 @@ export function BookBlock({ block, unitId, answer, ask = true }: { block: Reader
             </>
           }
         >
-          <BlockBody block={block} unitId={unitId} ask={ask} />
+          <BlockBody block={block} unitId={unitId} ask={ask} figures={figures} />
         </MoreDetails>
       </div>
     );
   }
   return (
     <div className={cls} data-i={block.i}>
-      <BlockBody block={block} unitId={unitId} ask={ask} />
+      <BlockBody block={block} unitId={unitId} ask={ask} figures={figures} />
     </div>
   );
 }
 
-function BlockBody({ block, unitId, ask }: { block: ReaderTextBlock; unitId: number; ask: boolean }) {
+function BlockBody({ block, unitId, ask, figures }: { block: ReaderTextBlock; unitId: number; ask: boolean; figures?: FigureLinks }) {
   if (block.type === "heading") {
     const level = Math.min(4, Math.max(2, block.level ?? 2));
     return (
       <div role="heading" aria-level={level} className={`reader-h reader-h${level}`}>
-        <Markdown inline>{block.md}</Markdown>
+        <Markdown inline figures={figures}>
+          {block.md}
+        </Markdown>
       </div>
     );
   }
   if (block.type === "figure") return <BookFigure block={block} unitId={unitId} ask={ask} />;
-  return <Markdown className="reader-prose">{block.md}</Markdown>;
+  return (
+    <Markdown className="reader-prose" figures={figures}>
+      {block.md}
+    </Markdown>
+  );
 }
 
 /** The book's drawing when it can be fetched; otherwise the book's own description of it. */

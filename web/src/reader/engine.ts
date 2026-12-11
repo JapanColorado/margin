@@ -28,7 +28,7 @@ export type FullStop = FullQuestionStop | FullLadderStop;
 
 /** Everything the server keeps for a unit: every block, every step's working, every key. */
 export interface FullUnit {
-  base: Omit<ReaderUnit, "blocks" | "stops" | "figures_ahead">;
+  base: Omit<ReaderUnit, "blocks" | "stops" | "figures_ahead" | "figure_refs">;
   blocks: ReaderTextBlock[];
   stops: FullStop[];
   keys: Record<string, ReaderAnswerKey>;
@@ -68,7 +68,25 @@ export function viewOf(full: FullUnit, results: Results, chapter: FullUnit[] = [
   // The server's order: by block.
   stops.sort((a, b) => a.after_block - b.after_block);
   const blocks = full.blocks.map((b) => (hidden.has(b.i) ? { i: b.i, type: "hidden" as const, stop_id: hidden.get(b.i) as number } : b));
-  return { ...full.base, blocks, stops, figures_ahead: figuresAhead(full, chapter, hidden) };
+  return { ...full.base, blocks, stops, figures_ahead: figuresAhead(full, chapter, hidden), figure_refs: figureRefs(full, chapter, hidden, results) };
+}
+
+/** api/reader.py::figure_refs, within the chapter (the mock's figures are all in chapter 6): this unit's figure first, then the first in the chapter; none held back by an unanswered prediction. */
+function figureRefs(full: FullUnit, chapter: FullUnit[], hidden: Map<number, number>, results: Results): ReaderUnit["figure_refs"] {
+  const keys = new Set<string>();
+  for (const b of full.blocks) if (!hidden.has(b.i) && b.type !== "figure") for (const k of named(b.md)) keys.add(k);
+  const out: ReaderUnit["figure_refs"] = [];
+  for (const key of keys) {
+    const units = [full, ...chapter.filter((u) => u !== full)];
+    for (const u of units) {
+      const b = u.blocks.find((x) => x.type === "figure" && labelKey(x.label) === key);
+      if (!b) continue;
+      const held = u.stops.some((s) => s.kind !== "ladder" && s.reveal_to !== null && !results.has(s.item.item_id) && b.i > s.after_block && b.i <= s.reveal_to);
+      if (!held) out.push({ key, unit_id: u.base.id, block: b });
+      break;
+    }
+  }
+  return out;
 }
 
 /** "as Figure 6.3 shows", "Figures 6.2 and 6.3": the numbers named. */

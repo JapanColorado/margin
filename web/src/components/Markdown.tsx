@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -9,6 +9,7 @@ import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import "katex/dist/katex.min.css";
 import { CalcImport } from "./CalcImport";
 import { katexCompat } from "../lib/tex";
+import { FIGURE_HREF, linkFigures } from "../lib/figureRefs";
 
 const isSpace = (c: string | undefined) => c === undefined || /\s/.test(c);
 const isDigit = (c: string | undefined) => c !== undefined && c >= "0" && c <= "9";
@@ -118,6 +119,13 @@ interface Props {
    * blank inside math (\htmlClass{cloze}{…}) is marked.
    */
   rich?: boolean;
+  /** The book's text in the Reader: each figure number it names that `has` is tappable, and `open` shows it (lib/figureRefs.ts). */
+  figures?: FigureLinks;
+}
+
+export interface FigureLinks {
+  has: (key: string) => boolean;
+  open: (key: string) => void;
 }
 
 const remarkPlugins = [remarkGfm, remarkMath];
@@ -160,7 +168,7 @@ function richUrl(url: string, key: string): string {
   return defaultUrlTransform(url);
 }
 
-function MarkdownImpl({ children, className, inline, rich }: Props) {
+function MarkdownImpl({ children, className, inline, rich, figures }: Props) {
   if (!children) return null;
   const cls = `prose${inline ? " prose-inline" : ""}${rich ? " prose-card" : ""}${className ? ` ${className}` : ""}`;
   return (
@@ -170,7 +178,14 @@ function MarkdownImpl({ children, className, inline, rich }: Props) {
         rehypePlugins={rich ? richRehype : rehypePlugins}
         urlTransform={rich ? richUrl : undefined}
         components={{
-          a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer noopener" />,
+          a: ({ node: _node, ...props }) =>
+            figures && props.href?.startsWith(FIGURE_HREF) ? (
+              <FigureRef refKey={props.href.slice(FIGURE_HREF.length)} open={figures.open}>
+                {props.children}
+              </FigureRef>
+            ) : (
+              <a {...props} target="_blank" rel="noreferrer noopener" />
+            ),
           // A rendered formula, followed (inside an item that allows the calculator) by the
           // button that takes it over there.
           span: ({ node, ...props }) =>
@@ -189,9 +204,34 @@ function MarkdownImpl({ children, className, inline, rich }: Props) {
           ),
         }}
       >
-        {normaliseMath(children)}
+        {normaliseMath(figures ? linkFigures(children, figures.has) : children)}
       </ReactMarkdown>
     </div>
+  );
+}
+
+/** A figure number in the book's text: text that can still be selected, which shows the figure when tapped. */
+function FigureRef({ refKey, open, children }: { refKey: string; open: (key: string) => void; children: ReactNode }) {
+  return (
+    <span
+      role="button"
+      tabIndex={0}
+      className="figure-ref"
+      data-figure={refKey}
+      onClick={(e) => {
+        if (window.getSelection()?.isCollapsed === false) return;
+        e.stopPropagation();
+        open(refKey);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          open(refKey);
+        }
+      }}
+    >
+      {children}
+    </span>
   );
 }
 

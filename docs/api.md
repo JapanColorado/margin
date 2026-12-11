@@ -1087,6 +1087,11 @@ interface ReaderUnit extends ReaderUnitSummary {
     unit_id: number;                           // (its picture: .../units/{unit_id}/figures/{block.i}) of the later
     block: ReaderBlock;                        // unit of the same chapter; never one a predict stop holds back there
   }[];
+  figure_refs: {                               // the figure for each number the text names ("Figure 11.5", "Figures
+    key: string;                               // 4.6 and 4.7"; key "11.5"), from anywhere in the book (this unit, its
+    unit_id: number;                           // chapter, one with a picture, the nearest chapter first): tapping the
+    block: ReaderBlock;                        // reference shows it. Left out: no such figure, or one a question not
+  }[];                                         // yet answered holds back (here or in its own unit)
   stops: ReaderStop[];                         // sorted by after_block; show each right after that block
   concepts: { node_id: number; name: string; after_block: number }[];  // where each concept has been introduced
   prev_unit_id: number | null; next_unit_id: number | null;

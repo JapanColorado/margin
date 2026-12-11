@@ -1634,6 +1634,13 @@ export interface ReaderTextBlock {
 
 export type ReaderBlock = ReaderHiddenBlock | ReaderTextBlock;
 
+export interface ReaderFigureRef {
+  /** The figure's number as named: "11.5" ("11-5" is "11.5"). */
+  key: string;
+  unit_id: number;
+  block: ReaderTextBlock;
+}
+
 export interface ReaderFigureAhead {
   after_block: number;
   unit_id: number;
@@ -1736,6 +1743,12 @@ export interface ReaderUnit extends ReaderUnitSummary {
    * picture is `api.readerFigureUrl(unit_id, block.i)`.
    */
   figures_ahead: ReaderFigureAhead[];
+  /**
+   * The book's figure for each figure number the text names ("Figure 11.5", "Figures 4.6 and
+   * 4.7"), from anywhere in the book: tapping the reference shows it. A number with no figure,
+   * or whose figure a question still holds back, is not here (its reference stays plain text).
+   */
+  figure_refs: ReaderFigureRef[];
   /** Sorted by after_block; show each right after that block. */
   stops: ReaderStop[];
   /** Where each concept has been introduced. */

@@ -127,6 +127,17 @@
   opacity: 0.92;
 }
 
+/* A figure number in the text: tapping it shows the figure. */
+.figure-ref {
+  color: var(--accent);
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.figure-ref:hover {
+  text-decoration-style: solid;
+}
+
 /* Figures: the book's drawing, or the book's description of it. */
 .reader-figure {
   max-width: var(--reader-measure);
