@@ -11,7 +11,7 @@ from margin.jobs import create_job
 from margin.learner import model as lm
 from margin.learner import scheduler
 from margin.pipeline.build import Builder, JobCtx, run_job
-from tests.conftest import RECALL
+from tests.conftest import RECALL, view_item
 
 
 def answer_reader(client, view: dict, db) -> dict:
@@ -28,7 +28,7 @@ def answer_reader(client, view: dict, db) -> dict:
 
 
 def answer_item(client, sid: int | None, it: dict, db, right: bool = True, context: str = "practice", confidence: int = 2) -> dict:
-    view = client.get(f"/api/items/{it['item_id']}").json()
+    view = view_item(it["item_id"])
     body = {"session_id": sid, "confidence": confidence, "latency_ms": 40000, "context": context}
     if view["kind"] == "numeric":
         exact = db.val("SELECT exact FROM items WHERE id = ?", [it["item_id"]])
@@ -188,7 +188,7 @@ async def test_free_text_answers_are_graded_and_can_be_overruled(graph_book):
     node = db.one("SELECT id FROM nodes WHERE chapter_id = ? ORDER BY ord LIMIT 1", [ch2])["id"]
     await Builder(JobCtx(db, None)).build_review_stock(ch2, [node])
     item = db.one("SELECT id FROM items WHERE node_id = ? AND role = 'recall' AND status = 'verified'", [node])["id"]
-    view = client.get(f"/api/items/{item}").json()
+    view = view_item(item)
     assert view["kind"] == "free" and view["free"] == {"seconds": None} and "points" not in view and "model_answer_md" not in str(view)
     sid = db.insert("sessions", kind="daily", book_id=book_id, started_at="2026-01-01T00:00:00+00:00")
 
@@ -224,12 +224,13 @@ async def test_plan_and_settings(graph_book):
     p = client.put(f"/api/books/{book_id}/plan", json={"goal_node_ids": [goal], "daily_minutes": 20, "days_per_week": 3, "exam_date": "2030-01-01"}).json()
     assert not p["is_default"] and p["forecast"]["n_path"] == 2 and p["forecast"]["on_track"] is True
     assert client.put(f"/api/books/{book_id}/plan", json={"daily_minutes": 2}).status_code == 422
-    s = client.put("/api/settings", json={"timezone": "Europe/Berlin", "interests": "  Android apps in Kotlin\nclub chess  "}).json()
-    assert s["timezone"] == "Europe/Berlin" and s["interests"] == "Android apps in Kotlin\nclub chess" and s["calibration_levels"] == [0.4, 0.7, 0.95]
-    assert "micro_times" not in s and "bedtime" not in s
+    # A key no longer used (interests, from before December 2026) is kept in storage but not shown.
+    db.kv_set("user_settings", {"interests": "club chess"})
+    s = client.put("/api/settings", json={"timezone": "Europe/Berlin", "interests": "ignored"}).json()
+    assert s["timezone"] == "Europe/Berlin" and s["calibration_levels"] == [0.4, 0.7, 0.95]
+    assert "micro_times" not in s and "bedtime" not in s and "interests" not in s
+    assert db.kv_get("user_settings")["interests"] == "club chess"
     assert client.put("/api/settings", json={"timezone": "Mars/Olympus"}).status_code == 422
-    assert client.put("/api/settings", json={"interests": "x" * 2001}).status_code == 422
-    assert client.get("/api/settings").json()["interests"] == "Android apps in Kotlin\nclub chess"
 
 
 async def test_finishing_a_reading_starts_the_prepare_job_within_its_daily_budget(graph_book, env):

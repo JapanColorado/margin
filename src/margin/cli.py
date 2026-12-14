@@ -3,8 +3,6 @@
     margin doctor                      check the installation and auth mode
     margin add book.pdf                register a PDF or EPUB and list its chapters
     margin books                       list books and chapters
-    margin build chapter 1 6           prepare chapter 6 of book 1: its reading, practice, sealed test
-    margin build chapter 1 7 --baseline   sealed test only (the textbook-only arm)
     margin build graph 1               Stage 1: knowledge graph for the whole book
     margin build links 1 --dry-run     link mapped chapters to the chapters before them (what it would do first)
     margin build diagnostic 1          Stage 1: placement items for every node
@@ -34,8 +32,6 @@ build_app = typer.Typer(no_args_is_help=True, help="Run a build in the foregroun
 app.add_typer(build_app, name="build")
 starter_app = typer.Typer(no_args_is_help=True, help="Starter textbooks: openly licensed books whose builds ship with the repository.")
 app.add_typer(starter_app, name="starter")
-experiment_app = typer.Typer(no_args_is_help=True, help="Self-experiments: list them, or withdraw one (the rest is done in the app).")
-app.add_typer(experiment_app, name="experiment")
 web_app = typer.Typer(no_args_is_help=True, help="Web books: pages fetched from their address (LessWrong and friends through their API, others through readability).")
 app.add_typer(web_app, name="web")
 colab_app = typer.Typer(no_args_is_help=True, help="Rendering read-aloud audio on a Colab GPU (audio/colab.py).")
@@ -131,9 +127,6 @@ def add(
 
 
 def _print_book(db, book_id: int) -> None:
-    from .experiment import arms
-
-    arm = arms(db, book_id)
     b = db.one("SELECT * FROM books WHERE id = ?", [book_id])
     typer.echo(f"book {b['id']}: {b['title']}" + (f" by {b['author']}" if b["author"] else "") + f" ({b['format']}, {b['n_pages']} pages)")
     for c in db.all("SELECT * FROM chapters WHERE book_id = ? ORDER BY ord", [book_id]):
@@ -142,8 +135,6 @@ def _print_book(db, book_id: int) -> None:
         flags = []
         if c["stage0_status"] != "none":
             flags.append(f"stage0={c['stage0_status']}")
-        if c["id"] in arm:
-            flags.append(f"experiment: {'with Margin' if arm[c['id']] == 'margin' else 'reading only'}")
         if n:
             flags.append(f"{n} concepts")
         typer.echo(f"  {ref:>4}  p.{c['page_start']}-{c['page_end']:<4} {c['title']}" + (f"   [{', '.join(flags)}]" if flags else ""))
@@ -162,23 +153,6 @@ def books() -> None:
         _print_book(db, r["id"])
 
 
-@build_app.command("chapter")
-def build_chapter(
-    book_id: int,
-    chapters: list[str] = typer.Argument(..., help="Chapter numbers, or #N for the Nth entry of an unnumbered chapter."),
-) -> None:
-    """Prepare chapters: concepts, the reading laid out with its questions, practice problems and
-    a tempting wrong answer per concept, and a sealed test. Safe to run again on a prepared chapter:
-    it then only adds what is missing (for instance the reading layout)."""
-    _setup()
-    from .db import get_db
-    from .jobs import create_job
-
-    db = get_db()
-    ids = [_chapter_id(db, book_id, c) for c in chapters]
-    _run_job(create_job(db, "chapter", book_id, chapter_ids=ids))
-
-
 @build_app.command("graph")
 def build_graph(book_id: int, chapters: list[str] = typer.Argument(None, help="Limit to these chapters (default: the whole book).")) -> None:
     """Stage 1: knowledge components and the prerequisite graph."""
@@ -195,7 +169,6 @@ def build_graph(book_id: int, chapters: list[str] = typer.Argument(None, help="L
 def build_links(
     book_id: int,
     dry_run: bool = typer.Option(False, "--dry-run", help="List the chapters it would link and the model calls, and change nothing."),
-    during_experiment: bool = typer.Option(False, "--during-experiment", help="Also link a running self-experiment's chapters and those after them (this changes what it teaches)."),
 ) -> None:
     """Link every mapped chapter not linked yet to the chapters before it, in book order: one
     cartographer call per chapter. Safe to run again: a linked chapter is not asked twice."""
@@ -211,7 +184,7 @@ def build_links(
     if book["mode"] == "read":
         typer.echo(f"book {book_id} is Read only: it has no concept map to link.")
         return
-    plan = linking_plan(db, book_id, during_experiment)
+    plan = linking_plan(db, book_id)
 
     def name(c) -> str:
         return f"{c['number']}. {c['title']}" if c["number"] is not None else c["title"]
@@ -229,7 +202,7 @@ def build_links(
         typer.echo("Map the missing chapters first (`margin build graph`), then run this again.")
     if dry_run or not plan["ready"]:
         return
-    _run_job(create_job(db, "graph", book_id, link_only=True, during_experiment=during_experiment))
+    _run_job(create_job(db, "graph", book_id, link_only=True))
 
 
 @build_app.command("diagnostic")
@@ -240,47 +213,6 @@ def build_diagnostic(book_id: int) -> None:
     from .jobs import create_job
 
     _run_job(create_job(get_db(), "diagnostic_bank", book_id))
-
-
-@experiment_app.command("list")
-def experiment_list() -> None:
-    """Every self-experiment, newest first."""
-    from . import experiment as ex
-    from .db import get_db
-
-    db = get_db()
-    rows = db.all("SELECT * FROM experiments ORDER BY id DESC")
-    if not rows:
-        typer.echo("No experiments. Draft one from a book's page in the app.")
-    for r in rows:
-        e = ex.brief(db, r)
-        when = {"registered": e["registered_at"], "withdrawn": e["withdrawn_at"]}.get(e["status"]) or e["created_at"]
-        typer.echo(f"experiment {e['id']}: {e['name']} ({e['book_title']}, {e['n_pairs']} pair(s)) {e['status']} {(when or '')[:10]}")
-
-
-@experiment_app.command("withdraw")
-def experiment_withdraw(experiment_id: int) -> None:
-    """Withdraw a registered experiment. It is kept as the record (its text, hash, seed, and the
-    tests taken by then, which stop counting); of its tests not taken, each chapter keeps the one
-    an ordinary chapter has and the rest are deleted; its chapters become ordinary chapters again.
-    Safe to run again."""
-    from . import experiment as ex
-    from .db import get_db
-
-    db = get_db()
-    for j in db.all("SELECT id FROM jobs WHERE kind = 'experiment' AND status IN ('queued', 'running', 'paused') AND json_extract(params, '$.experiment_id') = ?", [experiment_id]):
-        typer.echo(f"job {j['id']} is still preparing this experiment: cancel it in the app (Jobs) first, then run this again.")
-        raise typer.Exit(1)
-    try:
-        out = ex.withdraw(db, experiment_id)
-    except (LookupError, ValueError) as e:
-        typer.echo(str(e))
-        raise typer.Exit(1) from None
-    kept = ", ".join(f"chapter {k['chapter_id']} {k['label']}" for k in out["tests_kept"]) or "none"
-    typer.echo(f"experiment {experiment_id} ({out['name']}): withdrawn {out['withdrawn_at']}")
-    typer.echo(f"  chapters made ordinary again: {len(out['chapters'])}")
-    typer.echo(f"  unseen tests deleted: {out['tests_deleted']}; kept as ordinary tests: {kept}")
-    typer.echo(f"  results kept as the record: {out['results_kept']}")
 
 
 @starter_app.command("list")
@@ -395,12 +327,12 @@ def today(book_id: int) -> None:
     cands = scheduler.candidates(db, book_id, g=g)
     f = plan_mod.forecast(db, book_id)
     typer.echo(f"learned {f['n_learned']} of {f['n_path']} on the path, {f['n_mastered']} mastered; forecast: {f['date'] or 'done'} ({f['sessions_left']} study day(s) left)")
-    from .learner import reading
-    from .learner import model as lm
+    from .learner import ahead, reading
 
-    learn = [c.node_id for c in cands if c.kind == "learn" and c.ready]
-    for u in reading.next_units(db, g, lm.states_for_book(db, book_id), learn, path=plan_mod.path_set(db, book_id, g)):
-        typer.echo(f"  read   {u['title'][:60]:<60} about {u['est_minutes']:.0f} min" + ("" if u["status"] == "ready" else "  [plain text: `margin prepare` writes its questions]"))
+    u, _ch = ahead.next_place(db, book_id)
+    if u is not None:
+        est = reading.unit_summary(db, u)["est_minutes"]
+        typer.echo(f"  read   {u['title'][:60]:<60} about {est:.0f} min" + ("" if u["status"] == "ready" else "  [plain text: `margin prepare` writes its questions]"))
     for c in cands[:12]:
         flag = "" if c.ready else "  [needs material: run `margin prepare`]"
         recall = f" recall {c.recall:.0%}" if c.recall is not None else ""

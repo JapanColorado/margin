@@ -252,12 +252,8 @@ async def chapter_reader(chapter_id: int, request: Request) -> dict:
         if web_book:
             summary = {**summary, "page_start": None, "page_end": None}
         units.append({**summary, "node_ids": nodes, "passed_over": known and u["read_at"] is None})
-    # A chapter of a running self-experiment is never marked read or unread (learner/marking.py).
-    from ..learner.marking import in_experiment
-
-    experiment = chapter_id in in_experiment(d, ch["book_id"])
     after = chapter_refs(d, ahead.standing(d, ch["book_id"]).after(chapter_id))
-    return {"chapter_id": chapter_id, "book_id": ch["book_id"], "title": ch["title"], "plain": plain, "job_id": job_id, "experiment": experiment, "after": after, "units": units}
+    return {"chapter_id": chapter_id, "book_id": ch["book_id"], "title": ch["title"], "plain": plain, "job_id": job_id, "after": after, "units": units}
 
 
 @router.get("/reader/units/{unit_id}")

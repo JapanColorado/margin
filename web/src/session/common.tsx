@@ -1,9 +1,6 @@
-// Pieces shared by Practice, the apprentice and the mission: why a question is here, the line
-// above a card, and the colour family of each kind of activity.
-import { ReactNode } from "react";
+// Pieces of Practice: why a question is here, and the colour family of each kind of activity.
 import { PracticeReason } from "../api";
 import { Hint } from "../components/help";
-import { errText } from "../lib/format";
 
 /** The colour family of each kind of activity (the --part-* tokens in styles.css). */
 export type Part = "review" | "concept" | "mistake" | "apply" | "aloud" | "plain";
@@ -52,33 +49,4 @@ export function ReasonTag({ reason }: { reason: PracticeReason }) {
 /** A question shown again because no unseen version was left. */
 export function RepeatTag() {
   return <span className="tag">seen before</span>;
-}
-
-/** The line above a card: a detail (turns left, the mission's theme) and the card's own tools. */
-export function BlockHead({ detail, right }: { detail?: ReactNode; right?: ReactNode }) {
-  if (!detail && !right) return null;
-  return (
-    <div className="block-head">
-      <div className="muted block-detail">{detail}</div>
-      {right && <div className="row">{right}</div>}
-    </div>
-  );
-}
-
-/** Shown when the material cannot be loaded: retry, or leave it. */
-export function BlockError({ error, onRetry, onSkip, busy, what }: { error: unknown; onRetry: () => void; onSkip: () => void; busy: boolean; what: string }) {
-  return (
-    <div className="card">
-      <h2>Could not load {what}</h2>
-      <p className="muted">{errText(error)}</p>
-      <div className="actions">
-        <button className="btn" onClick={onRetry}>
-          Retry
-        </button>
-        <button className="btn btn-ghost" disabled={busy} onClick={onSkip}>
-          Leave it
-        </button>
-      </div>
-    </div>
-  );
 }

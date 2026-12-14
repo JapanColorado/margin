@@ -113,9 +113,9 @@ async def test_a_chapter_with_sections_marked_read_and_unread(graph_book):
 
     dry = mark(client, book_id, chapter_ids=[ch2], dry_run=True)
     assert dry["sections"] == n_units and dry["already_read"] == 0 and dry["concepts"] == n_concepts
-    assert dry["to_prepare"] == [] and dry["left_out"] == [] and dry["job_id"] is None
+    assert dry["to_prepare"] == [] and "left_out" not in dry and dry["job_id"] is None
     assert [c["id"] for c in dry["completed"]] == [ch2] and dry["completed"][0]["test_days"] == [7]
-    assert dry["practice"] == {"concepts": 0, "chapters": 0, "minutes": 0}, "the chapter job wrote its practice"
+    assert dry["practice"] == {"concepts": 0, "chapters": 0, "minutes": 0}, "preparing the chapter wrote its practice"
     assert all(u["read_at"] is None for u in units(db, ch2)), "a dry run changes nothing"
 
     rep = mark(client, book_id, chapter_ids=[ch2])
@@ -291,6 +291,7 @@ async def test_a_chapter_without_sections_is_cut_and_marked_by_a_job(graph_book,
     7 days after the completion, and its placement questions for the check after Mark read; no stops."""
     client, db, book_id, ch1, ch2, script = graph_book
     env[0].prepare_auto = True
+    done_before = db.val("SELECT COUNT(*) FROM jobs WHERE book_id = ? AND kind = 'prepare' AND status = 'done'", [book_id], 0)  # the fixture's
     assert units(db, ch1) == [] and concepts(db, ch1)
     dry = mark(client, book_id, chapter_ids=[ch1], dry_run=True)
     assert [c["id"] for c in dry["to_prepare"]] == [ch1] and dry["sections"] == 0 and dry["unmapped"] == []
@@ -303,7 +304,7 @@ async def test_a_chapter_without_sections_is_cut_and_marked_by_a_job(graph_book,
     assert rep["job_id"] and rep["sections"] == 0
     await settle(client, db, book_id)
     assert client.get(f"/api/jobs/{rep['job_id']}").json()["status"] == "done"
-    assert db.val("SELECT COUNT(*) FROM jobs WHERE book_id = ? AND kind = 'prepare' AND status = 'done'", [book_id], 0) == 1
+    assert db.val("SELECT COUNT(*) FROM jobs WHERE book_id = ? AND kind = 'prepare' AND status = 'done'", [book_id], 0) == done_before + 1
     made = script.calls[calls:]
     assert not [c for c in made if c[1] in ("extract", "reconcile", "transcribe", "reader", "example")], made
     assert book_view(client, book_id)["diagnostic_bank"]["check_chapter_ids"] == [ch1], "its placement questions are written: the check is offered"
@@ -397,23 +398,6 @@ async def test_reading_position_and_generation_ahead_after_marking(graph_book, e
     assert read is not None and read["chapter_id"] == ch2
     unmark(client, book_id, chapter_ids=[ch1])
     assert book_view(client, book_id)["resume"] == {"chapter_id": ch1, "unit_id": u1["id"]}
-
-
-async def test_a_running_experiments_chapter_is_left_alone(graph_book):
-    """Marking leaves a running experiment's chapter alone and says so; naming that chapter alone
-    is refused, either way."""
-    from tests.conftest import reading_only
-
-    client, db, book_id, ch1, ch2, script = graph_book
-    await reading_only(db, book_id, ch1)
-    for path in ("mark-read", "mark-unread"):
-        r = client.post(f"/api/books/{book_id}/{path}", json={"chapter_ids": [ch1]})
-        assert r.status_code == 409 and "experiment" in r.json()["detail"]
-    rep = mark(client, book_id, chapter_ids=[ch1, ch2])
-    assert [c["id"] for c in rep["left_out"]] == [ch1] and [c["id"] for c in rep["completed"]] == [ch2]
-    assert not any(u["read_at"] for u in units(db, ch1)) and all(u["read_at"] for u in units(db, ch2))
-    rep = unmark(client, book_id, chapter_ids=[ch1, ch2])
-    assert [c["id"] for c in rep["left_out"]] == [ch1] and rep["sections"] == len(units(db, ch2))
 
 
 def test_bad_requests(graph_book):

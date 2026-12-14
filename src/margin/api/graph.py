@@ -255,11 +255,6 @@ def review_edge(edge_id: int, body: ReviewBody) -> dict:
     return _review_stats(d, e["book_id"])
 
 
-@router.get("/books/{book_id}/graph/review/stats")
-def review_stats(book_id: int) -> dict:
-    return _review_stats(db(), book_id)
-
-
 # ---------------------------------------------------------------- adaptive diagnostic
 
 

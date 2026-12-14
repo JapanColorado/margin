@@ -1,10 +1,8 @@
-// Today's two doors, Practice, and what is opened from a concept, against the MOCK build (see
+// Today's two doors and Practice, against the MOCK build (see
 // run.cjs): each book's line on Today (its next section, what waits, Practise in its menu) and the
 // book's plan on its page, reviews answered in Practice with the book's cards in the same queue, a
-// section read from the book's line, practice on what was just read, a chapter's and a concept's
-// practice (the concept's actions in its right-click menu, a long press on a phone), the
-// apprentice and a mission opened from a concept (one written on first open). Screenshots into e2e/shots/. Exits non-zero on a
-// failed check, a layout problem (see lib.cjs) or any browser console error.
+// section read from the book's line, practice on what was just read, and a chapter's practice.
+// Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see lib.cjs) or any browser console error.
 //
 //   VIEW=phone|desktop  SCHEME=light|dark
 const { open, fillAnswer } = require("./lib.cjs");
@@ -245,144 +243,16 @@ const { open, fillAnswer } = require("./lib.cjs");
     await page.waitForSelector('[data-testid="practice-done"]');
   });
 
-  // ---------------------------------------------------------------- a chapter's and a concept's practice
-  await step("chapter: its practice and the concept's actions", async () => {
+  // ---------------------------------------------------------------- a chapter's practice
+  await step("chapter: its practice", async () => {
     await go("/chapters/6");
     await page.waitForSelector('[data-testid="concept-list"]');
     check("chapter: the concepts carry no buttons", (await count('[data-testid="concept-list"] .btn')) === 0);
-    const read = await t.menuLabels('li[data-node="21"]');
-    check("chapter: a concept read has its three actions in its menu", read.slice(0, 3).join("|") === "Practise this concept|Argue with the apprentice|Try a mission" && read.includes("Show on the concept map"), read.join("|"));
-    const unread = await t.menuLabels('li[data-node="24"]');
-    check("chapter: a concept not read yet has none of them", !unread.includes("Practise this concept") && !unread.includes("Argue with the apprentice") && unread.includes("Show on the concept map"), unread.join("|"));
     await shot("practice-07-chapter");
-    await t.openMenu('li[data-node="21"]');
-    await shot("practice-07b-concept-menu", false);
-    await page.keyboard.press("Escape");
-    await page.waitForSelector('[data-testid="context-menu"]', { state: "detached" });
     await page.click('[data-testid="practise-chapter"]');
     await page.waitForURL(/\/practice\?chapter=6$/);
     await page.waitForSelector('[data-testid="practice-done"], .item-answer');
     check("chapter practice: scoped to the chapter", /this chapter/.test(await text("main h1")), await text("main h1"));
-  });
-
-  // ---------------------------------------------------------------- the apprentice, opened from a concept
-  await step("apprentice: wrong, then right", async () => {
-    await go("/chapters/6");
-    await page.waitForSelector('li[data-node="21"]');
-    await t.menu('li[data-node="21"]', "Argue with the apprentice");
-    await page.waitForURL(/\/concepts\/21\/apprentice$/);
-    await page.waitForSelector('[data-testid="apprentice"]');
-    check("apprentice: the concept is not named above the solution", !/Conditional probability/.test(await text("main .page-head")));
-    check("apprentice: nothing revealed at the start", (await count('[data-testid="apprentice-reveal"]')) === 0);
-    check("apprentice: three turns", /3 turns left/.test(await text(".block-head")), await text(".block-head"));
-    await shot("practice-08-apprentice");
-    await clickText("Send argument");
-    check("apprentice: asks for a confidence", /How sure are you/.test(await text('[data-testid="apprentice-error"]')));
-    await confidence(2);
-    await page.fill(".composer textarea", "Something here is off");
-    await clickText("Send argument");
-    await page.waitForFunction(() => /Point at the step/.test(document.querySelector('[data-testid="apprentice-error"]')?.textContent || ""));
-    await page.click('[data-step="3"]');
-    await page.fill(".composer textarea", "Wrong");
-    await clickText("Send argument");
-    await page.waitForFunction(() => /Say why that step is wrong/.test(document.querySelector('[data-testid="apprentice-error"]')?.textContent || ""));
-    check("apprentice: 422 messages shown, no turn used", /3 turns left/.test(await text(".block-head")));
-    await page.fill(".composer textarea", "referee offline: this conclusion does not follow from the steps");
-    await clickText("Send argument");
-    await page.waitForFunction(() => /referee is unavailable/.test(document.querySelector('[data-testid="apprentice-error"]')?.textContent || ""));
-    check("apprentice: 503 keeps the turn and offers a retry", /3 turns left/.test(await text(".block-head")) && (await count('button:has-text("Try again")')) >= 1);
-    await page.fill(".composer textarea", "This conclusion does not follow from the steps above");
-    await clickText("Try again");
-    await page.waitForSelector('[data-verdict="wrong_step"]');
-    check("apprentice: wrong step, two turns left", /2 turns left/.test(await text(".block-head")), await text(".block-head"));
-    await page.click('[data-step="1"]');
-    await page.fill(".composer textarea", "The 90% is the chance of a positive given the condition. With a 5% base rate most positives come from healthy people.");
-    await confidence(3);
-    await clickText("Send argument");
-    await page.waitForSelector('[data-verdict="convinced"]');
-    check("apprentice: step 1 given up", (await count('[data-step="1"].is-conceded')) === 1);
-    await page.click('[data-step="2"]');
-    await page.fill(".composer textarea", "The two runs are independent, so a second positive multiplies the odds again.");
-    await confidence(2);
-    await clickText("Send argument");
-    await page.waitForSelector('[data-testid="apprentice-reveal"]');
-    const reveal = await text('[data-testid="apprentice-reveal"]');
-    check("apprentice: reveal lists both errors and the score", /2 planted errors/.test(reveal) && /100%/.test(reveal) && /The correct solution/.test(reveal), reveal.slice(0, 120));
-    check("apprentice: learner note", (await count('[data-testid="apprentice-reveal"] [data-testid="learner-note"]')) === 1);
-    await shot("practice-09-apprentice-reveal");
-    await clickText("Continue");
-    await page.waitForSelector('[data-testid="activity-done"]');
-  });
-
-  await step("apprentice: another one is written, and opens when ready", async () => {
-    await page.click('[data-testid="activity-another"]');
-    await page.waitForSelector('[data-testid="activity-writing"]');
-    check("writing: says what is happening", /Being written/.test(await text('[data-testid="activity-writing"]')));
-    await shot("practice-10-writing");
-    await page.waitForSelector('[data-testid="apprentice"][data-done="false"]', { timeout: 20000 });
-    check("writing: the new exchange starts fresh", /3 turns left/.test(await text(".block-head")), await text(".block-head"));
-  });
-
-  await step("apprentice: a clean solution, accepted", async () => {
-    await page.goto(BASE + "/concepts/43/apprentice");
-    await page.waitForSelector('[data-testid="apprentice"]');
-    await confidence(2);
-    await clickText("This solution is correct");
-    await page.waitForSelector('[data-testid="apprentice-reveal"]');
-    check("apprentice: clean solution revealed as clean", /This solution was correct/.test(await text('[data-testid="apprentice-reveal"]')));
-    await clickText("Continue");
-    await page.waitForSelector('[data-testid="activity-done"]');
-  });
-
-  // ---------------------------------------------------------------- a mission, opened from the map
-  await step("mission: from the concept's panel on the map", async () => {
-    await page.goto(BASE + "/books/1/graph?node=17");
-    await page.waitForSelector('[data-testid="node-panel"] [data-testid="open-mission"]');
-    check("map: the concept offers the apprentice and a mission", (await count('[data-testid="node-panel"] [data-testid="open-apprentice"]')) === 1);
-    await page.click('[data-testid="node-panel"] [data-testid="open-mission"]');
-    await page.waitForURL(/\/concepts\/17\/mission$/);
-    await page.waitForSelector('[data-testid="mission-case"][data-case="1"]');
-    check("mission: pair type withheld", (await count('[data-testid="pair-type"]')) === 0);
-    check("mission: last tool is None of these", (await text(".choice >> nth=3")).endsWith("None of these"));
-    await page.locator('.choice:has-text("Multiply")').click();
-    await fillAnswer(page, ".input-answer", "0.06");
-    await confidence(2);
-    await shot("practice-11-mission");
-    await clickText("Check");
-    await page.waitForSelector('[data-testid="mission-result"]');
-    check("mission 1: right idea, right number", /Right idea/.test(await text('[data-testid="mission-result"]')) && /Right number/.test(await text('[data-testid="mission-result"]')));
-    await clickText("Next situation");
-    await page.waitForSelector('[data-testid="mission-case"][data-case="2"]');
-    await page.locator('.choice:has-text("Multiply")').click();
-    await fillAnswer(page, ".input-answer", "0.5");
-    await confidence(3);
-    await clickText("Check");
-    await page.waitForSelector('[data-testid="mission-result"]');
-    check("mission 2: wrong idea, right number", /Wrong idea/.test(await text('[data-testid="mission-result"]')) && /Right number/.test(await text('[data-testid="mission-result"]')));
-    await clickText("On to the last question");
-    await page.waitForSelector('[data-testid="mission-boundary"]');
-    check("mission: pair type told after both", /looked alike but needed different tools/.test(await text('[data-testid="pair-type"]')));
-    await page.fill('[data-testid="mission-boundary"] textarea', "It would not apply when the two checks are not independent, for example when QA re-runs the same scenarios. Then you need the conditional probability.");
-    await clickText("Hand it in");
-    await page.waitForSelector('[data-testid="free-grade"]');
-    check("mission: boundary graded", /Score 100%/.test(await text('[data-testid="answer-result"]')), await text('[data-testid="answer-result"]'));
-    await shot("practice-12-mission-boundary");
-    await clickText("Continue");
-    await page.waitForSelector('[data-testid="activity-done"]');
-  });
-
-  await step("mission: written on first open", async () => {
-    await page.goto(BASE + "/concepts/21/mission");
-    await page.waitForSelector('[data-testid="activity-writing"]');
-    await page.waitForSelector('[data-testid="mission-case"][data-case="1"]', { timeout: 20000 });
-    check("mission: opens once written", (await count('[data-testid="mission-case"]')) === 1);
-  });
-
-  await step("a concept with nothing to practise", async () => {
-    await page.goto(BASE + "/concepts/24/apprentice");
-    await page.waitForSelector('[data-testid="activity-unavailable"]');
-    check("unavailable: says why", /no practice problems yet/.test(await text('[data-testid="activity-unavailable"]')), await text('[data-testid="activity-unavailable"]'));
-    await shot("practice-13-unavailable");
   });
 
   await t.finish("today and practice");

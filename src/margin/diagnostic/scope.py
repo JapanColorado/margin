@@ -1,9 +1,7 @@
 """Which chapters the placement quiz may cover, and which of them are still to be placed.
 
 A chapter never gets placement items, never appears in a placement quiz and is never offered
-one when it is front or back matter, or a chapter of a self-experiment that is drafted or
-running (either arm): a pre-test on it would contaminate the experiment. Once an experiment is
-withdrawn its chapters are ordinary again.
+one when it is front or back matter.
 
 `BookScope` gathers what the book and chapter views need in a few queries, so listing a book
 does not repeat them per chapter.
@@ -22,7 +20,7 @@ from ..util import jload
 NOT_STUDY_SQL = "('diagnostic', 'prior', 'sealed', 'unknown')"
 ACTIVE_JOB_SQL = "('queued', 'running', 'paused')"
 # Learner events that show what a concept is, beside the placement quiz's: any answer on it (in
-# the Reader, Practice, a mission ...) or the learner's own "not known" mark.
+# the Reader or Practice) or the learner's own "not known" mark.
 EVIDENCE_SQL = "('diagnostic', 'prior', 'sealed')"
 # A concept marked read (not read here) that nothing has shown known or not known yet: what a
 # placement check after Mark read places. `n` is the nodes row.
@@ -33,45 +31,15 @@ UNPROVEN_MARKED_SQL = f"""(n.marked_read_at IS NOT NULL AND n.studied_at IS NOT 
 CHECK_ITEMS_PER_CHAPTER = 8
 
 
-def experiment_chapter_ids(db: DB, book_id: int) -> set[int]:
-    """Chapters of the book's draft or registered experiment."""
-    from ..experiment import live_chapter_ids
-
-    return live_chapter_ids(db, book_id)
-
-
-def excluded_reason(chapter, experiment_ids: set[int]) -> str | None:
-    """Why the placement quiz must leave this chapter alone, or None."""
-    if is_front_or_back_matter(chapter["title"]):
-        return "matter"
-    if chapter["id"] in experiment_ids:
-        return "experiment"
-    return None
-
-
 def excluded_chapters(db: DB, book_id: int) -> dict[int, str]:
-    exp = experiment_chapter_ids(db, book_id)
-    out = {}
-    for c in db.all("SELECT id, title FROM chapters WHERE book_id = ?", [book_id]):
-        reason = excluded_reason(c, exp)
-        if reason:
-            out[c["id"]] = reason
-    return out
+    """{chapter id: why the placement quiz must leave it alone}: "matter" (front or back matter)."""
+    return {c["id"]: "matter" for c in db.all("SELECT id, title FROM chapters WHERE book_id = ?", [book_id]) if is_front_or_back_matter(c["title"])}
 
 
 def eligible_chapter_ids(db: DB, book_id: int) -> list[int]:
     """Chapters the placement quiz may cover, in book order."""
     excluded = excluded_chapters(db, book_id)
     return [r["id"] for r in db.all("SELECT id FROM chapters WHERE book_id = ? ORDER BY ord", [book_id]) if r["id"] not in excluded]
-
-
-def active_chapter_jobs(db: DB, book_id: int) -> list[tuple[int, list[int]]]:
-    """(job id, chapter ids) for every chapter job queued, running or paused."""
-    out = []
-    for j in db.all(f"SELECT id, params FROM jobs WHERE book_id = ? AND kind = 'chapter' AND status IN {ACTIVE_JOB_SQL} ORDER BY id", [book_id]):
-        p = jload(j["params"], {})
-        out.append((j["id"], [int(c) for c in p.get("chapter_ids") or []]))
-    return out
 
 
 def job_active(db: DB, book_id: int, kind: str) -> bool:
@@ -118,22 +86,17 @@ def studied_chapter_ids(db: DB, book_id: int) -> set[int]:
 @dataclass
 class BookScope:
     book_id: int
-    excluded: dict[int, str] = field(default_factory=dict)  # chapter id -> "matter" | "experiment"
+    excluded: dict[int, str] = field(default_factory=dict)  # chapter id -> "matter"
     covered_nodes: dict[int, int] = field(default_factory=dict)  # chapter id -> concepts with a verified placement item
     covered: set[int] = field(default_factory=set)  # chapters placed by a finished quiz
     taken: bool = False
-    queued: set[int] = field(default_factory=set)  # chapters in a waiting chapter job
-    writing: set[int] = field(default_factory=set)  # eligible chapters whose placement items a running job may still write
     bank_job: bool = False
     topup: list[int] = field(default_factory=list)  # see topup_chapter_ids
     check: list[int] = field(default_factory=list)  # see check_chapter_ids
-    arms: dict[int, str] = field(default_factory=dict)  # chapter id -> its arm in a running experiment (experiment.arms)
 
 
 def book_scope(db: DB, book_id: int) -> BookScope:
-    from ..experiment import arms
-
-    sc = BookScope(book_id=book_id, excluded=excluded_chapters(db, book_id), arms=arms(db, book_id))
+    sc = BookScope(book_id=book_id, excluded=excluded_chapters(db, book_id))
     for r in db.all(
         """SELECT n.chapter_id, COUNT(DISTINCT n.id) AS k FROM items i JOIN nodes n ON n.id = i.node_id
            WHERE i.book_id = ? AND i.role = 'diagnostic' AND i.status = 'verified' AND n.status = 'active' GROUP BY n.chapter_id""",
@@ -143,9 +106,6 @@ def book_scope(db: DB, book_id: int) -> BookScope:
     sc.taken = db.val("SELECT COUNT(*) FROM diagnostic_runs WHERE book_id = ? AND status = 'finished'", [book_id], 0) > 0
     sc.covered = covered_chapter_ids(db, book_id) if sc.taken else set()
     sc.bank_job = job_active(db, book_id, "diagnostic_bank")
-    for _jid, ids in active_chapter_jobs(db, book_id):
-        sc.queued |= set(ids)
-        sc.writing |= {c for c in ids if c not in sc.excluded}
     sc.check = check_chapter_ids(db, book_id, sc)
     sc.topup = [c for c in topup_chapter_ids(db, book_id, sc) if c not in sc.check]
     return sc
@@ -164,7 +124,7 @@ def topup_chapter_ids(db: DB, book_id: int, sc: BookScope | None = None) -> list
         c = r["id"]
         if c in sc.excluded or not sc.covered_nodes.get(c) or c in sc.covered or c in studied:
             continue
-        if sc.bank_job or c in sc.writing:
+        if sc.bank_job:
             continue
         out.append(c)
     return out
@@ -175,7 +135,7 @@ def check_chapter_ids(db: DB, book_id: int, sc: BookScope | None = None) -> list
     and nothing has shown yet whether they are known (`UNPROVEN_MARKED_SQL`), every one of those
     has its placement items (or has been given up on, `pipeline.build.placement_need`), and no
     quiz covering the chapter has finished since it was marked. Not for a chapter the quiz must
-    leave alone (an experiment's, front or back matter), nor while a job may still write its items."""
+    leave alone (front or back matter), nor while the quiz's own job may still write items."""
     from ..config import get_settings
 
     sc = sc or book_scope(db, book_id)
@@ -199,4 +159,4 @@ def check_chapter_ids(db: DB, book_id: int, sc: BookScope | None = None) -> list
             placed_at[c] = max(placed_at.get(c, ""), run["finished_at"] or "")
     want = {r["chapter_id"]: r for r in rows if r["covered"] and not r["pending"] and placed_at.get(r["chapter_id"], "") < r["marked"]}
     order = [r["id"] for r in db.all("SELECT id FROM chapters WHERE book_id = ? ORDER BY ord", [book_id])]
-    return [c for c in order if c in want and c not in sc.excluded and c not in sc.writing]
+    return [c for c in order if c in want and c not in sc.excluded]

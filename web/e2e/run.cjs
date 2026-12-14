@@ -48,23 +48,20 @@ function waitFor(url, tries = 60) {
 // cards.cjs drives the mock without looking at the page, once.
 const SCRIPTS = [
   ["pages.cjs", "schemes"],
-  // Today's book lines, Practice, and the apprentice and missions opened from a concept.
+  // Today's book lines and Practice.
   ["practice.cjs"],
   // Practice with cards: the picker, every card type and a concept problem, the summary, a quick session.
   ["practice-cards.cjs"],
   // Today (counts from both sides, rewards, the books, the decks, nothing else), the Reader's entry, Stats (the week, the calendar).
   ["today-stats.cjs"],
   ["stage23.cjs"],
-  // The self-experiment on any book: set up, draft, registered, a reading-only chapter,
-  // withdrawn, the report.
-  ["experiment.cjs"],
   ["pwa.cjs"],
   ["offline.cjs"],
   // The calculator, opened from a sealed test.
   ["calculator.cjs"],
   // The setup guide and the starter textbooks.
   ["welcome.cjs"],
-  // A book from upload to study: map, first chapter, placement quiz, a later chapter's top-up.
+  // A book from upload to study: map, the placement quiz, a later chapter's top-up.
   ["placement.cjs"],
   // Graph questions: every way of answering on a figure, the reveal, a test, the placement quiz.
   ["graph.cjs"],

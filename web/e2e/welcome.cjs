@@ -38,7 +38,7 @@ const { open } = require("./lib.cjs");
     await page.goto(BASE + "/");
     await at("setup");
     check("on /welcome", path() === "/welcome", path());
-    check("five steps, the first current", (await count(".welcome-steps li")) === 5 && /Setup/.test(await text('.welcome-steps li[aria-current="step"]')));
+    check("four steps, the first current", (await count(".welcome-steps li")) === 4 && /Setup/.test(await text('.welcome-steps li[aria-current="step"]')));
     check("the guide is named once, without a step count", /^Setup guide$/.test((await text(".welcome-head .crumbs")).trim()));
     await page.waitForSelector('[data-testid="welcome-checks"] li');
     const claude = '[data-check="Claude Agent SDK"]';
@@ -92,21 +92,9 @@ const { open } = require("./lib.cjs");
     await shot("welcome-3-chosen");
   });
 
-  // ---------------------------------------------------------------- interests
-  await step("you: interests, optional, skipped", async () => {
-    await nav("Continue").click();
-    await at("you");
-    await page.waitForSelector('[data-testid="welcome-interests"]');
-    check("why it is asked", /Missions/.test(await text("main")));
-    check("Settings is pointed to for later", (await count('main a[href="/settings"]')) === 1);
-    check("no memory import here", !/Choose a file|\.zip/i.test(await text("main")));
-    check("the save button moves on", /Save and continue/.test(await text('[data-testid="welcome-interests-save"]')));
-    await shot("welcome-4-you");
-    await nav("Skip for now").click();
-  });
-
   // ---------------------------------------------------------------- plan
   await step("plan: the ready chapters, saved, forecast", async () => {
+    await nav("Continue").click();
     await at("plan");
     await page.waitForSelector('[data-testid="chapter-pick"]');
     check("the goal starts with the chapters that are ready", (await page.locator('[data-testid="chapter-pick"] input:checked').count()) === 2 && /that are ready to study/.test(await text(".welcome-lead")));
@@ -119,7 +107,7 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector("text=Plan saved.");
     check("the forecast after saving", /study days? left/.test(await text('[data-testid="plan-forecast"]')), await text('[data-testid="plan-forecast"]'));
     check("Continue once saved", (await nav("Continue without saving").count()) === 0 && (await nav("Continue").count()) === 1);
-    await shot("welcome-5-plan");
+    await shot("welcome-4-plan");
     await nav("Continue").click();
   });
 
@@ -128,11 +116,11 @@ const { open } = require("./lib.cjs");
     await at("start");
     await page.waitForSelector('[data-testid="welcome-summary"] .plan-line');
     const sum = await text('[data-testid="welcome-summary"]');
-    check("the summary", /Introduction to Probability/.test(sum) && /Chapters 1–2/.test(sum) && /30 min a day, 4 days a week, 2 chapters/.test(sum) && /Skipped/.test(sum), sum.slice(0, 220));
+    check("the summary", /Introduction to Probability/.test(sum) && /Chapters 1–2/.test(sum) && /30 min a day, 4 days a week, 2 chapters/.test(sum), sum.slice(0, 220));
     check("placement quiz and map offered", (await count('.welcome-entries button:has-text("placement quiz")')) === 1 && (await count('.welcome-entries button:has-text("concept map")')) === 1);
     check("the phone, in a sentence, with Settings", /installed on your phone/.test(await text("main")) && (await count('main a[href="/settings"]')) === 1);
     check("no Skip setup on the last step", (await page.locator("button", { hasText: "Skip setup" }).count()) === 0);
-    await shot("welcome-6-start");
+    await shot("welcome-5-start");
     await page.click('button:has-text("Open Today")');
     await page.waitForURL(/\/today$/);
     await page.waitForSelector(`.book-row[data-book-id="${bookId}"] [data-testid="book-read"]`);
@@ -140,7 +128,7 @@ const { open } = require("./lib.cjs");
     const g = await guide();
     check("the guide is finished", g.completed_at !== null && g.show === false, JSON.stringify(g));
     check("something is ready to read", (await count('[data-testid="book-read"]')) === 1 && (await count('[data-testid="today-continue"]')) === 1);
-    await shot("welcome-7-today");
+    await shot("welcome-6-today");
   });
 
   // ---------------------------------------------------------------- the Library's shelf

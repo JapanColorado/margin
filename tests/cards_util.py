@@ -41,3 +41,47 @@ def self_check_cards(db, now: float = NOW, deck: str = "Facts") -> list[int]:
         g = store.add_group(db, "self_check", f, deck_id, now=now - 10 + i)
         ids += [c["id"] for c in store.group_cards(db, g)]
     return ids
+
+
+def _ids(v) -> list:
+    return [] if v is None else list(v) if isinstance(v, (list, tuple)) else [v]
+
+
+def card_next(params: dict | None = None) -> dict:
+    """The cards' own queue in a scope, from cards/schedule.py: what GET /api/cards/practice/next
+    returned before it was removed in December 2026 (Practice serves cards through
+    /api/practice/next)."""
+    from margin.api.cards import iso, practice_card, scope_of
+    from margin.cards import schedule
+    from margin.db import get_db
+
+    p = params or {}
+    d = get_db()
+    scope = scope_of(_ids(p.get("deck")), _ids(p.get("book")), _ids(p.get("tag")), _ids(p.get("node")), _ids(p.get("card")))
+    now = store.clock()
+    skip, exclude = _ids(p.get("skip")), _ids(p.get("exclude"))
+    row = schedule.next_card(d, scope, now, skip=skip, exclude=exclude)
+    return {
+        "card": practice_card(d, row, now) if row else None,
+        "counts": schedule.counts(d, scope, now),
+        "left": schedule.left_to_practice(d, scope, now, exclude=exclude),
+        "next_due": iso(schedule.next_due(d, scope, now)),
+    }
+
+
+def card_scopes() -> dict:
+    """Decks and books with their card counts, and today's new-card allowance: what
+    GET /api/cards/scopes returned before it was removed in December 2026."""
+    from margin.api.cards import deck_rows
+    from margin.cards import schedule
+    from margin.db import get_db
+
+    d = get_db()
+    now = store.clock()
+    bc, secs = schedule.book_counts(d, now), schedule.sections(d, now)
+    titles = {b["id"]: b["title"] for b in d.all("SELECT id, title FROM books")}
+    return {
+        "decks": deck_rows(d, now),
+        "books": [{"id": b, "title": titles.get(b, ""), **c, "sections": secs.get(b, [])} for b, c in sorted(bc.items())],
+        "counts": schedule.counts(d, when=now), "new_left_today": schedule.new_left_today(d, now), "new_per_day": schedule.new_per_day(d),
+    }  # fmt: skip

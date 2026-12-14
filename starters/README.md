@@ -29,9 +29,7 @@ What is built for each (chapters mapped, concepts, chapters ready to study) is i
 The books' own files are not here. `margin starter import` fetches each from its publisher.
 
 A bundle holds nothing about a learner. `margin starter export` leaves out attempts, mastery,
-study time, plans, the profile, and transfer missions (which are written from one person's
-interests). Chapters that were built as the textbook-only arm of an experiment are exported as
-not built.
+study time, plans and the profile.
 
 ## Licences
 

@@ -73,7 +73,7 @@ These hold whatever the client does, and are asserted in tests:
 | POST | `/auth` | Present the token; sets the cookie; 401 if wrong | `{token}` → `{ok, required}` |
 | GET | `/config` | config.toml as the Settings page edits it (never the token's value) | → `ConfigView` |
 | PUT | `/config` | Change keys in place (tomlkit keeps comments), then reload live | `ConfigBody` → `ConfigView` |
-| GET | `/settings` | Time zone, push, interests, reminder time, a few config values | → `Settings` |
+| GET | `/settings` | Time zone, push, reminder time, a few config values | → `Settings` |
 | PUT | `/settings` | Change them; 422 for an unknown zone or a time not `HH:MM` | `SettingsBody` → `Settings` |
 | GET | `/memory-model` | FSRS parameters in use for concepts, and the history to fit them | → `MemoryModel` |
 | POST | `/memory-model/fit` | Fit FSRS to the concept reviews and replay every concept | → `MemoryModelChange` |
@@ -114,7 +114,7 @@ waits or the daily goal is met.
 | DELETE | `/books/{id}` | Delete it | → `{ok}` |
 | PUT | `/books/{id}/title` | Rename (kept by Fetch a fresh copy); 422 empty or over 300 characters | `{title}` → `Book` |
 | PUT | `/books/{id}/mode` | Study or Read only; to Study starts a prepare job | `{mode}` → `{book, job_id}` |
-| POST | `/books/{id}/build` | Start a build job: `structure` (find chapters), `graph`, `diagnostic_bank` (placement questions), `chapter` (whole-chapter Prepare, until removed) | `BuildRequest` → `{job_id}` |
+| POST | `/books/{id}/build` | Start a build job: `structure` (find chapters), `graph`, `diagnostic_bank` (placement questions); other kinds 400 | `BuildRequest` → `{job_id}` |
 | POST | `/books/{id}/prepare` | Write upcoming material now, outside the daily budget (with `unit_id`, that section and the next) | `{unit_id?}` → `{job_id}` |
 | POST | `/books/{id}/mark-read` | Mark chapters or sections read without reading them here | `MarkReadBody` → `MarkReadReport` |
 | POST | `/books/{id}/mark-unread` | Undo that as far as is safe | `MarkUnreadBody` → `MarkUnreadReport` |
@@ -122,8 +122,6 @@ waits or the daily goal is met.
 | GET | `/books/{id}/pages/{n}/image` | PNG of PDF page `n` (404 for EPUB or a missing file) | image |
 | GET | `/books/{id}/pages/{n}/place` | Where page `n` is in the Reader (a card's source page) | → `ReaderPlace` |
 | GET | `/chapters/{id}` | A chapter with its concepts and unseen tests | → `ChapterDetail` |
-| PATCH | `/chapters/{id}` | Fix a detected boundary; no caller in the web UI | `{title?, page_start?, page_end?, number?}` → `ChapterSummary` |
-| POST | `/chapters/{id}/study-complete` | Mark a chapter's reading complete; its unseen tests start their delay | → `ChapterSummary` |
 | GET | `/chunks/{id}` | A text chunk (a citation's source) | → `ChunkView` |
 
 Jobs on one book run one at a time, in the order started (`queued` until their turn); card jobs use
@@ -138,8 +136,7 @@ complete (its unseen tests open after their delay), and the prepare job writes w
 chapter with no sections yet goes to a `mark_read` job that prepares its text first. **Mark
 unread** clears the read marks and the studied mark, except on concepts with practice history
 (`concepts_kept`); chapters reopen unless one of their unseen tests was taken. Both take exactly
-one of `chapter_ids` and `unit_ids`, support `dry_run` (exact counts, nothing changed), and leave
-out chapters of a running self-experiment.
+one of `chapter_ids` and `unit_ids`, and support `dry_run` (exact counts, nothing changed).
 
 **Reset** clears, for the chosen chapters' concepts: learner state and events, answers on their
 items (so the problems count as unseen again), study time, read marks, unseen-test results (the
@@ -160,7 +157,6 @@ plan and reports. Nothing about another chapter's concepts changes.
 | DELETE | `/edges/{id}` | Delete an arrow | → `{ok}` |
 | GET | `/books/{id}/graph/review/next` | Next arrow to check by hand | → `ReviewNext` |
 | POST | `/edges/{id}/review` | Verdict on an arrow (`wrong` deletes, `wrong_direction` reverses) | `{verdict: ReviewVerdict, note?}` → `ReviewStats` |
-| GET | `/books/{id}/graph/review/stats` | Arrow-check precision; no caller in the web UI | → `ReviewStats` |
 
 A prerequisite arrow `src → dst` means `src` is needed before `dst`. `Graph.chapters` gives each
 chapter's `after` list (the chapters the map puts before it; `learner/ahead.py::chapter_links`,
@@ -198,10 +194,9 @@ answers are learner events of source `read`: they move mastery, not the memory s
 | GET | `/practice/forecast` | Concepts and cards due on each of the next `days` (7; 1-90) | `PracticeScope`, `days` → `PracticeForecastDay[]` |
 | GET | `/practice/offline-batch` | Practice's questions in a scope for answering offline; `n` 1-300, else a day's worth; records nothing | `PracticeScope`, `n` → `OfflineBatch` |
 | POST | `/practice/offline-sync` | Replay what was done offline (at most 2000 events) | `{events: OfflineEvent[]}` → `OfflineSyncResult` |
-| GET | `/items/{id}` | An unsealed `variant` or `recall` item; no caller in the web UI | → `ItemView` |
 | POST | `/items/{id}/answer` | Answer a concept problem; send the entry's `context` back | `AnswerBody` → `AnswerResult` |
 | POST | `/attempts/{id}/spot-check` | The learner's check on a model-graded answer; a changed outcome is replayed | `SpotCheckBody` → `SpotCheckResult` |
-| POST | `/items/{id}/report` | Report an error: retires the item | `{reason, note?}` → `{ok}` |
+| POST | `/items/{id}/report` | Report an error: retires the item | `{reason?, note?}` → `{ok}` |
 | POST | `/concepts/{id}/more` | More practice: a small `more` job writes another round of verified problems; 409 for Read only | → `MoreStarted` |
 | POST | `/concepts/{id}/mark-unknown` | "I do not know this": undo the placement quiz's estimate for a concept it placed and nothing taught; 409 otherwise | → `MarkUnknownResult` |
 | DELETE | `/concepts/{id}/mark-unknown` | Take the mark back (the event is deleted and the concept replayed); 409 once taught | → `MarkUnknownResult` |
@@ -242,7 +237,7 @@ own times.
 | POST | `/diagnostic/{run}/finish` | Write the estimates; `check_test_id` is a sealed check of the placement's accuracy (measurement only) | → `{progress, check_test_id}` |
 
 A missing or unreadable test answer is graded wrong rather than refused. A placement run never
-covers front or back matter or a self-experiment's chapters (409 if asked). A top-up asks at most
+covers front or back matter (409 if asked). A top-up asks at most
 8 questions a chapter, leaves out concepts already answered on, and writes estimates only for its
 own chapters. Starting a run while another runs for the book sets the old one aside (`abandoned`;
 409 on its endpoints). The placement check after Mark read is such a top-up over
@@ -285,8 +280,6 @@ nothing else calls into it.
 | GET | `/cards/fsrs` | FSRS weights cards use | → `CardFsrs` |
 | POST | `/cards/fsrs/optimize` | Fit them to the card reviews; 409 too few or no PyTorch | → `CardFsrs` |
 | POST | `/cards/fsrs/reset` | Back to defaults | → `CardFsrs` |
-| GET | `/cards/practice/next` | The cards' own queue alone; no caller in the web UI (Practice uses `/practice/next`) | `CardScope`, `skip`, `exclude` → `CardNext` |
-| GET | `/cards/scopes` | Card-only scopes; no caller in the web UI | → `CardScopes` |
 | POST | `/media` | Upload an image (20 MB); fields refer to it by `url` | multipart `file` → `MediaUpload` |
 | GET | `/media/{name}` | The image (SVG served sandboxed) | image |
 
@@ -384,21 +377,3 @@ stream open; a second message while a reply is on its way is 409. With no API ke
 Every outside fetch goes through `ingest/fetch.py`'s guard (http/https only; private, loopback,
 link-local and Docker addresses refused on every redirect; size and time limits). A held passage is
 in a narration but marked `held`, and the player skips it.
-
-## Until removed
-
-The apprentice, missions and the self-experiment are to be removed (`docs/overview.md`, section 7);
-their endpoints still exist:
-
-| Method | Path | Types |
-| --- | --- | --- |
-| POST | `/concepts/{id}/apprentice`, `/concepts/{id}/mission` | `{fresh?}` → `OpenMaterial` (an id, or the job writing one) |
-| GET | `/apprentice/{id}` | → `ApprenticeEpisode` |
-| POST | `/apprentice/{id}/turn` | `ApprenticeTurnBody` → `ApprenticeTurnResult` |
-| GET | `/missions/{id}` | → `Mission` |
-| POST | `/missions/{id}/cases/{item_id}/answer` | `MissionCaseBody` → `MissionCaseAnswer` |
-| POST | `/missions/{id}/boundary` | `{session_id?, text}` → `BoundaryResult` (403 until both cases are answered) |
-| GET | `/experiments`, `/experiments/{id}` | → `ExperimentBrief[]`, `Experiment` |
-| GET, POST | `/books/{id}/experiment` | → `BookExperiments`; `{name, pairs}` → `Experiment` (draft) |
-| PUT, DELETE | `/experiments/{id}` | edit or delete a draft → `Experiment`, `{ok}` |
-| POST | `/experiments/{id}/register`, `/experiments/{id}/withdraw` | → `Experiment` (register starts an `experiment` job; withdraw is idempotent) |

@@ -14,7 +14,6 @@ pixi run margin books                   # books and their chapters
 pixi run margin build graph 1           # book 1's concept map (or only the chapters named)
 pixi run margin build links 1 --dry-run # mapped chapters not linked to those before them; without --dry-run, links them
 pixi run margin build diagnostic 1      # placement questions for the chapters the quiz may cover
-pixi run margin build chapter 1 2       # a whole chapter's material at once (until whole-chapter Prepare is removed)
 pixi run margin prepare 1               # run the prepare job now (the next sections, review stock)
 pixi run margin recheck-figures 2 --dry-run   # questions that name a figure: link it, or retire them
 pixi run margin today 1                 # what is due and what to read next
@@ -27,8 +26,6 @@ pixi run margin import-study-reader p.tar.gz # bring it in (--dry-run first; saf
 pixi run margin web open <address>      # a web page as a Read-only book
 pixi run margin web refresh --book 12   # fetch a web book again in place; --imported: Study Reader's web pages
 pixi run margin colab sign-in           # once, in a terminal on the server; `colab status`, `colab stop`
-pixi run margin experiment list         # self-experiments (until the self-experiment is removed)
-pixi run margin experiment withdraw 1   # withdraw one, keeping it as the record; idempotent
 ```
 
 Each command's `--help` says more. Most have a button in the UI. With `prepare.auto = true` (the
@@ -37,8 +34,8 @@ out, within `prepare.max_usd_per_day`.
 
 ## 2. Claude access
 
-Every model call goes through `src/margin/llm.py`. Builds, grading, the apprentice and Make a deck
-go through the Claude Agent SDK (Claude Code); chats and their titles through the Messages API with
+Every model call goes through `src/margin/llm.py`. Builds, grading and Make a deck go
+through the Claude Agent SDK (Claude Code); chats and their titles through the Messages API with
 the official `anthropic` SDK. The auth mode concerns the first kind:
 
 - **`subscription` (default).** The Claude plan signed in on this machine (`claude`, then `/login`;
@@ -69,10 +66,9 @@ Claude tab of Settings, under `[models]` / `[effort]`, or by `MARGIN_MODEL_<ROLE
 | `structure` | chapter detection for a PDF without bookmarks | Haiku 5.5 | low |
 | `transcribe` | page to Markdown + LaTeX; reports suspected misprints | Haiku 5.5 | low |
 | `cartographer` | concepts and their links | Sonnet 5.5 | high |
-| `smith` | reading layouts and stops, problems, review stock, formula cards, episodes, missions | Sonnet 5.5 | high |
+| `smith` | reading layouts and stops, problems, review stock, formula cards | Sonnet 5.5 | high |
 | `solver` | the blind solve; must differ from `smith` (Settings refuses them equal) | Opus 5.5 | medium |
 | `grader` | short free-text answers against a rubric | Haiku 5.5 | low |
-| `examiner`, `apprentice` | the apprentice's referee and replies (until removed) | Sonnet 5.5 | medium, low |
 | `varier` | new versions of calculation and choice cards | Sonnet 5.5 | medium |
 | `maker` | Make a deck, Improve with Claude | Sonnet 5.5 | medium |
 | `chat`, `titler` | chats, their titles | Opus 5.5, Haiku 5.5 | medium, low |
@@ -120,7 +116,6 @@ and their bounds are `FIELDS` in `config.py`.
 | `[review]` | `target_retention` (0.9), `stock` (2 fresh problems kept per studied concept), `new_concepts_per_day` (5: concepts read, or left borderline by the placement quiz, that start in Practice a day), `max_reviews_per_day` (50: due reviews a day, concepts and cards in review together, the least remembered first; the rest wait for later days) |
 | `[session]` | `minutes` (45), `days_per_week` (5): a new plan's pace |
 | `[prepare]` | `auto` (true), `ahead_units` (2, 1-4), `max_usd_per_day` (3.0), `lookahead_days` (3), `formula_cards` (true) |
-| `[apprentice]` | `clean_share` (0.25), `max_turns` (3) (until removed) |
 | `[calibration]` | `levels` ([0.4, 0.7, 0.95]): what each confidence tap stands for |
 | `[cards]` | `new_per_day` (20), `desired_retention` (0.9), `variants` (true) |
 | `[rewards]` | `enabled` (true), `daily_goal` (20 answers) |
@@ -131,7 +126,7 @@ and their bounds are `FIELDS` in `config.py`.
 Environment only: `MARGIN_HOME`, `MARGIN_TOKEN`, `MARGIN_AUTH_MODE`, `MARGIN_CONCURRENCY`,
 `MARGIN_MAX_JOB_USD`, `MARGIN_PREPARE_AUTO`, `MARGIN_ACCESS_TEAM` / `_AUD` / `_EMAILS`,
 `MARGIN_SANDBOX_SOCKET`, `MARGIN_NO_BWRAP`, `MARGIN_PUSH_CONTACT`, `MARGIN_COLAB_CLI`,
-`MARGIN_WEB_DIST`, `MARGIN_STARTERS`. The time zone, interests, and the daily reminder's time are
+`MARGIN_WEB_DIST`, `MARGIN_STARTERS`. The time zone and the daily reminder's time are
 set in the UI and stored in the database. A book's progress (or some chapters') is reset from the
 Books tab (`POST /api/books/{id}/reset`, previewed by a dry run); prepared material is kept.
 
@@ -195,8 +190,7 @@ openly licensed books with nothing about a learner (licences in `starters/README
 What leaves the machine:
 
 - Page content to Claude for transcription and generation (subscription mode: the consumer plan's
-  data settings; API-key mode and chats: the commercial terms). The interests typed in Settings go
-  with each mission's prompt (until missions are removed).
+  data settings; API-key mode and chats: the commercial terms).
 - Make a deck sends the pasted material or the book section; Improve with Claude sends the chosen
   cards and their images.
 - Read-aloud sends tables and dense formulas to the narrator, and Render on Colab uploads the

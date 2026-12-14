@@ -3,8 +3,6 @@
 export type Confidence = 1 | 2 | 3;
 export type JobStatus = "queued" | "running" | "paused" | "done" | "error" | "cancelled";
 export type BuildStatus = "none" | "building" | "ready" | "error";
-/** A chapter's arm in a running self-experiment: read with Margin's stops and practice, or read only (stops and practice off). */
-export type Condition = "margin" | "baseline";
 export type EdgeType = "prerequisite" | "part_of" | "contrasts_with" | "confused_with";
 export type NodeKind = "concept" | "procedure" | "representation" | "condition";
 export type MasteryState = "unknown" | "cleared" | "borderline" | "not_mastered";
@@ -37,8 +35,6 @@ export type ItemRole =
   | "sealed_test"
   | "sealed_check"
   | "recall"
-  | "mission"
-  | "apprentice"
   // The Reader: a stop's question (or a step of a faded problem written before December 2026)
   | "reader";
 
@@ -195,9 +191,6 @@ export interface ChapterSummary {
   matter?: boolean;
   page_start: number;
   page_end: number;
-  /** Its arm in a running self-experiment, or null. */
-  condition: Condition | null;
-  /** "queued": in a chapter job that has not reached it yet. */
   stage0: { status: Stage0Status; n_concepts: number; n_items: number; n_rejected: number };
   graph: { status: BuildStatus; n_nodes: number };
   study: { total_seconds: number; completed_at: string | null };
@@ -212,13 +205,13 @@ export interface ChapterSummary {
   placement?: ChapterPlacement;
 }
 
-export type Stage0Status = BuildStatus | "queued";
+export type Stage0Status = BuildStatus;
 
 export interface ChapterPlacement {
   /** excluded: not offered (see excluded_reason); none: no placement questions yet; ready: questions no finished quiz has used; taken: placed by a finished quiz. */
   status: "excluded" | "none" | "ready" | "taken";
-  /** matter: never; experiment: not while a self-experiment it is in is drafted or running. */
-  excluded_reason: "experiment" | "matter" | null;
+  /** matter: never (front or back matter). */
+  excluded_reason: "matter" | null;
   n_nodes_covered: number;
   /** Offer a short quiz over this chapter alone (see Book.diagnostic_bank.topup_chapter_ids). */
   topup: boolean;
@@ -258,7 +251,7 @@ export interface Book {
     status: BuildStatus;
     n_items: number;
     n_nodes_covered: number;
-    /** Active concepts in the chapters the quiz may cover (never an experiment's). */
+    /** Active concepts in the chapters the quiz may cover. */
     n_nodes_total: number;
     /** A placement quiz has been finished. */
     taken: boolean;
@@ -338,10 +331,10 @@ export interface OnboardingBody {
 /** How close a numeric guess came (lib/grading.ts::predictionVerdict). */
 export type Verdict = "hit" | "near" | "miss";
 
-/** more: More practice, one extra round of problems for a section's or a concept's concepts. experiment: what a registered self-experiment's chapters need. */
+/** more: More practice, one extra round of problems for a section's or a concept's concepts. */
 /** render: a book's sections narrated, then sent to Colab to be read aloud (RenderStatus follows it). */
 /** mark_read: chapters marked read before they had sections: their text prepared and cut, then marked (Mark read). */
-export type JobKind = "chapter" | "graph" | "diagnostic_bank" | "structure" | "prepare" | "more" | "apprentice" | "mission" | "cards_draft" | "cards_import" | "experiment" | "render" | "mark_read";
+export type JobKind = "graph" | "diagnostic_bank" | "structure" | "prepare" | "more" | "cards_draft" | "cards_import" | "render" | "mark_read";
 
 export interface Job {
   id: number;
@@ -360,7 +353,7 @@ export interface Job {
 
 export interface BuildRequest {
   /** structure: find the chapters of a book whose file has no bookmarks (only while it has none). */
-  kind: "chapter" | "graph" | "diagnostic_bank" | "structure";
+  kind: "graph" | "diagnostic_bank" | "structure";
   chapter_ids?: number[];
 }
 
@@ -393,9 +386,6 @@ export interface SealedTestSummary {
   book_title: string;
   chapter_id: number | null;
   chapter_title: string | null;
-  /** The self-experiment it belongs to (running, or withdrawn after it was taken), and its chapter's arm there. Both null for an ordinary test. */
-  experiment_id: number | null;
-  condition: Condition | null;
   label: string;
   n_items: number;
   available_at: string | null;
@@ -486,12 +476,12 @@ export interface SpotCheckResult {
   score: number;
   /**
    * The node's state after a corrected grade was replayed through the learner model; null when
-   * nothing changed, and always null for self-explanations and mission boundary answers.
+   * nothing changed, and always null for self-explanations.
    */
   learner: (LearnerView & { node_id: number }) | null;
 }
 
-// ---- sealed tests / experiment ----
+// ---- sealed tests ----
 
 export interface TestAnswer {
   item_id: number;
@@ -586,9 +576,6 @@ export interface NodeDetail {
   n_practice?: number;
   /** More practice being written for it now (Api.moreForConcept). Missing offline. */
   more_job_id?: number | null;
-  /** "Argue with the apprentice" and "Try a mission": can they be opened. Missing offline. */
-  apprentice?: MaterialBrief;
-  mission?: MaterialBrief;
 }
 
 export interface ReviewStats {
@@ -862,26 +849,6 @@ export interface PracticeChapterScope {
   sections: CardSection[];
 }
 
-/**
- * POST /api/concepts/{node_id}/apprentice (and /mission): `id` set when there is one to open;
- * otherwise `job_id`, the job writing it (open again once that job is done).
- */
-export interface OpenMaterial {
-  id: number | null;
-  job_id: number | null;
-}
-
-/** On a concept: can its apprentice episode (or mission) be opened, and is it instant. */
-export interface MaterialBrief {
-  available: boolean;
-  /** One exists: opening it is instant. */
-  ready: boolean;
-  /** One is being written now. */
-  writing: boolean;
-  /** Why it cannot be had (available false). */
-  reason: string | null;
-}
-
 export interface FreeGrade {
   attempt_id: number;
   pending: boolean;
@@ -895,8 +862,6 @@ export interface FreeGrade {
 export interface Settings {
   timezone: string; // IANA name; "" = the server machine's zone
   push: boolean;
-  /** A few lines on the learner's work and interests: where transfer missions are set. */
-  interests: string;
   /** The daily reminder's local time, "HH:MM"; "" = off. */
   reminder_at: string;
   calibration_levels: [number, number, number]; // what confidence taps 1 / 2 / 3 stand for
@@ -904,7 +869,7 @@ export interface Settings {
   prepare_auto: boolean; // from config.toml (changed through /api/config)
 }
 
-export type SettingsBody = Partial<Pick<Settings, "timezone" | "push" | "interests" | "reminder_at">>;
+export type SettingsBody = Partial<Pick<Settings, "timezone" | "push" | "reminder_at">>;
 
 // ---- configuration (config.toml, edited from the Settings page) ----
 
@@ -997,8 +962,6 @@ export interface MarkReadReport {
   practice: { concepts: number; chapters: number; minutes: number };
   /** Study: concepts are newly marked read in a chapter the placement quiz may cover, so a placement check is offered once their placement questions are written. */
   placement_check: boolean;
-  /** Chapters of a running self-experiment: never marked. */
-  left_out: ChapterRef[];
   job_id: number | null;
   prepare_job_id: number | null;
 }
@@ -1023,7 +986,6 @@ export interface MarkUnreadReport {
   reopened: ChapterRef[];
   /** Study: chapters that stay complete because an unseen test of theirs was taken. */
   tests_kept: ChapterRef[];
-  left_out: ChapterRef[];
 }
 
 // ---- stage 2: measures ----
@@ -1091,115 +1053,9 @@ export interface CalibrationLedger {
   trend: { week: string; n: number; brier: number | null; overconfidence: number | null }[];
 }
 
-// ---- stage 3: Flawed Apprentice ----
-
-export type ApprenticeVerdict = "convinced" | "convinced_all" | "not_convinced" | "wrong_step" | "missed" | "false_alarm" | "agreed_clean";
-
-export interface ApprenticeTurn {
-  turn: number;
-  flagged_steps: number[];
-  no_bug: boolean;
-  argument: string;
-  verdict: ApprenticeVerdict;
-  reply_md: string;
-}
-
-export interface ApprenticeReveal {
-  clean: boolean;
-  bugs: { step: number; misconception_md: string; why_wrong_md: string; counterexample_md: string }[];
-  correct_solution_md: string;
-  exact: number;
-  claimed: number | null;
-}
-
-export interface ApprenticeEpisode {
-  id: number;
-  node_id: number;
-  title: string | null;
-  setup_md: string;
-  question_md: string;
-  answer: AnswerSpec | null;
-  persona: string;
-  steps: { n: number; text_md: string }[];
-  claimed: number | null; // the apprentice's final answer
-  max_turns: number;
-  turns_left: number;
-  turns: ApprenticeTurn[];
-  convinced_steps: number[]; // steps it has conceded so far
-  done: boolean;
-  score: number | null; // 0..1 once done
-  reveal: ApprenticeReveal | null; // once done
-}
-
-export interface ApprenticeTurnBody {
-  /** Omitted: the day's ambient session. */
-  session_id?: number;
-  flagged_steps: number[];
-  no_bug: boolean;
-  argument: string;
-  confidence: Confidence;
-  seconds: number;
-}
-
-export interface ApprenticeTurnResult {
-  turn: ApprenticeTurn;
-  verdict: ApprenticeVerdict;
-  reply_md: string;
-  convinced_steps: number[];
-  turns_left: number;
-  done: boolean;
-  score: number | null;
-  reveal: ApprenticeReveal | null;
-  learner: LearnerDelta | null; // once done
-}
-
-// ---- stage 3: transfer missions ----
-
-export interface MissionCaseResult {
-  tool_correct: boolean;
-  correct_tool_index: number | null;
-  chosen_tool_index: number | null;
-  correct: boolean; // the number
-  value: number | null;
-  exact: number | null;
-  solution_md: string;
-}
-
-export type BoundaryResult = FreeGrade;
-
-export interface MissionCase {
-  item_id: number;
-  text_md: string;
-  question_md: string;
-  answer: AnswerSpec | null;
-  result: MissionCaseResult | null;
-}
-
-export interface Mission {
-  id: number;
-  theme: string;
-  tools: string[]; // shuffled; the last is always "None of these"
-  cases: MissionCase[]; // always two
-  boundary: { question_md: string; result: BoundaryResult | null };
-  pair_type: "same_surface" | "same_structure" | null; // told only once both cases are answered
-  node_id: number | null; // likewise
-  done: boolean;
-}
-
-export interface MissionCaseBody {
-  /** Omitted: the day's ambient session. */
-  session_id?: number;
-  tool_index: number;
-  text: string;
-  confidence: Confidence;
-  latency_ms: number;
-}
-
-export type MissionCaseAnswer = MissionCaseResult & { learner: LearnerDelta | null; mission: Mission };
-
 // ---- stage 3: profile and the import of Claude's memory ----
 
-// ---- stage 4 and the self-experiment proper ----
+// ---- stage 4 ----
 
 /** GET /api/grading: how often the learner agreed with the model's free-text grades. */
 export interface GradingStats {
@@ -1338,76 +1194,6 @@ export interface AuthState {
   ok: boolean;
 }
 
-export interface ExperimentUnitView {
-  chapter_id: number;
-  title: string;
-  number: number | null;
-  pair_no: number;
-  condition: Condition | null; // null until registered
-  stage0_status: BuildStatus;
-  /** Registered, and its text, sections and unseen tests are ready. */
-  prepared: boolean;
-  /** Study time so far (a withdrawn experiment: as it stood then). */
-  study_seconds: number;
-  completed_at: string | null;
-  n_concepts: number;
-  minutes_per_concept: number | null;
-  /** Its unseen tests (a withdrawn experiment: those taken before it was withdrawn). */
-  tests: (SealedTestSummary & { delay_days: number })[];
-  efficiency: Record<string, number>; // sealed score per study hour, by delay
-}
-
-export type ExperimentStatus = "draft" | "registered" | "withdrawn";
-
-export interface Experiment {
-  id: number;
-  book_id: number;
-  book_title: string;
-  name: string;
-  status: ExperimentStatus;
-  prereg_md: string; // editable while draft; frozen at registration
-  prereg_sha: string | null;
-  registered_at: string | null;
-  withdrawn_at: string | null;
-  seed: number | null; // shown only after registration
-  delays: number[]; // [1, 7, 28]
-  primary_delay: number; // 28
-  units: ExperimentUnitView[];
-  pairs: { pair_no: number; speedup: Record<string, number | null> }[]; // keyed by delay
-  summary: {
-    by_delay: Record<string, { n_pairs: number; speedup: number | null; ci_low: number | null; ci_high: number | null }>;
-    kill_rule: { status: "not_registered" | "pending" | "too_early" | "met" | "not_met" | "withdrawn"; text: string; threshold: number; weeks: number; weeks_elapsed: number | null };
-    excluded: string[];
-  };
-  job_ids?: number[]; // only in the response to register
-}
-
-/** One line about an experiment (GET /api/experiments, and a book's past ones). */
-export interface ExperimentBrief {
-  id: number;
-  book_id: number;
-  book_title: string;
-  name: string;
-  status: ExperimentStatus;
-  created_at: string;
-  registered_at: string | null;
-  withdrawn_at: string | null;
-  n_pairs: number;
-}
-
-/** GET /api/books/{id}/experiment: a book's experiment page. */
-export interface BookExperiments {
-  book_id: number;
-  book_title: string;
-  mode: BookMode;
-  /** Its draft or running experiment (a book has one at a time). */
-  current: Experiment | null;
-  /** Those withdrawn, newest first. */
-  past: ExperimentBrief[];
-  /** Its chapters, front and back matter left out; problem: why one cannot join an experiment, or null. */
-  chapters: { id: number; number: number | null; title: string; problem: string | null }[];
-}
-
 // ---- the client surface, implemented by both the real client and the mock ----
 
 export interface Api {
@@ -1422,10 +1208,6 @@ export interface Api {
   book(id: number): Promise<Book>;
   deleteBook(id: number): Promise<{ ok: true }>;
   build(bookId: number, body: BuildRequest): Promise<{ job_id: number }>;
-  patchChapter(
-    id: number,
-    body: { title?: string; page_start?: number; page_end?: number; number?: number },
-  ): Promise<ChapterSummary>;
   jobs(): Promise<Job[]>;
   job(id: number): Promise<Job>;
   cancelJob(id: number): Promise<Job>;
@@ -1436,8 +1218,6 @@ export interface Api {
   chunk(id: number): Promise<ChunkView>;
 
   chapter(id: number): Promise<ChapterDetail>;
-  /** Any unsealed item with role variant or recall. */
-  item(itemId: number): Promise<ItemView>;
   answer(itemId: number, body: AnswerBody): Promise<AnswerResult>;
 
   // the Reader
@@ -1453,13 +1233,9 @@ export interface Api {
   spotCheck(attemptId: number, body: SpotCheckBody): Promise<SpotCheckResult>;
   reportItem(itemId: number, body: { reason: string; note?: string }): Promise<{ ok: true }>;
 
-  studyComplete(chapterId: number): Promise<ChapterSummary>;
-
   sealedTests(): Promise<SealedTestSummary[]>;
   startTest(id: number, body: { force?: boolean }): Promise<{ session_id: number; items: ItemView[] }>;
   submitTest(id: number, body: { session_id: number; seconds: number; answers: TestAnswer[] }): Promise<TestResult>;
-  /** Every experiment, of every book, newest first. */
-  experiments(): Promise<ExperimentBrief[]>;
 
   graph(bookId: number): Promise<Graph>;
   node(id: number): Promise<NodeDetail>;
@@ -1482,7 +1258,6 @@ export interface Api {
   deleteEdge(id: number): Promise<{ ok: true }>;
   reviewNext(bookId: number): Promise<ReviewNext>;
   reviewEdge(edgeId: number, body: { verdict: ReviewVerdict; note?: string }): Promise<ReviewStats>;
-  reviewStats(bookId: number): Promise<ReviewStats>;
 
   startDiagnostic(bookId: number, body: { time_budget_min?: number; max_items?: number; chapter_ids?: number[] }): Promise<DiagnosticProgress>;
   latestDiagnostic(bookId: number): Promise<DiagnosticProgress | null>;
@@ -1521,16 +1296,6 @@ export interface Api {
   memory(bookId: number): Promise<MemoryReport>;
   calibration(bookId?: number): Promise<CalibrationLedger>;
 
-  // Flawed Apprentice, missions: opened from a concept, written the first time
-  /** `fresh`: a new episode rather than the last one. */
-  openApprentice(nodeId: number, fresh?: boolean): Promise<OpenMaterial>;
-  openMission(nodeId: number, fresh?: boolean): Promise<OpenMaterial>;
-  apprentice(episodeId: number): Promise<ApprenticeEpisode>;
-  apprenticeTurn(episodeId: number, body: ApprenticeTurnBody): Promise<ApprenticeTurnResult>;
-  mission(id: number): Promise<Mission>;
-  missionCase(id: number, itemId: number, body: MissionCaseBody): Promise<MissionCaseAnswer>;
-  missionBoundary(id: number, body: { session_id?: number; text: string }): Promise<BoundaryResult>;
-
   // The grading record
   grading(): Promise<GradingStats>;
 
@@ -1545,17 +1310,6 @@ export interface Api {
   /** Practice's questions in a scope, a day's worth, to answer offline. */
   offlineBatch(scope: PracticeScope): Promise<OfflineBatch>;
   offlineSync(events: OfflineEvent[]): Promise<OfflineSyncResult>;
-
-  // The self-experiment
-  /** The book's experiment page: its draft or running experiment, those withdrawn, and which chapters may join. */
-  bookExperiments(bookId: number): Promise<BookExperiments>;
-  createExperiment(bookId: number, body: { name: string; pairs: number[][] }): Promise<Experiment>;
-  editExperiment(id: number, body: { name?: string; prereg_md?: string; pairs?: number[][] }): Promise<Experiment>;
-  deleteExperiment(id: number): Promise<{ ok: true }>;
-  registerExperiment(id: number): Promise<Experiment>;
-  /** Withdraw a registered experiment: kept as the record, its chapters ordinary again. */
-  withdrawExperiment(id: number): Promise<Experiment>;
-  experimentById(id: number): Promise<Experiment>;
 
   // Starter textbooks and the first-run guide
   starters(): Promise<Starter[]>;
@@ -1606,8 +1360,6 @@ export interface ReaderContents {
   plain: boolean;
   /** No units yet: this job is preparing the chapter's text (open the contents again when it is done). */
   job_id: number | null;
-  /** A chapter of a running self-experiment: never marked read or unread. Absent on older servers. */
-  experiment?: boolean;
   /** As ChapterSummary.reading.after: the chapters it comes after not read yet; not open while any are. Absent on older servers. */
   after?: ChapterRef[];
   units: ReaderContentsUnit[];
@@ -2038,12 +1790,6 @@ export interface CardCounts {
   total: number;
   suspended: number;
 }
-export interface CardNext {
-  card: PracticeCard | null;
-  counts: CardCounts;
-  left: number;
-  next_due: string | null;
-}
 export type CardResponse = { choice: number } | { value: boolean } | { text: string };
 export interface CardAnswerBody {
   response: CardResponse;
@@ -2105,13 +1851,6 @@ export interface CardSection {
   new: number;
   total: number;
   page: number | null;
-}
-export interface CardScopes {
-  decks: CardDeck[];
-  books: { id: number; title: string; due: number; new: number; total: number; sections: CardSection[] }[];
-  counts: CardCounts;
-  new_left_today: number;
-  new_per_day: number;
 }
 
 type CardRate = { passed: number; total: number; rate: number | null };
@@ -2222,9 +1961,6 @@ export interface Api {
   editCard(id: number, body: CardPatch): Promise<CardDetail>;
   deleteCard(id: number): Promise<{ deleted: number }>;
   bulkCards(body: CardBulkBody): Promise<{ changed: number }>;
-  cardScopes(): Promise<CardScopes>;
-  /** skip: not again yet unless nothing else is left (the one just answered); exclude: never (skipped this session). */
-  nextCard(scope?: CardScope, opts?: { skip?: number[]; exclude?: number[] }): Promise<CardNext>;
   answerCard(id: number, body: CardAnswerBody): Promise<CardAnswerResult>;
   revealCard(id: number, body?: { version?: string; duration_ms?: number }): Promise<CardAnswerResult>;
   rateCardReview(reviewId: number, body: CardRateBody): Promise<CardRateResult>;

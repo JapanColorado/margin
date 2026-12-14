@@ -15,8 +15,10 @@ from margin.learner import queue, scheduler
 from margin.learner import model as lm
 from margin.util import jdump, jload, now_iso
 
+from .conftest import complete_chapter
+
 NUM = {"answer": {"kind": "number"}}
-MATERIAL = ("items", "nodes", "edges", "node_citations", "chunks", "pages", "chapters", "reader_units", "reader_stops", "reader_anchors", "sealed_tests", "plans", "missions", "apprentice_episodes", "experiments", "experiment_units")
+MATERIAL = ("items", "nodes", "edges", "node_citations", "chunks", "pages", "chapters", "reader_units", "reader_stops", "reader_anchors", "sealed_tests", "plans")
 STATE_COLS = ("p_mastery", "stability", "difficulty", "last_review_at", "due_at", "reps", "lapses", "spaced_ok", "mastered_at", "transfer_n", "transfer_k", "transfer_verified_at", "calib_n", "calib_conf", "calib_hit", "first_studied_at")
 
 
@@ -36,8 +38,7 @@ def material(d, book_id: int) -> dict:
         out[t] = [tuple(r) for r in rows]
     # Progress lives in a few columns of material rows: leave those out of the comparison.
     skip = {"nodes": ("p_mastery", "mastery_source", "studied_at", "study_seconds"), "chapters": ("study_seconds", "timer_started_at", "study_completed_at"),
-            "reader_units": ("read_at", "read_seconds"), "sealed_tests": ("available_at", "session_id", "score", "n_correct", "seconds", "taken_at"),
-            "missions": ("used_at",), "apprentice_episodes": ("used_at",)}
+            "reader_units": ("read_at", "read_seconds"), "sealed_tests": ("available_at", "session_id", "score", "n_correct", "seconds", "taken_at")}
     for t, cols in skip.items():
         names = [r["name"] for r in d.all(f"PRAGMA table_info({t})")]
         keep = [i for i, n in enumerate(names) if n not in cols]
@@ -140,7 +141,7 @@ def make_progress(b) -> TestClient:
         assert client.post(f"/api/reader/units/{b['units'][ch]['id']}/done", json={"seconds": 240}).status_code == 200
     # Both chapters marked as studied; a week later chapter 2's unseen test is taken.
     for ch in (ch1, ch2):
-        assert client.post(f"/api/chapters/{ch}/study-complete").status_code == 200
+        complete_chapter(d, ch)
     util.shift_clock(timedelta(days=8))
     take_test(client, b["tests"][ch2])
     # Today's Practice, with answers on b and d.
@@ -229,7 +230,7 @@ def test_resetting_chapter_two(book):
     assert t["status"] == "locked" and t["taken_at"] is None and t["score"] is None and t["available_at"] is None and t["n_items"] == 1
     assert d.val("SELECT COUNT(*) FROM learner_events WHERE source = 'sealed'") == 0
     assert client.post(f"/api/sealed-tests/{book['tests'][ch2]}/start", json={}).status_code == 403
-    assert client.post(f"/api/chapters/{ch2}/study-complete").status_code == 200
+    complete_chapter(d, ch2)
     util.shift_clock(timedelta(days=16))
     assert next(x for x in client.get("/api/sealed-tests").json() if x["id"] == book["tests"][ch2])["status"] == "available"
     assert take_test(client, book["tests"][ch2])["n_correct"] == 1

@@ -362,25 +362,9 @@ class Scripted:
         if role == "structure":
             self.calls.append((role, "structure"))
             return {"chapters": [{"number": 1, "title": "Counting Outcomes", "start_page": 1}, {"number": 2, "title": "Conditional Probability", "start_page": 2}]}
-        if role in ("grader", "examiner") and "## Rubric" in prompt:
+        if role == "grader" and "## Rubric" in prompt:
             self.calls.append((role, "grade"))
             return grade_like_a_model(prompt)
-        if role == "solver" and "## The student's solution" in prompt:
-            self.calls.append((role, "review"))
-            if "so both heads is one half" in prompt:
-                return {"correct": False, "first_wrong_step": 2, "reason": "Independent events multiply."}
-            return {"correct": True, "first_wrong_step": None, "reason": "Every step holds."}
-        if role == "examiner" and "## Planted errors" in prompt:
-            self.calls.append((role, "referee"))
-            flagged = [int(x) for x in re.findall(r"\d+", prompt.split("Steps flagged as wrong:")[1].split("\n")[0])]
-            argument = prompt.split("<argument>")[1].split("</argument>")[0].lower()
-            return {
-                "bugs": [{"id": int(i), "found": int(step) in flagged, "sound": int(step) in flagged and "independent" in argument, "note": ""} for i, step in re.findall(r"- id (\d+), step (\d+)", prompt)],
-                "wrong_claims": [],
-            }
-        if role == "apprentice":
-            self.calls.append((role, "reply"))
-            return "(apprentice: " + prompt.split("## How to respond: ")[1].split("\n")[0] + ")"
         if role == "solver" and "## Drawings to check" in prompt:
             # The scripted checker knows the book by two words planted in a question.
             self.calls.append((role, "diagrams"))
@@ -393,11 +377,6 @@ class Scripted:
             answers = []
             for m in re.finditer(r"### Problem (\d+)\n(.*?)(?=\n\n### Problem|\Z)", prompt, re.S):
                 text = m.group(2)
-                if "right tool for this situation" in text:  # a mission's tool choice: the fixture marks the tool in the text
-                    n_opts = len(re.findall(r"^\(\d+\) ", text, re.M))
-                    mark = re.search(r"TOOL(\d|NONE)", text).group(1)
-                    answers.append({"id": int(m.group(1)), "solve_py": None, "choice_index": n_opts - 1 if mark == "NONE" else int(mark), "ambiguous": False, "note": "marked"})
-                    continue
                 sol = next((v for k, v in SOLUTIONS.items() if k in text), None)
                 if isinstance(sol, dict):  # a graph question: marks / direction / xy
                     answers.append({"id": int(m.group(1)), "solve_py": None, "choice_index": None, "marks": None, "direction": None, "xy": None, "ambiguous": False, "note": "read off the figure", **sol})
@@ -473,23 +452,6 @@ class Scripted:
             self.calls.append((role, "transfer"))
             keys = re.findall(r"^- ([a-z0-9-]+): ", prompt, re.M)
             return {"items": [{"node": k, "problem": [GOOD_A, COUNT, GOOD_B][i % 3]} for i, k in enumerate(keys)]}
-        if "Write one Flawed Apprentice episode" in prompt:
-            self.calls.append((role, "apprentice"))
-            clean = "This episode is a CLEAN one" in prompt
-            half = "from fractions import Fraction\ndef claimed(params):\n    return Fraction(1, 2)\n"
-            quarter = "from fractions import Fraction\ndef claimed(params):\n    return Fraction(1, 4)\n"
-            steps = ["There are two coins, a penny and a dime.", "Each lands heads half the time, so both heads is one half." if not clean else "The coins are independent, so the chances multiply: one half times one half.", "So the answer is " + ("1/4." if clean else "1/2.")]
-            bugs = [] if clean else [{"step": 2, "misconception_md": "Treats the joint event as if it were a single coin.", "why_wrong_md": "Independent events multiply.", "counterexample_md": "List the four outcomes: only one is two heads.", "defence_md": "Each coin is fifty-fifty, so it is fifty-fifty."}]
-            return {"problem": BAD_FIXED, "persona": "brisk", "steps": steps, "claimed_py": quarter if clean else half, "bugs": bugs, "correct_solution_md": "One outcome in four."}
-        if "Write one transfer mission" in prompt:
-            self.calls.append((role, "mission"))
-            cid, text = _chunks(system)[1]
-            same_surface = "SAME SURFACE" in prompt
-            ans = {"kind": "probability", "unit": None, "integer": False}
-            keys = re.findall(r"^- ([a-z0-9-]+): ", prompt.split("The tools the learner chooses between")[1].split("The learner's world")[0], re.M)
-            c1 = {"text_md": "TOOL0 Your app shows three banners; each is tapped or not with equal chance, like three fair coins tossed.", "question_md": "What is the probability that all three land heads?", "tool": keys[0], "answer": ans, "exact_py": REVIEW_1["exact_py"], "solution_md": "The first tool applies."}
-            c2 = {"text_md": ("TOOL1" if same_surface else "TOOL0") + " Two fair six-sided dice are rolled at game night.", "question_md": "What is the probability that the faces sum to seven?", "tool": keys[1] if same_surface else keys[0], "answer": ans, "exact_py": REVIEW_2["exact_py"], "solution_md": "Count the six pairs."}
-            return {"theme": "app banners", "cases": [c1, c2], "boundary": {**RECALL, "prompt_md": "When would this idea not apply to situations like these?", "citations": [{"chunk": cid, "quote": _quote(text)}]}}
         if "Write review material" in prompt:
             self.calls.append((role, "review_stock"))
             cid, text = _chunks(system)[1]
@@ -584,8 +546,8 @@ def epub_path(tmp_path) -> Path:
 
 @pytest.fixture
 async def graph_book(env, pdf_path):
-    """The whole fixture book mapped; chapter 2 also has Stage 0 study material. Yields
-    (client, db, book_id, chapter 1 id, chapter 2 id, script)."""
+    """The whole fixture book mapped; chapter 2 also has all its study material (build_chapter).
+    Yields (client, db, book_id, chapter 1 id, chapter 2 id, script)."""
     from fastapi.testclient import TestClient
 
     from margin import util
@@ -598,7 +560,7 @@ async def graph_book(env, pdf_path):
     book_id, _ = add_book(pdf_path)
     ch1 = db.one("SELECT id FROM chapters WHERE book_id = ? AND number = 1", [book_id])["id"]
     ch2 = db.one("SELECT id FROM chapters WHERE book_id = ? AND number = 2", [book_id])["id"]
-    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch2]))
+    await build_chapter(db, ch2)
     await run_job(create_job(db, "graph", book_id, chapter_ids=[]))
     from margin.api.app import create_app
 
@@ -607,23 +569,49 @@ async def graph_book(env, pdf_path):
     util.shift_clock(None)
 
 
-async def reading_only(db, book_id: int, chapter_id: int) -> int:
-    """Make a chapter the reading-only arm of a running self-experiment, as registration would
-    (its text, concepts, sections and unseen tests at +1, +7 and +28 days), with a shortcut: the
-    experiment holds this one chapter, unpaired. Returns the experiment's id."""
-    from margin import experiment as ex
+async def build_chapter(db, chapter_id: int) -> int:
+    """A whole chapter's material at once, from the building blocks the prepare job uses as the
+    reading reaches each part (pipeline/build.py::run_prepare_job): its text, concepts and
+    sections, its links to the chapters before it, every concept's practice, its once-only
+    material (unseen tests, exercises as practice, placement items) and every section laid out
+    with stops. For tests only: the app has no whole-chapter step. Returns the id of the job row
+    its log went to (a finished prepare job)."""
     from margin.jobs import create_job
-    from margin.pipeline.build import run_job
-    from margin.util import now_iso
+    from margin.pipeline import reader
+    from margin.pipeline.build import Builder, JobCtx
 
-    eid = db.insert(
-        "experiments", book_id=book_id, name="Fixture", status="registered", prereg_md="# Fixture", prereg_sha="x", registered_at=now_iso(), seed=1, created_at=now_iso()
-    )
-    db.insert("experiment_units", experiment_id=eid, chapter_id=chapter_id, pair_no=1, condition="baseline")
-    target = ex.FORM_TARGET
-    ex.FORM_TARGET = 1  # no extra rounds of far-transfer questions: each is checked in the sandbox
-    try:
-        await run_job(create_job(db, "experiment", book_id, experiment_id=eid))
-    finally:
-        ex.FORM_TARGET = target
-    return eid
+    book_id = db.val("SELECT book_id FROM chapters WHERE id = ?", [chapter_id])
+    job_id = create_job(db, "prepare", book_id)
+    b = Builder(JobCtx(db, job_id), db)
+    await b.prepare_chapter_text(chapter_id)
+    await b.link_chapters(book_id)
+    _ch, _b, system, chunk_text = b.chapter_context(chapter_id)
+    for n in b.active_nodes(chapter_id):
+        await b.build_concept(n["id"], system, chunk_text)
+    await b.build_chapter_once(chapter_id)
+    todo = [r["id"] for r in db.all("SELECT id FROM reader_units WHERE chapter_id = ? AND status = 'text' AND read_at IS NULL ORDER BY ord", [chapter_id])]
+    if todo:
+        await reader.layout_units(b, chapter_id, todo)
+    db.run("UPDATE chapters SET stage0_status = 'ready' WHERE id = ? AND EXISTS (SELECT 1 FROM nodes WHERE chapter_id = ?)", [chapter_id, chapter_id])
+    db.update("jobs", job_id, status="done", stage="done")
+    return job_id
+
+
+def complete_chapter(db, chapter_id: int) -> None:
+    """Mark a chapter's reading complete, as reading its last section does (learner/marking.py):
+    its unseen tests open after their delay."""
+    from margin.learner.marking import complete_chapters
+
+    with db.tx() as con:
+        complete_chapters(con, [chapter_id])
+
+
+def view_item(item_id: int) -> dict:
+    """An unsealed variant or recall item as Practice serves it, without its answer (what
+    GET /api/items/{id} returned before it was removed in December 2026). A sealed or other item
+    raises HTTPException(404), as answering it does."""
+    from margin.api.common import flag_unknown, item_view
+    from margin.api.study import ANSWERABLE, _item
+    from margin.db import get_db
+
+    return flag_unknown(get_db(), [item_view(_item(item_id, ANSWERABLE))])[0]

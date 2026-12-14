@@ -2,8 +2,7 @@
 // against the MOCK build (see run.cjs): navigation, Today with a line for every book, a book's page
 // with its plan and preparing ahead (and the map without them), a brand-new book (material has to
 // be prepared, from Today and from its page), the plan editor, Progress (three tabs, with
-// data and empty), settings with the interests field, the knowledge map's memory colouring, and
-// an apprentice exchange left in the middle.
+// data and empty), settings, and the knowledge map's memory colouring.
 // Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see
 // lib.cjs) or any browser console error.
 //
@@ -146,16 +145,6 @@ const { open } = require("./lib.cjs");
     await shot("progress-calibration-details");
   });
 
-  await step("progress: the experiments", async () => {
-    await clickText("Experiment");
-    await page.waitForSelector('[data-testid="experiments-tab"]');
-    check("experiments: ?tab=experiments in the address", /\?tab=experiments$/.test(page.url()), page.url());
-    await page.waitForFunction(() => /None running/.test(document.querySelector('[data-testid="book-experiment-state"]')?.textContent || ""));
-    check("experiments: the book's, in a line, with its way in", (await count('[data-testid="book-experiment"] a[data-testid="open-experiment"]')) === 1 && (await count('[data-testid="book-experiment"] a[href="/books/1/experiment"]')) === 1, await text('[data-testid="book-experiment-state"]'));
-    check("nav: Stats stays lit on Progress's tabs", (await page.getAttribute('.nav a:has-text("Stats")', "class")) === "active");
-    await shot("progress-experiments");
-  });
-
   // ---------------------------------------------------------------- plan editor
   await step("plan editor", async () => {
     await nav("Today");
@@ -194,11 +183,10 @@ const { open } = require("./lib.cjs");
     check("settings: the tabs lead to where the configuration is changed", (await count('[data-testid="settings-tabs"] a[href="/settings/studying"]')) === 1 && (await count('[data-testid="settings-tabs"] a[href="/settings/claude"]')) === 1);
     await page.locator('button:has-text("Use this browser\'s zone")').click();
     const zone = await page.inputValue('input[aria-label="Time zone"]');
-    check("settings: interests, said what they are for", /Missions are set in situations from them/.test(await text('[data-testid="settings-card"]')));
-    await page.fill('[data-testid="interests"]', "  I work in hospital logistics, and I follow cycling.  ");
+    check("settings: no interests field (missions are gone)", (await count('[data-testid="interests"]')) === 0);
     await clickText("Save settings");
     await page.waitForSelector('[data-testid="settings-card"] >> text=Saved.');
-    check("settings: saved, the zone and the interests (trimmed)", zone.length > 2 && (await page.evaluate(async () => (await window.__marginMock.settings()).interests)) === "I work in hospital logistics, and I follow cycling.", zone);
+    check("settings: saved, the zone", zone.length > 2 && (await page.evaluate(async () => (await window.__marginMock.settings()).timezone)) === zone, zone);
     // The mock build registers no service worker (unless asked: see pwa.cjs), so push says why it is off.
     check("settings: push says why it is unavailable here, and what a ping carries", /Not available here\./.test(await text('[data-testid="push-unavailable"]')) && /service worker/.test(await text('[data-testid="push-unavailable"]')) && /only its kind and a count/.test(await text('[data-testid="push-honest"]')) && (await page.locator('[data-testid="push-toggle"]').isDisabled()));
     await shot("settings");
@@ -285,9 +273,6 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector('[data-testid="calibration-tab"] [data-testid="calibration-empty"]');
     check("empty: calibration tab", /No marked answers yet/.test(await text('[data-testid="calibration-tab"]')));
     await shot("progress-calibration-empty");
-    await clickText("Experiment");
-    await page.waitForFunction(() => /None running/.test(document.querySelector('[data-testid="book-experiment-state"]')?.textContent || ""));
-    check("empty: experiments tab", /Set one up/.test(await text('[data-testid="book-experiment"]')), await text('[data-testid="book-experiment-state"]'));
   });
 
   await step("new book: material has to be prepared", async () => {
@@ -325,33 +310,6 @@ const { open } = require("./lib.cjs");
     await page.locator('[data-testid="reader-end"] button:has-text("Next")').click();
     await page.waitForSelector(`[data-testid="reader-next"], [data-testid="reader-unit"]:not([data-unit="${first}"])`);
     check("new book: a section read with no questions moves on cleanly", (await count('[data-testid="reader-end"] .field-error')) === 0);
-  });
-
-  // ---------------------------------------------------------------- the apprentice, left in the middle
-  await step("apprentice: the exchange survives leaving, and a missed error ends it", async () => {
-    await page.goto(BASE + "/concepts/21/apprentice");
-    await page.waitForSelector('[data-testid="apprentice"]');
-    await page.click('[data-step="3"]');
-    await page.fill(".composer textarea", "The conclusion does not follow from what came before");
-    await page.locator(".conf-btn").nth(1).click();
-    await clickText("Send argument");
-    await page.waitForSelector('[data-verdict="wrong_step"]');
-    // leave in the middle of the exchange, and come back
-    await nav("Library");
-    await page.waitForSelector(".lib-row[data-book-id='1']");
-    await page.goBack();
-    await page.waitForSelector('[data-testid="apprentice"]');
-    check("apprentice: conversation rebuilt after leaving", (await count('[data-verdict="wrong_step"]')) === 1 && (await count(".bubble-me")) === 1 && /2 turns left/.test(await text(".block-head")), await text(".block-head"));
-    await shot("apprentice-resumed");
-    await page.locator(".conf-btn").nth(2).click();
-    await clickText("This solution is correct");
-    await page.waitForSelector('[data-verdict="missed"]');
-    await page.waitForSelector('[data-testid="apprentice-reveal"]');
-    const reveal = await text('[data-testid="apprentice-reveal"]');
-    check("apprentice: accepting a flawed solution ends it and reveals the errors", /2 planted errors/.test(reveal) && /Your score: 0%/.test(reveal), reveal.slice(0, 100));
-    await shot("apprentice-missed");
-    await clickText("Continue");
-    await page.waitForSelector('[data-testid="activity-done"]');
   });
 
   await step("progress: the record of checks on the grader", async () => {

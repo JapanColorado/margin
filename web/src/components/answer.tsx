@@ -17,13 +17,10 @@ const PASS_MARK = 0.6;
 
 // ---------- what an answer did to the learner model ----------
 
-/**
- * `delta.node_name` is shown unless `anonymous` is set: naming the concept can give the method
- * away (the first situation of a mission), so the caller says when it must stay unnamed.
- */
-export function LearnerNote({ delta, name, anonymous }: { delta: LearnerDelta | null | undefined; name?: string | null; anonymous?: boolean }) {
+/** What an answer did to a concept: when it comes back, and whether it is now known. */
+export function LearnerNote({ delta, name }: { delta: LearnerDelta | null | undefined; name?: string | null }) {
   if (!delta) return null;
-  const shownName = anonymous ? null : (name ?? delta.node_name ?? null);
+  const shownName = name ?? delta.node_name ?? null;
   // The consequence: when it comes back, and whether it is now mastered.
   return (
     <div className="learner-note" data-testid="learner-note">

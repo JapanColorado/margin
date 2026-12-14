@@ -17,15 +17,12 @@ before its questions were written:
 Everything is decided from what is missing, never from a chapter's number or how it was built:
 a chapter prepared in full long ago has nothing missing, and one with units but no practice
 pool gets its pools as reading approaches it. A concept already read whose practice was never
-written (its section was read before it was laid out, or in a reading-only chapter of an
-experiment since withdrawn) gets its pool too.
+written (its section was read before it was laid out) gets its pool too.
 
 A **plain** chapter gets none of the authoring: its units are shown without stops, and nothing
 is written for it but its text. Every chapter of a **Read only** book (`books.mode = 'read'`) is
 plain, its units cut without a model; its only model calls are transcribing pages whose text
 layer cannot be trusted (`limits.transcribe`) and finding chapters in a PDF without bookmarks.
-The self-experiment (experiment.py) decides per chapter: a running experiment's reading-only
-chapters are plain in a Study book, and its Margin chapters are not plain in a Read-only one.
 `plain_chapter` is the one question asked per chapter, `plain_chapters` the same for a book.
 
 **The order of reading** is the map's, not the book's: a chapter opens once the
@@ -60,23 +57,16 @@ def read_only(db: DB, book_id: int) -> bool:
 
 def plain_chapter(db: DB, chapter_id: int) -> bool:
     """This chapter is read without stops, its concepts are not practised, and nothing is written
-    for it but its text: its book is Read only (unless a running experiment gives the chapter to
-    Margin), or a running experiment gives it to reading only."""
-    from ..experiment import arm
-
-    mode = db.val("SELECT b.mode FROM chapters c JOIN books b ON b.id = c.book_id WHERE c.id = ?", [chapter_id], "study")
-    a = arm(db, chapter_id)
-    return a != "margin" if mode == "read" else a == "baseline"
+    for it but its text: its book is Read only."""
+    return db.val("SELECT b.mode FROM chapters c JOIN books b ON b.id = c.book_id WHERE c.id = ?", [chapter_id], "study") == "read"
 
 
 def plain_chapters(db: DB, book_id: int) -> set[int]:
-    """The book's plain chapters (see plain_chapter)."""
-    from ..experiment import arms
-
-    a = arms(db, book_id)
+    """The book's plain chapters (see plain_chapter): all of a Read-only book's, none of a Study
+    book's."""
     if read_only(db, book_id):
-        return {r["id"] for r in db.all("SELECT id FROM chapters WHERE book_id = ?", [book_id])} - {c for c, x in a.items() if x == "margin"}
-    return {c for c, x in a.items() if x == "baseline"}
+        return {r["id"] for r in db.all("SELECT id FROM chapters WHERE book_id = ?", [book_id])}
+    return set()
 
 
 # ---------------------------------------------------------------------- the reading position
@@ -431,8 +421,8 @@ def pools_missing(db: DB, unit_ids: list[int]) -> list[int]:
 
 def met_without_pool(db: DB, book_id: int) -> list[int]:
     """Concepts already read (or otherwise studied) whose practice has never been written: a
-    section read before its questions were, or a reading-only chapter of an experiment since
-    withdrawn. Plain chapters left out."""
+    section read before its questions were, or a chapter of a book switched from Read only to
+    Study. Plain chapters left out."""
     plain = plain_chapters(db, book_id)
     rows = db.all(
         """SELECT n.id, n.chapter_id FROM nodes n JOIN chapters c ON c.id = n.chapter_id
@@ -509,8 +499,7 @@ def study_units(db: DB, book_id: int, unit_ids: list[int]) -> list[int]:
 def needs(db: DB, book_id: int, start: int | None = None) -> dict[str, list[int]]:
     """What the prepare job should write ahead of the reading: {"text": chapter ids, "units": unit
     ids to lay out (or whose faded sequence to replace), "pools": node ids, "chapter": chapter
-    ids}. Plain chapters (all of a Read-only book's, an experiment's reading-only ones) only ever
-    need text."""
+    ids}. Plain chapters (all of a Read-only book's) only ever need text."""
     t = targets(db, book_id, start)
     units = study_units(db, book_id, t.units)
     plain = plain_chapters(db, book_id)

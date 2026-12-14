@@ -24,9 +24,6 @@ const REMOVED: [string, (n: number) => string][] = [
   ["placement_checks", (n) => `${plural(n, "check")} that came with a placement quiz`],
   ["unseen_tests", (n) => `${plural(n, "unseen test result")} (the tests stay, to be taken again)`],
   ["grade_checks", (n) => `${plural(n, "check")} you made on a marked answer`],
-  ["apprentice_turns", (n) => `${plural(n, "reply", "replies")} to the apprentice`],
-  ["apprentice_episodes", (n) => `${plural(n, "apprentice solution")} offered again`],
-  ["missions", (n) => `${plural(n, "mission")} offered again`],
 ];
 // Bookkeeping the lines above already cover.
 const SILENT = new Set(["events"]);
@@ -199,7 +196,7 @@ function ResetDialog({ book, onClose, onDone }: { book: Book; onClose: () => voi
               ))}
             </ul>
           )}
-          <p className="muted small">Kept: every prepared question and reading, the concept map, your plan and interests. This cannot be undone.</p>
+          <p className="muted small">Kept: every prepared question and reading, the concept map and your plan. This cannot be undone.</p>
         </div>
 
         <label className="field">

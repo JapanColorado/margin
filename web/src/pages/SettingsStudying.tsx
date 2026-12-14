@@ -9,8 +9,6 @@ const REVIEWS: FieldSpec[] = [
   { key: "review.stock", label: "Fresh questions kept ready for each concept", unit: "questions", hint: "So each review is a new question. More means more preparing." },
   { key: "session.minutes", label: "Study time a day for a new plan", unit: "minutes", hint: "Each book's plan keeps its own." },
   { key: "calibration.levels", label: "What the confidence taps stand for", as: "pct", parts: ["Unsure", "Fairly sure", "Certain"], hint: "The chance of being right each tap claims." },
-  { key: "apprentice.clean_share", label: "Apprentice answers with no mistake in them", as: "pct", hint: "So that “no mistake” is sometimes the right answer." },
-  { key: "apprentice.max_turns", label: "Replies the apprentice may give", unit: "replies" },
 ];
 
 const PLACEMENT: FieldSpec[] = [

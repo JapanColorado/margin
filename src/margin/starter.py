@@ -7,7 +7,7 @@ tests). Importing a starter inserts the bundle into the library and fetches the 
 from its publisher, so the repository carries no PDF.
 
 A bundle holds content only. Nothing about a learner travels in it: no attempts, mastery,
-plans or profile, and nothing written from somebody's interests (missions are left out).
+plans or profile.
 
     margin starter list
     margin starter import <slug>
@@ -113,7 +113,7 @@ _CHUNK_COLS = ["id", "chapter_id", "ord", "section", "kind", "page_start", "page
 _NODE_COLS = ["id", "chapter_id", "key", "name", "kind", "description", "ord", "status", "merged_into", "misconception"]
 _EDGE_COLS = ["src", "dst", "type", "confidence", "rationale", "origin", "status", "review_sample"]
 _ITEM_COLS = ["id", "chapter_id", "node_id", "role", "kind", "source", "sealed", "payload", "exact", "correct_index", "verification", "form", "audit_sample", "created_at", "difficulty"]
-_EPISODE_COLS = ["chapter_id", "node_id", "item_id", "clean", "payload", "verification", "created_at"]
+REMOVED_ROLES = ("apprentice", "mission")  # items of features removed in December 2026, left in old databases and bundles
 
 
 def _rows(db: DB, sql: str, params: list, cols: list[str]) -> list[dict]:
@@ -128,21 +128,16 @@ def export_bundle(book_id: int, db: DB | None = None) -> dict:
     if book is None:
         raise StarterError(f"no book {book_id}")
 
-    from .experiment import arms
-
     chapters = []
     kept_ready: set[int] = set()
-    reading_only = {c for c, a in arms(db, book_id).items() if a == "baseline"}
     for c in db.all("SELECT * FROM chapters WHERE book_id = ? ORDER BY ord", [book_id]):
-        # A chapter a running experiment reads without questions has its unseen tests and no
-        # study material. For a new learner it is simply a chapter not built yet.
-        ready = c["stage0_status"] == "ready" and c["id"] not in reading_only
+        ready = c["stage0_status"] == "ready"
         if ready:
             kept_ready.add(c["id"])
         chapters.append(
             {
                 "id": c["id"], "number": c["number"], "ord": c["ord"], "title": c["title"], "page_start": c["page_start"], "page_end": c["page_end"],
-                "stage0_status": "ready" if ready else "none", "condition": None,  # chapters.condition is unused (experiment.py)
+                "stage0_status": "ready" if ready else "none",
                 "graph_status": "ready" if c["graph_status"] == "ready" else "none",
             }
         )
@@ -161,16 +156,12 @@ def export_bundle(book_id: int, db: DB | None = None) -> dict:
     )
     edges = _rows(db, "SELECT * FROM edges WHERE book_id = ? AND status = 'active' ORDER BY id", [book_id], _EDGE_COLS)
 
-    # Verified items only. Missions are written from one learner's interests and stay behind;
-    # so do sealed forms that belong to a diagnostic run, a cumulative exam or an experiment.
-    tests = [
-        t
-        for t in db.all("SELECT * FROM sealed_tests WHERE book_id = ? AND kind = 'chapter' ORDER BY id", [book_id])
-        if t["chapter_id"] in kept_ready and t["experiment_id"] is None
-    ]
+    # Verified items only, none of a removed kind; sealed forms that belong to a diagnostic run
+    # or a cumulative exam stay behind.
+    tests = [t for t in db.all("SELECT * FROM sealed_tests WHERE book_id = ? AND kind = 'chapter' ORDER BY id", [book_id]) if t["chapter_id"] in kept_ready]
     test_items = {i for t in tests for i in jload(t["item_ids"], [])}
     items = []
-    for r in db.all("SELECT * FROM items WHERE book_id = ? AND status = 'verified' AND role != 'mission' ORDER BY id", [book_id]):
+    for r in db.all(f"SELECT * FROM items WHERE book_id = ? AND status = 'verified' AND role NOT IN {REMOVED_ROLES} ORDER BY id", [book_id]):
         if r["role"] == "sealed_test" and r["id"] not in test_items:
             continue
         items.append({c: r[c] for c in _ITEM_COLS})
@@ -178,7 +169,6 @@ def export_bundle(book_id: int, db: DB | None = None) -> dict:
     sealed_tests = [
         {"chapter_id": t["chapter_id"], "label": t["label"], "delay_days": t["delay_days"], "item_ids": [i for i in jload(t["item_ids"], []) if i in item_ids]} for t in tests
     ]
-    episodes = [e for e in _rows(db, "SELECT * FROM apprentice_episodes WHERE book_id = ? AND status = 'verified' ORDER BY id", [book_id], _EPISODE_COLS) if e["item_id"] in item_ids]
 
     kv: dict[str, Any] = {"exercises": {}, "sealed_exercise_labels": {}, "reconciled": db.kv_get(f"reconciled:{book_id}", [])}
     for cid in kept_ready:
@@ -197,7 +187,7 @@ def export_bundle(book_id: int, db: DB | None = None) -> dict:
         "fingerprint": fingerprint,
         "tables": {
             "chapters": chapters, "pages": pages, "chunks": chunks, "nodes": nodes, "node_citations": citations, "edges": edges,
-            "items": items, "sealed_tests": sealed_tests, "apprentice_episodes": episodes,
+            "items": items, "sealed_tests": sealed_tests,
         },
         "kv": kv,
     }
@@ -353,8 +343,8 @@ def fetch_source(entry: dict, bundle: dict, s: Settings) -> tuple[Path, str | No
 
 
 def _remap_json(obj: Any, maps: dict[str, dict[int, int]]) -> Any:
-    """Row ids that live inside JSON payloads: citations ({chunk_id}), a mission case's tools
-    ({tool_node_ids}), a held-out exercise's chunk ({chunk})."""
+    """Row ids that live inside JSON payloads: citations ({chunk_id}), a held-out exercise's
+    chunk ({chunk})."""
     if isinstance(obj, list):
         return [_remap_json(x, maps) for x in obj]
     if not isinstance(obj, dict):
@@ -363,10 +353,6 @@ def _remap_json(obj: Any, maps: dict[str, dict[int, int]]) -> Any:
     for k, v in obj.items():
         if k in ("chunk_id", "chunk") and isinstance(v, int):
             out[k] = maps["chunks"].get(v, v)
-        elif k == "tool_node_ids" and isinstance(v, list):
-            out[k] = [maps["nodes"].get(x) if isinstance(x, int) else x for x in v]
-        elif k == "case_item_ids" and isinstance(v, list):
-            out[k] = [maps["items"].get(x, x) for x in v]
         else:
             out[k] = _remap_json(v, maps)
     return out
@@ -413,8 +399,8 @@ def insert_bundle(db: DB, bundle: dict, source_path: Path, sha256: str, texts: d
         )
         for c in t["chapters"]:
             maps["chapters"][c["id"]] = con.execute(
-                "INSERT INTO chapters (book_id, number, ord, title, page_start, page_end, condition, stage0_status, graph_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                [book_id, c["number"], c["ord"], c["title"], c["page_start"], c["page_end"], c["condition"], c["stage0_status"], c["graph_status"]],
+                "INSERT INTO chapters (book_id, number, ord, title, page_start, page_end, stage0_status, graph_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                [book_id, c["number"], c["ord"], c["title"], c["page_start"], c["page_end"], c["stage0_status"], c["graph_status"]],
             ).lastrowid
         ch = maps["chapters"]
         for c in t["chunks"]:
@@ -440,6 +426,8 @@ def insert_bundle(db: DB, bundle: dict, source_path: Path, sha256: str, texts: d
             [(book_id, nd[e["src"]], nd[e["dst"]], e["type"], e["confidence"], e["rationale"], e["origin"], e["status"], e["review_sample"]) for e in t["edges"] if e["src"] in nd and e["dst"] in nd],
         )
         for i in t["items"]:
+            if i["role"] in REMOVED_ROLES:  # an older bundle's apprentice episodes' problems
+                continue
             i = {**i, "payload": _without_explanations(i["payload"])}
             maps["items"][i["id"]] = con.execute(
                 """INSERT INTO items (book_id, chapter_id, node_id, role, kind, source, sealed, status, payload, exact, correct_index, verification, form,
@@ -460,12 +448,6 @@ def insert_bundle(db: DB, bundle: dict, source_path: Path, sha256: str, texts: d
                 "INSERT INTO sealed_tests (kind, book_id, chapter_id, label, delay_days, item_ids) VALUES ('chapter', ?, ?, ?, ?, ?)",
                 [book_id, ch[s["chapter_id"]], s["label"], s["delay_days"], jdump([it[x] for x in s["item_ids"] if x in it])],
             )
-        for e in t["apprentice_episodes"]:
-            if e["node_id"] in nd and e["item_id"] in it:
-                con.execute(
-                    "INSERT INTO apprentice_episodes (book_id, chapter_id, node_id, item_id, status, clean, payload, verification, created_at) VALUES (?, ?, ?, ?, 'verified', ?, ?, ?, ?)",
-                    [book_id, ch[e["chapter_id"]], nd[e["node_id"]], it[e["item_id"]], e["clean"], _remap_text(e["payload"], maps), e["verification"], e["created_at"]],
-                )
         kv = bundle.get("kv") or {}
 
         def put(key: str, value: Any) -> None:

@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from ..ingest import pdf as pdf_mod
 from ..ingest.structure import BookError, add_book
 from ..jobs import create_job, job_view
-from .common import book_view, chapter_summary, db, need
+from .common import book_view, db, need
 from .system import health_checks, usage_report
 
 router = APIRouter(prefix="/api")
@@ -254,8 +254,8 @@ class BuildBody(BaseModel):
 async def build(book_id: int, body: BuildBody, request: Request) -> dict:
     d = db()
     need(d.one("SELECT id FROM books WHERE id = ?", [book_id]), "book")
-    if body.kind not in ("chapter", "graph", "diagnostic_bank", "structure"):
-        raise HTTPException(400, "kind must be chapter, graph, diagnostic_bank or structure")
+    if body.kind not in ("graph", "diagnostic_bank", "structure"):
+        raise HTTPException(400, "kind must be graph, diagnostic_bank or structure")
     if body.kind == "structure":
         # Finding the chapters of a book whose file has no bookmarks (one model call).
         if d.val("SELECT COUNT(*) FROM chapters WHERE book_id = ?", [book_id], 0):
@@ -270,32 +270,7 @@ async def build(book_id: int, body: BuildBody, request: Request) -> dict:
     for cid in ids:
         if d.val("SELECT book_id FROM chapters WHERE id = ?", [cid]) != book_id:
             raise HTTPException(400, f"chapter {cid} is not in this book")
-    if body.kind == "chapter":
-        if not ids:
-            raise HTTPException(400, "chapter_ids is required for a chapter build")
-        # A chapter of a drafted experiment must stay untouched until it is registered, and one
-        # an experiment gives to reading only is never given questions while it runs.
-        from .. import experiment as ex
-        from ..diagnostic.scope import active_chapter_jobs
-
-        drafted = {r["chapter_id"] for r in d.all("SELECT u.chapter_id FROM experiment_units u JOIN experiments e ON e.id = u.experiment_id WHERE e.book_id = ? AND e.status = 'draft'", [book_id])}
-        arms = ex.arms(d, book_id)
-        for cid in ids:
-            if cid in drafted:
-                raise HTTPException(409, "This chapter is in your drafted experiment: it is prepared when the experiment is registered.")
-            if arms.get(cid) == "baseline":
-                raise HTTPException(409, "This chapter is read without questions for your experiment, so it is not prepared with them while the experiment runs.")
-        active = active_chapter_jobs(d, book_id)
-        in_job = {c: jid for jid, chs in active for c in chs}
-        fresh = [c for c in dict.fromkeys(ids) if c not in in_job]
-        if not fresh:
-            job_id = in_job[ids[0]]
-            r = runner(request)
-            if d.val("SELECT status FROM jobs WHERE id = ?", [job_id]) == "queued" and not r.is_tracked(job_id):
-                r.start(job_id)  # left queued by a process that is gone
-            return {"job_id": job_id}
-        job_id = create_job(d, "chapter", book_id, chapter_ids=fresh)
-    elif body.kind == "graph":
+    if body.kind == "graph":
         job_id = create_job(d, "graph", book_id, chapter_ids=ids)
     else:
         from ..diagnostic.scope import eligible_chapter_ids
@@ -303,35 +278,10 @@ async def build(book_id: int, body: BuildBody, request: Request) -> dict:
         eligible = eligible_chapter_ids(d, book_id)
         marks = ",".join("?" for _ in eligible) or "NULL"
         if d.val(f"SELECT COUNT(*) FROM nodes WHERE status = 'active' AND chapter_id IN ({marks})", eligible, 0) == 0:
-            if d.val("SELECT COUNT(*) FROM nodes WHERE book_id = ? AND status = 'active'", [book_id], 0):
-                raise HTTPException(409, "Every chapter with concepts is part of your experiment, so none of them gets placement questions.")
-            raise HTTPException(409, "This book has no concepts to write placement questions for yet. Map its concepts or prepare a chapter first.")
+            raise HTTPException(409, "This book has no concepts to write placement questions for yet. Map its concepts first.")
         job_id = create_job(d, "diagnostic_bank", book_id)
     runner(request).start(job_id)
     return {"job_id": job_id}
-
-
-class ChapterPatch(BaseModel):
-    title: str | None = None
-    page_start: int | None = None
-    page_end: int | None = None
-    number: int | None = None
-
-
-@router.patch("/chapters/{chapter_id}")
-def patch_chapter(chapter_id: int, body: ChapterPatch) -> dict:
-    d = db()
-    c = need(d.one("SELECT * FROM chapters WHERE id = ?", [chapter_id]), "chapter")
-    cols = {k: v for k, v in body.model_dump().items() if v is not None}
-    if "page_start" in cols or "page_end" in cols:
-        n_pages = d.val("SELECT n_pages FROM books WHERE id = ?", [c["book_id"]])
-        ps, pe = cols.get("page_start", c["page_start"]), cols.get("page_end", c["page_end"])
-        if not 1 <= ps <= pe <= n_pages:
-            raise HTTPException(400, f"pages must satisfy 1 <= start <= end <= {n_pages}")
-        if d.val("SELECT COUNT(*) FROM chunks WHERE chapter_id = ?", [chapter_id], 0):
-            raise HTTPException(409, "This chapter has already been processed; its page range can no longer change.")
-    d.update("chapters", chapter_id, **cols)
-    return chapter_summary(d, d.one("SELECT * FROM chapters WHERE id = ?", [chapter_id]))
 
 
 @router.get("/jobs")

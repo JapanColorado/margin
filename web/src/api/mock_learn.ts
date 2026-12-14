@@ -624,7 +624,6 @@ function dueForecast(bookId: number, days: number): { date: string; n_due: numbe
 const settings: Settings = {
   timezone: "",
   push: false,
-  interests: "",
   reminder_at: "",
   calibration_levels: CALIBRATION_LEVELS,
   target_retention: 0.9,
@@ -640,7 +639,7 @@ const MODELS = ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "cla
 const ROLE_DEFAULTS: [string, string, string][] = [
   ["structure", "claude-haiku-5-5", "low"], ["transcribe", "claude-haiku-5-5", "low"], ["cartographer", "claude-sonnet-5-5", "high"],
   ["smith", "claude-sonnet-5-5", "high"], ["solver", "claude-opus-5-5", "medium"], ["grader", "claude-haiku-5-5", "low"],
-  ["examiner", "claude-sonnet-5-5", "medium"], ["apprentice", "claude-sonnet-5-5", "low"], ["varier", "claude-sonnet-5-5", "medium"],
+  ["varier", "claude-sonnet-5-5", "medium"],
   ["maker", "claude-sonnet-5-5", "medium"],
   ["chat", "claude-opus-5-5", "medium"], ["titler", "claude-haiku-5-5", "low"], ["narrator", "claude-haiku-5-5", "low"],
 ];
@@ -665,8 +664,6 @@ const config: ConfigView = {
     "session.minutes": f(45, "int", 10, 240),
     "diagnostic.time_budget_min": f(30, "int", 5, 120),
     "diagnostic.max_items": f(40, "int", 5, 120),
-    "apprentice.clean_share": f(0.25, "float", 0, 0.6),
-    "apprentice.max_turns": f(3, "int", 1, 6),
     "stage0.target_concepts": f(15, "int", 4, 40),
     "stage0.variants_per_concept": f(3, "int", 1, 6),
     "stage0.sealed_fraction": f(0.25, "float", 0, 0.5),
@@ -1070,10 +1067,6 @@ export const mockLearn = {
       const m = /^(\d{1,2}):(\d{2})$/.exec(body.reminder_at.trim());
       if (body.reminder_at && (!m || Number(m[1]) > 23 || Number(m[2]) > 59)) fail(422, "reminder_at: a time of day as HH:MM");
       settings.reminder_at = m ? `${m[1].padStart(2, "0")}:${m[2]}` : "";
-    }
-    if (body.interests !== undefined) {
-      if (body.interests.length > 2000) fail(422, "Keep your interests under 2000 characters.");
-      settings.interests = body.interests.trim();
     }
     return delay(settings);
   },

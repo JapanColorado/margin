@@ -272,12 +272,6 @@ function inScope(c: MockCard, s: CardScope = {}): boolean {
   );
 }
 
-function counts(scope: CardScope = {}, t = now()) {
-  const here = cards.filter((c) => inScope(c, scope));
-  const newTotal = here.filter(isNew).length;
-  return { due: here.filter((c) => isDue(c, t)).length, new: Math.min(newTotal, newLeft(t)), new_total: newTotal, total: here.length, suspended: here.filter((c) => c.suspended).length };
-}
-
 function tierOf(c: MockCard, t: number): "due" | "new" | "ahead" {
   return c.stage === 0 ? "new" : isDue(c, t) ? "due" : "ahead";
 }
@@ -964,8 +958,6 @@ export const mockCards: Pick<
   | "editCard"
   | "deleteCard"
   | "bulkCards"
-  | "cardScopes"
-  | "nextCard"
   | "answerCard"
   | "revealCard"
   | "rateCardReview"
@@ -1068,42 +1060,6 @@ export const mockCards: Pick<
     }
     if (body.action === "delete") for (const c of chosen) cards.splice(cards.indexOf(c), 1);
     return delay({ changed: body.action === "set_due" ? chosen.filter((c) => c.stage !== 0).length : chosen.length });
-  },
-  cardScopes: () => {
-    const t = now();
-    const bookIds = [...new Set(cards.map((c) => c.book_id).filter((b): b is number => b !== null))];
-    return delay({
-      decks: deckRows(t),
-      books: bookIds.map((b) => {
-        const c = counts({ book: [b] }, t);
-        const tags = [...new Set(cards.filter((x) => x.book_id === b).flatMap((x) => x.tags))];
-        return {
-          id: b,
-          title: b === 1 ? "Odds & Ends" : b === 3 ? "Rivers and the Land" : `Book ${b}`,
-          due: c.due,
-          new: c.new,
-          total: c.total,
-          sections: tags.map((tag) => ({ tag, name: tag.split("::").pop()!.replace(/_/g, " "), parent: null, ...(({ due, new: n, total }) => ({ due, new: n, total }))(counts({ tag: [tag] }, t)), page: 29 })),
-        };
-      }),
-      counts: counts({}, t),
-      new_left_today: newLeft(t),
-      new_per_day: NEW_PER_DAY,
-    });
-  },
-  nextCard: (scope = {}, opts = {}) => {
-    const t = now();
-    const skip = opts.skip ?? [];
-    const exclude = opts.exclude ?? [];
-    const pool = cards.filter((c) => inScope(c, scope) && !exclude.includes(c.id));
-    const due = pool.filter((c) => isDue(c, t)).sort((a, b) => a.due - b.due);
-    const fresh = newLeft(t) ? pool.filter(isNew).sort((a, b) => a.created - b.created) : [];
-    const ahead = pool.filter((c) => !c.suspended && (c.stage === 1 || c.stage === 3) && c.due <= t + 20 * MIN && !isDue(c, t)).sort((a, b) => a.due - b.due);
-    const order = [...due, ...fresh, ...ahead];
-    const pick = order.find((c) => !skip.includes(c.id)) ?? order[0] ?? null;
-    const later = pool.filter((c) => !c.suspended && c.stage > 0 && c.due > t).sort((a, b) => a.due - b.due)[0];
-    const c = counts(scope, t);
-    return delay({ card: pick ? practiceCard(pick, t) : null, counts: c, left: c.due + c.new, next_due: later ? iso(later.due) : null });
   },
   answerCard: (id, body) => {
     const c = cardOr404(id);

@@ -224,8 +224,6 @@ def chapter_summary(d: DB, c, sc=None, st=None) -> dict:
     units = d.one("SELECT COUNT(*) AS n, COUNT(read_at) AS r FROM reader_units WHERE chapter_id = ?", [c["id"]])
     n_units, n_read = units["n"], units["r"]
     status = c["stage0_status"]
-    if c["id"] in sc.queued and status not in ("building", "ready"):
-        status = "queued"  # in a chapter job that has not reached it yet
     excluded = sc.excluded.get(c["id"])
     covered = sc.covered_nodes.get(c["id"], 0)
     if excluded:
@@ -241,8 +239,6 @@ def chapter_summary(d: DB, c, sc=None, st=None) -> dict:
         "matter": is_front_or_back_matter(c["title"]),  # cover, contents, index ...: not a unit of study
         "page_start": c["page_start"],
         "page_end": c["page_end"],
-        # Its arm in a running self-experiment (experiment.py): margin | baseline | null.
-        "condition": sc.arms.get(c["id"]),
         "stage0": {"status": status, "n_concepts": n_concepts if c["stage0_status"] != "none" else 0, "n_items": n_items, "n_rejected": n_rej},
         "graph": {"status": c["graph_status"], "n_nodes": n_concepts},
         "study": {"total_seconds": round(c["study_seconds"] or 0, 1), "completed_at": c["study_completed_at"]},
@@ -250,8 +246,8 @@ def chapter_summary(d: DB, c, sc=None, st=None) -> dict:
         # it counts as read for the order of reading, and the chapters before it on the map still
         # unread (none: open to read; learner/ahead.py).
         "reading": {"n_units": n_units, "n_read": n_read, "read": c["id"] in st.read, "after": chapter_refs(d, st.after(c["id"]))},
-        # Is this chapter in the placement quiz? "excluded": never (front or back matter), or not
-        # while a self-experiment it is in is drafted or running; "none": no placement questions yet; "ready": questions not yet
+        # Is this chapter in the placement quiz? "excluded": never (front or back matter); "none":
+        # no placement questions yet; "ready": questions not yet
         # in a finished quiz; "taken": placed by a finished quiz. `topup`: offer a short quiz on
         # this chapter alone (the book's quiz was taken before it had placement questions);
         # `check`: offer the placement check after Mark read (diagnostic/scope.py::check_chapter_ids).
@@ -265,8 +261,8 @@ def _job_running(d: DB, book_id: int, kind: str) -> bool:
 
 def _whole_map(d: DB, book_id: int) -> bool:
     """The book's map is drawn: every chapter worth mapping has been mapped, and none is left
-    that could be linked to the chapters before it now (one waiting for an unmapped chapter or
-    for a running experiment to end does not count: pipeline/build.py::linking_plan)."""
+    that could be linked to the chapters before it now (one waiting for an unmapped chapter does
+    not count: pipeline/build.py::linking_plan)."""
     from ..pipeline.build import graph_chapters, linking_plan
 
     found = {r["chapter_id"] for r in d.all("SELECT DISTINCT chapter_id FROM nodes WHERE book_id = ?", [book_id])}
@@ -306,8 +302,8 @@ def book_view(d: DB, b) -> dict:
         )
     n_cov = sum(k for c, k in sc.covered_nodes.items() if c not in sc.excluded)
     last_bank = d.val("SELECT status FROM jobs WHERE book_id = ? AND kind = 'diagnostic_bank' ORDER BY id DESC LIMIT 1", [b["id"]])
-    if sc.bank_job or sc.writing:
-        dstatus = "building"  # placement questions are being written (the quiz job, or a chapter job)
+    if sc.bank_job:
+        dstatus = "building"  # placement questions are being written (the quiz job)
     elif last_bank == "error":
         dstatus = "error"
     else:
@@ -374,15 +370,6 @@ def edge_view(e) -> dict:
     return {"id": e["id"], "src": e["src"], "dst": e["dst"], "type": e["type"], "confidence": e["confidence"], "origin": e["origin"], "rationale": e["rationale"]}
 
 
-def material_brief(d: DB, kind: str, node_id: int) -> dict:
-    """Whether the concept's apprentice episode (or mission) can be opened, and whether opening it
-    is instant (`ready`) or waits for it to be written."""
-    from ..learner import stock
-
-    st = stock.material_state(d, kind, node_id)
-    return {"available": st["available"], "ready": st["ready_id"] is not None, "writing": st["job_id"] is not None, "reason": st["reason"]}
-
-
 def _more_job(d: DB, node_id: int) -> int | None:
     from .learn import more_job
 
@@ -403,12 +390,10 @@ def node_detail(d: DB, node_id: int) -> dict:
         "unit_id": d.val("SELECT unit_id FROM reader_anchors WHERE node_id = ?", [node_id]),
         "edges_in": [edge_view(e) for e in d.all("SELECT * FROM edges WHERE dst = ? AND status = 'active'", [node_id])],
         "edges_out": [edge_view(e) for e in d.all("SELECT * FROM edges WHERE src = ? AND status = 'active'", [node_id])],
-        # Practice problems on it (Practice, scoped to the concept), and what can be opened from it.
+        # Practice problems on it (Practice, scoped to the concept).
         "n_practice": d.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'variant' AND status = 'verified' AND sealed = 0", [node_id], 0),
         # More practice being written for it now (POST /api/concepts/{id}/more).
         "more_job_id": _more_job(d, node_id),
-        "apprentice": material_brief(d, "apprentice", node_id),
-        "mission": material_brief(d, "mission", node_id),
     }
 
 
@@ -418,11 +403,8 @@ def node_detail(d: DB, node_id: int) -> dict:
 def sealed_test_view(d: DB, t) -> dict:
     from ..util import now, parse_iso
 
-    from ..experiment import test_arm
-
     book = d.one("SELECT title FROM books WHERE id = ?", [t["book_id"]])
     ch = d.one("SELECT title FROM chapters WHERE id = ?", [t["chapter_id"]]) if t["chapter_id"] else None
-    experiment_id, arm = test_arm(d, t)
     if t["taken_at"]:
         status = "taken"
     elif t["available_at"] and parse_iso(t["available_at"]) <= now():
@@ -436,10 +418,6 @@ def sealed_test_view(d: DB, t) -> dict:
         "book_title": book["title"] if book else "",
         "chapter_id": t["chapter_id"],
         "chapter_title": ch["title"] if ch else None,
-        # The self-experiment it belongs to (running, or withdrawn after it was taken), and its
-        # chapter's arm there: margin | baseline. Both null for an ordinary test.
-        "experiment_id": experiment_id,
-        "condition": arm,
         "label": t["label"],
         "n_items": len(jload(t["item_ids"], [])),
         "available_at": t["available_at"],

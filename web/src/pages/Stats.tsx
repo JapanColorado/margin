@@ -9,7 +9,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api, CardScope, CardStats, PracticeForecastDay, PracticeScope, PracticeScopes, Rewards } from "../api";
-import { ExperimentPicker } from "../components/BookExperiment";
 import { ErrorNote, Spinner } from "../components/controls";
 import { Hint } from "../components/help";
 import { BarChart } from "../components/plots";
@@ -98,7 +97,6 @@ export function StatsPage() {
         </section>
       )}
       <MoreMeasures scopes={scopes.data ?? null} />
-      <ExperimentPicker />
     </div>
   );
 }

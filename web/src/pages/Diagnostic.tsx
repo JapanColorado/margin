@@ -131,10 +131,6 @@ export function DiagnosticPage() {
   const prior = latest.data;
   const inProgress = prior && prior.status === "running" ? prior : null;
   const priorScope = prior?.chapter_ids?.length ? (b?.chapters.filter((c) => prior.chapter_ids?.includes(c.id)) ?? []) : [];
-  // The next thing to do when there are no questions yet, as a button that does it.
-  const firstUnprepared = (scoped.length ? scoped : (b?.chapters ?? [])).find(
-    (c) => !c.matter && c.stage0.status !== "ready" && c.placement?.status !== "excluded" && c.condition !== "baseline",
-  );
   const canWriteBank = !scope && (bank?.n_nodes_total ?? 0) > 0;
 
   return (
@@ -145,7 +141,7 @@ export function DiagnosticPage() {
         <div className="note note-warn" data-testid="placement-excluded">
           <span>
             {chapterList(excluded)} {excluded.length === 1 ? "is" : "are"}{" "}
-            {excluded.every((c) => c.placement?.excluded_reason === "experiment") ? "part of your experiment" : "not part of the placement quiz"}, so{" "}
+            not part of the placement quiz, so{" "}
             {excluded.length === 1 ? "it is" : "they are"} never in the placement quiz.
           </span>
         </div>
@@ -156,16 +152,7 @@ export function DiagnosticPage() {
       ) : !hasQuestions ? (
         <div className="card" data-testid="placement-none">
           <h2>No placement questions yet</h2>
-          {firstUnprepared && !canWriteBank ? (
-            <>
-              <p className="muted">They are written when a chapter is prepared. Uses model time and runs in the background.</p>
-              <div className="actions">
-                <button className="btn btn-primary" disabled={busy} onClick={() => void build({ kind: "chapter", chapter_ids: [firstUnprepared.id] })}>
-                  Prepare {chapterLabel(firstUnprepared)}
-                </button>
-              </div>
-            </>
-          ) : canWriteBank ? (
+          {canWriteBank ? (
             <>
               <p className="muted">Writing them uses model time and runs in the background.</p>
               <div className="actions">
@@ -174,6 +161,8 @@ export function DiagnosticPage() {
                 </button>
               </div>
             </>
+          ) : scope ? (
+            <p className="muted">They are written as your reading reaches {scoped.length === 1 ? "this chapter" : "these chapters"}.</p>
           ) : (
             <p className="muted">
               Map the book's concepts first, from <Link to={`/books/${bookId}`}>its page</Link>.

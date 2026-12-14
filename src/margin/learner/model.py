@@ -9,8 +9,8 @@ Three things are tracked per node, deliberately kept apart:
             variant counts as a review of the same family, so spacing becomes spaced
             problem-solving and no card is ever repeated. It answers "could they retrieve
             it today?" (retrievability), and when the next review is due.
-  transfer  successes on missions and sealed far-transfer items: "do they recognise it in
-            disguise?".
+  transfer  successes on sealed far-transfer items (and missions, in older logs): "do they
+            recognise it in disguise?".
 
 Alongside sit a calibration tally (stated confidence against outcomes) and an error-type
 history, which is simply the event log. Every graded interaction goes through `record()`,
@@ -70,7 +70,9 @@ PASS_SCORE = 0.6  # a model-graded free-text answer counts as correct from here
 # for someone who lacks the component and still fairly common for someone who has it.
 PREDICT_LIK = {"hit": (0.50, 0.04), "near": (0.20, 0.12), "miss": (0.30, 0.84)}
 
-# Chance that an episode with feedback teaches the component to someone who lacked it.
+# Chance that an episode with feedback teaches the component to someone who lacked it. Sources
+# no longer written (predict, try, presleep, micro, mission, apprentice, oral, capstone) stay here
+# and in the sets below so that older logs replay as they did.
 TRANSIT = {
     "predict": 0.25,  # the prediction is followed by the collision and the instruction
     "read": 0.15,  # a question answered while reading the book's own text (a stop of the Reader)
@@ -536,7 +538,7 @@ def record(
     score = (1.0 if verdict == "hit" else 0.0) if correct is None else float(correct)
     ok = score >= (0.5 if isinstance(correct, bool) or correct is None else PASS_SCORE)
     # `kind` overrides the item's own kind when the task was not "answer this item" (arguing
-    # with the apprentice about a numeric problem is graded like free text).
+    # with the apprentice, removed, about a numeric problem was graded like free text).
     kind = kind or (item["kind"] if item is not None else "free")
     n_opts, diff = (n_options(item) if kind in ("choice", "graph") else 0), item_difficulty(item)
 

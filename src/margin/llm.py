@@ -18,7 +18,7 @@ transcript, after a cached prefix of the instructions and the chapter. They are 
 cached by hash, metered like every other call, and held to the monthly limit `[chat] monthly_usd`.
 
 Calls wait in one of three lanes, so that what the learner waits for never queues behind a build:
-builds and background work share `limits.concurrency` processes; grading, the apprentice and the
+builds and background work share `limits.concurrency` processes; grading and the
 read-aloud narrator have their own three (INTERACTIVE_ROLES); chats have their own CHAT_LANE requests.
 """
 
@@ -46,7 +46,7 @@ from .util import fix_strings, now, now_iso, sha
 log = logging.getLogger("margin.llm")
 
 
-INTERACTIVE_ROLES = {"grader", "examiner", "apprentice", "narrator"}  # answered while the learner waits (or listens)
+INTERACTIVE_ROLES = {"grader", "narrator"}  # answered while the learner waits (or listens)
 
 
 class LLMError(RuntimeError):
@@ -99,7 +99,7 @@ class AgentSDKLLM(LLM):
         self.s = settings or get_settings()
         self.db = db or get_db()
         self._sem = asyncio.Semaphore(self.s.concurrency)
-        # In-session calls (grading, the apprentice) must not wait behind a build's queue of generation calls.
+        # In-session calls (grading) must not wait behind a build's queue of generation calls.
         self._sem_interactive = asyncio.Semaphore(3)
         self._cwd = self.s.home / "sdk_cwd"
         self._cwd.mkdir(parents=True, exist_ok=True)

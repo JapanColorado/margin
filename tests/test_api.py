@@ -12,21 +12,20 @@ from margin.jobs import create_job
 from margin.pipeline.build import run_job
 from margin.util import iso_in
 
-from .conftest import reading_only
+from .conftest import build_chapter
 
 
 @pytest.fixture
 async def built(env, pdf_path):
-    """A book with chapter 2 built for study, chapter 1 read without questions for a running
-    experiment, the graph and the diagnostic bank."""
-    _, db, script = env
+    """A book with chapter 2 built for study, chapter 1 only mapped, the graph and the
+    diagnostic bank."""
+    s, db, script = env
+    s.prepare_auto = False
     book_id, _ = add_book(pdf_path)
     ch1 = db.one("SELECT id FROM chapters WHERE book_id = ? AND number = 1", [book_id])["id"]
     ch2 = db.one("SELECT id FROM chapters WHERE book_id = ? AND number = 2", [book_id])["id"]
-    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch2]))
-    # Mapped and linked before the experiment starts: once it runs, its chapters wait to be linked.
+    await build_chapter(db, ch2)
     await run_job(create_job(db, "graph", book_id, chapter_ids=[]))
-    await reading_only(db, book_id, ch1)
     await run_job(create_job(db, "diagnostic_bank", book_id))
     from margin.api.app import create_app
 
@@ -39,16 +38,16 @@ def test_health_and_library(built):
     h = client.get("/api/health").json()
     assert h["auth_mode"] == "subscription" and {c["name"] for c in h["checks"]} >= {"node", "sandbox", "auth"}
     books = client.get("/api/books").json()
-    # Chapter 1 is in a running experiment, so it has no placement questions: the bank covers chapter 2's three concepts.
-    assert len(books) == 1 and books[0]["graph"]["status"] == "ready" and books[0]["diagnostic_bank"]["n_nodes_covered"] == 3
+    # The bank covers both chapters' three concepts each.
+    assert len(books) == 1 and books[0]["graph"]["status"] == "ready" and books[0]["diagnostic_bank"]["n_nodes_covered"] == 6
     by_id = {c["id"]: c for c in books[0]["chapters"]}
     # Nine practice variants, and the one end-of-chapter exercise not held out for the unseen test.
     assert by_id[ch2]["stage0"] == {"status": "ready", "n_concepts": 3, "n_items": 10, "n_rejected": 0}
-    assert by_id[ch1]["condition"] == "baseline"
-    assert by_id[ch1]["placement"]["status"] == "excluded" and by_id[ch1]["placement"]["excluded_reason"] == "experiment"
-    assert by_id[ch2]["placement"] == {"status": "ready", "excluded_reason": None, "n_nodes_covered": 3, "topup": False, "check": False}
+    assert "condition" not in by_id[ch1]
+    for c in (ch1, ch2):
+        assert by_id[c]["placement"] == {"status": "ready", "excluded_reason": None, "n_nodes_covered": 3, "topup": False, "check": False}
     bank = books[0]["diagnostic_bank"]
-    assert bank["n_nodes_total"] == 3 and bank["taken"] is False and bank["topup_chapter_ids"] == [] and books[0]["n_concepts_studied"] == 0
+    assert bank["n_nodes_total"] == 6 and bank["taken"] is False and bank["topup_chapter_ids"] == [] and books[0]["n_concepts_studied"] == 0
     assert client.get("/api/usage").json()["calls"] == 0  # the scripted model records nothing
     assert client.get("/api/nope").status_code == 404
     png = client.get(f"/api/books/{book_id}/pages/1/image")
@@ -90,9 +89,6 @@ def test_study_flow_enforces_attempt_before_answer(built):
             right = client.post(f"/api/items/{view['item_id']}/answer", json={"text": str(db.val("SELECT exact FROM items WHERE id = ?", [view["item_id"]])), "confidence": 2, "latency_ms": 1}).json()
             assert right["correct"] is True and right["solution_md"]
     assert sorted(titles) == sorted(["Both Heads", "Even Then High", "Two Coins", *ex_titles]), "each problem once (the first concept's third was repaired)"
-    # Asked again, the answer is revealed: the item's own GET never holds it.
-    assert "exact" not in client.get(f"/api/items/{view['item_id']}").json()
-
     # Reporting an error retires the item.
     item2 = next_for(node2)["next"]["item"]["item_id"]
     client.post(f"/api/items/{item2}/report", json={"reason": "wrong answer"})
@@ -111,8 +107,11 @@ def test_sealed_items_never_leak_and_tests_grade_leniently(built):
     assert t["status"] == "locked" and t["label"] == "+7d" and t["available_at"] is None
     assert client.post(f"/api/sealed-tests/{t['id']}/start", json={}).status_code == 403
 
-    done = client.post(f"/api/chapters/{ch2}/study-complete").json()
-    assert done["study"]["completed_at"]
+    # The chapter's reading is complete (its last section read, learner/marking.py): the test opens after its delay.
+    from margin.learner.marking import complete_chapters
+
+    with db.tx() as con:
+        complete_chapters(con, [ch2])
     t = next(x for x in client.get("/api/sealed-tests").json() if x["id"] == t["id"])
     assert t["status"] == "locked" and t["available_at"] > iso_in(6.9)
 
@@ -133,20 +132,6 @@ def test_sealed_items_never_leak_and_tests_grade_leniently(built):
     body = res.json()
     assert body["n_items"] == len(items) and body["n_correct"] == len(items) - 2 and set(body) == {"score", "n_correct", "n_items", "per_item"}
     assert client.post(f"/api/sealed-tests/{t['id']}/start", json={"force": True}).status_code == 409  # sealed items are used once
-
-    # The experiment's reading-only chapter: an hour in the Reader is its study time, then
-    # completion and its +1-day test, which the experiment's report counts.
-    unit = db.val("SELECT id FROM reader_units WHERE chapter_id = ? ORDER BY ord LIMIT 1", [ch1])
-    assert client.post(f"/api/reader/units/{unit}/done", json={"seconds": 3600}).json()["plain"]
-    client.post(f"/api/chapters/{ch1}/study-complete")
-    bt = next(x for x in client.get("/api/sealed-tests").json() if x["chapter_id"] == ch1)
-    assert bt["label"] == "+1d" and bt["condition"] == "baseline" and bt["experiment_id"]
-    bs = client.post(f"/api/sealed-tests/{bt['id']}/start", json={"force": True}).json()
-    client.post(f"/api/sealed-tests/{bt['id']}/submit", json={"session_id": bs["session_id"], "seconds": 60, "answers": []})
-    rep = client.get(f"/api/experiments/{bt['experiment_id']}").json()
-    unit = rep["units"][0]
-    assert unit["chapter_id"] == ch1 and unit["study_seconds"] == 3600 and unit["tests"][0]["score"] == 0
-    assert [e["id"] for e in client.get("/api/experiments").json()] == [rep["id"]]
 
 
 def test_graph_editing_keeps_the_graph_acyclic_and_logs_edits(built):
@@ -196,8 +181,8 @@ def test_adaptive_diagnostic_run(built):
     assert client.get(f"/api/books/{book_id}/diagnostic/latest").json() is None
     prog = client.post(f"/api/books/{book_id}/diagnostic", json={"time_budget_min": 20, "max_items": 10}).json()
     run = prog["run_id"]
-    # The quiz places chapter 2 only: chapter 1 is textbook only.
-    assert prog["status"] == "running" and prog["n_answered"] == 0 and sum(prog["counts"].values()) == 3 and prog["chapter_ids"] is None
+    # The quiz places both chapters' concepts.
+    assert prog["status"] == "running" and prog["n_answered"] == 0 and sum(prog["counts"].values()) == 6 and prog["chapter_ids"] is None
 
     asked = []
     for step in range(10):
@@ -222,9 +207,9 @@ def test_adaptive_diagnostic_run(built):
     assert client.post(f"/api/diagnostic/{run}/answer", json={"item_id": 1, "text": "1", "confidence": 2}).status_code == 409
 
     fin = client.post(f"/api/diagnostic/{run}/finish").json()
-    assert fin["progress"]["status"] == "finished" and fin["progress"]["covered_chapter_ids"] == [ch2]
+    assert fin["progress"]["status"] == "finished" and sorted(fin["progress"]["covered_chapter_ids"]) == sorted([ch1, ch2])
     nodes = client.get(f"/api/books/{book_id}/graph").json()["nodes"]
-    assert all((n["p_mastery"] is not None) == (n["chapter_id"] == ch2) for n in nodes) and any(n["state"] == "cleared" for n in nodes)
+    assert all(n["p_mastery"] is not None for n in nodes) and any(n["state"] == "cleared" for n in nodes)
     # What will not be taught: the concepts placed as known. Those placed just below get a
     # two-question check first (test_learner.py), so they are not counted.
     from margin.learner import model as lm
@@ -253,10 +238,7 @@ def test_upload_delete_and_job_endpoints(env, pdf_path, epub_path):
         bid = up["book"]["id"]
         assert client.get(f"/api/books/{bid}/pages/1/image").status_code == 404
         assert client.post(f"/api/books/{bid}/build", json={"kind": "diagnostic_bank"}).status_code == 409  # no graph yet
-        assert client.post(f"/api/books/{bid}/build", json={"kind": "chapter"}).status_code == 400
-        ch = up["book"]["chapters"][0]["id"]
-        patched = client.patch(f"/api/chapters/{ch}", json={"title": "Counting"}).json()
-        assert patched["title"] == "Counting"
+        assert client.post(f"/api/books/{bid}/build", json={"kind": "chapter"}).status_code == 400  # whole-chapter Prepare is gone
         job_id = client.post(f"/api/books/{bid}/build", json={"kind": "graph"}).json()["job_id"]
         job = client.get(f"/api/jobs/{job_id}").json()
         assert job["kind"] == "graph" and job["status"] in ("running", "done")
@@ -335,7 +317,7 @@ async def test_a_chapter_prepared_after_the_quiz_gets_a_top_up(env, pdf_path):
     book_id, _ = add_book(pdf_path)
     ch1 = db.val("SELECT id FROM chapters WHERE book_id = ? AND number = 1", [book_id])
     ch2 = db.val("SELECT id FROM chapters WHERE book_id = ? AND number = 2", [book_id])
-    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch1]))
+    await build_chapter(db, ch1)
     from margin.api.app import create_app
 
     with TestClient(create_app()) as client:
@@ -356,10 +338,7 @@ async def test_a_chapter_prepared_after_the_quiz_gets_a_top_up(env, pdf_path):
         assert next(c for c in book["chapters"] if c["id"] == ch1)["placement"]["status"] == "taken"
 
         # Chapter 2 is prepared later: it comes with placement questions and is offered a top-up.
-        job = create_job(db, "chapter", book_id, chapter_ids=[ch2])
-        assert client.get(f"/api/books/{book_id}").json()["diagnostic_bank"]["topup_chapter_ids"] == []  # not while it is being prepared
-        await run_job(job)
-        db.update("jobs", job, status="done")  # what the job runner records
+        await build_chapter(db, ch2)
         book = client.get(f"/api/books/{book_id}").json()
         assert book["diagnostic_bank"]["topup_chapter_ids"] == [ch2]
         by_id = {c["id"]: c for c in book["chapters"]}
@@ -389,24 +368,6 @@ async def test_a_chapter_prepared_after_the_quiz_gets_a_top_up(env, pdf_path):
         assert all(db.val("SELECT p_mastery FROM nodes WHERE id = ?", [n]) is not None for n in ch2_nodes)
         assert client.get(f"/api/books/{book_id}").json()["diagnostic_bank"]["topup_chapter_ids"] == []
         assert db.val("SELECT COUNT(*) FROM learner_events WHERE source = 'diagnostic' AND node_id IN (SELECT id FROM nodes WHERE chapter_id = ?)", [ch1]) == 3
-
-
-async def test_a_queued_chapter_says_so_and_is_not_queued_twice(env, pdf_path):
-    _, db, _ = env
-    book_id, _ = add_book(pdf_path)
-    ch1 = db.val("SELECT id FROM chapters WHERE book_id = ? AND number = 1", [book_id])
-    job = create_job(db, "chapter", book_id, chapter_ids=[ch1])
-    db.update("jobs", job, status="paused")  # waiting (a usage limit, say): not started again here
-    from margin.api.app import create_app
-
-    with TestClient(create_app()) as client:
-        book = client.get(f"/api/books/{book_id}").json()
-        assert next(c for c in book["chapters"] if c["id"] == ch1)["stage0"]["status"] == "queued"
-        assert book["diagnostic_bank"]["status"] == "building"  # its placement questions are on their way
-        assert client.post(f"/api/books/{book_id}/build", json={"kind": "chapter", "chapter_ids": [ch1]}).json() == {"job_id": job}
-        assert db.val("SELECT COUNT(*) FROM jobs WHERE kind = 'chapter'") == 1
-        db.update("chapters", ch1, stage0_status="building")
-        assert client.get(f"/api/chapters/{ch1}").json()["stage0"]["status"] == "building"
 
 
 def test_renaming_a_book(env, epub_path):

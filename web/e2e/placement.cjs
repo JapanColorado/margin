@@ -1,11 +1,9 @@
 // A book's way from upload to study, against the MOCK build (see run.cjs): upload in the Library →
-// the book's page → map its concepts → prepare chapter 1 (its placement questions come with it) →
-// the placement quiz → Start reading; then chapter 2, queued behind another job ("Waiting to
-// prepare", no second job), prepared later → its top-up offer on the book's page and on the
-// chapter page → the top-up quiz, scoped to that chapter. On the way: the progress trail
-// advancing while the book is set up, exactly one primary button in the page's header, the job
-// card naming the chapter and its stage, a quiz in progress offering Resume and "Discard and start
-// again" (no second Begin), and Back on the summary.
+// the book's page → map its concepts (then it can be read at once: sections are prepared as
+// reading reaches them) → write the placement quiz → the placement quiz → Start reading. On the
+// way: the progress trail while the book is set up, exactly one primary button in the page's
+// header, the job card's stage, a quiz in progress offering Resume and "Discard and start again"
+// (no second Begin), and Back on the summary.
 //
 //   VIEW=phone|desktop  SCHEME=light|dark
 //
@@ -67,7 +65,7 @@ const { open, fillAnswer, answerOf } = require("./lib.cjs");
     await page.click(`.lib-row[data-book-id="${bookId}"] [data-testid="book-open"]`);
     await page.waitForSelector(card());
     const tr = await trail();
-    check("trail: added, nothing else", tr.added === "done" && tr.mapped === "todo" && tr.chapter === "todo" && tr.placement === "todo" && tr.studying === "todo", JSON.stringify(tr));
+    check("trail: added, nothing else", tr.added === "done" && tr.mapped === "todo" && !("chapter" in tr) && tr.placement === "todo" && tr.studying === "todo", JSON.stringify(tr));
     check("the placement step is marked optional", /optional/.test(await text(`${card()} [data-step="placement"]`)));
     check("next: map its concepts, the only primary button", (await next()) === "map" && (await primaries()) === 1 && /Map its concepts/.test(await text(`${card()} [data-testid="book-next"] .btn-primary`)));
     check("says it uses model time and runs in the background", /model time/.test(await text(`${card()} [data-testid="book-next-note"]`)) && /background/.test(await text(`${card()} [data-testid="book-next-note"]`)));
@@ -82,25 +80,24 @@ const { open, fillAnswer, answerOf } = require("./lib.cjs");
     await page.waitForSelector(`${card()} [data-testid="job-stage"]`, { timeout: 8000 });
     check("the stage in plain words, without opening Details", /Now: /.test(await text(`${card()} [data-testid="job-stage"]`)), await text(`${card()} [data-testid="job-stage"]`));
     await shot("placement-2-mapping");
-    await waitNext("prepare");
-    const tr = await trail();
-    check("trail: mapped", tr.mapped === "done" && tr.chapter === "todo", JSON.stringify(tr));
-    check("next: prepare chapter 1", /Prepare Chapter 1/.test(await text(`${card()} [data-testid="book-next"] .btn-primary`)) && (await primaries()) === 1);
+    // No whole-chapter Prepare: once mapped, the book can be read; the quiz is optional.
+    await waitNext("study");
+    check("set up: no trail once mapped", (await count(`${card()} [data-testid="book-trail"]`)) === 0);
+    check("one primary: Start reading", (await primaries()) === 1 && /Start reading/.test(await text(`${card()} [data-testid="book-next"] .btn-primary`)));
+    // Preparing ahead (Prepare now) stays; preparing a whole chapter is gone.
+    check("no whole-chapter Prepare", (await page.locator(`${card()} button`, { hasText: /^Prepare$|Prepare Chapter|Prepare this chapter/ }).count()) === 0);
     check("the map link appears", (await count(`${card()} [data-testid="book-open-map"]`)) === 1);
   });
 
-  await step("prepare chapter 1: named on the job card, then the quiz is offered", async () => {
-    await page.click(`${card()} [data-testid="book-next"] .btn-primary`);
+  await step("write the quiz: then it is offered", async () => {
+    await page.click(`${card()} [data-testid="placement-write"]`);
     await page.waitForSelector(`${card()} [data-testid="book-jobs"] .job[data-job-status="running"]`, { timeout: 8000 });
-    check("the job names the chapter", /chapter 1, Chapter one/.test(await text(`${card()} [data-testid="book-jobs"] .job`)), await text(`${card()} [data-testid="book-jobs"] .job`));
-    await shot("placement-3-preparing");
+    await shot("placement-3-writing");
     await waitNext("quiz");
-    const tr = await trail();
-    check("trail: first chapter ready", tr.chapter === "done" && tr.placement === "todo", JSON.stringify(tr));
     check("one primary: take the placement quiz", (await primaries()) === 1 && /Take the placement quiz/.test(await text(`${card()} [data-testid="book-next"] .btn-primary`)));
     check("with a way to skip it: Start reading", /Start reading/.test(await text(`${card()} [data-testid="book-next"] [data-testid="book-continue"]`)));
     const placement = await text(`${card()} [data-testid="placement-state"]`);
-    check("placement: coverage as M of N concepts, in view", /4 of 8 concepts have placement questions/.test(placement), placement);
+    check("placement: coverage as M of N concepts, in view", /8 of 8 concepts have placement questions/.test(placement), placement);
     await shot("placement-4-quiz-offered");
   });
 
@@ -139,57 +136,6 @@ const { open, fillAnswer, answerOf } = require("./lib.cjs");
     check("placement: taken", /· taken/.test(await text(`${card()} [data-testid="placement-state"]`)), await text(`${card()} [data-testid="placement-state"]`));
     check("one primary: Start reading", (await primaries()) === 1 && /(Start|Continue) reading/.test(await text(`${card()} [data-testid="book-next"] .btn-primary`)));
     check("no top-up yet", (await count(`${card()} [data-testid="placement-topup"]`)) === 0);
-  });
-
-  await step("chapter 2 waits behind another job, and is not queued twice", async () => {
-    await page.click(`${card()} [data-testid="map-build"]`);
-    await page.waitForSelector(`${card()} [data-testid="book-jobs"] .job[data-job-status="running"]`, { timeout: 8000 });
-    const row = `${card()} tr[data-chapter-id]:has-text("Chapter two")`;
-    // It comes after chapter 1, not read yet: its row says so in place of Prepare, and its page has Prepare.
-    check("row: after chapter 1, no Prepare", /^After Chapter 1$/.test(await text(`${row} [data-testid="chapter-after"]`)) && (await count(`${row} button:not([data-testid^="chapter-mark"])`)) === 0);
-    await page.click(`${row} .chapter-title a`);
-    await page.click('button:has-text("Prepare this chapter")');
-    await page.waitForSelector('[data-testid="chapter-unprepared"] h2:has-text("Waiting to prepare")', { timeout: 8000 });
-    await page.goBack();
-    await page.waitForSelector(`${row}[data-chapter-state="queued"]`, { timeout: 8000 });
-    // Its Mark read stays: only Prepare goes.
-    check("row: waiting to start, no Prepare", /Waiting to prepare/.test(await text(row)) && (await count(`${row} button:not([data-testid^="chapter-mark"])`)) === 0);
-    const chId = await page.getAttribute(row, "data-chapter-id");
-    const before = await page.evaluate(() => window.__marginMock.jobs().then((js) => js.length));
-    const again = await page.evaluate((id) => window.__marginMock.build(Number(id) > 0 ? Number(document.querySelector(`[data-chapter-id="${id}"]`).closest("[data-book-id]").dataset.bookId) : 0, { kind: "chapter", chapter_ids: [Number(id)] }), chId);
-    const after = await page.evaluate(() => window.__marginMock.jobs().then((js) => js.length));
-    check("asking again returns the same job", before === after && typeof again.job_id === "number", `${before} -> ${after}`);
-    await shot("placement-7-queued");
-    await page.click(`${row} td >> nth=0`).catch(() => {});
-    await page.waitForSelector(`${row}[data-chapter-state="ready"]`, { timeout: 30000 });
-  });
-
-  await step("chapter 2 ready: a top-up on the book's page and on the chapter's", async () => {
-    await page.waitForSelector(`${card()} [data-testid="placement-topup"]`, { timeout: 10000 });
-    const offer = await text(`${card()} [data-testid="placement-topup"]`);
-    check("the book's page offers a top-up for chapter 2", /Chapter 2 is ready/.test(offer) && /Check what you already know in it/.test(offer), offer);
-    check("still one primary button", (await primaries()) === 1);
-    await shot("placement-8-topup");
-    await page.click(`${card()} tr[data-chapter-id]:has-text("Chapter two") .chapter-title a`);
-    await page.waitForSelector('[data-testid="chapter-topup"]');
-    check("and the chapter page", /Check what you already know in it/.test(await text('[data-testid="chapter-topup"]')));
-    await page.click('[data-testid="chapter-topup"] a');
-  });
-
-  await step("the top-up quiz covers chapter 2 only", async () => {
-    await page.waitForSelector('[data-testid="placement-scope"]');
-    check("scoped title", /Placement quiz: Chapter 2/.test(await text("h1")), await text("h1"));
-    check("says it keeps the earlier result", /keeps what the earlier quiz found/.test(await text('[data-testid="placement-scope"]')));
-    await shot("placement-9-topup-quiz", false);
-    await page.click("button:has-text('Begin')");
-    const n = await answerAll();
-    check("a short quiz", n >= 1 && n <= 3, String(n));
-    await page.waitForSelector('[data-testid="diagnostic-summary"]');
-    await toBook();
-    await page.waitForTimeout(500);
-    check("the offer is gone", (await count(`${card()} [data-testid="placement-topup"]`)) === 0);
-    check("still one primary: Start reading", (await primaries()) === 1 && /(Start|Continue) reading/.test(await text(`${card()} [data-testid="book-next"] .btn-primary`)));
-    await shot("placement-10-done");
   });
 
   await t.finish("placement");

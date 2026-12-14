@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS chapters (
   title TEXT NOT NULL,
   page_start INTEGER NOT NULL,
   page_end INTEGER NOT NULL,
-  condition TEXT,                    -- unused since December 2026 (once margin | baseline): a chapter's arm is its experiment's (experiment_units.condition)
+  condition TEXT,                    -- unused since December 2026 (once margin | baseline, the self-experiment's arm; removed)
   stage0_status TEXT NOT NULL DEFAULT 'none',
   graph_status TEXT NOT NULL DEFAULT 'none',
   study_seconds REAL NOT NULL DEFAULT 0,
@@ -123,8 +123,8 @@ CREATE TABLE IF NOT EXISTS items (
   book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
   chapter_id INTEGER NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
   node_id INTEGER REFERENCES nodes(id) ON DELETE SET NULL,
-  role TEXT NOT NULL,                -- variant | recall | reader | apprentice | mission | diagnostic | sealed_test | sealed_check
-                                     -- (prediction, micro, oral, explain: older material, kept but never served)
+  role TEXT NOT NULL,                -- variant | recall | reader | diagnostic | sealed_test | sealed_check
+                                     -- (prediction, micro, oral, explain, apprentice, mission: older material, kept but never served)
   kind TEXT NOT NULL,                -- numeric | choice | free | graph (answered on its figure)
   source TEXT NOT NULL DEFAULT 'generated', -- generated | textbook_exercise | far_transfer
   sealed INTEGER NOT NULL DEFAULT 0,
@@ -141,14 +141,6 @@ CREATE INDEX IF NOT EXISTS items_node ON items(node_id, role, status);
 CREATE INDEX IF NOT EXISTS items_chapter ON items(chapter_id, role, status);
 CREATE INDEX IF NOT EXISTS items_book ON items(book_id, status, sealed, role);  -- Today, Practice and stock read a book's items
 
-
-CREATE TABLE IF NOT EXISTS item_reports (
-  id INTEGER PRIMARY KEY,
-  item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
-  reason TEXT NOT NULL,
-  note TEXT,
-  ts TEXT NOT NULL
-);
 
 CREATE TABLE IF NOT EXISTS sessions (
   id INTEGER PRIMARY KEY,
@@ -305,9 +297,9 @@ CREATE TABLE IF NOT EXISTS learner_events (
   attempt_id INTEGER,
   session_id INTEGER,
   ts TEXT NOT NULL,
-  source TEXT NOT NULL,              -- practice | review | recall | read | mission | apprentice | sealed | diagnostic |
+  source TEXT NOT NULL,              -- practice | review | recall | read | sealed | diagnostic |
                                      -- implicit | unknown (the learner marked a placed concept as not known);
-                                     -- older logs also hold predict | try | micro | presleep | oral | capstone | prior
+                                     -- older logs also hold predict | try | micro | presleep | oral | capstone | prior | mission | apprentice
   correct REAL,                      -- 0..1
   credit REAL NOT NULL DEFAULT 1,    -- < 1 for implicit repetition
   confidence INTEGER,
@@ -355,56 +347,7 @@ CREATE TABLE IF NOT EXISTS grade_checks (
 );
 
 -- =====================================================================================
--- Stage 3: Flawed Apprentice, transfer missions
--- =====================================================================================
-
-CREATE TABLE IF NOT EXISTS apprentice_episodes (
-  id INTEGER PRIMARY KEY,
-  book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
-  chapter_id INTEGER NOT NULL,
-  node_id INTEGER NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
-  item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, -- the verified problem it "solves"
-  status TEXT NOT NULL DEFAULT 'verified', -- verified | rejected | retired
-  clean INTEGER NOT NULL DEFAULT 0,  -- 1: the solution has no bug
-  payload TEXT NOT NULL,             -- JSON: persona, steps, claimed value, bugs, correct solution
-  verification TEXT NOT NULL DEFAULT '{}',
-  used_at TEXT,
-  created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS apprentice_node ON apprentice_episodes(node_id, status);
-
-CREATE TABLE IF NOT EXISTS apprentice_turns (
-  id INTEGER PRIMARY KEY,
-  episode_id INTEGER NOT NULL REFERENCES apprentice_episodes(id) ON DELETE CASCADE,
-  session_id INTEGER,
-  turn INTEGER NOT NULL,
-  flagged TEXT NOT NULL DEFAULT '[]', -- JSON list of step numbers
-  no_bug INTEGER NOT NULL DEFAULT 0,
-  argument TEXT,
-  confidence INTEGER,
-  verdict TEXT,                      -- convinced | not_convinced | wrong_step | missed | false_alarm | agreed_clean
-  grade TEXT,                        -- JSON from the grader
-  reply_md TEXT,
-  ts TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS missions (
-  id INTEGER PRIMARY KEY,
-  book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
-  chapter_id INTEGER NOT NULL,
-  node_id INTEGER NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
-  pair_type TEXT NOT NULL,           -- same_surface | same_structure
-  theme TEXT,
-  status TEXT NOT NULL DEFAULT 'verified',
-  payload TEXT NOT NULL,             -- JSON: cases [{item_id, tools, correct_tool}], boundary {...}
-  verification TEXT NOT NULL DEFAULT '{}',
-  used_at TEXT,
-  created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS missions_node ON missions(node_id, status);
-
--- =====================================================================================
--- Stage 4: push notifications; the self-experiment proper
+-- Stage 4: push notifications
 -- =====================================================================================
 
 CREATE TABLE IF NOT EXISTS push_subscriptions (
@@ -436,30 +379,6 @@ CREATE TABLE IF NOT EXISTS offline_events (
   review_id INTEGER,                 -- the card review it made or changed
   result TEXT NOT NULL,              -- JSON: what the sync answered for it
   synced_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS experiments (
-  id INTEGER PRIMARY KEY,
-  book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
-  name TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'draft', -- draft | registered | withdrawn (experiment.py)
-  prereg_md TEXT NOT NULL DEFAULT '',
-  prereg_sha TEXT,
-  registered_at TEXT,
-  seed INTEGER NOT NULL,
-  created_at TEXT NOT NULL,
-  withdrawn_at TEXT                  -- when it was withdrawn: its rows stay as the record
-);
-
-CREATE TABLE IF NOT EXISTS experiment_units (
-  id INTEGER PRIMARY KEY,
-  experiment_id INTEGER NOT NULL REFERENCES experiments(id) ON DELETE CASCADE,
-  chapter_id INTEGER NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
-  pair_no INTEGER NOT NULL,
-  condition TEXT,                    -- margin | baseline; NULL until the experiment is registered (randomised then)
-  study_seconds REAL,                -- the chapter's study time when the experiment was withdrawn (NULL while it runs)
-  completed_at TEXT,                 -- and its study completion then
-  UNIQUE (experiment_id, chapter_id)
 );
 
 -- The Reader (pipeline/reader.py): a chapter as the book wrote it, in sittings.

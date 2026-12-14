@@ -1,5 +1,4 @@
-// The setup guide (/welcome): checks, a book, a little about the learner, a plan, and the way
-// in. A first visit to / is sent here (see App.tsx) until the guide is finished or skipped. The
+// The setup guide (/welcome): checks, a book, a plan, and the way in. A first visit to / is sent here (see App.tsx) until the guide is finished or skipped. The
 // server remembers the step and the chosen book, so leaving and coming back resumes it.
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -12,18 +11,18 @@ import { chapterList, StarterShelf } from "../components/StarterShelf";
 import { PlanForecastLine } from "../components/summary";
 import { plural } from "../lib/format";
 import { useAsync } from "../lib/hooks";
-import { setSettings } from "../lib/settings";
 import "../styles/today.css";
 import "../styles/welcome.css";
 
 const STEPS: { key: OnboardingStep; label: string; title: string }[] = [
   { key: "setup", label: "Setup", title: "Welcome to Margin" },
   { key: "book", label: "Book", title: "Choose a book" },
-  { key: "you", label: "You", title: "About you" },
   { key: "plan", label: "Plan", title: "Plan your time" },
   { key: "start", label: "Start", title: "Ready to start" },
 ];
 const isStep = (s: string | null): s is OnboardingStep => STEPS.some((x) => x.key === s);
+/** Where a stored step resumes: "you" (about the learner, removed) went on to the plan. */
+const resumeAt = (s: string | null): OnboardingStep => (s === "you" ? "plan" : isStep(s) ? s : "setup");
 
 export function WelcomePage() {
   const ob = useAsync(() => api.onboarding(), []);
@@ -43,11 +42,10 @@ export function WelcomePage() {
 function Guide({ initial }: { initial: Onboarding }) {
   const navigate = useNavigate();
   const books = useAsync(() => api.books(), []);
-  const [step, setStep] = useState<OnboardingStep>(isStep(initial.step) ? initial.step : "setup");
+  const [step, setStep] = useState<OnboardingStep>(resumeAt(initial.step));
   const [bookId, setBookId] = useState<number | null>(initial.book_id);
   // The book as the import or upload returned it, until the list of books has caught up.
   const [picked, setPicked] = useState<Book | null>(null);
-  const [aboutSaved, setAboutSaved] = useState(false);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [leaving, setLeaving] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -124,16 +122,8 @@ function Guide({ initial }: { initial: Onboarding }) {
 
       {current === "setup" && <SetupStep />}
       {current === "book" && <BookStep books={books.data ?? null} chosen={book} onChoose={choose} />}
-      {current === "you" && (
-        <YouStep
-          onSaved={() => {
-            setAboutSaved(true);
-            next();
-          }}
-        />
-      )}
       {current === "plan" && bookId !== null && <PlanStep bookId={bookId} onSaved={setPlan} />}
-      {current === "start" && book && <StartStep book={book} aboutSaved={aboutSaved} plan={plan} busy={leaving} onFinish={(to) => void finish(to)} />}
+      {current === "start" && book && <StartStep book={book} plan={plan} busy={leaving} onFinish={(to) => void finish(to)} />}
       {current === "start" && !book && <Spinner />}
 
       <div className="welcome-nav">
@@ -154,11 +144,6 @@ function Guide({ initial }: { initial: Onboarding }) {
             </button>
             {!hasBook && <span className="muted small">Choose or add a book to continue.</span>}
           </>
-        )}
-        {current === "you" && (
-          <button className="btn" onClick={next}>
-            Skip for now
-          </button>
         )}
         {current === "plan" &&
           (plan ? (
@@ -317,55 +302,6 @@ function BookStep({ books, chosen, onChoose }: { books: Book[] | null; chosen: B
   );
 }
 
-// ---------------------------------------------------------------- about you
-
-function YouStep({ onSaved }: { onSaved: () => void }) {
-  const settings = useAsync(() => api.settings(), []);
-  const [text, setText] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const value = text ?? settings.data?.interests ?? "";
-  const save = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      setSettings(await api.saveSettings({ interests: value }));
-      onSaved();
-    } catch (e) {
-      setError(e);
-      setBusy(false);
-    }
-  };
-  return (
-    <>
-      <p className="welcome-lead">
-        Optional. <Term k="apply">Missions</Term> are set in your own work and interests.
-      </p>
-      {settings.loading && !settings.data ? (
-        <Spinner />
-      ) : settings.error ? (
-        <ErrorNote error={settings.error} onRetry={settings.reload} />
-      ) : (
-        <div className="card">
-          <label className="field">
-            <span>Your interests</span>
-            <textarea className="input" rows={4} maxLength={2000} value={value} placeholder="For example: I work in hospital logistics, and I follow football and cooking." data-testid="welcome-interests" onChange={(e) => setText(e.target.value)} />
-          </label>
-          {error ? <ErrorNote error={error} /> : null}
-          <div className="actions">
-            <button className="btn btn-primary" disabled={busy} onClick={() => void save()} data-testid="welcome-interests-save">
-              Save and continue
-            </button>
-          </div>
-        </div>
-      )}
-      <p className="muted small">
-        You can change this later in <Link to="/settings">Settings</Link>.
-      </p>
-    </>
-  );
-}
-
 // ---------------------------------------------------------------- plan
 
 function PlanStep({ bookId, onSaved }: { bookId: number; onSaved: (p: Plan) => void }) {
@@ -386,7 +322,7 @@ function PlanStep({ bookId, onSaved }: { bookId: number; onSaved: (p: Plan) => v
 /** The chapters with study material ready; failing that, the mapped ones (when not all are). */
 function offeredChapters(book: Book): { ids: number[]; why: string } | null {
   const study = book.chapters.filter((c) => !c.matter);
-  const ready = study.filter((c) => c.stage0.status === "ready" && c.condition !== "baseline");
+  const ready = study.filter((c) => c.stage0.status === "ready");
   if (ready.length) return { ids: ready.map((c) => c.id), why: "that are ready to study" };
   const mapped = study.filter((c) => c.graph.status === "ready" && c.graph.n_nodes > 0);
   if (mapped.length && mapped.length < study.length) return { ids: mapped.map((c) => c.id), why: "that are on the concept map" };
@@ -395,10 +331,10 @@ function offeredChapters(book: Book): { ids: number[]; why: string } | null {
 
 // ---------------------------------------------------------------- start
 
-function StartStep({ book, aboutSaved, plan, busy, onFinish }: { book: Book; aboutSaved: boolean; plan: Plan | null; busy: boolean; onFinish: (to: string) => void }) {
+function StartStep({ book, plan, busy, onFinish }: { book: Book; plan: Plan | null; busy: boolean; onFinish: (to: string) => void }) {
   const loaded = useAsync(() => (plan ? Promise.resolve(plan) : api.plan(book.id)), [book.id, plan]);
   const p = loaded.data;
-  const ready = book.chapters.filter((c) => c.stage0.status === "ready" && c.condition !== "baseline");
+  const ready = book.chapters.filter((c) => c.stage0.status === "ready");
   const mapped = book.graph.status === "ready";
   const diagnostic = book.diagnostic_bank.n_items > 0;
   const goal = p ? (p.goal_chapter_ids.length === 0 && p.goal_node_ids.length === 0 ? "the whole book" : plural(p.goal_chapter_ids.length, "chapter")) : null;
@@ -439,8 +375,6 @@ function StartStep({ book, aboutSaved, plan, busy, onFinish }: { book: Book; abo
               "…"
             )}
           </dd>
-          <dt>Interests</dt>
-          <dd>{aboutSaved ? "Saved" : "Skipped"}</dd>
         </dl>
       </div>
 

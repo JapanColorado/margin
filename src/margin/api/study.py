@@ -19,10 +19,8 @@ from ..util import jdump, jload, now_iso, parse_iso
 from .common import (
     chapter_summary,
     db,
-    flag_unknown,
     grade,
     graph_reveal,
-    item_view,
     need,
     node_citations,
     sealed_test_view,
@@ -89,8 +87,8 @@ class AnswerBody(BaseModel):
 
 
 def ambient_session(d, book_id: int) -> int:
-    """The session that answers given outside a sitting (Practice, an apprentice episode, a
-    mission) are logged under: one per book per local day."""
+    """The session that answers given outside a sitting (Practice) are logged under: one per
+    book per local day."""
     from .learn import local_day
 
     day = local_day()
@@ -99,7 +97,7 @@ def ambient_session(d, book_id: int) -> int:
 
 
 def add_study_time(d, node_id: int | None, seconds: float) -> None:
-    """Time on a node counts toward its chapter's study time (the experiment's denominator)."""
+    """Time on a node counts toward its chapter's study time."""
     if node_id is None or seconds <= 0:
         return
     secs = min(seconds, 4 * 3600)
@@ -203,12 +201,6 @@ async def commit_answer(d, row, body: AnswerBody, *, when=None, client_id: str |
     return out
 
 
-@router.get("/items/{item_id}")
-def get_item(item_id: int) -> dict:
-    """One unsealed, answerable item, without its answer."""
-    return flag_unknown(db(), [item_view(_item(item_id, ANSWERABLE))])[0]
-
-
 @router.post("/items/{item_id}/answer")
 async def answer(item_id: int, body: AnswerBody) -> dict:
     d = db()
@@ -232,9 +224,8 @@ def spot_check(attempt_id: int, body: SpotCheckBody) -> dict:
     the learner model is recomputed from its log with the corrected outcome."""
     d = db()
     att = need(d.one("SELECT a.*, i.node_id, i.kind FROM attempts a JOIN items i ON i.id = a.item_id WHERE a.id = ?", [attempt_id]), "attempt")
-    # Model-graded answers: free-text items and mission boundary answers (which hang off a
-    # numeric item, so the item's kind does not say).
-    if att["kind"] != "free" and att["phase"] != "mission_boundary":
+    # Model-graded answers: free-text items.
+    if att["kind"] != "free":
         raise HTTPException(400, "Only model-graded answers can be spot-checked.")
     score = att["score"]
     if not body.agree or att["pending"]:
@@ -254,8 +245,7 @@ def spot_check(attempt_id: int, body: SpotCheckBody) -> dict:
             d.run("UPDATE learner_events SET correct = ?, error_type = ? WHERE id = ?", [score, None if score >= grader.PASS_SCORE else "wrong", ev["id"]])
             learner = {"node_id": att["node_id"], **lm.view(lm.rebuild_node(d, att["node_id"]))}
         elif att["phase"] == "answer" and att["node_id"] is not None:
-            # An answer the grader never saw: the learner's own score is the evidence. (Mission
-            # boundary answers are never evidence for the learner model, graded or not.)
+            # An answer the grader never saw: the learner's own score is the evidence.
             item = d.one("SELECT * FROM items WHERE id = ?", [att["item_id"]])
             lm.record(d, att["node_id"], source=_source_for(item["role"], att["context"] or "practice"), correct=score, item=item, attempt_id=attempt_id,
                       session_id=att["session_id"], confidence=att["confidence"], latency_ms=att["latency_ms"])
@@ -263,30 +253,15 @@ def spot_check(attempt_id: int, body: SpotCheckBody) -> dict:
     return {"ok": True, "score": score, "learner": learner}
 
 
-class ReportBody(BaseModel):
-    reason: str
+class ReportBody(BaseModel):  # what the page says was wrong; nothing reads it, so it is not kept
+    reason: str = ""
     note: str | None = None
 
 
 @router.post("/items/{item_id}/report")
-def report(item_id: int, body: ReportBody) -> dict:
+def report(item_id: int, body: ReportBody | None = None) -> dict:
     """"Report error": retire the item now."""
     d = db()
     need(d.one("SELECT id FROM items WHERE id = ?", [item_id]), "item")
-    d.insert("item_reports", item_id=item_id, reason=body.reason[:200], note=body.note, ts=now_iso())
     d.update("items", item_id, status="retired")
     return {"ok": True}
-
-
-# ---------------------------------------------------------------- completion
-
-
-@router.post("/chapters/{chapter_id}/study-complete")
-def study_complete(chapter_id: int) -> dict:
-    """Stamp the end of study and start the clock on the sealed tests (learner/marking.py)."""
-    from ..learner.marking import complete_chapter
-
-    d = db()
-    need(d.one("SELECT id FROM chapters WHERE id = ?", [chapter_id]), "chapter")
-    complete_chapter(d, chapter_id)
-    return chapter_summary(d, d.one("SELECT * FROM chapters WHERE id = ?", [chapter_id]))

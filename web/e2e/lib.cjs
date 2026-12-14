@@ -1,4 +1,4 @@
-// Shared plumbing for the smoke tests from Stage 2 on (practice.cjs, stage23.cjs, experiment.cjs,
+// Shared plumbing for the smoke tests from Stage 2 on (practice.cjs, stage23.cjs,
 // pwa.cjs, offline.cjs, welcome.cjs, and the rest): one browser page
 // in the chosen viewport and colour scheme, console/page errors collected, screenshots named
 // after the viewport and scheme, and layout checks made at every screenshot.
@@ -79,7 +79,7 @@ async function open(opts = {}) {
           if (b.height < 39.5) out.small.push(`${el.tagName.toLowerCase()}.${String(el.className).split(" ").filter(Boolean).join(".")} "${(el.textContent || "").trim().slice(0, 24)}" ${Math.round(b.height)}px`);
         }
       }
-      // Markdown from the fixtures (the apprentice's voice, textbook quotes) is not interface copy.
+      // Markdown from the fixtures (textbook quotes) is not interface copy.
       const main = document.querySelector("main");
       if (main) {
         const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);

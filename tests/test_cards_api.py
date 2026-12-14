@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from margin.cards import grading, store
 
-from .cards_util import QUIZ, add_book
+from .cards_util import QUIZ, add_book, card_next, card_scopes
 
 SHORT = {
     "type": "short_answer", "question": "Why is a zorblatt rinsed?", "answer": "To remove static and calibrate it.",
@@ -70,7 +70,7 @@ def test_cards_of_every_type(client):
     assert c.get(f"/api/cards/{made['image_labels'][0]['id']}").json()["media"] == ["/api/media/abc.png"]
     assert c.get("/api/cards/99999").status_code == 404
     assert c.get("/api/cards/tags").json() == ["exam", "Zorblatt::Ch_1"]
-    back = c.get("/api/cards/practice/next", params={"card": made["both_ways"][1]["id"]}).json()["card"]
+    back = card_next({"card": made["both_ways"][1]["id"]})["card"]
     assert back["type"] == "both_ways" and back["prompt"]["type"] == "self_check" and back["prompt"]["question"] == "zero"  # its own type, drawn as a self-check
 
 
@@ -110,7 +110,7 @@ def test_browsing_and_editing(client):
 def test_practice_never_shows_the_answer_before_an_attempt(client):
     c, db, _ = client
     (choice,) = make(c, "choice", QUIZ[0])
-    nxt = c.get("/api/cards/practice/next").json()
+    nxt = card_next()
     card = nxt["card"]
     assert card["id"] == choice["id"] and card["new"] and card["tier"] == "new" and not card["self_rated"] and set(card["previews"]) == {"1", "2", "3", "4"}
     assert card["prompt"] == {"type": "choice", "question": "How many legs?", "html": False, "choices": QUIZ[0]["choices"]}
@@ -146,7 +146,7 @@ def test_derived_ratings_and_wrong_answers(client):
 def test_self_rated_cards_are_revealed_then_rated(client):
     c, db, _ = client
     (card,) = make(c, "fill_in", {"text": "{{c1::Gauss}}'s law", "extra": "Flux."})
-    shown = c.get("/api/cards/practice/next").json()["card"]
+    shown = card_next()["card"]
     assert shown["self_rated"] and shown["prompt"]["question"] == '<span class="cloze">[…]</span>\'s law' and "Flux" not in json.dumps(shown)
     assert c.post(f"/api/cards/{card['id']}/answer", json={"response": {}, "confidence": 2}).status_code == 409
     revealed = c.post(f"/api/cards/{card['id']}/reveal", json={"version": shown["version"]}).json()
@@ -158,7 +158,7 @@ def test_self_rated_cards_are_revealed_then_rated(client):
     assert revealed["previews"]["3"] == after["schedule"]["in"]
 
     (image,) = make(c, "image_labels", {"image": "/api/media/abc.png", "header": "The heart", "shapes": [{"ord": 1, "shape": "rect", "left": 0.1, "top": 0.1, "width": 0.2, "height": 0.1, "text": "Aorta"}]})
-    prompt = c.get("/api/cards/practice/next", params={"card": image["id"]}).json()["card"]["prompt"]
+    prompt = card_next({"card": image["id"]})["card"]["prompt"]
     assert prompt["active"] == 1 and "Aorta" not in json.dumps(prompt)
     assert c.post(f"/api/cards/{image['id']}/reveal", json={}).json()["answer"]["shapes"][0]["text"] == "Aorta"
 
@@ -187,10 +187,10 @@ def test_short_answers_are_graded_and_can_be_overruled(client, monkeypatch):
 def test_a_new_version_comes_back_verified(client):
     c, db, script = client
     (calc,) = make(c, "calculation", QUIZ[2])
-    first = c.get("/api/cards/practice/next").json()["card"]
+    first = card_next()["card"]
     c.post(f"/api/cards/{calc['id']}/answer", json={"response": {"text": "41"}, "confidence": 2, "version": first["version"]})
     assert ("varier", "vary") in script.calls  # in the background, after the answer was returned
-    again = c.get("/api/cards/practice/next", params={"card": calc["id"]}).json()["card"]
+    again = card_next({"card": calc["id"]})["card"]
     assert again["varied"] and again["version"] != first["version"] and "three legs" in again["prompt"]["question"]
     # Graded against the version shown, even if another was stored since.
     out = c.post(f"/api/cards/{calc['id']}/answer", json={"response": {"text": "41"}, "confidence": 2, "version": first["version"]}).json()
@@ -213,20 +213,20 @@ def test_scopes_counts_and_the_new_card_allowance(client):
     for q in QUIZ:
         make(c, q["type"], q, book_id=book, tags=["The_Zorblatt_Manual::Chapter_1"])
     make(c, "self_check", {"front": "Elsewhere", "back": "b"}, deck="Other")
-    scopes = c.get("/api/cards/scopes").json()
+    scopes = card_scopes()
     assert [d["name"] for d in scopes["decks"]] == ["Other", "Zorblatts"] and scopes["counts"]["total"] == 5
     assert scopes["books"][0]["title"] == "The Zorblatt Manual" and scopes["books"][0]["sections"][0]["tag"] == "The_Zorblatt_Manual::Chapter_1"
-    assert c.get("/api/cards/practice/next", params={"book": book}).json()["counts"]["total"] == 4
-    assert c.get("/api/cards/practice/next", params={"tag": "The_Zorblatt_Manual::Chapter_1"}).json()["counts"]["total"] == 4
+    assert card_next({"book": book})["counts"]["total"] == 4
+    assert card_next({"tag": "The_Zorblatt_Manual::Chapter_1"})["counts"]["total"] == 4
     settings.cards_new_per_day = 1
-    first = c.get("/api/cards/practice/next", params={"book": book}).json()["card"]
+    first = card_next({"book": book})["card"]
     c.post(f"/api/cards/{first['id']}/answer", json={"response": {"choice": 1}, "confidence": 3})
-    nxt = c.get("/api/cards/practice/next", params={"book": book, "skip": first["id"]}).json()
-    assert nxt["card"] is None and nxt["counts"]["new"] == 0 and nxt["next_due"] and c.get("/api/cards/scopes").json()["new_left_today"] == 0
+    nxt = card_next({"book": book, "skip": first["id"]})
+    assert nxt["card"] is None and nxt["counts"]["new"] == 0 and nxt["next_due"] and card_scopes()["new_left_today"] == 0
     # Skipped this session: never shown again in it.
     settings.cards_new_per_day = 20
-    one = c.get("/api/cards/practice/next", params={"book": book}).json()["card"]["id"]
-    assert c.get("/api/cards/practice/next", params={"book": book, "exclude": one}).json()["card"]["id"] != one
+    one = card_next({"book": book})["card"]["id"]
+    assert card_next({"book": book, "exclude": one})["card"]["id"] != one
 
 
 def test_rewards_and_stats(client):

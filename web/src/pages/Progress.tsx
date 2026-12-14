@@ -1,12 +1,10 @@
 // Progress for one book. The default view answers three questions in plain sentences, one picture
 // each: how much have I learned, what am I about to forget, do I know what I know. The statistics
 // behind every answer (intervals, Brier score, the memory model's own track record, week by week)
-// are shown with it; nothing is folded. A second tab goes further into self-judgement; a third reports
-// the self-experiment (its questions and practice against reading alone).
+// are shown with it; nothing is folded. A second tab goes further into self-judgement.
 import { ReactNode, useEffect } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { api, CalibrationLedger, CalibrationLevel, MemoryReport, RetentionBin, Weather } from "../api";
-import { BookExperiment } from "../components/BookExperiment";
 import { confidenceLabel, ErrorNote, Spinner } from "../components/controls";
 import { Term } from "../components/help";
 import { CalibrationChart, RetentionChart, TrendChart } from "../components/plots";
@@ -18,17 +16,16 @@ import { testName } from "./Tests";
 import "../styles/learn.css";
 import "../styles/progress.css";
 
-type Tab = "memory" | "calibration" | "experiments";
+type Tab = "memory" | "calibration";
 const TABS: { key: Tab; label: string }[] = [
   { key: "memory", label: "Memory" },
   { key: "calibration", label: "Self-judgement" },
-  { key: "experiments", label: "Experiment" },
 ];
 
 export function ProgressPage() {
   const bookId = Number(useParams().id);
   const [search, setSearch] = useSearchParams();
-  const asked = search.get("tab") === "ab" ? "experiments" : search.get("tab"); // "ab": the tab's earlier name
+  const asked = search.get("tab");
   const tab: Tab = TABS.some((t) => t.key === asked) ? (asked as Tab) : "memory";
   const book = useAsync(() => api.book(bookId), [bookId]);
   useEffect(() => rememberBook(bookId), [bookId]);
@@ -50,7 +47,7 @@ export function ProgressPage() {
           </button>
         ))}
       </div>
-      {tab === "memory" ? <MemoryTab bookId={bookId} /> : tab === "calibration" ? <CalibrationTab bookId={bookId} /> : <ExperimentsTab bookId={bookId} />}
+      {tab === "memory" ? <MemoryTab bookId={bookId} /> : <CalibrationTab bookId={bookId} />}
     </div>
   );
 }
@@ -522,16 +519,5 @@ function BiasBar({ value }: { value: number | null }) {
       </span>
       <span className="bias-num">{fmtPoints(value)}</span>
     </span>
-  );
-}
-
-// ================================================================ the experiments
-
-/** The experiment Margin can run on you: its questions and practice against reading alone. */
-function ExperimentsTab({ bookId }: { bookId: number }) {
-  return (
-    <div data-testid="experiments-tab">
-      <BookExperiment bookId={bookId} />
-    </div>
   );
 }

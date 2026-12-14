@@ -55,7 +55,7 @@ export function ContentsPage() {
         <>
           <ol className="reader-contents" data-testid="reader-contents">
             {c.units.map((u) => (
-              <UnitRow key={u.id} unit={u} bookId={c.book_id} plain={c.plain} markable={!c.experiment} onMarked={onMarked} onMarkError={onMarkError} />
+              <UnitRow key={u.id} unit={u} bookId={c.book_id} plain={c.plain} onMarked={onMarked} onMarkError={onMarkError} />
             ))}
           </ol>
           {marked && (
@@ -86,14 +86,12 @@ function UnitRow({
   unit: u,
   bookId,
   plain,
-  markable,
   onMarked,
   onMarkError,
 }: {
   unit: ReaderContents["units"][number];
   bookId: number;
   plain: boolean;
-  markable: boolean;
   onMarked: (m: MarkReport) => void;
   onMarkError: (message: string) => void;
 }) {
@@ -112,7 +110,7 @@ function UnitRow({
   const menu = useContextMenu(
     () => [
       { label: "Open", onSelect: () => navigate(`/read/${u.id}`) },
-      markable && { label: u.read_at ? "Mark unread" : "Mark read", onSelect: () => void mark(), disabled: busy, testid: u.read_at ? "unit-mark-unread" : "unit-mark-read" },
+      { label: u.read_at ? "Mark unread" : "Mark read", onSelect: () => void mark(), disabled: busy, testid: u.read_at ? "unit-mark-unread" : "unit-mark-read" },
     ],
     { title: u.title },
   );

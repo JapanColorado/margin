@@ -36,13 +36,13 @@ in `Markdown.tsx` and `MathText.tsx` alike.
 
 | Path | What |
 |---|---|
-| `src/api/` | `types.ts` (every shape), `client.ts` (HTTP; `events` reads a chat reply's stream), `index.ts` (the `api` object every screen calls: forwards to the HTTP client, the mock, or offline practice's stand-in, and retries after the token prompt), `auth.ts`, and the mock (`VITE_MOCK=1` only, assembled in `mock_api.ts`): `mock.ts` (books, items, learner model, stand-in grader, jobs), `mock_learn.ts` (Today, Practice's queue, plan, settings), `mock_reader.ts`, `mock_cards.ts` (`cardSide` merges cards into Practice's queue), `mock_questions.ts`, `mock_drafts.ts`, `mock_anki.ts`, `mock_chat.ts`, `mock_audio.ts` (web books, narration, Colab), `mock_offline.ts`, `mock_starters.ts`, `mock_memory.ts`, `mock_figures.ts`, `mock_stage3.ts` (apprentice, missions), `mock_stage4.ts` (grading record, token, push, the experiment) |
-| `src/components/` | Shared pieces: `ItemAnswer` (`answer.tsx`), `FigureView` and `drawing.ts`, `BookFigure`, `GraphCanvas` and `chapterLinks.ts` (the concept map), `ContextMenu`, `help.tsx` (`Term`, `Hint`, `MoreDetails`), `Markdown`, `MathText`, `controls.tsx` (form controls, `AnswerInput`, `BookPassage`), `SourceModal`, `JobCard`, `bookState.ts` (where a book stands, for the Library and the book's page), `BookStanding` (plan line, preparing ahead, `usePrepare`), `MarkRead`, `DeleteBook`, `MorePractice`, `OpenWebPage`, `WebBookControls`, `RenderControls`, `ConfigFields` and `SettingsHead` (Settings), `TokenGate`, `SignInGate`, `PushSetting`, `Calculator`, `CalcImport`, `BookExperiment` |
+| `src/api/` | `types.ts` (every shape), `client.ts` (HTTP; `events` reads a chat reply's stream), `index.ts` (the `api` object every screen calls: forwards to the HTTP client, the mock, or offline practice's stand-in, and retries after the token prompt), `auth.ts`, and the mock (`VITE_MOCK=1` only, assembled in `mock_api.ts`): `mock.ts` (books, items, learner model, stand-in grader, jobs), `mock_learn.ts` (Today, Practice's queue, plan, settings), `mock_reader.ts`, `mock_cards.ts` (`cardSide` merges cards into Practice's queue), `mock_questions.ts`, `mock_drafts.ts`, `mock_anki.ts`, `mock_chat.ts`, `mock_audio.ts` (web books, narration, Colab), `mock_offline.ts`, `mock_starters.ts`, `mock_memory.ts`, `mock_figures.ts`, `mock_stage4.ts` (grading record, token, push) |
+| `src/components/` | Shared pieces: `ItemAnswer` (`answer.tsx`), `FigureView` and `drawing.ts`, `BookFigure`, `GraphCanvas` and `chapterLinks.ts` (the concept map), `ContextMenu`, `help.tsx` (`Term`, `Hint`, `MoreDetails`), `Markdown`, `MathText`, `controls.tsx` (form controls, `AnswerInput`, `BookPassage`), `SourceModal`, `JobCard`, `bookState.ts` (where a book stands, for the Library and the book's page), `BookStanding` (plan line, preparing ahead, `usePrepare`), `MarkRead`, `DeleteBook`, `MorePractice`, `OpenWebPage`, `WebBookControls`, `RenderControls`, `ConfigFields` and `SettingsHead` (Settings), `TokenGate`, `SignInGate`, `PushSetting`, `Calculator`, `CalcImport` |
 | `src/reader/` | `UnitView` (one section: blocks and stops), `Question.tsx` (a stop), `ReaderPage`, `ContentsPage`, `engine.ts` (the server's rules for a section and its grading, used by the mock), `readAloud.ts` and `ReadAloud.tsx` |
 | `src/practice/` | `CardAnswer.tsx`, `CardEdit.tsx`, `Picker.tsx`, `scope.ts`, `rewards.tsx` |
 | `src/questions/` | The card browser's pieces: `CardEditor.tsx`, `cardData.ts` (a port of `cards/model.py`), `CardPreview.tsx`, `columns.ts`, `Sidebar.tsx`, `SearchHelp.tsx`, `Reschedule.tsx`, `MakeDeck.tsx`, `Drafts.tsx`, `AnkiImport.tsx` |
 | `src/chat/` | `store.ts` (the panel's state and place), `ChatPanel.tsx`, `NotesPanel.tsx`, `ReaderTools.tsx` (selection popup, highlights, `useFigureAsk`), `PracticeChat.tsx`, `Viz.tsx`, `text.ts` (a selection's text with TeX, finding a quote) |
-| `src/session/` | `Apprentice.tsx`, `Mission.tsx` (to be removed; opened by `pages/ConceptActivity.tsx`) |
+| `src/session/` | `common.tsx`: why a question is in Practice, and each activity's colour family |
 | `src/calc/` | The calculator (see below) |
 | `src/offline/` | `idb.ts`, `store.ts`, `api.ts` (the stand-in `Api`), `sync.ts`, `OfflinePanel.tsx` (`OfflineKeep`, `OfflineHome`) |
 | `src/lib/` | `grading.ts` (offline grading, `graphMarked` / `graphCorrect`), `glossary.ts`, `figureRefs.ts`, `tex.ts`, `settings.ts`, `online.ts`, `mode.ts`, `book.ts`, `unknown.ts`, `native.ts` (the Android app's bridge), `theme.ts`, `format.ts`, `hooks.ts` |
@@ -55,13 +55,13 @@ in `Markdown.tsx` and `MathText.tsx` alike.
 
 The top bar has six destinations: **Today, Library, Reader, Practice, Questions, Stats** (a tab bar
 at the bottom on a phone), then a theme switch, the cog for Settings and About (`/help`). A book's
-page, map, chapters and placement quiz light Library; Progress, tests and the experiment light Stats
+page, map, chapters and placement quiz light Library; Progress and tests light Stats
 (patterns in `App.tsx`).
 
 | Route | Screen |
 |---|---|
 | `/` | Library: one row per book, last read first, one main button; Add book (upload, web page, starter). A first visit goes to `/welcome` |
-| `/welcome` | Setup guide: health checks, a book, interests, a plan, start |
+| `/welcome` | Setup guide: health checks, a book, a plan, start |
 | `/today` | Today: counts, Start practice, Continue reading, a line per book, the decks, offline keep |
 | `/practice` | Practice: the overview and picker without a query; one question at a time with `?deck=`, `?book=`, `?chapter=`, `?tag=`, `?node=` (repeatable, a union), or `?all=1`; `&quick=questions` or `&quick=time` |
 | `/practice/offline` | The same Practice view on the stored batch |
@@ -69,21 +69,19 @@ page, map, chapters and placement quiz light Library; Progress, tests and the ex
 | `/read/:unitId` | One section in the Reader |
 | `/chapters/:id/read` | A chapter's sections |
 | `/chapters/:id` | A chapter: its concepts and unseen tests |
-| `/books/:id` | A book's page: chapters, concept map, placement quiz, plan, preparing ahead, web page, read aloud, experiment, delete |
+| `/books/:id` | A book's page: chapters, concept map, placement quiz, plan, preparing ahead, web page, read aloud, delete |
 | `/books/:id/graph` | Concept map (`?chapter=`, `&node=`, `?check=1`) |
 | `/books/:id/diagnostic` | Placement quiz; `?chapters=<ids>` for a top-up or the check after Mark read |
 | `/books/:id/plan` | Plan editor |
-| `/books/:id/progress` | Progress: Memory, Self-judgement, Experiments tabs |
+| `/books/:id/progress` | Progress: Memory, Self-judgement tabs |
 | `/stats` | Stats for every card, a deck or a book; rewards |
 | `/tests`, `/tests/:id` | Unseen tests: list, take once |
 | `/questions` | Card browser (`?q=` search, `?card=` open in the editor) |
 | `/questions/drafts/:id` | A Make a deck / Improve with Claude draft |
 | `/questions/anki` | Migrate from Anki |
-| `/concepts/:nodeId/apprentice`, `/mission` | Apprentice exchange, mission (to be removed) |
-| `/books/:id/experiment`, `/experiments/:id` | Self-experiment (to be removed) |
 | `/settings`, `/settings/{claude,studying,practice,read-aloud,books,system}` | Settings, seven tabs at one width (`components/SettingsHead.tsx`): General, Claude, Studying, Practice, Read aloud, Books, System |
 | `/help` | About: how it works and the glossary |
-| Redirects | `/progress`, `/map` (the last book used); `/books/:id/today` → `/today`; `/concepts/:nodeId/practise` → `/practice?node=`; `/experiment` → `/stats`; `/system` → `/settings` |
+| Redirects | `/progress`, `/map` (the last book used); `/books/:id/today` → `/today`; `/concepts/:nodeId/practise` → `/practice?node=`; `/system` → `/settings` |
 
 ## Rules the screens follow
 
@@ -239,12 +237,9 @@ State lives in memory and is lost on a full page load: follow links rather than 
 - Web books: a `lesswrong.com/posts/zorb1/…` address gives "On Zorblatts and Their Teapots", any
   other https address "Zorblatt Care", a private host is refused; Fetch a fresh copy brings a second
   version. `window.__marginMockAudio` sets the Colab state (`setColab`, `unrender`, `forget`).
-- The stand-in grader: an answer containing `grader offline` comes back `pending`; an apprentice
-  argument containing `referee offline` gets a 503. Two concepts of book 1 are placed by the quiz
+- The stand-in grader: an answer containing `grader offline` comes back `pending`; Two concepts of book 1 are placed by the quiz
   alone and offer "Mark as not known".
-- The apprentice and missions: "Conditional probability" has an episode, "Multiplication rule" a
-  mission; "Base rates" has no practice problems. The experiment: `localStorage["margin.mock.experiment"]`
-  = `draft`, `registered`, `partial`, `complete` or `withdrawn`.
+- "Base rates" has no practice problems.
 - Query switches (kept in localStorage where noted): `?mocktoken=1` demands the token `let-me-in`;
   `?mockchats=nokey|limit|0`; `?mocksignedout=1` (an expired Access login); `?sw=1` registers the
   service worker; `?mockwelcome=new|started|0` (first visit; three starters, "Calculus Volume 1"
@@ -267,13 +262,12 @@ file another script writes (screenshots are named by screen, view and scheme).
 | Script | Covers |
 |---|---|
 | `pages.cjs` | every other screen loads; chapters not open yet on the map; no intro cards |
-| `practice.cjs` | Today's book lines; Practice through reviews, citations, written answers, "I have no idea", cards in the same queue, the summary; practice on what was just read; the apprentice and missions |
+| `practice.cjs` | Today's book lines; Practice through reviews, citations, written answers, "I have no idea", cards in the same queue, the summary; practice on what was just read |
 | `practice-cards.cjs` | the overview and picker; every card type and a concept problem; a quick session |
 | `today-stats.cjs` | Today's contents and menus; the bar's Reader; Stats by scope; the unseen tests' list |
 | `reader.cjs` | the Reader: stops, held blocks, figures and figure links, finishing; a chapter's sections and concepts; the map's panel |
-| `stage23.cjs` | navigation, the book's page, plan, Progress, settings, preparing from Today, an apprentice resumed |
+| `stage23.cjs` | navigation, the book's page, plan, Progress, settings, preparing from Today |
 | `graph.cjs` | graph questions in every mode, the reveal, tests and the placement quiz |
-| `experiment.cjs` | the self-experiment from setup to withdrawal |
 | `pwa.cjs` | manifest, service worker, starting offline, token prompt, signed-out notice, push |
 | `welcome.cjs` | the setup guide and starters |
 | `calculator.cjs` | the calculator from a sealed test, levels, MathLive, history, givens, the answer box |

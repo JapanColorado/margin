@@ -7,11 +7,14 @@ from __future__ import annotations
 import json
 
 import pytest
+from fastapi import HTTPException
 
 from margin.grading import graph_correct, graph_n_options
 from margin.pipeline import figure as figures
 from margin.pipeline import verify
 from margin.util import jload
+
+from .conftest import view_item
 
 # Demand P = 100 - 2Q, supply P = 10 + 3Q, a tax of 15 on sellers: 18 at 64 before, 15 at 70 after.
 MARKET = """
@@ -215,7 +218,7 @@ async def test_graph_items_through_the_api(graph_book):
     regions, shift, place = [await _add(db, node, "variant", p) for p in (REGIONS, SHIFT, PLACE)]
     sid = db.insert("sessions", kind="study", book_id=book_id, started_at="2026-01-01T00:00:00+00:00")
 
-    view = client.get(f"/api/items/{regions}").json()
+    view = view_item(regions)
     assert view["kind"] == "graph" and view["graph"] == {"mode": "regions", "directions": None} and len(view["figure"]["regions"]) == 4
     assert view["answer"] is None and view["options_md"] is None
     _no_key(view)
@@ -234,14 +237,14 @@ async def test_graph_items_through_the_api(graph_book):
     ev = db.one("SELECT kind, n_opts FROM learner_events WHERE attempt_id = ?", [right["attempt_id"]])
     assert ev["kind"] == "graph" and ev["n_opts"] == 15
 
-    view = client.get(f"/api/items/{shift}").json()
+    view = view_item(shift)
     assert view["graph"]["directions"] == ["left", "right"]
     _no_key(view, "D__before")
     res = client.post(f"/api/items/{shift}/answer", json={"session_id": sid, "graph": {"curve": "D", "direction": "right"}, "confidence": 2, "latency_ms": 10}).json()
     assert res["correct"] is True and res["graph"]["correct"] == {"curve": "D", "direction": "right"}
     assert any(c["id"] == "D__before" for c in res["graph"]["figure_after"]["curves"])
 
-    view = client.get(f"/api/items/{place}").json()
+    view = view_item(place)
     _no_key(view, '"E1"')
     near = client.post(f"/api/items/{place}/answer", json={"session_id": sid, "graph": {"x": 15.6, "y": 68}, "confidence": 2, "latency_ms": 10}).json()
     far = client.post(f"/api/items/{place}/answer", json={"session_id": sid, "graph": {"x": 18, "y": 64}, "confidence": 2, "latency_ms": 10}).json()
@@ -257,7 +260,9 @@ async def test_graph_items_through_the_api(graph_book):
 
     # An unseen test: graded, never revealed.
     held = await _add(db, node, "sealed_test", POINT, sealed=1)
-    assert client.get(f"/api/items/{held}").status_code == 404
+    with pytest.raises(HTTPException) as e:
+        view_item(held)
+    assert e.value.status_code == 404
     t = next(x for x in client.get("/api/sealed-tests").json() if x["chapter_id"] == ch2)
     ids = jload(db.one("SELECT item_ids FROM sealed_tests WHERE id = ?", [t["id"]])["item_ids"], [])
     db.update("sealed_tests", t["id"], item_ids=json.dumps(ids + [held]))

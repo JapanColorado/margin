@@ -24,16 +24,16 @@ const BASE = process.env.BASE || "http://127.0.0.1:4173";
     const api = window.__marginMock;
     const out = {};
     out.decks = await api.decks();
-    out.scopes = await api.cardScopes();
     const listing = await api.cards({ limit: 100 });
     out.types = [...new Set(listing.cards.map((c) => c.type))].sort();
     out.total = listing.total;
     // A choice card: prompt, answer, rating, re-rating.
     const choiceId = listing.cards.find((c) => c.type === "choice").id;
-    const next = await api.nextCard({ card: [choiceId] });
-    out.prompt = next.card.prompt;
-    out.leaked = JSON.stringify(next).includes("two are greater than three");
-    const answered = await api.answerCard(choiceId, { response: { choice: 2 }, confidence: 3, version: next.card.version });
+    // Practice's next card in the choice card's section: its prompt, without its answer.
+    const next = await api.practiceNext({ tags: ["Odds_and_Ends::Chapter_2_Conditional_Probability"] });
+    out.prompt = next.next && next.next.kind === "card" ? next.next.card.prompt : null;
+    out.leaked = ["two are greater than three", "makes a six impossible", "HH, HT, TH", "opening example"].some((x) => JSON.stringify(next).includes(x));
+    const answered = await api.answerCard(choiceId, { response: { choice: 2 }, confidence: 3 });
     out.answered = { verdict: answered.verdict, rating: answered.rating, explanation: answered.answer.explanation, xp: answered.rewards.some((e) => e.kind === "xp") };
     out.rerated = (await api.rateCardReview(answered.review_id, { rating: 2 })).rating;
     // A self-rated card: reveal, then rate.
@@ -70,8 +70,7 @@ const BASE = process.env.BASE || "http://127.0.0.1:4173";
 
   check("decks listed with parents first", r.decks.length >= 6 && r.decks.every((d, i) => !d.parent_id || r.decks.slice(0, i).some((p) => p.id === d.parent_id)));
   check("every card type in the fixtures", r.types.length === 8, r.types.join(","));
-  check("scopes list a book with sections", r.scopes.books.length === 2 && r.scopes.books.every((b) => b.sections.length >= 1));
-  check("prompt holds no answer", !r.leaked && r.prompt.choices.length === 4 && !("answer" in r.prompt));
+  check("prompt holds no answer", !r.leaked && r.prompt !== null && !("answer" in r.prompt), JSON.stringify(r.prompt));
   check("right at 95% is Easy", r.answered.verdict === "correct" && r.answered.rating === 4 && r.answered.xp, JSON.stringify(r.answered));
   check("explanation after the attempt", r.answered.explanation.length > 0);
   check("rating changed", r.rerated === 2);

@@ -166,23 +166,6 @@ def _graded_version(row, version: str | None) -> dict:
 # ---------------------------------------------------------------- practice
 
 
-@router.get("/cards/practice/next")
-def practice_next(
-    deck: list[int] = Query([]), book: list[int] = Query([]), tag: list[str] = Query([]), node: list[int] = Query([]), card: list[int] = Query([]),
-    skip: list[int] = Query([]), exclude: list[int] = Query([]),
-) -> dict:  # fmt: skip
-    d = db()
-    scope = scope_of(deck, book, tag, node, card)
-    now = clock()
-    row = schedule.next_card(d, scope, now, skip=skip, exclude=exclude)
-    return {
-        "card": practice_card(d, row, now) if row else None,
-        "counts": schedule.counts(d, scope, now),
-        "left": schedule.left_to_practice(d, scope, now, exclude=exclude),
-        "next_due": iso(schedule.next_due(d, scope, now)),
-    }
-
-
 class AnswerBody(BaseModel):
     response: dict[str, Any] = {}
     confidence: int
@@ -299,22 +282,6 @@ def deck_rows(d, now: float | None = None, review_cap: int | None = None) -> lis
          "depth": r["name"].count("::"), **counts.get(r["id"], {"due": 0, "new": 0, "total": 0})}
         for r in rows
     ]  # fmt: skip
-
-
-@router.get("/cards/scopes")
-def practice_scopes() -> dict:
-    """What a practice session can cover, with counts: decks (subdecks included), books with the
-    sections their cards are tagged with, and today's new-card allowance."""
-    d = db()
-    now = clock()
-    bc = schedule.book_counts(d, now)
-    secs = schedule.sections(d, now)
-    titles = {b["id"]: b["title"] for b in d.all("SELECT id, title FROM books")}
-    return {
-        "decks": deck_rows(d, now),
-        "books": [{"id": b, "title": titles.get(b, ""), **c, "sections": secs.get(b, [])} for b, c in sorted(bc.items())],
-        "counts": schedule.counts(d, when=now), "new_left_today": schedule.new_left_today(d, now), "new_per_day": schedule.new_per_day(d),
-    }  # fmt: skip
 
 
 @router.get("/cards/stats")

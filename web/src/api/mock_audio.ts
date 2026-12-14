@@ -86,7 +86,7 @@ function articleText(title: string): () => { title: string; blocks: BlockIn[] }[
 
 function chapter(id: number, title: string): ChapterSummary {
   return {
-    id, number: null, title, page_start: 1, page_end: 1, condition: null,
+    id, number: null, title, page_start: 1, page_end: 1,
     stage0: { status: "none", n_concepts: 0, n_items: 0, n_rejected: 0 },
     graph: { status: "none", n_nodes: 0 },
     study: { total_seconds: 0, completed_at: null },

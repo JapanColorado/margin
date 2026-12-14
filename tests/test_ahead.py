@@ -14,6 +14,8 @@ from margin.learner import ahead
 from margin.pipeline import build as build_mod
 from margin.pipeline.build import Builder, JobCtx, run_job
 
+from .conftest import view_item
+
 
 def units_of(db, chapter_id: int) -> list:
     return db.all("SELECT * FROM reader_units WHERE chapter_id = ? ORDER BY ord", [chapter_id])
@@ -187,7 +189,9 @@ async def test_unseen_tests_and_placement_work_on_chapters_prepared_ahead(graph_
         answer_item(client, None, nxt["item"], db, context=nxt["context"])
     assert not served & {r["id"] for r in sealed}
     # The chapter is finished; after the delay the test opens, and it holds only sealed items.
-    assert client.post(f"/api/chapters/{ch1}/study-complete").status_code == 200
+    from tests.conftest import complete_chapter
+
+    complete_chapter(db, ch1)
     util.shift_clock(timedelta(days=8))
     t = next(t for t in client.get("/api/sealed-tests").json() if t["chapter_id"] == ch1)
     assert t["status"] != "locked", t
@@ -230,7 +234,7 @@ async def test_exercises_not_held_out_become_practice_and_the_sealed_quarter_sta
     n = len(script.calls)
     assert await b.build_exercise_practice(ch1, system, chunks) == 0 and calls_since(script, n) == []
     # The kept ones are practice: served in Practice to whoever has read the chapter.
-    view = client.get(f"/api/items/{rows[0]['id']}").json()
+    view = view_item(rows[0]["id"])
     assert view["role"] == "variant" and "solution_md" not in view
 
 

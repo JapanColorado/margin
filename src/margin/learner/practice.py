@@ -428,8 +428,8 @@ def scopes(db: DB, when: datetime | None = None) -> dict:
     for ch in chapters:
         by_book.setdefault(ch["book_id"], []).append(ch)
     node_chapter = {r["id"]: r["chapter_id"] for r in db.all("SELECT id, chapter_id FROM nodes")}
-    # A plain chapter (a Read-only book's, an experiment's reading-only one) is offered for its
-    # cards only: its concepts are not practised.
+    # A plain chapter (a Read-only book's) is offered for its cards only: its concepts are not
+    # practised.
     from .ahead import plain_chapters
 
     plain: set[int] = set().union(*(plain_chapters(db, r["id"]) for r in db.all("SELECT id FROM books")))

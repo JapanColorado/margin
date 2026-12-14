@@ -2,9 +2,8 @@
 
 Progress goes: the learner model (state and its event log), answers, sessions, reading
 position, placement results, unseen-test results, study time.
-Material stays: the concept map, items, reader units' layouts and stops, sealed test forms,
-apprentice episodes, missions; and so do the plan, the experiment's design and the learner's
-checks on the material (reports, edge reviews).
+Material stays: the concept map, items, reader units' layouts and stops, sealed test forms;
+and so do the plan and the learner's checks on the material (reports, edge reviews).
 
 A chapter reset is scoped through the concepts (`nodes.chapter_id`): a concept of a reset chapter
 loses its state and every event in its log, and an answer goes with it when it was evidence
@@ -83,8 +82,8 @@ def in_transaction(db: DB, work, dry_run: bool):
 
 def reopen_chapters(con: sqlite3.Connection, chapter_ids: Iterable[int]) -> None:
     """These chapters' reading is no longer complete: their own unseen tests not yet taken lock
-    again, and open after their delay once the chapter is next marked complete
-    (POST /chapters/{id}/study-complete). Taken tests keep their results."""
+    again, and open after their delay once the chapter is next complete (learner/marking.py).
+    Taken tests keep their results."""
     ids = [int(c) for c in chapter_ids]
     if not ids:
         return
@@ -235,26 +234,21 @@ def _reset(con: sqlite3.Connection, book_id: int, chapter_ids: list[int] | None)
                    AND a.id NOT IN (SELECT e.attempt_id FROM learner_events e WHERE e.attempt_id IS NOT NULL AND e.id NOT IN (SELECT id FROM _r_ev)))""",
         ),
     )
-    _fill(con, "_r_turns", _ids(con, "SELECT t.id FROM apprentice_turns t JOIN apprentice_episodes ep ON ep.id = t.episode_id WHERE ep.node_id IN (SELECT id FROM _r_nodes)"))
 
     # ---- sessions: every one of the book's, and any other that held something removed.
     cand = set(_ids(con, "SELECT id FROM sessions WHERE book_id = ?", [book_id])) | force_sessions
     cand |= set(_ids(con, "SELECT DISTINCT session_id FROM attempts WHERE id IN (SELECT id FROM _r_att)"))
     cand |= set(_ids(con, "SELECT DISTINCT session_id FROM _r_ev WHERE session_id IS NOT NULL"))
-    cand |= set(_ids(con, "SELECT DISTINCT session_id FROM apprentice_turns WHERE id IN (SELECT id FROM _r_turns) AND session_id IS NOT NULL"))
     _fill(con, "_r_cand", cand)
     still = set(_ids(con, "SELECT DISTINCT session_id FROM attempts WHERE session_id IN (SELECT id FROM _r_cand) AND id NOT IN (SELECT id FROM _r_att)"))
     still |= set(_ids(con, "SELECT DISTINCT session_id FROM learner_events WHERE session_id IN (SELECT id FROM _r_cand) AND id NOT IN (SELECT id FROM _r_ev)"))
-    still |= set(_ids(con, "SELECT DISTINCT session_id FROM apprentice_turns WHERE session_id IN (SELECT id FROM _r_cand) AND id NOT IN (SELECT id FROM _r_turns)"))
     # What each session was about, before the reset: the chapters it touched.
     scope: dict[int, set[int]] = {s: set() for s in cand}
     for sid, ch in con.execute(
         """SELECT id, chapter_id FROM sessions WHERE id IN (SELECT id FROM _r_cand) AND chapter_id IS NOT NULL
            UNION SELECT a.session_id, COALESCE(n.chapter_id, i.chapter_id) FROM attempts a JOIN items i ON i.id = a.item_id
                  LEFT JOIN nodes n ON n.id = i.node_id WHERE a.session_id IN (SELECT id FROM _r_cand)
-           UNION SELECT e.session_id, n.chapter_id FROM learner_events e JOIN nodes n ON n.id = e.node_id WHERE e.session_id IN (SELECT id FROM _r_cand)
-           UNION SELECT t.session_id, ep.chapter_id FROM apprentice_turns t JOIN apprentice_episodes ep ON ep.id = t.episode_id
-                 WHERE t.session_id IN (SELECT id FROM _r_cand)"""
+           UNION SELECT e.session_id, n.chapter_id FROM learner_events e JOIN nodes n ON n.id = e.node_id WHERE e.session_id IN (SELECT id FROM _r_cand)"""
     ):
         scope[sid].add(ch)
     gone_sessions = {s for s in cand if s in force_sessions or (s not in still and (whole or (scope[s] and scope[s] <= chapters)))}
@@ -265,9 +259,6 @@ def _reset(con: sqlite3.Connection, book_id: int, chapter_ids: list[int] | None)
     removed["answers"] = con.execute("DELETE FROM attempts WHERE id IN (SELECT id FROM _r_att)").rowcount
     removed["events"] = con.execute("DELETE FROM learner_events WHERE id IN (SELECT id FROM _r_ev)").rowcount
     removed["concepts"] = con.execute("DELETE FROM learner_state WHERE node_id IN (SELECT id FROM _r_nodes)").rowcount
-    removed["apprentice_turns"] = con.execute("DELETE FROM apprentice_turns WHERE id IN (SELECT id FROM _r_turns)").rowcount
-    removed["apprentice_episodes"] = con.execute("UPDATE apprentice_episodes SET used_at = NULL WHERE node_id IN (SELECT id FROM _r_nodes) AND used_at IS NOT NULL").rowcount
-    removed["missions"] = con.execute("UPDATE missions SET used_at = NULL WHERE node_id IN (SELECT id FROM _r_nodes) AND used_at IS NOT NULL").rowcount
     con.execute("UPDATE nodes SET p_mastery = NULL, mastery_source = NULL, studied_at = NULL, marked_read_at = NULL, study_seconds = 0 WHERE id IN (SELECT id FROM _r_nodes)")
     con.execute("UPDATE chapters SET study_seconds = 0 WHERE id IN (SELECT id FROM _r_ch)")
     removed["readings"] = con.execute(

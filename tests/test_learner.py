@@ -8,9 +8,11 @@ import pytest
 from fsrs import Card, Rating, Scheduler, State
 
 from margin import util
-from margin.learner import plan, practice, queue, scheduler
 from margin.learner import model as lm
+from margin.learner import plan, practice, queue, scheduler
 from margin.util import jdump, now_iso
+
+from .conftest import view_item
 
 T0 = datetime(2026, 3, 2, 9, 0, tzinfo=timezone.utc)
 
@@ -289,18 +291,13 @@ def test_placed_at_known_is_skipped_and_replays_the_same(book):
     assert lm.get_state(d, n["c"]).learned
 
 
-def test_reading_only_chapters_are_not_taught(book):
-    """A running experiment's reading-only chapter (experiment.py) is read without stops or
-    practice: the scheduler leaves its concepts alone, and those after them wait until it is done."""
+def test_a_read_only_books_concepts_are_not_taught(book):
+    """A Read-only book is read without stops or practice: the scheduler leaves its concepts
+    alone until it is switched back to Study."""
     d, bid = book["db"], book["book_id"]
-    eid = d.insert("experiments", book_id=bid, name="E", status="registered", seed=1, created_at=now_iso(), registered_at=now_iso())
-    d.insert("experiment_units", experiment_id=eid, chapter_id=book["chapters"][0], pair_no=1, condition="baseline")
-    d.insert("experiment_units", experiment_id=eid, chapter_id=book["chapters"][1], pair_no=1, condition="margin")
-    assert scheduler.candidates(d, bid, day(0)) == [], "d waits for chapter one, which the app must not teach"
-    d.update("chapters", book["chapters"][0], study_completed_at=now_iso())
-    assert kinds(scheduler.candidates(d, bid, day(0)), book) == {"d": ("learn", False)}
-    # Withdrawn, the chapter is taught like any other.
-    d.update("experiments", eid, status="withdrawn", withdrawn_at=now_iso())
+    d.update("books", bid, mode="read")
+    assert scheduler.candidates(d, bid, day(0)) == []
+    d.update("books", bid, mode="study")
     assert "a" in kinds(scheduler.candidates(d, bid, day(0)), book)
 
 
@@ -318,15 +315,6 @@ def test_a_review_is_a_fresh_surface_until_stock_runs_out(book):
     assert repeat and item["id"] == book["items"]["a"][0], "falls back to the surface seen longest ago"
     assert a not in scheduler.stock_needs(d, bid, day(9.5))["review"], "not due for a while: nothing to write yet"
     assert a in scheduler.stock_needs(d, bid, day(200))["review"]
-
-
-def test_interleaving_puts_confusable_nodes_side_by_side(book):
-    g = scheduler.load_graph(book["db"], book["book_id"])
-    n = book["nodes"]
-    order = scheduler.interleave(g, [n["a"], n["a"], n["b"], n["c"], n["d"]])
-    assert all(x != y for x, y in zip(order, order[1:]))
-    i = order.index(n["b"])
-    assert n["c"] in order[max(0, i - 1) : i + 2]
 
 
 # ---------------------------------------------------------------- plan + Practice's queue
@@ -649,7 +637,7 @@ def test_mark_unknown_over_http_takes_the_concept_out_of_practice(book):
     assert nxt["counts"]["due"] == 2 and nxt["next"]["context"] == "review"
     mine = practice.batch(d, practice.Mix(books=(bid,)), 5)
     a_item = next(e["item"]["item_id"] for e in mine if e["node_id"] == n["a"])
-    assert client.get(f"/api/items/{a_item}").json()["can_mark_unknown"] is True
+    assert view_item(a_item)["can_mark_unknown"] is True
     assert client.get(f"/api/nodes/{n['a']}").json()["can_mark_unknown"] is True
     assert client.get(f"/api/nodes/{n['c']}").json()["can_mark_unknown"] is False
     assert client.post(f"/api/concepts/{n['c']}/mark-unknown").status_code == 409
@@ -660,7 +648,7 @@ def test_mark_unknown_over_http_takes_the_concept_out_of_practice(book):
     assert out["node"]["learner"]["p_mastery"] == pytest.approx(lm.PRIOR_DEFAULT) and out["node"]["learner"]["due_at"] is None
     ev = d.one("SELECT * FROM learner_events WHERE node_id = ? AND source = 'unknown'", [n["a"]])
     assert ev["correct"] is None
-    assert client.get(f"/api/items/{a_item}").json()["can_mark_unknown"] is False
+    assert view_item(a_item)["can_mark_unknown"] is False
     assert client.post(f"/api/concepts/{n['a']}/mark-unknown").status_code == 409, "once is enough"
     # Practice now serves only b's review, and "Continue reading" teaches a.
     nxt = client.get("/api/practice/next", params={"book": bid}).json()
@@ -694,7 +682,7 @@ def test_a_mark_can_be_taken_back_until_the_lesson(book):
     assert detail["marked_unknown"] is False and detail["can_mark_unknown"] is True, "it can be marked again"
 
     # Marked after answering: the answer stays in the log, and counts again once the mark is undone.
-    item = client.get(f"/api/items/{mine[0]}").json()
+    item = view_item(mine[0])
     r = client.post(f"/api/items/{item['item_id']}/answer", json={"text": "7", "confidence": 2, "context": "review"})
     assert r.status_code == 200 and r.json()["correct"] is False
     missed = lm.get_state(d, n["a"])

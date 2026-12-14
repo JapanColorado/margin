@@ -114,7 +114,7 @@ const { open } = require("./lib.cjs");
     check("ask: says preparing starts from the section being read", /from the section you are reading/.test(await text(".modal")));
     await page.click('[data-testid="mode-confirm"]');
     await page.waitForSelector(bookPage("study"));
-    check("switched: the book's page has its map, placement quiz and experiment now", (await count('[data-testid="book-map"]')) === 1 && (await count('[data-testid="book-placement"]')) === 1);
+    check("switched: the book's page has its map and placement quiz now", (await count('[data-testid="book-map"]')) === 1 && (await count('[data-testid="book-placement"]')) === 1);
     check("switched: studied", (await page.getAttribute('[data-testid="book-mode-line"] [data-testid="book-mode"]', "data-mode")) === "study");
     await shot("modes-07-switched-to-study");
   });

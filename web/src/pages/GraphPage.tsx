@@ -669,19 +669,8 @@ function NodePanel({
                 Practise this concept
               </Link>
             )}
-            {canPractise && detail.data.apprentice?.available && (
-              <Link className="btn btn-small" to={`/concepts/${node.id}/apprentice`} data-testid="open-apprentice">
-                Argue with the apprentice
-              </Link>
-            )}
-            {canPractise && detail.data.mission?.available && (
-              <Link className="btn btn-small" to={`/concepts/${node.id}/mission`} data-testid="open-mission">
-                Try a mission
-              </Link>
-            )}
           </div>
         )}
-        {canPractise && detail.data.apprentice && !detail.data.apprentice.available && detail.data.apprentice.reason && <p className="muted small">{detail.data.apprentice.reason}</p>}
         {canPractise && detail.data.more_job_id !== undefined && (
           <MorePractice key={node.id} start={() => api.moreForConcept(node.id)} jobId={detail.data.more_job_id} nodeIds={[node.id]} compact />
         )}

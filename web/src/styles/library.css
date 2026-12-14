@@ -294,12 +294,6 @@
   margin: 10px 0 0;
   font-size: 0.9rem;
 }
-.book-experiment-pick {
-  margin-top: 8px;
-}
-.book-experiment-pick select {
-  max-width: min(100%, 28em);
-}
 .book-delete {
   margin: 4px 0 24px;
 }
