@@ -1,4 +1,4 @@
-// Migrate from Anki (/questions/anki): a collection, a collection package or a deck package is
+// Migrate from Anki (/cards/anki): a collection, a collection package or a deck package is
 // sent in pieces (Cloudflare refuses a request over 100 MB; a failed piece is tried again, and an
 // interrupted upload carries on from what the server has when the same file is chosen again),
 // read into a list of its decks, the decks picked with the options Study Reader's dialog offered,
@@ -189,8 +189,8 @@ export function AnkiImportPage() {
   return (
     <div className="anki-page" data-testid="anki-page">
       <div className="crumbs">
-        <Link to="/questions" data-testid="anki-back">
-          Back to Questions
+        <Link to="/cards" data-testid="anki-back">
+          Back to Cards
         </Link>
       </div>
       <div className="page-head">
@@ -279,8 +279,8 @@ export function AnkiImportPage() {
           <Report report={imp.report} />
           <div className="actions">
             {imp.summary && imp.options && imp.report.cards + imp.report.already + imp.report.from_study_reader > 0 && (
-              <Link className="btn btn-primary" to={`/questions?q=${encodeURIComponent(importedSearch(imp.summary, imp.options))}`} data-testid="anki-show">
-                Open in Questions
+              <Link className="btn btn-primary" to={`/cards?q=${encodeURIComponent(importedSearch(imp.summary, imp.options))}`} data-testid="anki-show">
+                Open in Cards
               </Link>
             )}
             <button type="button" className="btn" onClick={reset} data-testid="anki-another">

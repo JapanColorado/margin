@@ -455,22 +455,18 @@ function Summary({ bookId, finish, onBack }: { bookId: number; finish: Finish; o
       </p>
       <StateSummary progress={progress} />
       <p style={{ marginTop: 14 }} data-testid="not-taught">
-        {notTaught === 0 ? (
-          "Every concept will be taught, starting where you are."
-        ) : (
-          <>
-            Today will not ask you to read for the {notTaught === 1 ? "concept" : `${notTaught} concepts`} marked known.
-          </>
-        )}
+        {notTaught === 0
+          ? "Nothing placed as known: each section is read as usual, then practised."
+          : `${plural(notTaught, "concept")} placed as known go${notTaught === 1 ? "es" : ""} to reviews; reading skips sections that hold only known concepts.`}
       </p>
-      {checkTestId !== null && <p className="muted">The placement check measures how accurate this was; it changes nothing about what you are taught.</p>}
+      {checkTestId !== null && <p className="muted">An unseen test measures how accurate this was; it changes nothing in Practice.</p>}
       <div className="actions">
         <Link className="btn btn-primary" to={`/books/${bookId}/today`}>
           Open Today
         </Link>
         {checkTestId !== null && (
           <Link className="btn" to={`/tests/${checkTestId}`}>
-            Take the placement check
+            Take the unseen test
           </Link>
         )}
         <Link className="btn" to={`/books/${bookId}/graph`}>

@@ -150,7 +150,7 @@ export function jobWord(active: Job[]): { word: string; tone: "info" | "warn" | 
 /** Where "Continue reading" (or "Open", for a book not started) goes: the unit Book.resume names, else the chapter reading picks up in. */
 export function readingLink(book: Book): string | null {
   if (book.resume.unit_id !== null) return `/read/${book.resume.unit_id}`;
-  if (book.resume.chapter_id !== null) return `/chapters/${book.resume.chapter_id}/read`;
+  if (book.resume.chapter_id !== null) return `/chapters/${book.resume.chapter_id}`;
   return null;
 }
 

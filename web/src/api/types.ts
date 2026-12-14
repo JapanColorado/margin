@@ -377,6 +377,8 @@ export interface ConceptSummary {
   n_variants: number;
   studied_at: string | null;
   study_seconds: number;
+  /** The learner's state for it, as on the concept map (known, shaky, not known yet, not seen yet). */
+  state: MasteryState;
 }
 
 export interface SealedTestSummary {
@@ -742,6 +744,10 @@ export interface TodayBook {
   read: TodayRead | null;
   practice: PracticeCounts;
   concepts: { total: number; learned: number; mastered: number };
+  /** Sections cut so far (a chapter is cut as reading reaches it) and how many are read. */
+  sections: { total: number; read: number };
+  /** Chapters (front and back matter left out) and how many count as read (ChapterSummary.reading.read). */
+  chapters: { total: number; read: number };
   /** Shown on the book's page (the concept map), with `stock`. */
   plan: Plan;
   /** Chapters marked read whose placement check is ready (Book.diagnostic_bank.check_chapter_ids). */
@@ -837,7 +843,7 @@ export interface PracticeBookScope {
   new: number;
   /** In reading order. */
   chapters: PracticeChapterScope[];
-  /** Card sections in no chapter. */
+  /** Topics (card tag groups) in no chapter. */
   sections: CardSection[];
 }
 export interface PracticeChapterScope {
@@ -1485,6 +1491,8 @@ export interface ReaderExcerpt {
 
 export interface ReaderUnit extends ReaderUnitSummary {
   book_id: number;
+  /** For the breadcrumb, Library / Book / Chapter. */
+  book_title: string;
   chapter_title: string;
   /** A PDF: `page` numbers are real pages. */
   paged: boolean;
@@ -1967,6 +1975,8 @@ export interface Api {
   cardStats(scope?: CardScope): Promise<CardStats>;
   rewards(since?: number): Promise<Rewards>;
   rewardsFinished(body: { caught_up: boolean; quick: boolean }): Promise<Rewards>;
+  /** Start XP, level, achievements, streak and goals over; no learning data changes (rewards.py::reset). */
+  resetRewards(): Promise<Rewards>;
   uploadMedia(file: Blob, filename?: string): Promise<MediaUpload>;
   cardFsrs(): Promise<CardFsrs>;
   optimizeFsrs(): Promise<CardFsrs>;

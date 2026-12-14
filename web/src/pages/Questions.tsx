@@ -1,4 +1,4 @@
-// Questions: every card (Study Reader's browser.py). Anki-style search with a sidebar of saved
+// Cards (/cards): every card (Study Reader's browser.py). Anki-style search with a sidebar of saved
 // searches, flags, decks, tags and types; a sortable table with the owner's columns, a page of 100
 // at a time; the full editor beside it (or over it on a small screen); bulk actions on a
 // selection; and the ways in: Add card, Make a deck with Claude, Migrate from Anki. On a phone the
@@ -42,7 +42,7 @@ function DraftsLine({ drafts }: { drafts: DeckDraft[] }) {
     <section className="qdrafts" aria-label="Drafts" data-testid="drafts-line">
       <span className="field-label">Drafts</span>
       {drafts.map((d) => (
-        <Link key={d.id} className="qdraft-chip" to={`/questions/drafts/${d.id}`} data-testid={`draft-link-${d.id}`}>
+        <Link key={d.id} className="qdraft-chip" to={`/cards/drafts/${d.id}`} data-testid={`draft-link-${d.id}`}>
           <span className={`qdot is-${d.status}`} aria-hidden="true" />
           <span className="qdraft-title">{d.title}</span>
           <span className="muted small">{d.status === "pending" ? "being written" : d.status === "error" ? "stopped" : plural(d.counts.proposed + d.counts.kept, "card")}</span>
@@ -546,7 +546,7 @@ export function QuestionsPage() {
     <div className="qpage">
       <div className="page-head">
         <div>
-          <h1>Questions</h1>
+          <h1>Cards</h1>
         </div>
         <div className="actions qhead-actions">
           <button type="button" className="btn btn-primary" onClick={() => setAdding(true)} data-testid="add-card">
@@ -555,7 +555,7 @@ export function QuestionsPage() {
           <button type="button" className="btn" onClick={() => setMaking(true)} data-testid="make-deck-open">
             Make a deck
           </button>
-          <Link className="btn" to="/questions/anki" data-testid="anki-open">
+          <Link className="btn" to="/cards/anki" data-testid="anki-open">
             Migrate from Anki
           </Link>
         </div>

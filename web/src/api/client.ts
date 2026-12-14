@@ -154,6 +154,7 @@ type CardsApi = Pick<
   | "cardStats"
   | "rewards"
   | "rewardsFinished"
+  | "resetRewards"
   | "uploadMedia"
   | "cardFsrs"
   | "optimizeFsrs"
@@ -178,6 +179,7 @@ const cardsHttp: CardsApi = {
   cardStats: (scope = {}) => get(`/api/cards/stats${cardQuery(scope)}`),
   rewards: (since) => get(`/api/rewards${cardQuery({ since })}`),
   rewardsFinished: (body) => post("/api/rewards/finished", body),
+  resetRewards: () => post("/api/rewards/reset", {}),
   uploadMedia: (file, filename) => {
     const form = new FormData();
     form.append("file", file, filename ?? (file instanceof File ? file.name : "image"));

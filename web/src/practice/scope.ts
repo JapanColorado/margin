@@ -54,17 +54,17 @@ export function rememberScope(s: PracticeScope): void {
   }
 }
 
-/** A row of the picker: a deck, a book, a chapter of a book, or a card section (a tag). */
-export type Pick = { kind: "deck"; id: number } | { kind: "book"; id: number } | { kind: "chapter"; id: number } | { kind: "section"; tag: string };
+/** A row of the picker: a deck, a book, a chapter of a book, or a topic (a card tag group). */
+export type Pick = { kind: "deck"; id: number } | { kind: "book"; id: number } | { kind: "chapter"; id: number } | { kind: "topic"; tag: string };
 
-export const pickKey = (p: Pick) => (p.kind === "section" ? `s:${p.tag}` : `${p.kind[0]}:${p.id}`);
+export const pickKey = (p: Pick) => (p.kind === "topic" ? `s:${p.tag}` : `${p.kind[0]}:${p.id}`);
 
 export function picksOf(s: PracticeScope): Pick[] {
   return [
     ...(s.decks ?? []).map((id) => ({ kind: "deck" as const, id })),
     ...(s.books ?? []).map((id) => ({ kind: "book" as const, id })),
     ...(s.chapters ?? []).map((id) => ({ kind: "chapter" as const, id })),
-    ...(s.tags ?? []).map((tag) => ({ kind: "section" as const, tag })),
+    ...(s.tags ?? []).map((tag) => ({ kind: "topic" as const, tag })),
   ];
 }
 
@@ -73,7 +73,7 @@ export function scopeOf(picks: Pick[], keep: PracticeScope = {}): PracticeScope 
     decks: picks.flatMap((p) => (p.kind === "deck" ? [p.id] : [])),
     books: picks.flatMap((p) => (p.kind === "book" ? [p.id] : [])),
     chapters: picks.flatMap((p) => (p.kind === "chapter" ? [p.id] : [])),
-    tags: picks.flatMap((p) => (p.kind === "section" ? [p.tag] : [])),
+    tags: picks.flatMap((p) => (p.kind === "topic" ? [p.tag] : [])),
     nodes: keep.nodes,
   });
 }

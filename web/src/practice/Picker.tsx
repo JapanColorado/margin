@@ -1,5 +1,5 @@
 // What to practise, as Study Reader's picker (practice.html): tabs for decks and books; a book opens
-// onto its chapters in reading order, and a chapter onto the card sections in it. A click picks one
+// onto its chapters in reading order, and a chapter onto the topics in it (card tag groups; CardSection in the API). A click picks one
 // row; Ctrl+click (a long press on a phone) adds or removes one; Shift+click picks a range.
 import { useRef, useState } from "react";
 import type { CardSection, PracticeScopes } from "../api";
@@ -51,9 +51,9 @@ export function Picker({ scopes, picks, onPick }: { scopes: PracticeScopes; pick
         const ck = `c:${ch.id}`;
         const name = ch.number !== null ? `${ch.number}. ${ch.title}` : ch.title;
         rows.push({ key: ck, pick: { kind: "chapter", id: ch.id }, depth: 1, name, title: name, due: ch.due, new: ch.new, twist: ch.sections.length ? ck : null });
-        if (open.has(ck)) sectionRows(ch.sections, 2, rows, open);
+        if (open.has(ck)) topicRows(ch.sections, 2, rows, open);
       }
-      sectionRows(b.sections, 1, rows, open);
+      topicRows(b.sections, 1, rows, open);
     }
   }
 
@@ -182,7 +182,7 @@ export function Picker({ scopes, picks, onPick }: { scopes: PracticeScopes; pick
   );
 }
 
-function sectionRows(sections: CardSection[], depth: number, rows: Row[], open: Set<string>) {
+function topicRows(sections: CardSection[], depth: number, rows: Row[], open: Set<string>) {
   const byParent = new Map<string | null, CardSection[]>();
   for (const s of sections) byParent.set(s.parent, [...(byParent.get(s.parent) ?? []), s]);
   const known = new Set(sections.map((s) => s.tag));
@@ -190,16 +190,16 @@ function sectionRows(sections: CardSection[], depth: number, rows: Row[], open: 
     for (const s of byParent.get(parent) ?? []) {
       const key = `s:${s.tag}`;
       const kids = (byParent.get(s.tag) ?? []).length > 0;
-      rows.push({ key, pick: { kind: "section", tag: s.tag }, depth: d, name: s.name, title: s.tag.split("::").slice(1).join(" › ").replace(/_/g, " "), due: s.due, new: s.new, twist: kids ? key : null });
+      rows.push({ key, pick: { kind: "topic", tag: s.tag }, depth: d, name: s.name, title: s.tag.split("::").slice(1).join(" › ").replace(/_/g, " "), due: s.due, new: s.new, twist: kids ? key : null });
       if (kids && open.has(key)) add(s.tag, d + 1);
     }
   };
-  // Top-level sections here: those whose parent is not among them.
+  // Top-level topics here: those whose parent is not among them.
   const tops = sections.filter((s) => s.parent === null || !known.has(s.parent));
   for (const s of tops) {
     const key = `s:${s.tag}`;
     const kids = (byParent.get(s.tag) ?? []).length > 0;
-    rows.push({ key, pick: { kind: "section", tag: s.tag }, depth, name: s.name, title: s.tag.split("::").slice(1).join(" › ").replace(/_/g, " "), due: s.due, new: s.new, twist: kids ? key : null });
+    rows.push({ key, pick: { kind: "topic", tag: s.tag }, depth, name: s.name, title: s.tag.split("::").slice(1).join(" › ").replace(/_/g, " "), due: s.due, new: s.new, twist: kids ? key : null });
     if (kids && open.has(key)) add(s.tag, depth + 1);
   }
 }
@@ -211,7 +211,7 @@ function openFor(scopes: PracticeScopes, picks: Pick[]): Set<string> {
     if (p.kind === "chapter") {
       const b = scopes.books.find((x) => x.chapters.some((c) => c.id === p.id));
       if (b) out.add(`b:${b.id}`);
-    } else if (p.kind === "section") {
+    } else if (p.kind === "topic") {
       for (const b of scopes.books) {
         const ch = b.chapters.find((c) => c.sections.some((s) => s.tag === p.tag));
         if (ch) {

@@ -432,13 +432,8 @@ function ChaptersSection({ ctx }: { ctx: BookCtx }) {
             <tr>
               <th>Chapter</th>
               {paged && <th>Pages</th>}
-              {study && (
-                <>
-                  <th className="num">Concepts</th>
-                  <th className="num">Questions</th>
-                  <th className="num">Time</th>
-                </>
-              )}
+              <th className="num">Sections read</th>
+              <th className="num">Time</th>
               <th />
             </tr>
           </thead>
@@ -515,12 +510,25 @@ function PagesCell({ chapter: c }: { chapter: ChapterSummary }) {
   );
 }
 
-/** A count with its noun on a phone, where the table's head is out of sight ("4 concepts"). */
-function Count({ n, noun }: { n: number; noun: string }) {
+/** Sections read ("3 of 7", "3 of 7 sections read" on a phone, where the table's head is out of sight) and time spent. */
+function ReadingCells({ chapter: c }: { chapter: ChapterSummary }) {
+  const units = c.reading?.n_units ?? 0;
+  const minutes = c.study.total_seconds > 0 ? Math.max(1, Math.round(c.study.total_seconds / 60)) : 0;
   return (
     <>
-      {n}
-      <span className="stack-only"> {n === 1 ? noun : `${noun}s`}</span>
+      <td className={`num nowrap chapter-fact${units > 0 ? "" : " stack-hide"}`} data-label="Sections read" data-testid="chapter-sections">
+        {units > 0 ? (
+          <>
+            {c.reading?.n_read ?? 0} of {units}
+            <span className="stack-only"> sections read</span>
+          </>
+        ) : (
+          "–"
+        )}
+      </td>
+      <td className={`num muted nowrap chapter-fact${minutes > 0 ? "" : " stack-hide"}`} data-label="Time">
+        {minutes > 0 ? fmtMinutes(minutes) : "–"}
+      </td>
     </>
   );
 }
@@ -542,11 +550,11 @@ function StudyAction({ chapter: c, state }: { chapter: ChapterSummary; state: Ch
   return null;
 }
 
-/** A Read-only book's chapter: its title opens it; its menu has Open and Mark read or unread. */
+/** A Read-only book's chapter: its title opens it; sections read and time; its menu has Open and Mark read or unread. */
 function ReadRow({ ctx, chapter: c, reading, paged, onMarked }: { ctx: BookCtx; chapter: ChapterSummary; reading: boolean; paged: boolean; onMarked: (m: MarkReport) => void }) {
   const navigate = useNavigate();
   const mark = useChapterMark(ctx, c, onMarked);
-  const to = `/chapters/${c.id}/read`;
+  const to = `/chapters/${c.id}`;
   const menu = useContextMenu(() => [{ label: "Open", onSelect: () => navigate(to) }, mark.item], { title: chapterLabel(c) });
   return (
     <tr data-chapter-id={c.id} data-chapter={c.id} {...menu}>
@@ -554,6 +562,7 @@ function ReadRow({ ctx, chapter: c, reading, paged, onMarked }: { ctx: BookCtx; 
         <ChapterTitle chapter={c} to={to} reading={reading} />
       </td>
       {paged && <PagesCell chapter={c} />}
+      <ReadingCells chapter={c} />
       <td className="chapter-action">
         <div className="table-actions">
           {waitingFor(c).length > 0 && <AfterNote chapter={c} />}
@@ -565,7 +574,7 @@ function ReadRow({ ctx, chapter: c, reading, paged, onMarked }: { ctx: BookCtx; 
   );
 }
 
-/** A Study book's chapter: its numbers, how its preparing stands, and a menu with Open, Read and Mark read or unread. */
+/** A Study book's chapter: sections read, time, how its preparing stands, and a menu with Open and Mark read or unread. */
 function StudyRow({
   ctx,
   chapter: c,
@@ -581,39 +590,17 @@ function StudyRow({
 }) {
   const navigate = useNavigate();
   const state = chapterState(c);
-  const ready = c.stage0.status === "ready";
-  const s = c.stage0;
-  const concepts = ready ? s.n_concepts : c.graph.n_nodes;
-  const minutes = c.study.total_seconds > 0 ? Math.max(1, Math.round(c.study.total_seconds / 60)) : 0;
-  const counted = ready;
   // Every chapter opens: one not prepared yet is prepared as reading reaches it.
   const to = `/chapters/${c.id}`;
   const mark = useChapterMark(ctx, c, onMarked);
-  const menu = useContextMenu(
-    () => [
-      { label: "Open", onSelect: () => navigate(to) },
-      ready && !waitingFor(c).length && { label: "Read", onSelect: () => navigate(`/chapters/${c.id}/read`) },
-      "-",
-      mark.item,
-    ],
-    { title: chapterLabel(c) },
-  );
+  const menu = useContextMenu(() => [{ label: "Open", onSelect: () => navigate(to) }, "-", mark.item], { title: chapterLabel(c) });
   return (
     <tr data-chapter-id={c.id} data-chapter-state={state} {...menu}>
       <td className="stack-head">
         <ChapterTitle chapter={c} to={to} reading={reading} studied={state === "studied"} />
       </td>
       {paged && <PagesCell chapter={c} />}
-      <td className={`num chapter-fact${concepts > 0 ? "" : " stack-hide"}`} data-label="Concepts">
-        {concepts > 0 ? <Count n={concepts} noun="concept" /> : "–"}
-      </td>
-      <td className={`num nowrap chapter-fact${counted ? "" : " stack-hide"}`} data-label="Questions">
-        {counted ? <Count n={s.n_items} noun="question" /> : "–"}
-        {counted && s.n_rejected > 0 && <span className="muted small"> ({s.n_rejected} turned down)</span>}
-      </td>
-      <td className={`num muted nowrap chapter-fact${minutes > 0 ? "" : " stack-hide"}`} data-label="Time">
-        {minutes > 0 ? fmtMinutes(minutes) : "–"}
-      </td>
+      <ReadingCells chapter={c} />
       <td className="chapter-action">
         <div className="table-actions">
           <StudyAction chapter={c} state={state} />

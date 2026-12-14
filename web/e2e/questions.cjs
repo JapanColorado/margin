@@ -1,4 +1,4 @@
-// Questions (/questions) against the MOCK build (see run.cjs; mock_cards.ts, mock_questions.ts):
+// Cards (/cards) against the MOCK build (see run.cjs; mock_cards.ts, mock_questions.ts):
 // the browser with its sidebar and intro; Anki-style search (a deck, OR, a bad search, the help's
 // examples); the columns chosen and remembered, sorting; paging through 2,400 more cards
 // (?mockmany=1) quickly; the editor for every type with its live preview, a blank made from the
@@ -48,10 +48,10 @@ const { open } = require("./lib.cjs");
   const cardsOf = (q) => mock(async (q) => (await window.__marginMock.cards({ q, sort: "added", desc: true, limit: 500 })).cards, q);
 
   await step("the browser", async () => {
-    await page.goto(BASE + "/questions");
+    await page.goto(BASE + "/cards");
     await page.waitForSelector(rows);
     await settle();
-    check("Questions lit in the nav", (await text(".nav a.active")) === "Questions", await text(".nav a.active"));
+    check("Questions lit in the nav", (await text(".nav a.active")) === "Cards", await text(".nav a.active"));
     check("every card counted", (await total()) === (await mock(async () => (await window.__marginMock.cards({ limit: 1 })).total)));
     check("the search box shows Anki's syntax", /deck:Physics, tag:exam, is:due/.test(await page.getAttribute('[data-testid="card-search"]', "placeholder")));
     if (phone) {
@@ -139,7 +139,7 @@ const { open } = require("./lib.cjs");
     });
 
   await step("paging through thousands of cards", async () => {
-    await page.goto(BASE + "/questions?mockmany=1");
+    await page.goto(BASE + "/cards?mockmany=1");
     await page.waitForSelector('[data-testid="pager"]');
     await settle();
     check("2,400 more cards counted", (await total()) > 2400, String(await total()));
@@ -160,7 +160,7 @@ const { open } = require("./lib.cjs");
   });
 
   await step("the editor: every type, a blank, an image", async () => {
-    await page.goto(BASE + "/questions");
+    await page.goto(BASE + "/cards");
     await page.waitForSelector(rows);
     await page.click('[data-testid="add-card"]');
     await page.waitForSelector('[data-testid="new-card"]');
@@ -239,7 +239,7 @@ const { open } = require("./lib.cjs");
   });
 
   await step("a card's menu (right-click, or a long press on a phone)", async () => {
-    await page.goto(BASE + "/questions");
+    await page.goto(BASE + "/cards");
     await page.waitForSelector(rows);
     const ODDS = '"deck:Odds and Ends"';
     await search(ODDS);
@@ -308,7 +308,7 @@ const { open } = require("./lib.cjs");
   });
 
   await step("bulk actions", async () => {
-    await page.goto(BASE + "/questions");
+    await page.goto(BASE + "/cards");
     await page.waitForSelector(rows);
     const ODDS = '"deck:Odds and Ends"';
     await search(ODDS);
@@ -352,7 +352,7 @@ const { open } = require("./lib.cjs");
   });
 
   await step("decks", async () => {
-    await page.goto(BASE + "/questions");
+    await page.goto(BASE + "/cards");
     await page.waitForSelector(rows);
     await search("");
     const openSide = async () => {

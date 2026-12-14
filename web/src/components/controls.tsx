@@ -511,8 +511,7 @@ export function MarkUnknownButton({ nodeId, onMarked, announce = true }: { nodeI
         <Modal title="Mark this concept as not known" onClose={() => setOpen(false)}>
           <p>The placement quiz judged that you may already know this concept, so you get questions on it without ever having been taught it.</p>
           <p className="muted">
-            Mark it as not known and it is taught as a new concept: its section comes up to read on Today once what it builds on is in place. You can undo this until it has been taught: straight away, or later on the
-            concept in the map.
+            Mark it as not known and its section comes up in your reading, then its problems in Practice. You can undo this until you have read it: straight away, or later on the concept in the map.
           </p>
           {error && <div className="field-error">{error}</div>}
           <div className="actions">

@@ -112,7 +112,7 @@ const FAKE_SPEECH = () => {
 
   await step("web book: a section in the Reader", async () => {
     // Its contents, from its chapter's title (Continue reading opens the first section itself).
-    await page.click(`[data-testid="book-page"][data-book-id="${webBook}"] [data-testid="book-chapters"] tr[data-chapter-id] a[href$="/read"] >> nth=0`);
+    await page.click(`[data-testid="book-page"][data-book-id="${webBook}"] [data-testid="book-chapters"] tr[data-chapter-id] a[href^="/chapters/"] >> nth=0`);
     await page.waitForSelector('[data-testid="reader-contents"]');
     const sections = await page.$$eval('[data-testid="reader-contents"] li', (els) => els.map((e) => e.textContent));
     check("contents: the post's sections, then its comments", sections.length === 3 && /Comments/.test(sections[2]), sections.join(" | "));
@@ -137,7 +137,7 @@ const FAKE_SPEECH = () => {
     check("refetch: the passage not found, by its words", /invisible ink/.test(await text('[data-testid="refetch-unplaced"] + ul')));
     await shot("readaloud-04-refetch-report");
     await page.click('[data-testid="refetch-done"]');
-    await go(`/chapters/${webBook * 1000 + 1}/read`);
+    await go(`/chapters/${webBook * 1000 + 1}`);
     await page.waitForSelector('[data-testid="reader-contents"]');
     check("refetch: the new section is there", /Feeding/.test(await text('[data-testid="reader-contents"]')));
   });

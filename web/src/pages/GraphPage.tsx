@@ -290,7 +290,7 @@ export function GraphPage() {
               This book has no concepts yet. They are found a chapter at a time, just ahead of your reading
               {book.data?.resume.chapter_id != null && (
                 <>
-                  : <Link to={`/chapters/${book.data.resume.chapter_id}/read`}>start reading</Link>
+                  : <Link to={`/chapters/${book.data.resume.chapter_id}`}>start reading</Link>
                 </>
               )}
               . Or map the whole book at once from <Link to={`/books/${bookId}`}>its page</Link>.
@@ -430,14 +430,13 @@ function BookPanel({
   );
 }
 
-/** A chapter in the side panel's list: a press shows its concepts; its menu also opens the chapter's page and its sections. */
+/** A chapter in the side panel's list: a press shows its concepts; its menu also opens the chapter's page. */
 function ChapterRow({ chapter: c, locked, mode, title, onOpen }: { chapter: ChapterInfo; locked: string | undefined; mode: GraphColorMode; title: string; onOpen: () => void }) {
   const navigate = useNavigate();
   const menu = useContextMenu(
     () => [
       { label: "Show its concepts", onSelect: onOpen },
       { label: "Open the chapter", onSelect: () => navigate(`/chapters/${c.id}`) },
-      { label: "Read", onSelect: () => navigate(`/chapters/${c.id}/read`) },
     ],
     { title },
   );
@@ -725,7 +724,7 @@ function NodePanel({
         )}
         {marked_unknown && (
           <div className="row" style={{ marginTop: 6 }} data-testid="marked-note">
-            <span className="muted small">Marked as not known: it will be taught as new.</span>
+            <span className="muted small">Marked as not known: its section comes up in your reading.</span>
             <UnmarkUnknownButton nodeId={node.id} onUndone={refresh} />
           </div>
         )}

@@ -31,7 +31,7 @@ const { open } = require("./lib.cjs");
     await page.goto(BASE + "/");
     await page.waitForSelector(".lib-row[data-book-id='1']");
     const links = await page.locator(".nav a").allTextContents();
-    check("nav: six destinations in the bar", links.join("|") === "Today|Library|Reader|Practice|Questions|Stats", links.join("|"));
+    check("nav: six destinations in the bar", links.join("|") === "Today|Library|Reader|Practice|Cards|Stats", links.join("|"));
     check("nav: the theme switch, Settings and About end the bar", (await count('.topbar [data-testid="theme-toggle"]')) === 1 && (await count('.topbar a[data-testid="nav-settings"][href="/settings"]')) === 1 && (await text('.topbar a.nav-help[href="/help"]')).trim() === "About");
     const before = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     await page.click('[data-testid="theme-toggle"]');

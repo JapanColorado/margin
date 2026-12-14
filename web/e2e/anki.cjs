@@ -1,4 +1,4 @@
-// Migrate from Anki (/questions/anki) against the MOCK build (see run.cjs; mock_anki.ts): the
+// Migrate from Anki (/cards/anki) against the MOCK build (see run.cjs; mock_anki.ts): the
 // empty page with its earlier import; a file that isn't Anki's refused before anything is sent;
 // an upload in pieces (one piece failing once and tried again) left part way and carried on in
 // the same upload when the file is chosen again; the deck list (ticked unless all its cards are
@@ -24,11 +24,11 @@ const { open } = require("./lib.cjs");
   const choose = (f) => page.setInputFiles('[data-testid="anki-file"]', f);
 
   await step("the empty page", async () => {
-    await page.goto(BASE + "/questions/anki");
+    await page.goto(BASE + "/cards/anki");
     await page.waitForSelector('[data-testid="anki-pick"]');
     await page.waitForSelector('[data-testid="anki-earlier"]');
-    check("a way back to Questions", (await page.getAttribute('[data-testid="anki-back"]', "href")) === "/questions");
-    check("Questions lit in the nav", (await text(".nav a.active")) === "Questions", await text(".nav a.active"));
+    check("a way back to Questions", (await page.getAttribute('[data-testid="anki-back"]', "href")) === "/cards");
+    check("Questions lit in the nav", (await text(".nav a.active")) === "Cards", await text(".nav a.active"));
     check("the earlier import listed", /Japanese\.apkg.*brought over, 820 cards/.test(await text('[data-testid="anki-earlier"]')), await text('[data-testid="anki-earlier"]'));
     await shot("anki-empty");
   });
@@ -99,7 +99,7 @@ const { open } = require("./lib.cjs");
     check("why, folded", (await count('[data-testid="anki-errors"] li')) === 3);
     check("no hint for a package", (await count('[data-testid="anki-hint"]')) === 0);
     const href = await page.getAttribute('[data-testid="anki-show"]', "href");
-    check("a link to the decks in Questions", href === "/questions?q=" + encodeURIComponent('"deck:Anki"'), href);
+    check("a link to the decks in Questions", href === "/cards?q=" + encodeURIComponent('"deck:Anki"'), href);
     const found = await mock((q) => window.__marginMock.cards({ q }), '"deck:Anki"');
     check("whose search finds the new cards", found.total === 6, String(found.total));
     await shot("anki-report");
@@ -138,7 +138,7 @@ const { open } = require("./lib.cjs");
     check("no images counted when there were none", /with \d+ past attempts, in \d+ new decks\.$/.test(made), made);
     check("FSRS not taken unless asked", (await count('[data-testid="anki-fsrs-used"]')) === 0);
     const href = await page.getAttribute('[data-testid="anki-show"]', "href");
-    check("the link searches the outermost decks", href === "/questions?q=" + encodeURIComponent('"deck:Physics" OR "deck:Spanish"'), href);
+    check("the link searches the outermost decks", href === "/cards?q=" + encodeURIComponent('"deck:Physics" OR "deck:Spanish"'), href);
     await shot("anki-collection");
   });
 

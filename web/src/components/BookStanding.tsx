@@ -68,7 +68,7 @@ export function PlanLine({ book: b }: { book: TodayBook }) {
       <div className="standing-body">
         <PlanForecastLine forecast={p.forecast} examDate={p.exam_date} />
         <p className="muted small" data-testid="plan-details">
-          {b.concepts.learned} of {plural(b.concepts.total, "concept")} learned · {p.daily_minutes} min a day, {p.days_per_week} {p.days_per_week === 1 ? "day" : "days"} a week
+          {b.chapters.read} of {plural(b.chapters.total, "chapter")} read · {p.daily_minutes} min a day, {p.days_per_week} {p.days_per_week === 1 ? "day" : "days"} a week
           {p.exam_date && !examSaid ? ` · exam ${fmtDay(p.exam_date, false)}` : ""}
         </p>
       </div>
