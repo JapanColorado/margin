@@ -19,7 +19,7 @@ function chapterList(cs: ChapterSummary[]): string {
 }
 const sameScope = (a: number[] | null | undefined, b: number[] | null) => JSON.stringify([...(a ?? [])].sort()) === JSON.stringify([...(b ?? [])].sort());
 
-type Finish = { progress: DiagnosticProgress; check_test_id: number | null };
+type Finish = { progress: DiagnosticProgress };
 
 export function DiagnosticPage() {
   const bookId = Number(useParams().id);
@@ -255,7 +255,7 @@ function StateSummary({ progress }: { progress: DiagnosticProgress }) {
   );
 }
 
-function Runner({ initial, onFinished }: { initial: DiagnosticProgress; onFinished: (f: { progress: DiagnosticProgress; check_test_id: number | null }) => void }) {
+function Runner({ initial, onFinished }: { initial: DiagnosticProgress; onFinished: (f: Finish) => void }) {
   const runId = initial.run_id;
   const [cur, setCur] = useState<DiagnosticNext | null>(null);
   const [progress, setProgress] = useState(initial);
@@ -443,7 +443,7 @@ function Runner({ initial, onFinished }: { initial: DiagnosticProgress; onFinish
 }
 
 function Summary({ bookId, finish, onBack }: { bookId: number; finish: Finish; onBack: () => void }) {
-  const { progress, check_test_id: checkTestId } = finish;
+  const { progress } = finish;
   const known = progress.counts.cleared ?? 0;
   // What daily sessions will not teach: the concepts placed as known (the server's count).
   const notTaught = progress.n_not_taught ?? known;
@@ -463,16 +463,10 @@ function Summary({ bookId, finish, onBack }: { bookId: number; finish: Finish; o
           </>
         )}
       </p>
-      {checkTestId !== null && <p className="muted">The placement check measures how accurate this was; it changes nothing about what you are taught.</p>}
       <div className="actions">
-        <Link className="btn btn-primary" to={`/books/${bookId}/today`}>
+        <Link className="btn btn-primary" to="/today">
           Open Today
         </Link>
-        {checkTestId !== null && (
-          <Link className="btn" to={`/tests/${checkTestId}`}>
-            Take the placement check
-          </Link>
-        )}
         <Link className="btn" to={`/books/${bookId}/graph`}>
           Open the map
         </Link>

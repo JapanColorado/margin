@@ -1,4 +1,4 @@
-// The book the learner last worked in: the bare /today and /progress routes go there.
+// The book the learner last worked in: Today and the Reader entry start from it.
 const KEY = "margin.lastBook";
 
 export function rememberBook(bookId: number): void {

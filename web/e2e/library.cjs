@@ -8,7 +8,7 @@
 // one table, the concept map, the placement quiz, the plan, preparing ahead,
 // Delete), a Read-only book's (Continue reading, its chapters opened from their titles, Find the
 // chapters when it has none), no "Manage this book" fold anywhere; the map's back link to the book.
-// Right-click menus (a long press on a phone): a Library row's (Open, reading, the map, Progress,
+// Right-click menus (a long press on a phone): a Library row's (Open, reading, the map,
 // Delete behind its confirmation) and a chapter's (Open, Read, Mark read or unread).
 //
 //   VIEW=phone|desktop  SCHEME=light|dark
@@ -85,13 +85,13 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector(row(21));
     const m = await t.openMenu(row(1));
     const labels = (await m.getByRole("menuitem").allTextContents()).map((x) => x.trim());
-    check("a Study book's menu", labels.join("|") === "Open|Continue reading|Concept map|Progress|Delete…", labels.join("|"));
+    check("a Study book's menu", labels.join("|") === "Open|Continue reading|Concept map|Delete…", labels.join("|"));
     check("headed by the book's title", /\S/.test(await text('[data-testid="context-menu"] .ctx-menu-title')));
     await shot("library-01b-row-menu", false);
     await page.keyboard.press("Escape");
     await m.waitFor({ state: "detached" });
     const read = await t.menuLabels(row(21));
-    check("a Read-only book's menu: no map, no Progress", read.join("|") === "Open|Continue reading|Delete…", read.join("|"));
+    check("a Read-only book's menu: no map", read.join("|") === "Open|Continue reading|Delete…", read.join("|"));
     await t.menu(row(21), "Open");
     await page.waitForSelector('[data-testid="book-page"][data-book-id="21"]');
     check("Open goes to the book's page, not where the press was", new URL(page.url()).pathname === "/books/21");
@@ -138,7 +138,7 @@ const { open } = require("./lib.cjs");
     for (const s of ["book-chapters", "book-map", "book-placement", "book-plan", "book-preparing", "book-delete"]) check(`section ${s}`, (await count(`[data-testid="${s}"]`)) === 1);
     check("no fold", (await count("main details")) === 0 && (await count('main summary:has-text("Manage this book")')) === 0);
     check("header: the mode and its switch", (await page.getAttribute('[data-testid="book-mode-line"] [data-testid="book-mode"]', "data-mode")) === "study" && /Switch to Read only/.test(await text('[data-testid="mode-switch"]')));
-    check("header: Continue reading, Map and Progress", /Continue reading/.test(await text('[data-testid="book-next"] .btn-primary')) && (await count('[data-testid="book-next"] a:has-text("Map")')) >= 1 && (await count('[data-testid="book-next"] a:has-text("Progress")')) === 1);
+    check("header: Continue reading and Map, no Progress", /Continue reading/.test(await text('[data-testid="book-next"] .btn-primary')) && (await count('[data-testid="book-next"] a:has-text("Map")')) >= 1 && (await count('[data-testid="book-next"] a:has-text("Progress")')) === 0);
     check("one chapter table", (await count('[data-testid="book-chapters"] table')) === 1);
     const head = await page.evaluate(() => [...document.querySelectorAll('[data-testid="book-chapters"] th')].map((th) => th.textContent.trim()));
     check("its columns", head.join("|") === "Chapter|Pages|Concepts|Questions|Time|", head.join("|"));

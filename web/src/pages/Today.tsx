@@ -2,12 +2,13 @@
 // in Practice across every book and deck with Start practice and Continue reading; the streak, daily
 // goal and XP (rewards.py, which Settings can switch off); one line per book in progress (the next
 // section to read, or why there is none, and what waits in Practice for it; its right-click menu, a
-// long press on a phone, has Open, Continue reading, Prepare now, Practise, the map and Progress);
+// long press on a phone, has Open, Continue reading, Prepare now, Practise and the map; an unseen
+// test ready to take is named on it);
 // the decks, each with its ▶ (and a menu: Practise, Show its cards); and offline practice once, for
 // the scope Practice's picker remembers (offline/OfflinePanel.tsx). Without a connection: the questions kept for it. A book's plan and
 // preparing ahead are on its own page (pages/Book.tsx, with components/BookStanding.tsx); the coming
-// week and the practice calendar on Stats; unseen tests and the placement quiz are reached from the
-// book. A missed day is planned around; a streak freeze covers one by itself.
+// week, the practice calendar and unseen test results on Stats; the placement quiz is reached from
+// the book. A missed day is planned around; a streak freeze covers one by itself.
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { api, PracticeScopes, TodayBook, TodayRead, TodayView } from "../api";
@@ -122,7 +123,7 @@ function BookList({ books, onChanged }: { books: TodayBook[]; onChanged: () => v
 /**
  * One book: its title (to its page), the next section as a link that opens it, or why there is
  * none (being prepared, Prepare now, all read, nothing ready), and what waits in Practice for it.
- * Its menu: Open, Continue reading, Prepare now, Practise, the concept map and Progress.
+ * Then an unseen test ready to take. Its menu: Open, Continue reading, Prepare now, Practise and the concept map.
  */
 function BookRow({ book: b, onChanged }: { book: TodayBook; onChanged: () => void }) {
   const p = b.practice;
@@ -147,7 +148,6 @@ function BookRow({ book: b, onChanged }: { book: TodayBook; onChanged: () => voi
       { label: "Practise", onSelect: go(practiceUrl({ books: [b.book_id] })), testid: "book-practise" },
       "-",
       !plain && b.concepts.total > 0 && { label: "Concept map", onSelect: go(`/books/${b.book_id}/graph`) },
-      !plain && { label: "Progress", onSelect: go(`/books/${b.book_id}/progress`) },
     ],
     { title: b.title },
   );
@@ -193,6 +193,14 @@ function BookRow({ book: b, onChanged }: { book: TodayBook; onChanged: () => voi
             <span className="muted"> · </span>
             <Link to={`/books/${b.book_id}/diagnostic?chapters=${b.placement_check.join(",")}`} onClick={remember} data-testid="book-check">
               Placement check
+            </Link>
+          </>
+        )}
+        {b.unseen_test && (
+          <>
+            <span className="muted"> · </span>
+            <Link to={`/tests/${b.unseen_test.id}`} onClick={remember} data-testid="book-unseen-test">
+              Unseen test ready: {b.unseen_test.label}
             </Link>
           </>
         )}
@@ -301,49 +309,6 @@ function DeckRow({ deck: d, depth, has, open, onToggle }: { deck: Deck; depth: n
       <Link className="btn btn-small btn-ghost deck-play" to={play} aria-label={`Practise ${named}`} title="Practise this deck now" data-testid="deck-play">
         ▶
       </Link>
-    </div>
-  );
-}
-
-// ---------- /progress and /map without a book ----------
-
-/** Sends the bare route to the last-used book, the only book, or a short list to pick from. */
-export function BookRedirect({ to }: { to: "progress" | "graph" }) {
-  const books = useAsync(() => api.books(), []);
-  if (books.loading && !books.data) return <Spinner />;
-  // Offline, the list of books cannot be had: go to the book last worked in (its Today page
-  // knows what is stored on the device).
-  if (books.error && unreachable(books.error) && lastBook() !== null) return <Navigate replace to={`/books/${lastBook()}/${to}`} />;
-  if (books.error) return <ErrorNote error={books.error} onRetry={books.reload} />;
-  const list = books.data ?? [];
-  const last = lastBook();
-  const target = list.find((b) => b.id === last) ?? (list.length === 1 ? list[0] : null);
-  if (target) return <Navigate replace to={`/books/${target.id}/${to}`} />;
-  return (
-    <div className="page-narrow" style={{ margin: "0 auto" }}>
-      <div className="page-head">
-        <div>
-          <h1>{to === "progress" ? "Progress" : "Map"}</h1>
-          <p className="muted">{list.length ? "Pick a book." : "There are no books yet."}</p>
-        </div>
-      </div>
-      {list.length === 0 ? (
-        <div className="empty">
-          Add a textbook in the <Link to="/">Library</Link> first.
-        </div>
-      ) : (
-        <div className="entries">
-          {list.map((b) => (
-            <Link key={b.id} to={`/books/${b.id}/${to}`} className="entry" data-pick-book={b.id}>
-              <span className="entry-title">{b.title}</span>
-              <span className="entry-text">
-                {b.author ? `${b.author} · ` : ""}
-                {b.graph.n_nodes} concepts
-              </span>
-            </Link>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

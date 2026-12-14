@@ -33,8 +33,8 @@ const STEPS: { title: string; text: string; where?: { to: string; label: string 
   },
   {
     title: "Measure what stuck",
-    text: "Some questions are never used for practice. They make up the unseen tests, taken once, days after a chapter. Their score is the honest measure of what you learned.",
-    where: { to: "/tests", label: "Unseen tests" },
+    text: "Some questions are never used for practice. After about every five chapters read, they make up an unseen test across those chapters, ready a week later and taken once. Its score is the honest measure of what you learned.",
+    where: { to: "/stats", label: "Stats" },
   },
 ];
 
@@ -44,10 +44,7 @@ const SCREENS: { to: string; name: string; text: string }[] = [
   { to: "/reader", name: "Reader", text: "The next section of the book you were reading, with questions between its paragraphs, notes, chats and read aloud." },
   { to: "/practice", name: "Practice", text: "One question at a time, concept problems and cards together, from everything or from the decks, books, chapters or sections you pick. A quick session is five questions or five minutes." },
   { to: "/questions", name: "Questions", text: "Your cards and decks: browse and search them, add cards, make a deck or improve one with Claude, and migrate from Anki." },
-  { to: "/stats", name: "Stats", text: "How your cards are doing, what comes due, your rewards, and the way to each book's progress and the unseen tests." },
-  { to: "/progress", name: "Progress", text: "Per book: how much you have learned, what you are about to forget, and how well you judge your own answers." },
-  { to: "/map", name: "Map", text: "Per book: the concept map, chapter by chapter, and what each concept builds on." },
-  { to: "/tests", name: "Unseen tests", text: "Tests on questions you have never practised. Taken once; you see the score only." },
+  { to: "/stats", name: "Stats", text: "For everything, a deck or a book: what you answer and what comes due, how much you remember, what you have read, how well you judge your own answers, unseen test scores and rewards." },
   { to: "/settings", name: "Settings", text: "The cog in the top bar. General: theme, notifications, the daily reminder, time zone and the setup guide." },
   { to: "/settings/claude", name: "Claude", text: "Your Claude plan or an API key, what chats and preparing may spend, which model does which job, and usage so far." },
   { to: "/settings/studying", name: "Studying", text: "When concepts come up for review, the confidence taps, the placement quiz, how material is prepared, and the concepts' memory model." },

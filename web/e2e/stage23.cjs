@@ -1,8 +1,8 @@
 // Smoke test of the Stage 2-3 screens other than Today's doors and Practice (practice.cjs),
 // against the MOCK build (see run.cjs): navigation, Today with a line for every book, a book's page
 // with its plan and preparing ahead (and the map without them), a brand-new book (material has to
-// be prepared, from Today and from its page), the plan editor, Progress (three tabs, with
-// data and empty), settings, and the knowledge map's memory colouring.
+// be prepared, from Today and from its page), the plan editor, Stats for a new book (empty),
+// settings, and the knowledge map's memory colouring.
 // Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see
 // lib.cjs) or any browser console error.
 //
@@ -66,9 +66,6 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector('[data-testid="settings-card"]');
     const tabs = await page.locator('[data-testid="settings-tabs"] a').allTextContents();
     check("nav at 360px: the cog reaches Settings and its tabs", /\/settings$/.test(page.url()) && tabs.join("|") === "General|Claude|Studying|Practice|Read aloud|Books|System", tabs.join("|"));
-    await page.goto(BASE + "/map");
-    await page.waitForFunction(() => /\/books\/\d+\/graph$/.test(location.pathname) || document.querySelector("[data-pick-book]"), null, { timeout: 8000 });
-    check("map: the bare /map goes to a book's concept map, or asks which book", true);
     await page.goto(BASE + "/help");
     await page.waitForSelector('[data-testid="help-loop"]');
     check("help: the loop in six steps, and every term", (await count('[data-testid="help-loop"] > li')) === 6 && (await count('[data-testid="glossary"] dt')) > 30);
@@ -97,52 +94,6 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector('[data-testid="chapter-list"]');
     check("map: the map alone, the plan and preparing ahead on the book's page", (await count('[data-testid="plan-card"], [data-testid="material-card"]')) === 0);
     check("nav: Library is lit on a book's map", (await page.getAttribute('.nav a:has-text("Library")', "class")) === "active");
-    // Progress is no longer in the bar: the bare /progress knows the book, and Stats links each one.
-    await page.evaluate(() => {
-      history.pushState({}, "", "/progress");
-      dispatchEvent(new PopStateEvent("popstate"));
-    });
-    await page.waitForSelector('[data-testid="memory-tab"]');
-    check("progress: goes to the last-used book", /\/books\/1\/progress$/.test(page.url()), page.url());
-    check("nav: Stats is lit on a book's progress page", (await page.getAttribute('.nav a:has-text("Stats")', "class")) === "active");
-  });
-
-  // ---------------------------------------------------------------- progress, with data
-  // The figures behind each answer are folded away; open every fold to check the charts in them.
-  const openDetails = async () => {
-    await page.evaluate(() => document.querySelectorAll("main details").forEach((d) => (d.open = true)));
-    await page.waitForTimeout(400);
-  };
-
-  await step("progress: memory", async () => {
-    await page.waitForSelector('[data-testid="model-card"]');
-    await page.waitForTimeout(400);
-    check("memory: the three questions, answered in sentences", /How much have I learned\?/.test(await text('[data-testid="memory-tab"]')) && /What am I about to forget\?/.test(await text('[data-testid="memory-tab"]')) && /Do unseen tests agree\?/.test(await text('[data-testid="memory-tab"]')));
-    check("memory: learned and mastered in a sentence", /You have learned \d+ of the \d+ concepts/.test(await text('[data-testid="learned-card"]')), await text('[data-testid="learned-card"] .answer'));
-    check("memory: unseen tests in a sentence, with their scores", /unseen test|never practised|None taken yet/.test(await text('[data-testid="unseen-card"] .answer')), await text('[data-testid="unseen-card"] .answer'));
-    const shown = await chartsDrawn();
-    check("memory: two charts in the default view", shown.filter((n) => n > 20).length === 2, JSON.stringify(shown));
-    await shot("progress-memory");
-    await openDetails();
-    const drawn = await chartsDrawn();
-    check("memory: two charts drawn, nothing folded", (await count(".progress details")) === 0 && drawn.length === 2 && drawn.every((n) => n > 20), JSON.stringify(drawn));
-    check("memory: recall chance counts", /fresh/.test(await text(".recall-rows")) && /not reviewed yet/.test(await text(".recall-rows")) && (await count('[data-testid="unseen-card"]')) === 1 && (await count('[data-testid="judgement-card"]')) === 0);
-    check("memory: Brier and skill explained", /Brier score/.test(await text(".measures")) && /Skill/.test(await text(".measures")));
-    await shot("progress-memory-details");
-  });
-
-  await step("progress: calibration", async () => {
-    await clickText("Self-judgement");
-    await page.waitForSelector('[data-testid="calibration-tab"]');
-    check("calibration: ?tab=calibration in the address", /\?tab=calibration$/.test(page.url()), page.url());
-    await page.waitForTimeout(400);
-    await shot("progress-calibration");
-    await openDetails();
-    const drawn = await chartsDrawn();
-    check("calibration: three charts drawn", drawn.length === 3 && drawn.every((n) => n > 20), JSON.stringify(drawn));
-    check("calibration: bias in words", /Overconfident by \d+ points/.test(await text('[data-testid="calib-bias"]')), await text('[data-testid="calib-bias"]'));
-    check("calibration: levels named with what they stand for", /Certain ~95%/.test(await text('[data-testid="calibration-tab"] table')));
-    await shot("progress-calibration-details");
   });
 
   // ---------------------------------------------------------------- plan editor
@@ -264,15 +215,15 @@ const { open } = require("./lib.cjs");
   });
 
   // ---------------------------------------------------------------- a brand-new book
-  await step("new book: empty reports", async () => {
-    await page.goto(BASE + "/books/2/progress");
-    await page.waitForSelector('[data-testid="memory-tab"]');
-    check("empty: memory tab explains itself", (await count('[data-testid="retention-empty"]')) === 1 && (await count("main canvas")) === 0);
-    await shot("progress-memory-empty");
-    await clickText("Self-judgement");
-    await page.waitForSelector('[data-testid="calibration-tab"] [data-testid="calibration-empty"]');
-    check("empty: calibration tab", /No marked answers yet/.test(await text('[data-testid="calibration-tab"]')));
-    await shot("progress-calibration-empty");
+  await step("new book: Stats, empty", async () => {
+    await page.evaluate(() => localStorage.setItem("margin.stats.scope", JSON.stringify({ kind: "book", id: 2 })));
+    await page.goto(BASE + "/stats");
+    await page.waitForSelector('[data-testid="stats-calibration"] [data-testid="calibration-empty"]');
+    await page.waitForSelector('[data-testid="concepts-learned"]');
+    check("empty: no marked answers, no reviews", /No marked answers yet/.test(await text('[data-testid="stats-calibration"]')) && /0 reviews so far/.test(await text('[data-testid="stats-concepts"]')), await text('[data-testid="stats-concepts"]'));
+    check("empty: one unseen test, not open yet", /opens /.test(await text('[data-testid="stats-tests"]')), await text('[data-testid="stats-tests"]'));
+    await shot("stats-new-book");
+    await page.evaluate(() => localStorage.removeItem("margin.stats.scope"));
   });
 
   await step("new book: material has to be prepared", async () => {
@@ -312,12 +263,14 @@ const { open } = require("./lib.cjs");
     check("new book: a section read with no questions moves on cleanly", (await count('[data-testid="reader-end"] .field-error')) === 0);
   });
 
-  await step("progress: the record of checks on the grader", async () => {
-    await page.goto(BASE + "/books/1/progress?tab=calibration");
-    await page.waitForSelector('[data-testid="grading-card"]');
-    const g = await text('[data-testid="grading-card"]');
-    check("grading: counts, agreement, difference, self-graded, over all books", /41\s*answers graded by the model/.test(g) && /You checked 12 of them/.test(g) && /83%\s*agreement/.test(g) && /10 of the 12 grades you checked looked right/.test(g) && /4 pts\s*average difference/.test(g) && /2\s*self-graded/.test(g) && /over all books/.test(g), g.slice(0, 300));
-    await shot("progress-grading");
+  await step("stats: the record of checks on the grader, in the self-judgement fold", async () => {
+    await page.goto(BASE + "/stats");
+    await page.waitForSelector('[data-testid="calibration-more"] summary');
+    await page.click('[data-testid="calibration-more"] summary');
+    await page.waitForSelector('[data-testid="grading-line"]');
+    const g = await text('[data-testid="grading-line"]');
+    check("grading: counts and agreement, over all books", /marked by the model: 41, 12 checked/.test(g) && /83% agreed with/.test(g) && /2 scored by you/.test(g), g);
+    await shot("stats-grading", false);
   });
 
   await t.finish("stage 2-3 screens");

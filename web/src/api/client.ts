@@ -319,7 +319,8 @@ export const httpApi: Api = {
   markRead: (bookId, body) => post(`/api/books/${bookId}/mark-read`, body),
   markUnread: (bookId, body) => post(`/api/books/${bookId}/mark-unread`, body),
 
-  memory: (bookId) => get(`/api/books/${bookId}/memory`),
+  memory: (bookId) => get(`/api/stats/memory${q({ book_id: bookId })}`),
+  readingStats: (bookId) => get(`/api/stats/reading${q({ book_id: bookId })}`),
   calibration: (bookId) => get(`/api/calibration${q({ book_id: bookId })}`),
 
 

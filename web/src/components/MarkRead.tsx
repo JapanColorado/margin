@@ -7,7 +7,6 @@ import { createPortal } from "react-dom";
 import { api, ChapterRef, MarkReadBody, MarkReadReport, MarkUnreadBody, MarkUnreadReport } from "../api";
 import { errText, fmtMinutes, plural } from "../lib/format";
 import { ErrorNote, Modal, Spinner } from "./controls";
-import { Term } from "./help";
 
 export type MarkRequest = { kind: "read"; body: Omit<MarkReadBody, "dry_run"> } | { kind: "unread"; body: Omit<MarkUnreadBody, "dry_run"> };
 export type MarkReport = { kind: "read"; report: MarkReadReport } | { kind: "unread"; report: MarkUnreadReport };
@@ -40,20 +39,14 @@ function readLines(r: MarkReadReport): ReactNode[] {
   return out;
 }
 
-/** What Mark unread on a chapter does: what leaves Practice and what stays, and its unseen test. */
+/** What Mark unread on a chapter does: what leaves Practice and what stays (and a chapter an unseen test covered stays complete). */
 function unreadLines(r: MarkUnreadReport): ReactNode[] {
   const study = r.mode === "study";
   const out: ReactNode[] = [];
   const leave = study && r.concepts_out > 0 ? `${plural(r.concepts_out, "concept")} ${one(r.concepts_out, "leaves", "leave")} Practice` : null;
   const stay = study && r.concepts_kept > 0 ? `${r.concepts_kept} you have practised ${one(r.concepts_kept, "stays", "stay")}` : null;
   if (leave || stay) out.push(leave && stay ? `${leave}; ${stay}.` : leave ? `${leave}.` : `${plural(r.concepts_kept, "concept")} you have practised ${one(r.concepts_kept, "stays", "stay")} in Practice.`);
-  if (r.reopened.length)
-    out.push(
-      <>
-        {one(r.reopened.length, "Its", "Their")} <Term k="unseen_test">unseen tests</Term> lock again.
-      </>,
-    );
-  else if (r.tests_kept.length) out.push("It stays complete: an unseen test of it was taken.");
+  if (!r.reopened.length && r.tests_kept.length) out.push("It stays complete: an unseen test of it was taken.");
   return out;
 }
 

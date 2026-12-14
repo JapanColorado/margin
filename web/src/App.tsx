@@ -18,7 +18,6 @@ import { HelpPage } from "./pages/Help";
 import { LibraryPage } from "./pages/Library";
 import { OfflinePracticePage } from "./pages/OfflinePractice";
 import { PlanPage } from "./pages/Plan";
-import { ProgressPage } from "./pages/Progress";
 import { PracticePage, PractiseRedirect } from "./pages/Practice";
 import { SettingsGeneralPage } from "./pages/Settings";
 import { SettingsBooksPage } from "./pages/SettingsBooks";
@@ -27,8 +26,8 @@ import { SettingsStudyingPage } from "./pages/SettingsStudying";
 import { SettingsPracticePage } from "./pages/SettingsPractice";
 import { SettingsReadAloudPage } from "./pages/SettingsReadAloud";
 import { SettingsSystemPage } from "./pages/SettingsSystem";
-import { TestsPage, TestTakePage } from "./pages/Tests";
-import { BookRedirect, ReaderRedirect, TodayPage } from "./pages/Today";
+import { TestTakePage } from "./pages/Tests";
+import { ReaderRedirect, TodayPage } from "./pages/Today";
 import { StatsPage } from "./pages/Stats";
 import { QuestionsPage } from "./pages/Questions";
 import { AnkiImportPage } from "./questions/AnkiImport";
@@ -41,13 +40,13 @@ import { ReaderPage } from "./reader/ReaderPage";
 const GraphPage = lazy(() => import("./pages/GraphPage").then((m) => ({ default: m.GraphPage })));
 
 // These patterns keep the nav entries lit on every screen that belongs to them. A book's page, its
-// map, chapters and placement quiz belong to the Library; its Progress and unseen tests to Stats (they are reached from there and from the book).
+// map, chapters and placement quiz belong to the Library; an unseen test to Stats (which holds the results).
 const TODAY = /^\/(today$|books\/\d+\/plan$)/;
-const LIBRARY = /^\/($|map$|books\/\d+($|\/(graph|diagnostic))|chapters\/\d+$|concepts\/)/;
+const LIBRARY = /^\/($|books\/\d+($|\/(graph|diagnostic))|chapters\/\d+$|concepts\/)/;
 const READER = /^\/(reader$|read\/|chapters\/\d+\/read$)/;
 const PRACTICE = /^\/practice(\/offline)?$/;
 const QUESTIONS = /^\/questions(\/|$)/;
-const STATS = /^\/(stats$|progress$|tests(\/|$)|books\/\d+\/progress$)/;
+const STATS = /^\/(stats$|tests\/)/;
 const SETTINGS = /^\/settings(\/|$)/;
 
 /** The margin mark: lines of text with a bracket in the margin (scripts/make-icons.cjs draws the same). */
@@ -170,17 +169,13 @@ export function App() {
           <Route path="/questions/anki" element={<AnkiImportPage />} />
           <Route path="/reader" element={<ReaderRedirect />} />
           <Route path="/stats" element={<StatsPage />} />
-          <Route path="/progress" element={<BookRedirect to="progress" />} />
-          <Route path="/map" element={<BookRedirect to="graph" />} />
           <Route path="/books/:id" element={<BookPage />} />
           <Route path="/books/:id/today" element={<Navigate to="/today" replace />} />
           <Route path="/books/:id/plan" element={<PlanPage />} />
-          <Route path="/books/:id/progress" element={<ProgressPage />} />
           <Route path="/chapters/:id" element={<ChapterPage />} />
           <Route path="/concepts/:nodeId/practise" element={<PractiseRedirect />} />
           <Route path="/chapters/:chapterId/read" element={<ContentsPage />} />
           <Route path="/read/:unitId" element={<ReaderPage />} />
-          <Route path="/tests" element={<TestsPage />} />
           <Route path="/tests/:id" element={<TestTakePage />} />
           <Route
             path="/books/:id/graph"

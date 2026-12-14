@@ -665,10 +665,6 @@ const anchoredIn = (bookId: number, list: MockUnit[]) => {
   return (graphs[bookId]?.nodes ?? []).filter((n) => ids.has(n.id));
 };
 const hasPractice = (nodeId: number) => Object.values(items).some((it) => it.view.node_id === nodeId && it.view.role === "variant");
-const testDays = (chapterId: number) => {
-  const own = sealedTests.filter((t) => t.chapter_id === chapterId && t.kind === "chapter").map((t) => t.delay_days ?? (Number(t.label.replace(/[^0-9]/g, "")) || 7));
-  return own.length ? own : [7];
-};
 const PRACTICE_MINUTES_PER_CHAPTER = 13;
 
 function bookOrFail(bookId: number): Book {
@@ -698,7 +694,8 @@ function asked(b: Book, body: { chapter_ids?: number[] | null; unit_ids?: number
 function completeChapter(c: ChapterSummary, now: string): void {
   if (c.study.completed_at) return;
   c.study = { ...c.study, completed_at: now };
-  for (const t of sealedTests) if (t.chapter_id === c.id && t.kind === "chapter") t.available_at = iso((t.delay_days ?? 7) * DAY);
+  // A locked test across it whose chapters are all complete again opens after its delay (learner/unseen.py::reopen).
+  for (const t of sealedTests) if (t.kind === "span" && t.status !== "taken" && t.available_at === null && t.chapter_ids.includes(c.id)) t.available_at = iso((t.delay_days ?? 7) * DAY);
 }
 
 /** A Study book's chapter whose every section is read (counting `also`): reading it through completes it (marking.complete_if_read). */
@@ -760,7 +757,7 @@ export const mockMarking: MarkApi = {
       to_prepare: toPrepare.map(refOf),
       concepts: study ? fresh.length : 0,
       unmapped: unmapped.map(refOf),
-      completed: complete.map((c) => ({ ...refOf(c), test_days: testDays(c.id) })),
+      completed: complete.map(refOf),
       practice: study ? { concepts: noPractice.length, chapters: needChapters.size, minutes: PRACTICE_MINUTES_PER_CHAPTER * needChapters.size } : { concepts: 0, chapters: 0, minutes: 0 },
       placement_check: study && (fresh.length > 0 || unmapped.length > 0),
       job_id: null,
@@ -798,7 +795,7 @@ export const mockMarking: MarkApi = {
     // The chapters these sections are in are no longer complete (unless an unseen test of theirs was taken).
     const touched = b.chapters.filter((c) => whole.includes(c) || sections.some((u) => u.full.base.chapter_id === c.id));
     const done = study ? touched.filter((c) => c.study.completed_at) : [];
-    const taken = (c: ChapterSummary) => sealedTests.some((t) => t.chapter_id === c.id && t.kind === "chapter" && t.status === "taken");
+    const taken = (c: ChapterSummary) => sealedTests.some((t) => t.chapter_ids.includes(c.id) && t.status === "taken");
     const report: MarkUnreadReport = {
       book_id: bookId,
       mode: b.mode,
@@ -815,7 +812,7 @@ export const mockMarking: MarkApi = {
     noteMarked(bookId, [...new Set(out.map((n) => n.chapter_id))], false);
     for (const c of done.filter((x) => !taken(x))) {
       c.study = { ...c.study, completed_at: null };
-      for (const t of sealedTests) if (t.chapter_id === c.id && t.kind === "chapter" && t.status !== "taken") t.available_at = null;
+      for (const t of sealedTests) if (t.kind === "span" && t.chapter_ids.includes(c.id) && t.status !== "taken") (t.available_at = null), (t.status = "locked");
     }
     return delay(report);
   },

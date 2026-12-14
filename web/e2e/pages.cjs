@@ -60,11 +60,10 @@ require("fs").mkdirSync(OUT, { recursive: true });
     if ((await page.locator("text=Prepare this chapter").count()) !== 0) throw new Error("a whole-chapter Prepare is still offered");
   });
 
-  await step("tests list + take early", async () => {
-    await page.goto(BASE + "/tests");
-    await page.waitForSelector("table");
-    await shot("tests");
+  await step("an unseen test, taken early", async () => {
     await page.goto(BASE + "/tests/2");
+    await page.waitForSelector("text=Start early…");
+    await shot("tests");
     await page.click("text=Start early…");
     await page.click("text=Start early anyway");
     await page.waitForSelector(".test-item");
@@ -246,8 +245,7 @@ require("fs").mkdirSync(OUT, { recursive: true });
     }
     await page.waitForSelector('[data-testid="diagnostic-summary"]');
     await shot("diagnostic-summary", false);
-    await page.click("text=Take the placement check");
-    await page.waitForSelector("h1:has-text('placement check')");
+    if ((await page.locator('[data-testid="diagnostic-summary"] a[href^="/tests/"]').count()) !== 0) throw new Error("a placement check is still offered");
   });
 
   // Note: the mock is in-memory, so this reload shows the map reset to unknown.

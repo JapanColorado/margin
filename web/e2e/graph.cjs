@@ -215,8 +215,7 @@ const TAP = () => {
   // ---------------------------------------------------------------- unseen test
   await step("unseen test: a graph answer is sent, nothing is revealed", async () => {
     await page.goto(BASE + "/tests/1");
-    await page.click("text=Start early…");
-    await page.click("text=Start early anyway");
+    await page.click("text=Start the test");
     await page.waitForSelector(".test-item");
     check("test: five questions, the last on a figure", (await count(".test-item")) === 5 && (await count(".test-item [data-figure-mode='regions']")) === 1);
     await page.evaluate(() => {

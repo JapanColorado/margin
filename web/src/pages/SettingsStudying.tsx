@@ -20,7 +20,8 @@ const MATERIAL: FieldSpec[] = [
   { key: "stage0.target_concepts", label: "Concepts to find in a chapter", unit: "concepts" },
   { key: "stage0.variants_per_concept", label: "Problems written for each concept", unit: "problems" },
   { key: "stage0.sealed_fraction", label: "Share of problems kept for unseen tests", as: "pct" },
-  { key: "stage0.sealed_delays_days", label: "Unseen tests after a chapter", unit: "days", hint: "One test per number, such as 1, 7, 28." },
+  { key: "tests.chapters_per_test", label: "Chapters read before an unseen test", unit: "chapters" },
+  { key: "tests.delay_days", label: "Unseen test opens after", unit: "days", hint: "Counted from the last of its chapters read." },
   {
     key: "limits.transcribe",
     label: "Pages read by the model",

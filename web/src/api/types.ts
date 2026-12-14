@@ -379,13 +379,21 @@ export interface ConceptSummary {
   study_seconds: number;
 }
 
+/**
+ * An unseen test. `span`: one across the chapters read since the last (learner/unseen.py), its
+ * label "chapters 3–7". Older kinds (one per chapter, a placement check) are listed only once
+ * taken; an old cumulative exam never.
+ */
 export interface SealedTestSummary {
   id: number;
-  kind: "chapter" | "diagnostic_check"; // (an old cumulative exam is never listed)
+  kind: "span" | "chapter" | "diagnostic_check";
   book_id: number;
   book_title: string;
+  /** An older chapter test's own chapter; null for a span. */
   chapter_id: number | null;
   chapter_title: string | null;
+  /** The chapters it covers. */
+  chapter_ids: number[];
   label: string;
   n_items: number;
   available_at: string | null;
@@ -746,6 +754,8 @@ export interface TodayBook {
   plan: Plan;
   /** Chapters marked read whose placement check is ready (Book.diagnostic_bank.check_chapter_ids). */
   placement_check: number[];
+  /** The book's unseen test, once it is ready to take (Study books only). */
+  unseen_test: { id: number; label: string } | null;
   /** What is still to be written just ahead of the reading. */
   stock: {
     /** Concepts already met, coming due with too few unseen problems left. */
@@ -956,8 +966,8 @@ export interface MarkReadReport {
   concepts: number;
   /** Study: chapters among `to_prepare` whose concepts are found first (a model call each). */
   unmapped: ChapterRef[];
-  /** Study: chapters whose reading is marked complete now (whole chapters, and one whose last unread sections these are); their unseen tests open after `test_days`. */
-  completed: (ChapterRef & { test_days: number[] })[];
+  /** Study: chapters whose reading is marked complete now (whole chapters, and one whose last unread sections these are); they count towards the next unseen test. */
+  completed: ChapterRef[];
   /** Study: practice still to be written in the background (concepts without any, chapters, rough model minutes). */
   practice: { concepts: number; chapters: number; minutes: number };
   /** Study: concepts are newly marked read in a chapter the placement quiz may cover, so a placement check is offered once their placement questions are written. */
@@ -982,7 +992,7 @@ export interface MarkUnreadReport {
   concepts_out: number;
   /** Study: concepts that stay, because they have practice history (answers). */
   concepts_kept: number;
-  /** Study: chapters no longer marked complete: their unseen tests lock again. */
+  /** Study: chapters no longer marked complete: an unseen test not taken that covers them locks again. */
   reopened: ChapterRef[];
   /** Study: chapters that stay complete because an unseen test of theirs was taken. */
   tests_kept: ChapterRef[];
@@ -1031,7 +1041,21 @@ export interface MemoryReport {
   n_transfer_verified: number;
   n_nodes: number;
   target_retention: number;
-  due_forecast: { date: string; n_due: number }[]; // next 14 days
+}
+
+/** GET /api/stats/reading: sections read and time spent, by book (last read first) and chapter. */
+export interface ReadingStats {
+  books: {
+    book_id: number;
+    title: string;
+    mode: BookMode;
+    sections: number;
+    sections_read: number;
+    seconds: number;
+    last_read_at: string | null;
+    /** Only chapters with something read or timed. */
+    chapters: { chapter_id: number; number: number | null; title: string; sections: number; sections_read: number; seconds: number; completed_at: string | null }[];
+  }[];
 }
 
 export interface CalibrationLevel {
@@ -1263,7 +1287,7 @@ export interface Api {
   latestDiagnostic(bookId: number): Promise<DiagnosticProgress | null>;
   diagnosticNext(runId: number): Promise<DiagnosticNext>;
   diagnosticAnswer(runId: number, body: DiagnosticAnswerBody): Promise<{ progress: DiagnosticProgress }>;
-  diagnosticFinish(runId: number): Promise<{ progress: DiagnosticProgress; check_test_id: number | null }>;
+  diagnosticFinish(runId: number): Promise<{ progress: DiagnosticProgress }>;
 
   // Today and Practice
   /** Every book in progress, with its two doors. */
@@ -1293,7 +1317,9 @@ export interface Api {
   markUnread(bookId: number, body: MarkUnreadBody): Promise<MarkUnreadReport>;
 
   // Measures
-  memory(bookId: number): Promise<MemoryReport>;
+  /** One book's, or every Study book's together. */
+  memory(bookId?: number): Promise<MemoryReport>;
+  readingStats(bookId?: number): Promise<ReadingStats>;
   calibration(bookId?: number): Promise<CalibrationLedger>;
 
   // The grading record

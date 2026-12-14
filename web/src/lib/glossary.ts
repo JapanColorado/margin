@@ -36,7 +36,7 @@ export const GLOSSARY = {
     name: "prepared",
     group: "Material",
     short: "A section is prepared once the questions between its paragraphs and the practice problems on its concepts have been written and checked. Margin prepares a section or two ahead of where you are reading.",
-    more: "It runs by itself as you open sections, within a daily budget; Prepare now on a book's page starts it at once. A section reached before it is ready opens as plain text, and its questions appear when they are. A chapter's unseen tests, end-of-chapter exercises and placement questions are written when you first open one of its sections.",
+    more: "It runs by itself as you open sections, within a daily budget; Prepare now on a book's page starts it at once. A section reached before it is ready opens as plain text, and its questions appear when they are. A chapter's unseen-test questions, end-of-chapter exercises and placement questions are written when you first open one of its sections.",
   },
   study_mode: {
     name: "study",
@@ -247,7 +247,7 @@ export const GLOSSARY = {
   unseen_test: {
     name: "unseen test",
     group: "Measuring",
-    short: "A test made of questions that were set aside and never used for practice. You take it once and see only the score.",
+    short: "A test made of questions that were set aside and never used for practice. One comes after about every five chapters read, covering them, and opens a week later. You take it once and see only the score.",
     more: "Because nothing in an unseen test is ever taught from, its score is an honest measure of what you learned. The result never changes what you are taught or when.",
   },
   link_check: {

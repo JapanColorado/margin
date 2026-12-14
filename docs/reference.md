@@ -111,7 +111,8 @@ and their bounds are `FIELDS` in `config.py`.
 | `[auth]` | `mode` (`"subscription"`) |
 | `[chat]` | `monthly_usd` (50) |
 | `[limits]` | `concurrency` (3, 1-8), `max_job_usd` (40), `transcribe` (`"auto"`: only pages with maths, tables or little text go to the model; `"all"`; `"none"`) |
-| `[stage0]` | `target_concepts` (15), `variants_per_concept` (3), `sealed_fraction` (0.25), `sealed_delays_days` ([7]) |
+| `[stage0]` | `target_concepts` (15), `variants_per_concept` (3), `sealed_fraction` (0.25) (an old `sealed_delays_days` is ignored) |
+| `[tests]` | `chapters_per_test` (5, 1-30: chapters read before an unseen test covering them), `delay_days` (7, 0-90: days after the last of them before it opens) |
 | `[diagnostic]` | `time_budget_min` (30), `max_items` (40), `items_per_node` (2) |
 | `[review]` | `target_retention` (0.9), `stock` (2 fresh problems kept per studied concept), `new_concepts_per_day` (5: concepts read, or left borderline by the placement quiz, that start in Practice a day), `max_reviews_per_day` (50: due reviews a day, concepts and cards in review together, the least remembered first; the rest wait for later days) |
 | `[session]` | `minutes` (45), `days_per_week` (5): a new plan's pace |

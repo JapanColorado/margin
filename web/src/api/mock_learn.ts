@@ -28,6 +28,7 @@ import {
   PracticeReason,
   PracticeScope,
   PracticeScopes,
+  ReadingStats,
   RetentionBin,
   Settings,
   TodayBook,
@@ -57,7 +58,9 @@ import {
   morePractice,
   recallOf,
   retired,
+  sealedTests,
   startJob,
+  testStatus,
   tickJobs,
   weatherOf,
   wilson,
@@ -553,6 +556,7 @@ function todayBook(bookId: number): TodayBook {
     concepts: plain ? { total: 0, learned: 0, mastered: 0 } : { total: nodesOf(bookId).length, learned: c.learned, mastered: c.mastered },
     plan: planView(bookId),
     placement_check: plain ? [] : (deriveBook(book).diagnostic_bank.check_chapter_ids ?? []),
+    unseen_test: plain ? null : unseenReady(bookId),
     stock: {
       review_needed: needs.review,
       units_needed: plain ? 0 : units,
@@ -667,7 +671,8 @@ const config: ConfigView = {
     "stage0.target_concepts": f(15, "int", 4, 40),
     "stage0.variants_per_concept": f(3, "int", 1, 6),
     "stage0.sealed_fraction": f(0.25, "float", 0, 0.5),
-    "stage0.sealed_delays_days": f([7], "ints", 1, 90),
+    "tests.chapters_per_test": f(5, "int", 1, 30),
+    "tests.delay_days": f(7, "int", 0, 90),
     "cards.new_per_day": f(20, "int", 0, 500),
     "cards.desired_retention": f(0.9, "float", 0.7, 0.99),
     "cards.variants": f(true, "bool"),
@@ -705,7 +710,6 @@ function checkValue(key: string, v: ConfigValue): ConfigValue {
   if (!Array.isArray(v)) fail(422, `${key} must be a list of numbers`);
   const xs = (v as number[]).map((x) => inRange(x, fd.kind === "ints"));
   if (key === "calibration.levels" && (xs.length !== 3 || xs.some((x, i) => i > 0 && x < xs[i - 1]))) fail(422, "calibration.levels must go up from low to high");
-  if (key === "stage0.sealed_delays_days" && (xs.length < 1 || xs.length > 4)) fail(422, `${key} must be a list of 1 to 4 numbers`);
   return fd.kind === "ints" ? Array.from(new Set(xs)).sort((a, b) => a - b) : xs;
 }
 
@@ -867,7 +871,41 @@ function isoWeek(d: Date): string {
   return `${t.getUTCFullYear()}-W${String(Math.ceil(((t.getTime() - yearStart) / DAY + 1) / 7)).padStart(2, "0")}`;
 }
 
-function memoryReport(bookId: number): MemoryReport {
+/** The book's unseen test across the chapters read, once ready (learner/unseen.py): Today's line. */
+function unseenReady(bookId: number): TodayBook["unseen_test"] {
+  const t = sealedTests.find((x) => x.kind === "span" && x.book_id === bookId && testStatus(x).status === "available");
+  return t ? { id: t.id, label: t.label } : null;
+}
+
+/** Sections read and time spent, by book and chapter (GET /api/stats/reading). */
+function readingStats(bookId?: number): ReadingStats {
+  const list = (bookId === undefined ? books : [bookOf(bookId)]).map((b0) => {
+    const b = deriveBook(b0);
+    const chapters = b.chapters.map((c) => ({
+      chapter_id: c.id,
+      number: c.number,
+      title: c.title,
+      sections: c.reading?.n_units ?? 0,
+      sections_read: c.reading?.n_read ?? 0,
+      seconds: Math.round(c.study.total_seconds),
+      completed_at: c.study.completed_at,
+    }));
+    const sum = (k: "sections" | "sections_read" | "seconds") => chapters.reduce((n, c) => n + c[k], 0);
+    return { book_id: b.id, title: b.title, mode: b.mode, sections: sum("sections"), sections_read: sum("sections_read"), seconds: sum("seconds"), last_read_at: b.last_read_at, chapters: chapters.filter((c) => c.sections_read > 0 || c.seconds >= 1) };
+  });
+  const shown = bookId === undefined ? list.filter((b) => b.chapters.length > 0) : list;
+  return { books: shown.sort((a, b) => (b.last_read_at ?? "").localeCompare(a.last_read_at ?? "")) };
+}
+
+/** One book's memory report, or (no book) every Study book's together: book 1's curves, the counts summed. */
+function memoryReport(bookId?: number): MemoryReport {
+  if (bookId === undefined) {
+    const study = books.filter((b) => b.mode === "study").map((b) => memoryReport(b.id));
+    const one = memoryReport(1);
+    const add = (k: "n_learned" | "n_mastered" | "n_transfer_verified" | "n_nodes") => study.reduce((n, r) => n + r[k], 0);
+    const weather = Object.fromEntries(Object.keys(one.weather).map((w) => [w, study.reduce((n, r) => n + r.weather[w as Weather], 0)])) as Record<Weather, number>;
+    return { ...one, weather, n_learned: add("n_learned"), n_mastered: add("n_mastered"), n_transfer_verified: add("n_transfer_verified"), n_nodes: add("n_nodes") };
+  }
   const c = learnerCounts(bookId);
   const base = {
     weather: c.weather,
@@ -876,7 +914,6 @@ function memoryReport(bookId: number): MemoryReport {
     n_transfer_verified: c.verified,
     n_nodes: nodesOf(bookId).length,
     target_retention: settings.target_retention,
-    due_forecast: dueForecast(bookId, 14),
   };
   if (bookId !== 1) {
     return { n_reviews: 0, retention_curve: [], model_calibration: { n: 0, bins: [], brier: null, brier_baseline: null, skill: null, log_loss: null, mean_predicted: null, mean_observed: null }, ...base };
@@ -1072,8 +1109,12 @@ export const mockLearn = {
   },
 
   memory: (bookId) => {
-    bookOf(bookId);
+    if (bookId !== undefined) bookOf(bookId);
     return delay(memoryReport(bookId), 180);
+  },
+  readingStats: (bookId) => {
+    if (bookId !== undefined) bookOf(bookId);
+    return delay(readingStats(bookId), 150);
   },
   calibration: (bookId) => delay(calibrationLedger(bookId), 180),
 } satisfies Partial<Api>;

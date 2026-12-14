@@ -2,7 +2,7 @@
 // one added last first). A row says where the owner is with the book, a job's state in a word or
 // two, and has one main button (Continue or Start reading, Open, or a new book's next step);
 // tapping it anywhere else opens the book's page (pages/Book.tsx), where every control for the
-// book is. Its right-click menu (a long press on a phone) has Open, reading, the map, Progress
+// book is. Its right-click menu (a long press on a phone) has Open, reading, the map
 // and Delete. Adding a book is a button at the top that opens the drop zone and the starters (the
 // drop zone itself while the library is empty). Jobs that belong to no book, and recent
 // failures, are listed above the books.
@@ -211,7 +211,6 @@ function BookRow({ book: b, jobs, first, onChanged }: { book: Book; jobs: Job[];
       { label: "Open", onSelect: () => navigate(`/books/${b.id}`) },
       reading && b.chapters.length > 0 && { label: s.started ? "Continue reading" : "Start reading", onSelect: () => navigate(reading) },
       b.mode === "study" && b.graph.n_nodes > 0 && { label: "Concept map", onSelect: () => navigate(`/books/${b.id}/graph`) },
-      b.mode === "study" && { label: "Progress", onSelect: () => navigate(`/books/${b.id}/progress`) },
       "-",
       { label: "Delete…", danger: true, onSelect: del.ask, testid: "book-delete" },
     ],

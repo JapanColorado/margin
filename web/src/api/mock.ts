@@ -270,7 +270,7 @@ sealedItem(2004, 101, "sealed_test", "Two fair dice are rolled.", "What is the p
 // A graph question in an unseen test: no key, no reveal.
 graphItem(2005, 105, "sealed_test", TAX_SETUP, "Which areas together are the surplus that buyers and sellers keep after the tax?", TAX_FIGURE, { mode: "regions", directions: null }, { correct: { marks: ["r1", "r3"] }, figure_after: null }, "", true);
 // Test 2 carries the calculator's levels (e2e/calculator.cjs): 2101 allows arithmetic only,
-// 2102 the full calculator and has two givens in its text; the check's 2201 allows none.
+// 2102 the full calculator and has two givens in its text; the taken test 3's 2201 allows none.
 sealedItem(2101, null, "sealed_test", "A fair die is rolled twice.", "What is the probability that the second roll is strictly larger than the first?", 15 / 36, true, "arithmetic");
 sealedItem(2102, null, "sealed_test", "Events $A$ and $B$ are independent, with probabilities $a = 0.4$ and $b = 0.5$.", "What is $\\Pr(A \\lor B)$?", 0.7);
 sealedItem(2201, null, "sealed_check", "A fair coin is flipped 4 times.", "What is the probability of at least one tail?", 15 / 16, true, "none");
@@ -410,10 +410,21 @@ const concepts: Record<number, ConceptSummary[]> = {
   ],
 };
 
+/**
+ * Unseen tests (learner/unseen.py): book 1's test across the chapters read (1, 2, 4, 5), ready to
+ * take, which Today names; a locked one in book 2 (the calculator's levels, e2e/calculator.cjs);
+ * and two older per-chapter tests of book 1: one taken (a result on Stats), one never taken,
+ * which is hidden as the server hides it (`shownTest`).
+ */
 export const sealedTests: (SealedTestSummary & { items: number[]; delay_days?: number })[] = [
-  { id: 1, kind: "chapter", book_id: 1, book_title: "Odds & Ends", chapter_id: 1, chapter_title: chapterTitles[0], label: "+7d", n_items: 5, available_at: iso(3 * DAY), status: "locked", score: null, n_correct: null, taken_at: null, items: [2001, 2002, 2003, 2004, 2005] },
-  { id: 2, kind: "chapter", book_id: 1, book_title: "Odds & Ends", chapter_id: 2, chapter_title: chapterTitles[1], label: "+7d", n_items: 2, available_at: iso(DAY), status: "locked", score: null, n_correct: null, taken_at: null, items: [2101, 2102] },
+  { id: 1, kind: "span", book_id: 1, book_title: "Odds & Ends", chapter_id: null, chapter_title: null, chapter_ids: [1, 2, 4, 5], label: "chapters 1, 2, 4 and 5", n_items: 5, available_at: iso(-DAY), status: "available", score: null, n_correct: null, taken_at: null, items: [2001, 2002, 2003, 2004, 2005] },
+  { id: 2, kind: "span", book_id: 2, book_title: "A Large Synthetic Textbook (400 concepts)", chapter_id: null, chapter_title: null, chapter_ids: [100, 101], label: "chapters 1 and 2", n_items: 2, available_at: iso(DAY), status: "locked", score: null, n_correct: null, taken_at: null, items: [2101, 2102] },
+  { id: 3, kind: "chapter", book_id: 1, book_title: "Odds & Ends", chapter_id: 3, chapter_title: chapterTitles[2], chapter_ids: [3], label: "+7d", n_items: 2, available_at: iso(-12 * DAY), status: "taken", score: 0.5, n_correct: 1, taken_at: iso(-10 * DAY), items: [2201, 2202] },
+  { id: 4, kind: "chapter", book_id: 1, book_title: "Odds & Ends", chapter_id: 6, chapter_title: chapterTitles[5], chapter_ids: [6], label: "+7d", n_items: 1, available_at: iso(-DAY), status: "available", score: null, n_correct: null, taken_at: null, items: [2004] },
 ];
+
+/** The tests the learner sees: spans, and older tests only once taken (learner/unseen.py::SHOWN). */
+export const shownTest = (t: SealedTestSummary) => t.kind === "span" || t.status === "taken";
 
 // ---------- fixtures: graph ----------
 
@@ -1255,7 +1266,7 @@ export const mockCore = {
     const inScope = (chapterId: number | null) => !chIds || (chapterId !== null && chIds.includes(chapterId));
     const nodes = (graphs[bookId]?.nodes ?? []).filter((n) => inScope(n.chapter_id));
     const known = nodes.filter((n) => learners.has(n.id) || n.p_mastery !== null || n.studied_at !== null);
-    const taken = sealedTests.filter((s) => s.book_id === bookId && s.status === "taken" && inScope(s.chapter_id));
+    const taken = sealedTests.filter((s) => s.book_id === bookId && s.status === "taken" && s.chapter_ids.some(inScope));
     const st = placementOf(book);
     const placed = book.chapters.filter((c) => inScope(c.id) && st.covered.has(c.id)).length;
     const studied = book.chapters.filter((c) => inScope(c.id) && st.studied.has(c.id)).length;
@@ -1372,7 +1383,7 @@ export const mockCore = {
       book_id: book.id,
       book_title: book.title,
       concepts: chapterConcepts(book.id, id),
-      sealed_tests: sealedTests.filter((t) => t.chapter_id === id).map(testStatus),
+      sealed_tests: sealedTests.filter((t) => t.chapter_ids.includes(id)).map(testStatus).filter(shownTest),
     };
     return delay(detail);
   },
@@ -1454,10 +1465,11 @@ export const mockCore = {
     return delay({ ok: true as const });
   },
 
-  sealedTests: () => delay(sealedTests.map(testStatus)),
+  sealedTests: () => delay(sealedTests.map(testStatus).filter(shownTest)),
   startTest: (id, body) => {
     const t = sealedTests.find((x) => x.id === id) ?? fail(404, "Test not found");
     testStatus(t);
+    if (!shownTest(t)) fail(404, "This unseen test is no longer offered.");
     if (t.status === "taken") fail(409, "This sealed test has already been taken.");
     if (t.status === "locked" && !body.force) fail(403, "This sealed test is still locked.");
     return delay({ session_id: nextId++, items: t.items.map((i) => items[i].view) });
@@ -1649,11 +1661,6 @@ export const mockCore = {
       // Placed as known (0.90 or more): not taught. Below that, a two-question check or a lesson.
       r.progress.n_not_taught = nodes.filter((n) => (n.p_mastery ?? 0) >= 0.9).length;
     }
-    let check = sealedTests.find((t) => t.kind === "diagnostic_check" && t.book_id === r.bookId);
-    if (!check && r.progress.counts.cleared > 0) {
-      check = { id: 50 + sealedTests.length, kind: "diagnostic_check", book_id: r.bookId, book_title: books.find((b) => b.id === r.bookId)?.title ?? "", chapter_id: null, chapter_title: null, label: "diagnostic check", n_items: 2, available_at: iso(-1000), status: "available", score: null, n_correct: null, taken_at: null, items: [2201, 2202] };
-      sealedTests.push(check);
-    }
-    return delay({ progress: r.progress, check_test_id: check ? check.id : null });
+    return delay({ progress: r.progress });
   },
 } satisfies Partial<Api>;

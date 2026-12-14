@@ -891,6 +891,36 @@
 .stats-scope .field {
   max-width: 420px;
 }
+/* a group of sections (Practice and memory) heads its h3s like a section's h2 */
+.stats-group {
+  font-size: 1.15rem;
+  margin: 26px 0 -8px;
+}
+.stats-page .stats-section h2 + .muted,
+.stats-page [data-testid="concepts-learned"] {
+  margin-top: 0;
+}
+.stats-page .more-details {
+  margin: 8px 0 22px;
+}
+.stats-page .calib-headline .muted {
+  font-size: 0.95rem;
+}
+.reading-table .reading-book th {
+  font-weight: 600;
+}
+.reading-table .reading-chapter {
+  padding-left: 22px;
+}
+.unseen-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.unseen-list li {
+  padding: 4px 0;
+  font-variant-numeric: tabular-nums;
+}
 .stats-section {
   margin: 22px 0;
 }

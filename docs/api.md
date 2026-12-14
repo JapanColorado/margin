@@ -188,7 +188,7 @@ answers are learner events of source `read`: they move mastery, not the memory s
 
 | Method | Path | Purpose | Types |
 | --- | --- | --- | --- |
-| GET | `/today` | Every book in progress (next section, counts, plan, stock) and Practice's counts: today's share, within the daily limits (`PracticeCounts`) | → `TodayView` |
+| GET | `/today` | Every book in progress (next section, counts, plan, stock, an unseen test ready as `unseen_test`) and Practice's counts: today's share, within the daily limits (`PracticeCounts`) | → `TodayView` |
 | GET | `/practice/next` | The next question, concept problem or card, in a scope | `PracticeScope` (query) → `PracticeNext` |
 | GET | `/practice/scopes` | What the picker offers, with counts (each row's today's share, within the daily limits) | → `PracticeScopes` |
 | GET | `/practice/forecast` | Concepts and cards due on each of the next `days` (7; 1-90) | `PracticeScope`, `days` → `PracticeForecastDay[]` |
@@ -227,16 +227,19 @@ own times.
 
 | Method | Path | Purpose | Types |
 | --- | --- | --- | --- |
-| GET | `/sealed-tests` | Unseen tests and placement checks, with status | → `SealedTestSummary[]` |
-| POST | `/sealed-tests/{id}/start` | Start one; 403 while locked unless `force` | `{force?}` → `{session_id, items: ItemView[]}` |
+| GET | `/sealed-tests` | Unseen tests offered or taken, with status; old untaken per-chapter tests and placement checks are left out | → `SealedTestSummary[]` |
+| POST | `/sealed-tests/{id}/start` | Start one; 403 while locked unless `force`; 404 for a test no longer offered | `{force?}` → `{session_id, items: ItemView[]}` |
 | POST | `/sealed-tests/{id}/submit` | Submit all answers; no solutions; once only (409 after) | `{session_id, seconds, answers: TestAnswer[]}` → `TestResult` |
 | POST | `/books/{id}/diagnostic` | Start a placement quiz (whole book, or a top-up over `chapter_ids`) | `{time_budget_min?, max_items?, chapter_ids?}` → `DiagnosticProgress` |
 | GET | `/books/{id}/diagnostic/latest` | The newest run not set aside | → `DiagnosticProgress \| null` |
 | GET | `/diagnostic/{run}/next` | Next placement question | → `DiagnosticNext` |
 | POST | `/diagnostic/{run}/answer` | Answer it; no right/wrong feedback | `DiagnosticAnswerBody` → `{progress}` |
-| POST | `/diagnostic/{run}/finish` | Write the estimates; `check_test_id` is a sealed check of the placement's accuracy (measurement only) | → `{progress, check_test_id}` |
+| POST | `/diagnostic/{run}/finish` | Write the estimates | → `{progress}` |
 
-A missing or unreadable test answer is graded wrong rather than refused. A placement run never
+An unseen test (kind `span`) covers the chapters read since the last one: it is written once
+`tests.chapters_per_test` chapters with built material are complete, by the prepare job or by
+`GET /today`, and opens `tests.delay_days` after the last of them; one waits per book at a time
+(`learner/unseen.py`). A missing or unreadable test answer is graded wrong rather than refused. A placement run never
 covers front or back matter (409 if asked). A top-up asks at most
 8 questions a chapter, leaves out concepts already answered on, and writes estimates only for its
 own chapters. Starting a run while another runs for the book sets the old one aside (`abandoned`;
@@ -249,7 +252,8 @@ own chapters. Starting a run while another runs for the book sets the old one as
 | --- | --- | --- | --- |
 | GET | `/books/{id}/plan` | Goal, time per day, exam date, forecast | → `Plan` |
 | PUT | `/books/{id}/plan` | Save it; 422 outside 5-240 minutes or 1-7 days a week | `PlanBody` → `Plan` |
-| GET | `/books/{id}/memory` | Retention curve, model calibration, recall-chance bands, due forecast | → `MemoryReport` |
+| GET | `/stats/memory` | The concepts' memory: retention curve, model calibration, recall-chance bands, learned and mastered; `book_id` optional (every Study book), 404 for an unknown one | → `MemoryReport` |
+| GET | `/stats/reading` | Sections read and time spent by book and chapter (chapters with something read); `book_id` optional | → `ReadingStats` |
 | GET | `/calibration` | The learner's confidence calibration (`book_id` optional) | → `CalibrationLedger` |
 | GET | `/cards/stats` | Card statistics in a `CardScope` | → `CardStats` |
 | GET | `/rewards` | XP, level, streak, goal, achievements; events after `since` | → `Rewards` |

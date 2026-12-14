@@ -23,6 +23,9 @@ at all:
   Anki exports of other versions, or an upload of hundreds of MB through Cloudflare.
 - **The card browser on the real library** (about 1,900 cards): paging was checked in the mock only.
 - **Today, Practice's merged queue and Stats on the real library**: mock and test server only.
+  Stats' reading times and the first cumulative unseen test on the real library (it covers every
+  chapter read with material built and not yet covered by a test taken, at most 15 questions) are
+  unchecked.
 - **The daily limits on the real library** (new concepts a day, the review cap, marked-read
   concepts waiting for the placement quiz): test server only; the mock models the allowance but not
   the review cap.
@@ -122,6 +125,10 @@ them for the app's behaviour unless noted.
   with their rows but no longer created in new ones (`schema.sql`) and read by nothing:
   `apprentice_episodes`, `apprentice_turns`, `missions`, `experiments`, `experiment_units`,
   `item_reports` (`POST /api/items/{id}/report` now only retires the item).
+- **Old unseen tests.** Per-chapter tests (`sealed_tests.kind = 'chapter'`, labels such as `+7d`)
+  and placement checks (`diagnostic_check`) are no longer written; untaken ones are hidden
+  (`learner/unseen.py::SHOWN`) and their unstarted questions reused by the new tests; taken ones
+  still show. `items.form` (a question's per-chapter form) is no longer written, only copied by starters.
 - **Rows of removed features** in older databases: items of role `apprentice` and `mission` (left
   out of starters, never served), jobs of kind `chapter`, `experiment`, `apprentice` and `mission`
   (running one again fails with a message), the user setting `interests` (kept in `kv`, not

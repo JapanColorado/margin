@@ -1,11 +1,14 @@
 // Today and Stats, against the MOCK build (see run.cjs): Today's counts across books and decks,
 // Start practice and Continue reading, the streak, goal and XP, one line per book (no buttons; its
-// right-click menu, a long press on a phone, has Open, Continue reading, Practise, the map and
-// Progress), a deck started from its ▶ and its menu (Practise, Show its cards), and nothing more
-// (no plan, preparing card, week or calendar), within about a screen on a phone; the Reader's entry in the bar; Stats for every card, one deck and one book (charts
-// drawn), the coming week and the one practice calendar (the rewards'), rewards with achievements,
-// and the links to Progress and unseen tests. Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see
-// lib.cjs) or any browser console error.
+// right-click menu, a long press on a phone, has Open, Continue reading, Practise and the map; an
+// unseen test ready is named on it), a deck started from its ▶ and its menu (Practise, Show its
+// cards), and nothing more (no plan, preparing card, week or calendar), within about a screen on a
+// phone; the Reader's entry in the bar; Stats, one page, for everything, one deck and one book: in
+// order practice and memory (charts drawn, the coming week, the one practice calendar, the
+// concepts' recall chance; the cards' spread folded), reading by book and chapter,
+// self-judgement, unseen test results, rewards with achievements; a deck shows only its cards.
+// The unseen test opened from Today; no list of tests. Screenshots into e2e/shots/. Exits
+// non-zero on a failed check, a layout problem (see lib.cjs) or any browser console error.
 //
 //   VIEW=phone|desktop  SCHEME=light|dark
 const { open } = require("./lib.cjs");
@@ -49,6 +52,13 @@ const { open } = require("./lib.cjs");
     );
     check("today: what waits for the book", /\d+ waiting · \d+ new/.test(await text(`${book1} [data-testid="book-waiting"]`)), await text(`${book1} [data-testid="book-waiting"]`));
     check(
+      "today: the unseen test ready, one line on its book",
+      (await text(`${book1} [data-testid="book-unseen-test"]`)) === "Unseen test ready: chapters 1, 2, 4 and 5" &&
+        (await page.getAttribute(`${book1} [data-testid="book-unseen-test"]`, "href")) === "/tests/1" &&
+        (await count('[data-testid="book-unseen-test"]')) === 1,
+      await text(`${book1} [data-testid="book-next"]`),
+    );
+    check(
       "today: no plan, preparing card, coming week or calendar",
       (await count('[data-testid="plan-card"], [data-testid="material-card"], [data-testid="forecast"], [data-testid="heatmap"]')) === 0,
     );
@@ -75,7 +85,7 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector(book1);
     const m = await t.openMenu(book1);
     const labels = (await m.getByRole("menuitem").allTextContents()).map((x) => x.trim());
-    check("a Study book's menu", labels.join("|") === "Open|Continue reading|Practise|Concept map|Progress", labels.join("|"));
+    check("a Study book's menu", labels.join("|") === "Open|Continue reading|Practise|Concept map", labels.join("|"));
     check("headed by the book's title", /\S/.test(await text('[data-testid="context-menu"] .ctx-menu-title')));
     await shot("today-02-book-menu", false);
     await page.keyboard.press("Escape");
@@ -104,16 +114,22 @@ const { open } = require("./lib.cjs");
     check("reader: lit in the bar", (await page.getAttribute('.nav a:has-text("Reader")', "class")) === "active");
   });
 
-  await step("stats: every card, one deck, one book", async () => {
+  await step("stats: one page, its sections in order, for everything", async () => {
     await page.locator('.nav a:has-text("Stats")').click();
     await page.waitForSelector('[data-testid="stats-counts"]');
+    await page.waitForSelector('[data-testid="stats-concepts"] .recall-rows');
+    await page.waitForSelector('[data-testid="stats-reading"] table');
+    await page.waitForSelector('[data-testid="stats-calibration"] canvas');
+    await page.waitForSelector('[data-testid="stats-tests"] li');
     await page.waitForTimeout(400);
+    const order = await page.$$eval(".stats-page [data-testid^='stats-']", (els) => els.map((e) => e.getAttribute("data-testid")).filter((x) => ["stats-today", "stats-concepts", "stats-reading", "stats-calibration", "stats-tests", "stats-rewards"].includes(x)));
+    check("stats: practice and memory, reading, self-judgement, unseen tests, rewards", order.join(",") === "stats-today,stats-concepts,stats-reading,stats-calibration,stats-tests,stats-rewards", order.join(","));
     check("stats: counts by state", /new/.test(await text('[data-testid="stats-counts"]')) && /mature/.test(await text('[data-testid="stats-counts"]')));
     check("stats: true retention by period", (await count('[data-testid="stats-retention"] tbody tr')) === 4);
-    const charts = await drawn(".stats-page canvas");
-    check("stats: six charts drawn (answers, forecast, four spreads)", charts.length === 6 && charts.every((n) => n > 50), JSON.stringify(charts));
+    const open = await page.$$eval(".stats-page canvas", (cs) => cs.map((c) => !c.closest("details")));
+    const charts = (await drawn(".stats-page canvas")).filter((_, i) => open[i]);
+    check("stats: three charts drawn outside the folds (answers, forecast, self-judgement)", charts.length === 3 && charts.every((n) => n > 50), JSON.stringify(charts));
     check("stats: rewards with achievements", (await count('[data-testid="stats-rewards"] .ach')) > 10 && (await count('[data-testid="stats-rewards"] .ach:not(.locked)')) >= 1);
-    check("stats: Progress and unseen tests linked", (await count('[data-testid="stats-more"] a[href="/books/1/progress"]')) === 1 && (await count('[data-testid="stats-more"] a[href="/tests"]')) === 1);
     await page.waitForSelector('[data-testid="stats-week"] .due-day');
     check("stats: the coming week, concepts and cards", (await count('[data-testid="stats-week"] .due-day')) === 7 && /concepts/.test(await text('[data-testid="stats-week"]')));
     const cal = '[data-testid="stats-calendar"]';
@@ -122,41 +138,71 @@ const { open } = require("./lib.cjs");
       (await count(".stats-page .heatmap")) === 1 && (await page.getAttribute(cal, "data-source")) === "rewards" && (await count(`${cal} .heat-cell`)) > 50 && (await count(`${cal} .heat-frozen`)) >= 1 && /current run \d+ days? · longest \d+ days?/.test(await text(cal)),
       await text(`${cal} p`),
     );
+    const concepts = await text('[data-testid="stats-concepts"]');
+    check("stats: concepts learned, at risk, by recall chance", /\d+ of \d+ concepts learned, \d+ mastered\./.test(concepts) && /fresh/.test(concepts) && /not reviewed yet/.test(concepts), concepts.slice(0, 160));
+    check("stats: no list of concepts", (await count('[data-testid="stats-concepts"] li, [data-testid="stats-concepts"] table')) === 0);
+    const reading = '[data-testid="stats-reading"]';
+    check("stats: reading by book, then its chapters", (await count(`${reading} tbody[data-book="1"] .reading-book a[href="/books/1"]`)) === 1 && (await count(`${reading} tbody[data-book="1"] tr`)) >= 2 && /\d+ of \d+/.test(await text(`${reading} tbody[data-book="1"]`)));
+    check("stats: self-judgement in a sentence", /When you say/.test(await text('[data-testid="calib-headline"]')), await text('[data-testid="stats-calibration"]'));
+    const tests = '[data-testid="stats-tests"]';
+    check(
+      "stats: the unseen test waiting and a past score; an old test never taken hidden",
+      (await page.getAttribute(`${tests} li[data-test-id="1"] a`, "href")) === "/tests/1" && /ready to take/.test(await text(`${tests} li[data-test-id="1"]`)) && /50%/.test(await text(`${tests} li[data-test-id="3"]`)) && (await count(`${tests} li[data-test-id="4"]`)) === 0,
+      await text(tests),
+    );
     await shot("stats-00-all");
+    // The cards' spread is folded; opened, its four charts draw.
+    await page.locator('[data-testid="stats-distributions"] summary').click();
+    await page.waitForTimeout(300);
+    const spread = await drawn('[data-testid="stats-distributions"] canvas');
+    check("stats: the cards' spread, four charts, when opened", spread.length === 4 && spread.every((n) => n > 50), JSON.stringify(spread));
+    await shot("stats-01-spread", false);
+  });
+
+  await step("stats: one deck (its cards only), one book, a Read-only book", async () => {
     const all = await text('[data-testid="stats-counts"] .stat-total b');
     await page.selectOption('[data-testid="stats-scope"]', "deck:3");
     await page.waitForFunction((a) => document.querySelector('[data-testid="stats-counts"] .stat-total b')?.textContent !== a, all);
     check("stats: one deck counts only its cards", Number(await text('[data-testid="stats-counts"] .stat-total b')) < Number(all), `${await text('[data-testid="stats-counts"] .stat-total b')} of ${all}`);
+    check("stats: a deck has no concepts, reading or tests", (await count('[data-testid="stats-concepts"], [data-testid="stats-reading"], [data-testid="stats-calibration"], [data-testid="stats-tests"]')) === 0);
     // A deck holds cards only: its week has no concepts in it.
     await page.waitForFunction(() => {
       const bars = [...document.querySelectorAll('[data-testid="stats-week"] .due-bar .due-concepts')];
       return bars.length === 7 && bars.every((i) => i.style.height === "0%");
     });
     check("stats: a deck's week, cards only", true);
-    await shot("stats-01-deck");
+    await shot("stats-02-deck");
     await page.selectOption('[data-testid="stats-scope"]', "book:1");
     await page.waitForTimeout(400);
     await page.reload();
     await page.waitForSelector('[data-testid="stats-counts"]');
     check("stats: the choice is remembered", (await page.inputValue('[data-testid="stats-scope"]')) === "book:1");
-    await page.locator('[data-testid="stats-more"] a[href="/books/1/progress"]').click();
-    await page.waitForURL(/\/books\/1\/progress$/);
-    check("progress: Stats stays lit", (await page.getAttribute('.nav a:has-text("Stats")', "class")) === "active");
+    await page.waitForSelector('[data-testid="stats-tests"] li');
+    await page.waitForSelector('[data-testid="stats-reading"] table');
+    check("stats: one book's tests only", (await count('[data-testid="stats-tests"] li[data-test-id="2"]')) === 0 && (await count('[data-testid="stats-tests"] li[data-test-id="1"]')) === 1);
+    check("stats: one book's chapters, no book row", (await count('[data-testid="stats-reading"] .reading-book')) === 0 && (await count('[data-testid="stats-reading"] tbody tr')) >= 1);
+    await shot("stats-03-book");
+    await page.selectOption('[data-testid="stats-scope"]', "book:3");
+    await page.waitForSelector('[data-testid="stats-reading"]');
+    await page.waitForTimeout(300);
+    check("stats: a Read-only book, reading only", (await count('[data-testid="stats-concepts"], [data-testid="stats-calibration"], [data-testid="stats-tests"]')) === 0);
+    await page.selectOption('[data-testid="stats-scope"]', "all");
   });
 
-  await step("unseen tests: a test's name opens it; Details and the rest in its menu", async () => {
-    await page.goto(BASE + "/tests");
-    const row = 'tr[data-test-id="1"]';
-    await page.waitForSelector(row);
-    check("tests: a test not open yet has no button, its name opens it", (await count(`${row} .btn`)) === 0 && (await page.getAttribute(`${row} [data-testid="test-name"]`, "href")) === "/tests/1");
-    const labels = await t.menuLabels(row);
-    check("tests: its menu", labels.join("|") === "Details|Open the chapter|Open the book", labels.join("|"));
-    await t.menu(row, "Details");
+  await step("unseen test: opened from Today's line; Stats lit; no list page", async () => {
+    await page.locator('.nav a:has-text("Today")').click();
+    await page.locator('[data-testid="today-books"] .book-row[data-book-id="1"] [data-testid="book-unseen-test"]').click();
     await page.waitForURL(/\/tests\/1$/);
-    await page.goto(BASE + "/chapters/1");
-    await page.waitForSelector('[data-testid="chapter-tests"] tr[data-test-id="1"]');
-    const crow = '[data-testid="chapter-tests"] tr[data-test-id="1"]';
-    check("chapter: its tests the same way", (await count(`${crow} .btn`)) === 0 && (await page.getAttribute(`${crow} a`, "href")) === "/tests/1" && (await t.menuLabels(crow)).join("|") === "Details");
+    await page.waitForSelector("text=Ready when you are");
+    check("test: named by its chapters", /chapters 1, 2, 4 and 5/.test(await text("main h1")), await text("main h1"));
+    check("test: Stats is lit", (await page.getAttribute('.nav a:has-text("Stats")', "class")) === "active");
+    check("test: its crumb goes to Stats", (await page.getAttribute("main .crumbs a", "href")) === "/stats");
+    await shot("test-ready");
+    for (const gone of ["/tests", "/progress", "/books/1/progress", "/map"]) {
+      await page.goto(BASE + gone);
+      await page.waitForSelector("main");
+      check(`no page at ${gone}`, /Nothing here/.test(await text("main")), gone);
+    }
   });
 
   await t.finish("today-stats");

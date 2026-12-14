@@ -6,7 +6,7 @@
 // read from its row's menu (right-click, or a long press on a phone) behind a confirmation of two lines at most (concepts into Practice and the
 // model time), which opens the chapter after it and brings the placement check (the book's page,
 // the chapter's, Today's book line), and marked unread again (what leaves Practice,
-// its unseen test locked again); a chapter with no sections yet, marked by a job that prepares
+// no unseen test covering it); a chapter with no sections yet, marked by a job that prepares
 // its text first; sections marked read and unread from their menus on the contents page at once, with no dialog,
 // the last one completing the chapter and an unmarked one taking that back. A Read-only book
 // (Rivers and the Land): nothing waits; a chapter marked read (no concepts, no Practice),
@@ -144,7 +144,7 @@ const { open } = require("./lib.cjs");
     const s = await summary();
     // Those with answers would stay (none has any here: tests/test_marking.py covers it).
     check("concepts leave Practice", /^\d+ concepts? leaves? Practice\./.test(s), s);
-    check("the unseen test locks again", /Its unseen tests lock again\.$/.test(s), s);
+    check("nothing said of unseen tests (none covers it)", !/unseen test/i.test(s), s);
     check("short: no more than two lines", (await lines()) <= 2);
     await shot("marking-05-chapter-unread-confirm", false);
     await confirm();

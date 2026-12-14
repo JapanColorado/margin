@@ -90,7 +90,6 @@ fs.mkdirSync(OUT, { recursive: true });
   // ---- every other screen loads on real data
   for (const [name, url, wait] of [
     ["11-stats", "/stats", '[data-testid="stats-counts"]'],
-    ["12-tests", "/tests", "text=/Unseen tests/i"],
     ["14-graph", `/books/${chapter.book_id}/graph`, "canvas"],
     ["15-diagnostic", `/books/${chapter.book_id}/diagnostic`, "text=/placement quiz/i"],
     ["16-settings", "/settings", "text=/Theme/i"],

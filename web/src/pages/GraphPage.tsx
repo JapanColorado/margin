@@ -173,8 +173,8 @@ export function GraphPage() {
           <span className="graph-title-name">&nbsp;/ Concept map</span>
         </h1>
         <span style={{ flex: 1 }} />
-        <Link className="btn btn-small" to={`/books/${bookId}/today`}>
-          Today
+        <Link className="btn btn-small" to={`/books/${bookId}`} data-testid="map-book">
+          Book
         </Link>
       </div>
       {checking ? (

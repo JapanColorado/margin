@@ -119,7 +119,7 @@ const { open, fillAnswer, answerOf } = require("./lib.cjs");
     await page.waitForSelector('[data-testid="diagnostic-summary"]');
     const sum = await text('[data-testid="diagnostic-summary"]');
     check("summary: what will not be taught", /Today will not ask you to read for|Every concept will be taught/.test(sum), sum.slice(0, 200));
-    check("summary: the check only measures", /changes nothing about what you are taught/.test(sum) || (await count('[data-testid="diagnostic-summary"] a[href^="/tests/"]')) === 0, sum);
+    check("summary: no unseen test after it", (await count('[data-testid="diagnostic-summary"] a[href^="/tests/"]')) === 0, sum);
     check("summary: no false promise", !/safely be skipped/.test(sum));
     check("summary: Open Today is the primary step", /Open Today/.test(await text('[data-testid="diagnostic-summary"] .btn-primary')));
     await shot("placement-6-summary", false);

@@ -1,5 +1,5 @@
 // /books/:id — a book's own page (the Library's rows, Today's book titles and the crumbs of its
-// map, plan, Progress and placement quiz lead here). Every control for the book is in view, in
+// map, plan and placement quiz lead here). Every control for the book is in view, in
 // sections from top to bottom: the header (title, format, the mode and its switch, the main
 // actions), then for a Study book: setting up (the trail and the next step, while it is set up),
 // jobs, chapters (one table: status, numbers, Open, Mark read or unread), the concept
@@ -242,7 +242,7 @@ function BookHead({ ctx }: { ctx: BookCtx }) {
   );
 }
 
-/** The next step of a book being set up (or Continue reading), Map and Progress. */
+/** The next step of a book being set up (or Continue reading), and the Map. */
 function MainActions({ ctx }: { ctx: BookCtx }) {
   const { book: b, s, busy, build } = ctx;
   const reading = readingLink(b);
@@ -287,9 +287,6 @@ function MainActions({ ctx }: { ctx: BookCtx }) {
           Map
         </Link>
       )}
-      <Link className="btn" to={`/books/${b.id}/progress`}>
-        Progress
-      </Link>
     </div>
   );
 }
