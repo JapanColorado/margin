@@ -638,6 +638,16 @@ def rewards_finished(body: FinishedBody) -> dict:
     return {**rewards.status(d), "events": events}
 
 
+@router.post("/rewards/reset")
+def rewards_reset() -> dict:
+    """Start XP, level, achievements, streak and daily goals over (rewards.reset). No learning
+    data changes: card reviews and attempts stay, and so do schedules."""
+    d = db()
+    rewards.catch_up(d)  # what was earned so far is settled first, so nothing is left pending past the reset
+    rewards.reset(d)
+    return {**rewards.status(d), "events": []}
+
+
 # ---------------------------------------------------------------- media
 
 

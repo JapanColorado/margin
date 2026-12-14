@@ -26,6 +26,15 @@ Study Reader's rewards).
 A combo is attempts in a row without a pause of COMBO_PAUSE or more between them; a sitting,
 attempts without a pause of SITTING_PAUSE (the "marathon" achievement, the 25-attempt
 milestones). Days roll over at 4 am in the learner's time zone, as for cards.
+
+`reset` (Settings, Books: Reset XP and achievements) starts the rewards over without touching
+any learning data: the state goes back to its defaults with the checkpoint after the last attempt
+and `since` set to now. Attempts before `since` then count for nothing here (no XP, and no days
+for the streak, the daily goal or the achievements), so neither a later catch-up nor the first-time
+replay in `load` brings them back; an attempt synced late from a phone with a time before the
+reset is passed over the same way. The practice calendar (`status`'s heat) still shows every day,
+as it is a record of practice, not a reward. The reward events stay (ids must not be reused: the
+page remembers the last one it showed).
 """
 
 from __future__ import annotations
@@ -183,18 +192,18 @@ def _pending(db: DB, state: dict) -> list[dict]:
     return out
 
 
-def _all_times(db: DB) -> list[float]:
+def _all_times(db: DB, since: float = 0.0) -> list[float]:
     times = [r[0] for r in db.all("SELECT reviewed_at FROM card_reviews")]
     sql, args = _attempts_sql(0)
     times += [_ts(r["ts"]) for r in db.all(sql, args)]
-    return times
+    return [t for t in times if t >= since] if since else times
 
 
-def practice_days(db: DB, state: dict | None = None, tz=None) -> dict[date, int]:
+def practice_days(db: DB, state: dict | None = None, tz=None, whole: bool = False) -> dict[date, int]:
     """Attempts per practice day (cards and concepts, with the baseline's days), days rolling over
-    at 4 am as for cards."""
+    at 4 am as for cards. Only those since the last reset, unless `whole` (the calendar)."""
     state = load(db) if state is None else state
-    times = _all_times(db)
+    times = _all_times(db, 0.0 if whole else float(state.get("since") or 0.0))
     days: dict[date, int] = {}
     if times:
         day_of = card_schedule.Days(min(times), max(times), tz)
@@ -219,7 +228,7 @@ def _mature(db: DB) -> int:
 def _defaults() -> dict:
     return {
         "xp": 0, "freezes": START_FREEZES, "frozen": [], "freeze_earned": "", "goals": 0, "goal_day": "", "goal_days": [], "achievements": {},
-        "checkpoint": {"card_review": 0, "attempt": 0}, "combo": {"n": 0, "best": 0, "last": None},
+        "checkpoint": {"card_review": 0, "attempt": 0}, "since": 0.0, "combo": {"n": 0, "best": 0, "last": None},
         "sitting": {"n": 0, "xp": 0, "best": 0, "started": None, "last": None}, "baseline": {},
         # The combo and sitting of attempts counted late (older than the live combo's last).
         "late": {"combo": {"n": 0, "best": 0, "last": None}, "sitting": {"n": 0, "xp": 0, "best": 0, "started": None, "last": None}},
@@ -416,6 +425,16 @@ def catch_up(db: DB, now: float | None = None) -> list[dict]:
         pending = _pending(db, state)
         if not pending:
             return []
+        # Attempts given before a reset (synced late from a phone) earn nothing and count for no day.
+        since = float(state.get("since") or 0.0)
+        before = [a for a in pending if a["at"] < since]
+        if before:
+            pending = [a for a in pending if a["at"] >= since]
+            for a in before:
+                state["checkpoint"][a["table"]] = max(state["checkpoint"][a["table"]], a["id"])
+            if not pending:
+                _save(db, state)
+                return []
         tz = card_schedule.zone()
         days = practice_days(db, state, tz)
         for a in pending:  # take them off, to add them back one by one
@@ -521,6 +540,24 @@ def set_baseline(
         return state
 
 
+def reset(db: DB, now: float | None = None) -> dict:
+    """Start the rewards over (module docstring): XP, level, achievements, streak, freezes, goals
+    met and the combo back to the start, counting only attempts after now. Learning data
+    (card_reviews, attempts) is untouched, and so are the reward events (the record of what was
+    earned, whose ids the page keeps)."""
+    load(db, now)
+    now = clock() if now is None else now
+    with _lock:
+        state = _defaults()
+        state["since"] = now
+        state["checkpoint"] = {
+            "card_review": db.val("SELECT MAX(id) FROM card_reviews", default=0) or 0,
+            "attempt": db.val("SELECT MAX(id) FROM attempts", default=0) or 0,
+        }
+        _save(db, state)
+        return state
+
+
 def events_since(db: DB, after_id: int, limit: int = 200) -> list[dict]:
     """Reward events after an id (not the baseline's), oldest first."""
     rows = db.all("SELECT * FROM reward_events WHERE id > ? AND ref IS NOT 'baseline' ORDER BY id LIMIT ?", [after_id, limit])
@@ -570,7 +607,7 @@ def status(db: DB, now: float | None = None) -> dict:
         "sitting": {"attempts": sitting["n"], "xp": sitting["xp"], "best_combo": sitting["best"]} if live else None,
         "heat": {
             "start": start.isoformat(), "end": today.isoformat(),
-            "days": [{"date": d.isoformat(), "count": n} for d, n in days.items() if d >= start],
+            "days": [{"date": d.isoformat(), "count": n} for d, n in practice_days(db, state, tz, whole=True).items() if d >= start],
             "frozen": sorted(d for d in state["frozen"] if d >= start.isoformat()),
         },
         "achievements": [
