@@ -1,4 +1,5 @@
-// Settings, the Practice tab (/settings/practice): cards (new cards a day, desired retention, new
+// Settings, the Practice tab (/settings/practice): the daily limits (new concepts a day, reviews a
+// day), cards (new cards a day, desired retention, new
 // versions of cards), rewards (on or off, the daily goal), and the cards' memory model (FSRS's
 // parameters, fitted to your answers on demand). Values are written to config.toml.
 import { useState } from "react";
@@ -7,6 +8,11 @@ import { ConfigCard, ConfigGate, FieldSpec, useConfig } from "../components/Conf
 import { Badge, ErrorNote, Meter, Spinner } from "../components/controls";
 import { SettingsPage } from "../components/SettingsHead";
 import { useAsync } from "../lib/hooks";
+
+const LIMITS: FieldSpec[] = [
+  { key: "review.new_concepts_per_day", label: "New concepts a day", unit: "concepts", hint: "Concepts you have read that start in Practice each day. The rest wait for later days." },
+  { key: "review.max_reviews_per_day", label: "Reviews a day", unit: "reviews", hint: "Concepts and cards together, the least remembered first. The rest wait for later days." },
+];
 
 const CARDS: FieldSpec[] = [
   { key: "cards.new_per_day", label: "New cards a day", unit: "cards", hint: "Problems on what you have read are not counted." },
@@ -26,6 +32,7 @@ export function SettingsPracticePage() {
       <ConfigGate state={config}>
         {(c) => (
           <>
+            <ConfigCard title="Daily limits" config={c} specs={LIMITS} onSaved={config.setData} testid="config-limits" />
             <ConfigCard title="Cards" config={c} specs={CARDS} onSaved={config.setData} testid="config-cards" />
             <ConfigCard title="Rewards" config={c} specs={REWARDS} onSaved={config.setData} testid="config-rewards" />
           </>

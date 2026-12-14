@@ -707,17 +707,23 @@ export interface TodayRead {
   prepared: boolean;
 }
 
-/** What Practice has waiting (also the `counts` of GET /api/practice/next): concepts and cards. */
+/**
+ * Today's share of Practice (also the `counts` of GET /api/practice/next): concepts and cards,
+ * within the daily limits (`review.max_reviews_per_day` for reviews, `review.new_concepts_per_day`
+ * for concepts entering Practice). It reaches zero when today's work is done.
+ */
 export interface PracticeCounts {
-  /** Concepts with a review due now. */
+  /** Concepts with a review due now, within today's review cap (shared with cards in review). */
   due: number;
-  /** Concepts read and not yet known (problems on what was just read). */
+  /** Concepts read and not yet known (problems on what was just read): those in learning, and new ones within today's allowance. */
   practice: number;
-  /** Concepts the placement quiz left borderline: a two-question check. */
+  /** Concepts the placement quiz left borderline: a two-question check (new ones within today's allowance). */
   prove: number;
+  /** New concepts (read, or left borderline) beyond today's allowance: they wait for later days and are not counted as waiting. */
+  new_later: number;
   /** With chapters or concepts chosen: their unanswered problems beyond the queue. */
   extra: number;
-  /** Cards due today (learning ones due now). */
+  /** Cards due today (learning ones due now), those in review within today's review cap. */
   cards_due: number;
   /** New cards that can be introduced today. */
   cards_new: number;

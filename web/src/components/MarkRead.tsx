@@ -22,14 +22,14 @@ export function chapterList(refs: ChapterRef[]): string {
 
 const one = (n: number, a: string, b: string) => (n === 1 ? a : b);
 
-/** What Mark read on a chapter does, in at most two lines: what goes into Practice (and that a placement check can take out what is known) and its model time, and any text to prepare first. */
+/** What Mark read on a chapter does, in at most two lines: that its concepts wait for a placement quiz before Practice and its model time, and any text to prepare first. */
 function readLines(r: MarkReadReport): ReactNode[] {
   const study = r.mode === "study";
   const out: ReactNode[] = [];
   const time = study && r.practice.minutes > 0 ? `about ${fmtMinutes(r.practice.minutes)} of model time` : null;
   if (study && r.concepts > 0)
     out.push(
-      `${plural(r.concepts, "concept")} ${one(r.concepts, "goes", "go")} into Practice${r.placement_check ? `; a placement check can take out ${one(r.concepts, "it if you know it", "the ones you know")}` : ""}.${time ? ` Writing ${one(r.concepts, "its", "their")} questions takes ${time}.` : ""}`,
+      `${plural(r.concepts, "concept")} ${one(r.concepts, "waits", "wait")} for a placement quiz; what it finds you don't know goes into Practice, a few a day.${time ? ` Writing ${one(r.concepts, "its", "their")} questions takes ${time}.` : ""}`,
     );
   else if (time) out.push(`Writing its practice questions takes ${time}.`);
   if (r.to_prepare.length) {

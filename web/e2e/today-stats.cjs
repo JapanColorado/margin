@@ -32,10 +32,10 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector('[data-testid="player"]');
     await page.waitForSelector('[data-testid="today-decks"]');
     await page.waitForSelector('[data-testid="today-books"]');
-    // The big numbers count both sides: concepts and cards due, and the new cards.
+    // One number, today's share: both sides, due and new.
     const c = await page.evaluate(() => window.__marginMock.today().then((v) => v.practice));
-    const shown = `${await text('[data-testid="today-due"]')} waiting, ${await text('[data-testid="today-new"]')} new`;
-    check("today: due from both sides", c.due > 0 && c.cards_due > 0 && c.cards_new > 0 && shown === `${c.due + c.cards_due + c.practice + c.prove} waiting, ${c.cards_new} new`, `${shown} / ${JSON.stringify(c)}`);
+    const shown = await text('[data-testid="today-due"]');
+    check("today: today's share from both sides", c.due > 0 && c.cards_due > 0 && c.cards_new > 0 && Number(shown) === c.due + c.cards_due + c.practice + c.prove + c.cards_new && (await count('[data-testid="today-new"]')) === 0, `${shown} / ${JSON.stringify(c)}`);
     check("today: Start practice covers everything", (await page.getAttribute('[data-testid="today-start"]', "href")) === "/practice?all=1");
     check("today: Continue reading opens the next section", /^\/read\/\d+$/.test(await page.getAttribute('[data-testid="today-continue"]', "href")));
     check("today: streak, daily goal and XP", /day/.test(await text('[data-testid="streak"]')) && /\d+ \/ \d+/.test(await text('[data-testid="goal"]')) && /XP/.test(await text('[data-testid="player"]')));

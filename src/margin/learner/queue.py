@@ -7,6 +7,14 @@ This takes over the Director's ordering of retrievals. In order:
   3. "prove it" pairs: two fresh problems on a concept the placement quiz left borderline;
   4. with a chapter or a concept chosen, the rest of its unanswered problems (extra practice).
 
+These are one book's concepts, all of them: the daily limits (today's allowance of new concepts,
+the review cap) span books and cards, so learner/practice.py applies them over what this returns.
+A slot on a concept never answered in Practice is marked `new` (with when it began to wait, so the
+most recently read enter first); a concept is introduced by its first answer there
+(`introduced`, `introduced_since`). A concept marked read waits for the placement quiz
+(scheduler.awaiting_placement) and is not here at all, not even as extra practice unless chosen
+itself. `next_entry` here serves one book without the daily limits; the app uses practice.py's.
+
 Each answer goes through the item-answer endpoint, which updates the learner model, so the next
 call sees the new state: a review answered well is no longer due. A concept is served at most
 DAILY_CAP times a day in each context, so a wrong answer does not bring it straight back over
@@ -20,6 +28,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
+from ..config import get_settings
 from ..db import DB
 from ..util import now as _now
 from . import model as lm
@@ -70,6 +79,48 @@ class Slot:
     left: int  # how many more times today it may be served
     recall: float | None = None  # a due review: the concept's recall chance now
     studied: str = ""  # practice on what was just read: when it was read
+    new: bool = False  # practice or a "prove it" pair on a concept not yet introduced to Practice: within the daily allowance
+    since: str = ""  # a new one: when it began to wait (read, or placed by the quiz); the most recent enter first
+
+
+# An answer given in Practice (or, in older databases, with no context recorded): what introduces
+# a concept to Practice. `a` is the attempt, `i` its item.
+PRACTICE_ANSWER_SQL = "a.phase = 'answer' AND COALESCE(a.context, 'practice') IN ('review', 'practice', 'prove') AND i.node_id IS NOT NULL AND i.sealed = 0"
+
+
+def introduced(db: DB, book_id: int) -> set[int]:
+    """A book's concepts introduced to Practice: answered there at least once."""
+    return {r["node_id"] for r in db.all(f"SELECT DISTINCT i.node_id FROM attempts a JOIN items i ON i.id = a.item_id WHERE i.book_id = ? AND {PRACTICE_ANSWER_SQL}", [book_id])}
+
+
+def introduced_since(db: DB, since: datetime) -> int:
+    """Concepts, of every book, introduced to Practice since `since`: their first answer there is
+    at or after it. What the daily allowance of new concepts has spent."""
+    return db.val(
+        f"""SELECT COUNT(*) FROM (SELECT i.node_id, MIN(a.ts) AS first FROM attempts a JOIN items i ON i.id = a.item_id
+            WHERE {PRACTICE_ANSWER_SQL} GROUP BY i.node_id) WHERE first >= ?""",
+        [since.isoformat(timespec="seconds")], 0,
+    )  # fmt: skip
+
+
+def new_per_day() -> int:
+    return max(int(get_settings().new_concepts_per_day), 0)
+
+
+def new_left_today(db: DB, when: datetime | None = None) -> int:
+    """How many concepts may still be introduced to Practice today (the daily allowance,
+    `review.new_concepts_per_day`, less those introduced since the day began)."""
+    when = when or _now()
+    return max(new_per_day() - introduced_since(db, _day_start(when)), 0)
+
+
+def reviews_answered_since(db: DB, since: datetime) -> int:
+    """Concept reviews answered in Practice since `since`, every book: part of what the daily review
+    cap has spent (learner/practice.py)."""
+    return db.val(
+        "SELECT COUNT(*) FROM attempts a JOIN items i ON i.id = a.item_id WHERE a.phase = 'answer' AND a.context = 'review' AND i.node_id IS NOT NULL AND a.ts >= ?",
+        [since.isoformat(timespec="seconds")], 0,
+    )  # fmt: skip
 
 
 def _day_start(when: datetime) -> datetime:
@@ -101,6 +152,8 @@ def slots(db: DB, scope: Scope, when: datetime | None = None, extra_for_queued: 
     states = lm.states_for_book(db, scope.book_id)
     cands = sch.candidates(db, scope.book_id, when, plan_mod.path_set(db, scope.book_id, g), g, states)
     served, last, n_today = _served_today(db, scope.book_id, _day_start(when))
+    met = introduced(db, scope.book_id)
+    placed_at = {r["node_id"]: r["ts"] for r in db.all("SELECT node_id, MAX(ts) AS ts FROM learner_events WHERE book_id = ? AND source = 'diagnostic' GROUP BY node_id", [scope.book_id])}
     # Concepts with something to answer at all (a review falls back to a problem seen before).
     has_items = {r["node_id"] for r in db.all("SELECT DISTINCT node_id FROM items WHERE book_id = ? AND status = 'verified' AND sealed = 0 AND role IN ('variant', 'recall') AND node_id IS NOT NULL", [scope.book_id])}
 
@@ -119,12 +172,13 @@ def slots(db: DB, scope: Scope, when: datetime | None = None, extra_for_queued: 
             if c.reason == "shaky":
                 if left(nid, "practice") > 0:
                     studied = g.nodes[nid]["studied_at"] or st.first_studied_at or ""
-                    fresh.append((studied, Slot("practice", nid, "new" if st.stability is None else "shaky", left(nid, "practice"), studied=studied)))
+                    fresh.append((studied, Slot("practice", nid, "new" if st.stability is None else "shaky", left(nid, "practice"), studied=studied, new=nid not in met, since=studied)))
             elif left(nid, "review") > 0:
                 overdue = (when - st.due_at).total_seconds() if st.due_at is not None else (1 - (c.recall or 0)) * 86400
                 due.append((overdue, Slot("review", nid, c.reason, left(nid, "review"), recall=c.recall)))
         elif c.kind == "prove" and left(nid, "prove") > 0:
-            prove.append(Slot("prove", nid, "borderline", left(nid, "prove")))
+            since = max(g.nodes[nid]["studied_at"] or "", placed_at.get(nid) or "")
+            prove.append(Slot("prove", nid, "borderline", left(nid, "prove"), new=nid not in met, since=since))
     # A prove-it pair begun today is finished, even if its first answer already moved the concept
     # out of the borderline (the second problem is what confirms it).
     queued = {s.node_id for _, s in due} | {s.node_id for _, s in fresh} | {s.node_id for s in prove}
@@ -138,19 +192,27 @@ def slots(db: DB, scope: Scope, when: datetime | None = None, extra_for_queued: 
     if scope.narrowed:
         # Extra practice: the rest of the unanswered problems in what was chosen. A whole chapter
         # offers only the concepts already read or known; a concept chosen offers its own.
+        # A concept marked read that waits for the placement quiz is offered only when chosen itself.
         taken = set() if extra_for_queued else {s.node_id for s in out}
         pool = sch.unseen_items(db, scope.book_id, ("variant",))
         chosen = scope.nodes
+        held = sch.awaiting_placement(db, scope.book_id)
         for nid in g.order:
             if nid in taken or not scope.holds(g, nid) or nid in g.excluded:
                 continue
-            if nid not in chosen and g.nodes[nid]["studied_at"] is None and not states[nid].learned:
+            if nid not in chosen and not extra_ok(g, states, nid, held):
                 continue
             n = len(pool.get(nid, {}).get("variant", []))
             if n:
                 out.append(Slot("practice", nid, "extra", n))
                 counts["extra"] += n
     return out, counts, g, states
+
+
+def extra_ok(g: sch.Graph, states: dict[int, lm.State_], nid: int, held: set[int]) -> bool:
+    """Whether a chosen chapter's extra practice may offer this concept (one chosen itself always
+    may): read or known, and not waiting for the placement quiz."""
+    return nid not in held and (g.nodes[nid]["studied_at"] is not None or states[nid].learned)
 
 
 def _pick(db: DB, slot: Slot, st: lm.State_, when: datetime, pool: dict, used: set[int]) -> tuple[Any | None, bool]:

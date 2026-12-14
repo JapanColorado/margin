@@ -75,7 +75,7 @@ const namesChapter = (r: Pick<TodayRead, "chapter_number" | "unit_title">) => r.
 /** A section, short: its title, after its chapter when the title does not say it ("6.1 …" does). */
 const sectionName = (r: TodayRead) => (namesChapter(r) || /^\d/.test(r.unit_title) ? r.unit_title : `Chapter ${r.chapter_number} · ${r.unit_title}`);
 
-/** What is waiting everywhere, Start practice, and the next section to read. */
+/** Today's share of Practice everywhere (reviews within the daily cap, new concepts within the daily allowance, new cards), Start practice, and the next section to read. */
 function TodayPractice({ t }: { t: TodayView }) {
   const c = t.practice;
   const total = waitingTotal(c);
@@ -85,16 +85,10 @@ function TodayPractice({ t }: { t: TodayView }) {
     <section className="card practice-hero today-hero" data-testid="today-practice">
       <div className="hero-counts">
         <div className="big-count">
-          <span className={`big-n due-c${c.due + c.cards_due + c.practice + c.prove ? "" : " is-zero"}`} data-testid="today-due">
-            {c.due + c.cards_due + c.practice + c.prove}
+          <span className={`big-n due-c${total ? "" : " is-zero"}`} data-testid="today-due">
+            {total}
           </span>
-          <span className="big-l">waiting</span>
-        </div>
-        <div className="big-count">
-          <span className={`big-n new-c${c.cards_new ? "" : " is-zero"}`} data-testid="today-new">
-            {c.cards_new}
-          </span>
-          <span className="big-l">new cards</span>
+          <span className="big-l">for today</span>
         </div>
       </div>
       <div className="hero-actions">

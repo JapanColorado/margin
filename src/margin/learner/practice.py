@@ -1,13 +1,34 @@
 """Practice's one queue: concept problems (learner/queue.py) and cards (cards/schedule.py) in one
 line (GET /api/practice/next). In order:
 
-  1. due work from either side, the least likely to be recalled first: a concept's recall chance
-     (its FSRS retrievability) against a card's own;
+  1. due reviews from either side, the least likely to be recalled first: a concept's recall
+     chance (its FSRS retrievability) against a card's own; at most the daily review cap of them
+     (below), and cards in learning that are due, which the cap leaves alone;
   2. problems on concepts just read, most recently read first;
   3. "prove it" pairs on concepts the placement quiz left borderline;
   4. new cards, oldest first, while today's allowance lasts (cards.new_per_day);
   5. with chapters or concepts chosen, the rest of their unanswered problems (extra practice);
   6. cards in learning that fall due within the next few minutes (schedule.LEARN_AHEAD).
+
+Two daily limits keep a day's share small (docs/overview.md, section 3). Both are counted per
+practice day from what was answered (attempts, card_reviews), never stored:
+
+- The allowance of new concepts (`review.new_concepts_per_day`): a concept just read, or left
+  borderline by the placement quiz, that has never been answered in Practice (queue.Slot.new)
+  enters only while today's allowance lasts, the most recently read (or placed) first. Answering
+  it the first time introduces it (queue.introduced_since counts them); from then on it is served
+  as before until it is learned, outside the allowance, as Anki's learning cards are. The rest
+  wait quietly for later days: not counted as waiting, only as `new_later`. In a chosen chapter
+  or concept they are offered as extra practice.
+- The review cap (`review.max_reviews_per_day`): due concept reviews and due cards in review
+  (stage 2) together, the least likely to be recalled first, less the reviews answered today
+  (`reviews_left_today`); the rest are carried to later days. Cards in learning or relearning
+  are never capped.
+
+The limits are per day across every scope, applied within the scope asked for: a scope gets the
+first of its own new concepts and reviews, up to what is left of each today (as new cards are
+across decks). `counts`, `next_entry`, `scopes` (the picker's numbers), push.py's reminder and the
+offline `batch` all go through them, so they agree.
 
 A scope (`Mix`) is any union of decks (with their subdecks), books, chapters, card tags (sections)
 and concepts; nothing chosen is everything. Decks and tags hold cards only; books, chapters and
@@ -27,6 +48,7 @@ from typing import Any
 
 from ..cards import schedule as cs
 from ..cards import store
+from ..config import get_settings
 from ..db import DB
 from ..util import now as _now
 from ..util import parse_iso
@@ -95,6 +117,7 @@ class Waiting:
     slot: queue.Slot | None = None
     book_id: int | None = None
     card: Any = None
+    review: bool = False  # a due review (a concept's, or a card's in review): within the daily review cap
 
 
 @dataclass
@@ -111,14 +134,75 @@ class _Books:
         return self.pools[book_id]
 
 
-def _concepts(db: DB, mix: Mix, when: datetime, extra_for_queued: bool = False) -> tuple[list[Waiting], dict, _Books]:
+# ---------------------------------------------------------------- the daily limits
+
+
+def max_reviews_per_day() -> int:
+    return max(int(get_settings().max_reviews_per_day), 0)
+
+
+def card_reviews_since(db: DB, since: float) -> int:
+    """Cards reviewed in practice since `since` that were in review then: each card's first review
+    in that time that did not introduce it. (A card's stage before a review is not stored; a card
+    in learning carried over from an earlier day counts too, which is rare.)"""
+    return db.val(
+        """SELECT COUNT(*) FROM card_reviews r WHERE r.reviewed_at >= ? AND r.source IN ('practice', 'offline') AND r.was_new = 0
+           AND NOT EXISTS (SELECT 1 FROM card_reviews p WHERE p.card_id = r.card_id AND p.reviewed_at >= ?
+                           AND (p.reviewed_at < r.reviewed_at OR (p.reviewed_at = r.reviewed_at AND p.id < r.id)))""",
+        [since, since], 0,
+    )  # fmt: skip
+
+
+def reviews_left_today(db: DB, when: datetime | None = None) -> int:
+    """What is left of the daily review cap: the cap, less the concept reviews answered since the
+    concepts' day began and the cards reviewed since the cards' day began (4 am)."""
+    when = when or _now()
+    done = queue.reviews_answered_since(db, queue._day_start(when)) + card_reviews_since(db, cs.day_start(when.timestamp()))
+    return max(max_reviews_per_day() - done, 0)
+
+
+@dataclass(frozen=True)
+class Limits:
+    """What is left today, across every scope: new concepts to introduce, reviews to serve."""
+
+    new_left: int
+    reviews_left: int
+
+
+def limits(db: DB, when: datetime | None = None) -> Limits:
+    when = when or _now()
+    return Limits(queue.new_left_today(db, when), reviews_left_today(db, when))
+
+
+def _cap_reviews(db: DB, waiting: list[Waiting], left: int, now: float) -> list[Waiting]:
+    """The due reviews within what is left of today's cap, the least likely to be recalled first;
+    everything else as it is."""
+    reviews = [w for w in waiting if w.review]
+    if len(reviews) <= left:
+        return waiting
+    for w in reviews:
+        if w.card is not None:
+            w.key = cs.retrievability(db, w.card, now) or 0.0
+    reviews.sort(key=lambda w: w.key)
+    later = {id(w) for w in reviews[left:]}
+    return [w for w in waiting if id(w) not in later]
+
+
+# ---------------------------------------------------------------- the two sides
+
+
+def _concepts(db: DB, mix: Mix, when: datetime, new_left: int, extra_for_queued: bool = False) -> tuple[list[Waiting], dict, _Books]:
+    """The concept side in a scope, within today's allowance of new concepts (`new_left`); due
+    reviews are all there (the cap is applied with the cards')."""
     out: list[Waiting] = []
-    counts = {"due": 0, "practice": 0, "prove": 0, "extra": 0, "answered_today": 0}
+    counts = {"due": 0, "practice": 0, "prove": 0, "extra": 0, "answered_today": 0, "new_later": 0}
     books = _Books()
+    scopes: dict[int, queue.Scope] = {}
     for scope in mix.concept_scopes(db):
         slots, c, g, states = queue.slots(db, scope, when, extra_for_queued)
         books.graphs[scope.book_id], books.states[scope.book_id] = g, states
-        for k in counts:
+        scopes[scope.book_id] = scope
+        for k in ("extra", "answered_today"):
             counts[k] += c[k]
         fresh = prove = extra = 0
         for s in slots:
@@ -126,7 +210,7 @@ def _concepts(db: DB, mix: Mix, when: datetime, extra_for_queued: bool = False) 
                 out.append(Waiting("extra", extra, s, scope.book_id))
                 extra += 1
             elif s.context == "review":
-                out.append(Waiting("due", s.recall or 0.0, s, scope.book_id))
+                out.append(Waiting("due", s.recall or 0.0, s, scope.book_id, review=True))
             elif s.context == "practice":
                 # Most recently read first: queue.slots has them in that order within a book.
                 out.append(Waiting("fresh", -_stamp(s.studied) + fresh * 1e-6, s, scope.book_id))
@@ -134,6 +218,26 @@ def _concepts(db: DB, mix: Mix, when: datetime, extra_for_queued: bool = False) 
             else:
                 out.append(Waiting("prove", prove, s, scope.book_id))
                 prove += 1
+    # Today's allowance of new concepts: the most recently read (or placed) first.
+    new = sorted((w for w in out if w.slot.new), key=lambda w: w.slot.since, reverse=True)
+    later = new[new_left:]
+    if later:
+        drop = {id(w) for w in later}
+        out = [w for w in out if id(w) not in drop]
+        counts["new_later"] = len(later)
+        if not extra_for_queued:  # (with it, queue.slots has their extra practice already)
+            for i, w in enumerate(later):
+                # A chapter or concept chosen offers them as extra practice, as queue.slots does
+                # the concepts outside the queue.
+                b, nid, sc = w.book_id, w.slot.node_id, scopes[w.book_id]
+                if not sc.narrowed or (nid not in sc.nodes and not queue.extra_ok(books.graphs[b], books.states[b], nid, set())):
+                    continue
+                n = len(sch.unseen_items(db, b, ("variant",)).get(nid, {}).get("variant", []))
+                if n:
+                    out.append(Waiting("extra", 1e6 + i, queue.Slot("practice", nid, "extra", n), b))
+                    counts["extra"] += n
+    counts["practice"] = sum(1 for w in out if w.tier == "fresh")
+    counts["prove"] = sum(1 for w in out if w.tier == "prove")
     return out, counts, books
 
 
@@ -144,11 +248,18 @@ def _stamp(iso: str) -> float:
         return 0.0
 
 
-def _cards(db: DB, mix: Mix, now: float, n_new: int = 2) -> list[Waiting]:
-    """The due cards (all of them, to order by recall), the next new ones while today's allowance
-    lasts, and the learning ones due soon."""
+def _due_cards(db: DB, mix: Mix, now: float, recall: bool = True) -> list[Waiting]:
+    """The due cards (all of them, to order by recall; `recall` False leaves the order to
+    _cap_reviews, which needs it only when the cap is reached). Those in review count against
+    the daily review cap."""
+    rows = store.cards(db, cs.DUE, (cs.next_day(now), now), order="due, id", scope=mix.card_scope())
+    return [Waiting("due", (cs.retrievability(db, r, now) or 0.0) if recall else 0.0, card=r, review=r["stage"] == 2) for r in rows]
+
+
+def _more_cards(db: DB, mix: Mix, now: float, n_new: int = 2) -> list[Waiting]:
+    """The next new cards while today's allowance lasts, and the learning ones due soon."""
     scope = mix.card_scope()
-    out = [Waiting("due", cs.retrievability(db, r, now) or 0.0, card=r) for r in store.cards(db, cs.DUE, (cs.next_day(now), now), order="due, id", scope=scope)]
+    out = []
     if cs.new_left_today(db, now):
         out += [Waiting("new", i, card=r) for i, r in enumerate(store.cards(db, cs.NEW, (), order="created_at, id", limit=n_new, scope=scope))]
     out += [Waiting("ahead", i, card=r) for i, r in enumerate(store.cards(db, f"{cs.AHEAD} AND due > ?", (now + cs.LEARN_AHEAD, now), order="due, id", limit=n_new, scope=scope))]
@@ -160,17 +271,28 @@ def order(waiting: list[Waiting]) -> list[Waiting]:
     return sorted(waiting, key=lambda w: (rank[w.tier], w.key))
 
 
-def card_counts(db: DB, mix: Mix, now: float) -> dict:
-    c = cs.counts(db, mix.card_scope(), now)
-    return {"cards_due": c["due"], "cards_new": c["new"], "cards_total": c["total"]}
-
-
 def cards_answered_today(db: DB, mix: Mix, now: float) -> int:
     where, args = mix.card_scope().sql("c.")
     return db.val(
         f"SELECT COUNT(*) FROM card_reviews r JOIN cards c ON c.id = r.card_id WHERE r.reviewed_at >= ? AND r.source != 'import' AND {where}",
         [cs.day_start(now), *args], default=0,
     )  # fmt: skip
+
+
+def _today(db: DB, mix: Mix, when: datetime, *, recall: bool = True, extra_for_queued: bool = False) -> tuple[list[Waiting], dict, _Books]:
+    """Today's share of a scope's concepts and due cards, within both daily limits (new cards and
+    learning cards due soon are added by the caller), and the counts: the concepts' due / practice
+    / prove / extra / new_later, the cards' due / new (within today's allowance) / total, and the
+    answers given today."""
+    now = when.timestamp()
+    lim = limits(db, when)
+    concept_side, c, books = _concepts(db, mix, when, lim.new_left, extra_for_queued)
+    line = _cap_reviews(db, concept_side + _due_cards(db, mix, now, recall), lim.reviews_left, now)
+    cc = cs.counts(db, mix.card_scope(), now)
+    c["due"] = sum(1 for w in line if w.tier == "due" and w.slot is not None)
+    c.update({"cards_due": sum(1 for w in line if w.tier == "due" and w.card is not None), "cards_new": cc["new"], "cards_total": cc["total"]})
+    c["answered_today"] += cards_answered_today(db, mix, now)
+    return line, c, books
 
 
 def _last_answered(db: DB, when: datetime) -> tuple[str, int] | None:
@@ -191,14 +313,19 @@ def _last_answered(db: DB, when: datetime) -> tuple[str, int] | None:
 
 
 def counts(db: DB, mix: Mix, when: datetime | None = None) -> dict:
-    """What is waiting in a scope, both sides: the concepts' due / practice / prove / extra, the
-    cards' due / new (within today's allowance) / total, and the answers given today."""
+    """What is waiting today in a scope, both sides, within the daily limits: the concepts' due /
+    practice / prove / extra (and new_later, the new ones left for later days), the cards' due /
+    new (within today's allowance) / total, and the answers given today."""
     when = when or _now()
-    _w, c, _b = _concepts(db, mix, when)
-    now = when.timestamp()
-    c.update(card_counts(db, mix, now))
-    c["answered_today"] += cards_answered_today(db, mix, now)
+    _line, c, _b = _today(db, mix, when, recall=False)
     return c
+
+
+def line(db: DB, mix: Mix, when: datetime | None = None) -> tuple[list[Waiting], dict, _Books]:
+    """Practice's queue in a scope as it stands, in order, with the counts."""
+    when = when or _now()
+    waiting, c, books = _today(db, mix, when)
+    return order(waiting + _more_cards(db, mix, when.timestamp())), c, books
 
 
 def next_entry(db: DB, mix: Mix, when: datetime | None = None) -> dict:
@@ -209,9 +336,7 @@ def next_entry(db: DB, mix: Mix, when: datetime | None = None) -> dict:
 
     when = when or _now()
     now = when.timestamp()
-    concept_side, c, books = _concepts(db, mix, when)
-    c.update(card_counts(db, mix, now))
-    c["answered_today"] += cards_answered_today(db, mix, now)
+    queued, c, books = line(db, mix, when)
     last = _last_answered(db, when)
 
     def is_last(w: Waiting) -> bool:
@@ -220,7 +345,7 @@ def next_entry(db: DB, mix: Mix, when: datetime | None = None) -> dict:
         return (last[0] == "card" and w.card is not None and w.card["id"] == last[1]) or (last[0] == "node" and w.slot is not None and w.slot.node_id == last[1])
 
     found: list[tuple[Waiting, Any, bool]] = []
-    for w in order(concept_side + _cards(db, mix, now)):
+    for w in queued:
         if w.card is not None:
             found.append((w, w.card, False))
         else:
@@ -278,22 +403,26 @@ def forecast(db: DB, mix: Mix, when: datetime | None = None, days: int = 7) -> l
 
 
 def scopes(db: DB, when: datetime | None = None) -> dict:
-    """What the Practice page's picker offers, with what is waiting in each: every deck (subdecks
-    counted in), and every book with concepts or cards, opening onto its chapters in reading order
-    and the section tags its cards carry (each placed in the chapter its first card's page is in;
-    none: under the book). due: concept slots waiting and cards due; new: new cards, within today's
-    allowance."""
+    """What the Practice page's picker offers, with what is waiting today in each: every deck
+    (subdecks counted in), and every book with concepts or cards, opening onto its chapters in
+    reading order and the section tags its cards carry (each placed in the chapter its first card's
+    page is in; none: under the book). due: today's share of concepts and due cards, each row
+    within the daily limits as `counts` applies them to that scope (its reviews up to what is left
+    of the cap, its new concepts up to what is left of the allowance); new: new cards, within
+    today's allowance."""
     from ..api.cards import deck_rows
 
     when = when or _now()
     now = when.timestamp()
     left = cs.new_left_today(db, now)
-    slots_in: dict[int, int] = {}  # chapter id: concept slots waiting
+    lim = limits(db, when)
+    # chapter id: [concept reviews due, new concepts, concepts in learning]
+    concepts_in: dict[int, list[int]] = {}
     for scope in Mix().concept_scopes(db):
         slots, _c, g, _s = queue.slots(db, scope, when)
         for s in slots:
-            ch = g.nodes[s.node_id]["chapter_id"]
-            slots_in[ch] = slots_in.get(ch, 0) + 1
+            t = concepts_in.setdefault(g.nodes[s.node_id]["chapter_id"], [0, 0, 0])
+            t[0 if s.context == "review" else 1 if s.new else 2] += 1
     chapters = db.all("SELECT id, book_id, number, title, page_start, page_end FROM chapters ORDER BY book_id, ord, id")
     by_book: dict[int, list] = {}
     for ch in chapters:
@@ -312,8 +441,9 @@ def scopes(db: DB, when: datetime | None = None) -> dict:
         return next((ch["id"] for ch in by_book.get(book_id, []) if ch["page_start"] <= page + 1 <= ch["page_end"]), None)
 
     card_rows = db.all(
-        f"SELECT book_id, node_id, page, {cs.due_sql()} AS due, suspended = 0 AND stage = 0 AS new FROM cards WHERE book_id IS NOT NULL OR node_id IS NOT NULL",
-        [cs.next_day(now), now],
+        f"""SELECT book_id, node_id, page, {cs.due_sql()} AS due, {cs.REVIEW_DUE} AS review, suspended = 0 AND stage = 0 AS new
+            FROM cards WHERE book_id IS NOT NULL OR node_id IS NOT NULL""",
+        [cs.next_day(now), now, cs.next_day(now)],
     )
     tally: dict[tuple[str, int], dict] = {}
     for r in card_rows:
@@ -322,12 +452,23 @@ def scopes(db: DB, when: datetime | None = None) -> dict:
         if ch is not None:
             keys.append(("chapter", ch))
         for k in keys:
-            t = tally.setdefault(k, {"due": 0, "new": 0, "total": 0})
+            t = tally.setdefault(k, {"due": 0, "review": 0, "new": 0, "total": 0})
             t["due"] += r["due"] or 0
+            t["review"] += r["review"] or 0
             t["new"] += r["new"] or 0
             t["total"] += 1
-    zero = {"due": 0, "new": 0, "total": 0}
-    sections = cs.sections(db, now)
+    zero = {"due": 0, "review": 0, "new": 0, "total": 0}
+
+    def share(concepts: list[int], cards: dict) -> int:
+        """Today's share of a scope: its reviews (both sides) within the cap, its new concepts
+        within the allowance, and what is in learning (both sides)."""
+        reviews, new, learning = concepts
+        return min(reviews + cards["review"], lim.reviews_left) + min(new, lim.new_left) + learning + cards["due"] - cards["review"]
+
+    def concepts_of(chapter_ids) -> list[int]:
+        return [sum(concepts_in.get(c, [0, 0, 0])[i] for c in chapter_ids) for i in range(3)]
+
+    sections = cs.sections(db, now, review_cap=lim.reviews_left)
     titles = {b["id"]: b["title"] for b in db.all("SELECT id, title FROM books ORDER BY id")}
     books = []
     for book_id, title in titles.items():
@@ -336,7 +477,7 @@ def scopes(db: DB, when: datetime | None = None) -> dict:
             t = tally.get(("chapter", ch["id"]), zero)
             if ch["id"] not in with_nodes and not t["total"]:
                 continue
-            rows.append({"id": ch["id"], "number": ch["number"], "title": ch["title"], "due": slots_in.get(ch["id"], 0) + t["due"], "new": min(t["new"], left), "sections": []})
+            rows.append({"id": ch["id"], "number": ch["number"], "title": ch["title"], "due": share(concepts_of([ch["id"]]), t), "new": min(t["new"], left), "sections": []})
         loose = []
         placed = {r["id"]: r for r in rows}
         roots: dict[str, int | None] = {}
@@ -348,14 +489,14 @@ def scopes(db: DB, when: datetime | None = None) -> dict:
             ch = roots[root]
             (placed[ch]["sections"] if ch in placed else loose).append(s)
         t = tally.get(("book", book_id), zero)
-        concept_due = sum(slots_in.get(ch["id"], 0) for ch in by_book.get(book_id, []))
         if not rows and not t["total"]:
             continue
-        books.append({"id": book_id, "title": title, "due": concept_due + t["due"], "new": min(t["new"], left), "chapters": rows, "sections": loose})
+        books.append({"id": book_id, "title": title, "due": share(concepts_of([ch["id"] for ch in by_book.get(book_id, [])]), t), "new": min(t["new"], left), "chapters": rows, "sections": loose})
     everything = cs.counts(db, store.EVERYTHING, now)
+    all_cards = {"due": everything["due"], "review": store.count_cards(db, cs.REVIEW_DUE, (cs.next_day(now),))}
     return {
-        "all": {"due": sum(slots_in.values()) + everything["due"], "new": everything["new"]},
-        "decks": [{**d, "new": min(d["new"], left)} for d in deck_rows(db, now)],
+        "all": {"due": share(concepts_of(list(concepts_in)), all_cards), "new": everything["new"]},
+        "decks": [{**d, "new": min(d["new"], left)} for d in deck_rows(db, now, review_cap=lim.reviews_left)],
         "books": books,
         "new_left_today": left,
         "new_per_day": cs.new_per_day(db),
@@ -375,9 +516,9 @@ def batch(db: DB, mix: Mix, n: int | None = None, when: datetime | None = None) 
     """What an offline batch carries: the entries Practice would serve in this scope if
     every answer were right, in its order, no question twice. Items are queue._entry dicts with
     their `book_id`; cards are {"kind": "card", "reason", "card"} as next_entry gives them. With n
-    None, a day's worth: everything due or new today in both schedulers (each concept with
-    BATCH_PER_CONCEPT problems, the new cards today's allowance leaves, the cards in learning that
-    fall due before the day ends), filled up to BATCH_MIN with extra practice when the scope is
+    None, a day's worth: today's share in both schedulers, within the daily limits as Practice
+    serves it (each concept with BATCH_PER_CONCEPT problems, the new cards today's allowance
+    leaves, the cards in learning that fall due before the day ends), filled up to BATCH_MIN with extra practice when the scope is
     narrowed (also on the concepts already in it, as Practice offers once they are answered), at
     most BATCH_MAX. Several problems on one concept are spread out (each concept's
     first, then each one's second)."""
@@ -385,9 +526,9 @@ def batch(db: DB, mix: Mix, n: int | None = None, when: datetime | None = None) 
 
     when = when or _now()
     now = when.timestamp()
-    concept_side, _c, books = _concepts(db, mix, when, extra_for_queued=True)
+    today, _c, books = _today(db, mix, when, extra_for_queued=True)
     scope = mix.card_scope()
-    cards = [Waiting("due", cs.retrievability(db, r, now) or 0.0, card=r) for r in store.cards(db, cs.DUE, (cs.next_day(now), now), order="due, id", scope=scope)]
+    cards: list[Waiting] = []
     left = cs.new_left_today(db, now)
     if left:
         cards += [Waiting("new", i, card=r) for i, r in enumerate(store.cards(db, cs.NEW, (), order="created_at, id", limit=left, scope=scope))]
@@ -397,7 +538,7 @@ def batch(db: DB, mix: Mix, n: int | None = None, when: datetime | None = None) 
     used: set[int] = set()
     out: list[tuple[str, dict]] = []  # (tier, entry)
     for tier in TIERS:
-        here = order([w for w in concept_side + cards if w.tier == tier])
+        here = order([w for w in today + cards if w.tier == tier])
         rounds: list[list[tuple[Waiting, Any, bool]]] = []
         for w in here:
             if w.card is not None:

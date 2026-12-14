@@ -146,9 +146,6 @@ Enforced by the server and asserted in tests:
 
 The gap between this file and the app on 14 December 2026. Remove a line when it is built.
 
-- Practice: daily allowance for new concepts (shared with borderline checks), daily review cap
-  with carry-over, Today's number as today's share; marked-read concepts held until a placement
-  quiz covers them.
 - Chapter page: one page (Summary + sections), replacing `/chapters/:id` (concepts) and
   `/chapters/:id/read` (sections); Reader breadcrumb Library / Book / Chapter; no Concepts column
   in the book's chapter table; "N concepts learned" copy replaced by sections.

@@ -61,10 +61,9 @@ def mixed(book):  # noqa: F811
 def line(b, mix: practice.Mix, when=WHEN) -> list[tuple[str, str]]:
     """The queue as (tier, what): a card's front, or a concept's key."""
     d = b["db"]
-    concepts, _c, _b = practice._concepts(d, mix, when)
     keys = {v: k for k, v in b["nodes"].items()}
     out = []
-    for w in practice.order(concepts + practice._cards(d, mix, when.timestamp())):
+    for w in practice.line(d, mix, when)[0]:
         out.append((w.tier, store.data(w.card)["question"] if w.card is not None else keys[w.slot.node_id]))
     return out
 
@@ -81,7 +80,7 @@ def test_due_work_from_both_sides_by_recall_then_just_read_then_prove_then_new_c
     # One at a time: each answer moves the line on.
     first = practice.next_entry(d, whole, WHEN)
     assert first["next"]["kind"] == "card" and first["next"]["card"]["id"] == ids["faded"] and first["next"]["reason"] == "due"
-    assert first["counts"] == {"due": 2, "practice": 1, "prove": 1, "extra": 0, "answered_today": 0, "cards_due": 2, "cards_new": 2, "cards_total": 7}
+    assert first["counts"] == {"due": 2, "practice": 1, "prove": 1, "extra": 0, "answered_today": 0, "new_later": 0, "cards_due": 2, "cards_new": 2, "cards_total": 7}
     assert "answer" not in first["next"]["card"]["prompt"], "a card's answer is not shown before it is answered"
     cs.review(d, ids["faded"], 3, NOW + 60)
     second = practice.next_entry(d, whole, day(6.001))

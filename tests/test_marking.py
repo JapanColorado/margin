@@ -126,8 +126,9 @@ async def test_a_chapter_with_sections_marked_read_and_unread(graph_book):
     test = db.one("SELECT * FROM sealed_tests WHERE chapter_id = ? AND kind = 'chapter'", [ch2])
     assert completed and parse_iso(test["available_at"]) - parse_iso(completed) == timedelta(days=7)
     assert script.calls[calls:] == [], "marking makes no model call"
-    # Its concepts wait in Practice.
-    assert client.get("/api/practice/next", params={"chapter": ch2}).json()["next"] is not None
+    # Its concepts wait for the placement quiz, out of Practice (not counted, not served).
+    assert client.get("/api/practice/next", params={"chapter": ch2}).json() == {"next": None, "counts": {**practice_counts(client, ch2)}, "book_id": book_id}
+    assert practice_counts(client, ch2)["practice"] == 0 and practice_counts(client, ch2)["new_later"] == 0
     summary = next(c for c in book_view(client, book_id)["chapters"] if c["id"] == ch2)
     assert summary["reading"] == {"n_units": n_units, "n_read": n_units, "read": True, "after": [{"id": ch1, "number": 1, "title": summary_title(client, book_id, ch1)}]}
     assert summary["study"]["completed_at"], "read, though chapter 1, which it comes after, is not"
@@ -158,7 +159,8 @@ async def test_unread_keeps_concepts_with_practice_history_and_a_taken_unseen_te
 
     client, db, book_id, ch1, ch2, script = graph_book
     mark(client, book_id, chapter_ids=[ch2])
-    nxt = client.get("/api/practice/next", params={"chapter": ch2}).json()["next"]
+    # Chosen itself, a concept waiting for the placement quiz is offered as extra practice.
+    nxt = client.get("/api/practice/next", params={"node": concepts(db, ch2)[0]["id"]}).json()["next"]
     answer_item(client, None, nxt["item"], db, context=nxt["context"])
     practised = nxt["item"]["node_id"]
     # Another concept has only a placement result, written as the quiz does.
@@ -200,17 +202,19 @@ async def test_a_chapter_marked_read_is_offered_a_placement_check(graph_book):
     """Chapter 2 has its placement questions (its chapter job wrote them). Marked read, its
     concepts wait as just read, and a short placement check over them is offered on the book's
     page, the chapter's and Today, until a quiz covering it finishes. The check asks at most 8
-    questions a chapter, and its verdict decides: concepts it finds known leave Practice and come
-    back as reviews when their memory says."""
+    questions a chapter, and its verdict decides: concepts it finds known go to reviews when their
+    memory says, the rest enter Practice (through the daily allowance, here wide open)."""
+    from margin.config import get_settings
     from margin.learner import model as lm
     from tests.test_api import _answer_all
 
     client, db, book_id, ch1, ch2, script = graph_book
+    get_settings().new_concepts_per_day = 100
     ids = [n["id"] for n in concepts(db, ch2)]
     assert mark(client, book_id, chapter_ids=[ch2], dry_run=True)["placement_check"] is True
     mark(client, book_id, chapter_ids=[ch2])
     assert all(n["marked_read_at"] for n in concepts(db, ch2))
-    assert practice_counts(client, ch2)["practice"] == len(ids)
+    assert practice_counts(client, ch2)["practice"] == 0, "until the quiz, they wait outside Practice"
     bank = book_view(client, book_id)["diagnostic_bank"]
     assert bank["check_chapter_ids"] == [ch2] and bank["topup_chapter_ids"] == []
     assert client.get(f"/api/chapters/{ch2}").json()["placement"]["check"] is True
@@ -240,15 +244,17 @@ async def test_a_placement_decides_for_a_concept_marked_read_until_it_is_answere
     from margin.learner import model as lm
     from tests.test_stage2 import answer_item
 
+    from margin.config import get_settings
+
     client, db, book_id, ch1, ch2, script = graph_book
+    get_settings().new_concepts_per_day = 100
     mark(client, book_id, chapter_ids=[ch2])
     marked, read_here, *_ = [n["id"] for n in concepts(db, ch2)]
     db.run("UPDATE nodes SET marked_read_at = NULL WHERE id = ?", [read_here])  # as if read in the Reader
     lm.apply_diagnostic(db, book_id, {marked: 0.6, read_here: 0.6})
     db.run(f"UPDATE nodes SET p_mastery = 0.6, mastery_source = 'diagnostic' WHERE id IN ({marked}, {read_here})")
-    n = len(concepts(db, ch2))
     counts = practice_counts(client, ch2)
-    assert (counts["practice"], counts["prove"]) == (n - 1, 1)
+    assert (counts["practice"], counts["prove"]) == (1, 1), "the others still wait for the quiz"
 
     nxt = client.get("/api/practice/next", params={"node": marked}).json()["next"]
     assert nxt["context"] == "prove" and nxt["reason"] == "borderline"

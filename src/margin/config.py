@@ -96,6 +96,8 @@ items_per_node = 2       # 1 diagnostic item + 1 sealed check item
 [review]
 target_retention = 0.9   # a concept comes up for review when predicted recall falls below this
 stock = 2                # fresh, never-seen items kept in reserve for each concept you have studied
+new_concepts_per_day = 5 # concepts read (or left borderline by the placement quiz) that start in Practice a day
+max_reviews_per_day = 50 # due reviews (concepts and cards) a day, least remembered first; the rest wait for later days
 
 [session]
 minutes = 45             # a new plan's minutes a day, and days a week
@@ -159,6 +161,8 @@ class Settings:
     # Stage 2+
     target_retention: float = 0.9
     review_stock: int = 2
+    new_concepts_per_day: int = 5
+    max_reviews_per_day: int = 50
     session_minutes: int = 45
     days_per_week: int = 5
     prepare_auto: bool = True
@@ -232,6 +236,8 @@ def load_settings(home: Path | None = None, raw: dict | None = None) -> Settings
     rv = raw.get("review", {})
     s.target_retention = float(rv.get("target_retention", s.target_retention))
     s.review_stock = int(rv.get("stock", s.review_stock))
+    s.new_concepts_per_day = int(rv.get("new_concepts_per_day", s.new_concepts_per_day))
+    s.max_reviews_per_day = int(rv.get("max_reviews_per_day", s.max_reviews_per_day))
     se = raw.get("session", {})
     s.session_minutes = int(se.get("minutes", s.session_minutes))
     s.days_per_week = int(se.get("days_per_week", s.days_per_week))
@@ -290,6 +296,8 @@ def load_settings(home: Path | None = None, raw: dict | None = None) -> Settings
         raise ValueError("chat.monthly_usd must be 0 or more")
     if s.read_voice not in KOKORO_VOICES or s.read_gpu not in COLAB_GPUS or not 0.5 <= s.read_speed <= 3.0:
         raise ValueError("read_aloud: voice must be one of Kokoro's, gpu one of T4, L4, G4, A100, and speed between 0.5 and 3")
+    if s.new_concepts_per_day < 0 or s.max_reviews_per_day < 0:
+        raise ValueError("review.new_concepts_per_day and review.max_reviews_per_day must be 0 or more")
     if s.cards_new_per_day < 0 or s.rewards_daily_goal < 1:
         raise ValueError("cards.new_per_day must be 0 or more, and rewards.daily_goal 1 or more")
     return s
@@ -396,6 +404,8 @@ FIELDS: list[Field] = [
     Field("prepare.formula_cards", "prepare_formula_cards", "bool"),
     Field("review.target_retention", "target_retention", "float", 0.7, 0.97),
     Field("review.stock", "review_stock", "int", 0, 6),
+    Field("review.new_concepts_per_day", "new_concepts_per_day", "int", 0, 100),
+    Field("review.max_reviews_per_day", "max_reviews_per_day", "int", 0, 9999),
     Field("calibration.levels", "calibration_levels", "floats", 0.01, 0.99, min_len=3, max_len=3),
     Field("session.minutes", "session_minutes", "int", 10, 240),
     Field("diagnostic.time_budget_min", "diag_time_budget_min", "int", 5, 120),

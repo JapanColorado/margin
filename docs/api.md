@@ -192,9 +192,9 @@ answers are learner events of source `read`: they move mastery, not the memory s
 
 | Method | Path | Purpose | Types |
 | --- | --- | --- | --- |
-| GET | `/today` | Every book in progress (next section, counts, plan, stock) and Practice's counts | → `TodayView` |
+| GET | `/today` | Every book in progress (next section, counts, plan, stock) and Practice's counts: today's share, within the daily limits (`PracticeCounts`) | → `TodayView` |
 | GET | `/practice/next` | The next question, concept problem or card, in a scope | `PracticeScope` (query) → `PracticeNext` |
-| GET | `/practice/scopes` | What the picker offers, with counts | → `PracticeScopes` |
+| GET | `/practice/scopes` | What the picker offers, with counts (each row's today's share, within the daily limits) | → `PracticeScopes` |
 | GET | `/practice/forecast` | Concepts and cards due on each of the next `days` (7; 1-90) | `PracticeScope`, `days` → `PracticeForecastDay[]` |
 | GET | `/practice/offline-batch` | Practice's questions in a scope for answering offline; `n` 1-300, else a day's worth; records nothing | `PracticeScope`, `n` → `OfflineBatch` |
 | POST | `/practice/offline-sync` | Replay what was done offline (at most 2000 events) | `{events: OfflineEvent[]}` → `OfflineSyncResult` |

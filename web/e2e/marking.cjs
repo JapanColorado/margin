@@ -94,7 +94,7 @@ const { open } = require("./lib.cjs");
     check("titled with the chapter", /Mark Chapter 6 read/.test(await text(".modal-head h3")), await text(".modal-head h3"));
     check(
       "concepts into Practice, the placement check, and the model time",
-      /^\d+ concepts go into Practice; a placement check can take out the ones you know\. Writing their questions takes about 13 min of model time\.$/.test(s),
+      /^\d+ concepts wait for a placement quiz; what it finds you don't know goes into Practice, a few a day\. Writing their questions takes about 13 min of model time\.$/.test(s),
       s,
     );
     check("short: no more than two lines", (await lines()) <= 2);

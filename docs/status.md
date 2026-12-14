@@ -23,6 +23,9 @@ at all:
   Anki exports of other versions, or an upload of hundreds of MB through Cloudflare.
 - **The card browser on the real library** (about 1,900 cards): paging was checked in the mock only.
 - **Today, Practice's merged queue and Stats on the real library**: mock and test server only.
+- **The daily limits on the real library** (new concepts a day, the review cap, marked-read
+  concepts waiting for the placement quiz): test server only; the mock models the allowance but not
+  the review cap.
 - **The Reader with real use.** How well the layout model judges filler, places predict stops and
   finds worked examples; how many problems after worked examples survive verification.
 - **Graph questions and the "drawing must be the book's" check on real books.**
@@ -53,6 +56,10 @@ at all:
   length. Recall stops are choice, numeric or graph; there is no free-text recall while reading.
 - **Generation may lag a fast reader**: the reader then meets plain text marked as being written.
   A concept anchored to no unit gets practice only from a chapter job or More practice.
+- **The review cap counts a card's review by its first review of the day** (a card's stage before a
+  review is not stored), so a card in learning carried over from an earlier day counts against the
+  cap though it is never held back by it. The two sides count their day from different hours
+  (concepts from local midnight, cards from 4 am).
 - **The learner model is approximate.** Slip, guess and learning rates are constants; an item's
   difficulty is its author's guess; implicit credit uses link confidence as a stand-in. The
   scheduler is greedy.

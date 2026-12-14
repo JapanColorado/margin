@@ -134,7 +134,7 @@ export const GLOSSARY = {
   practice: {
     name: "practice",
     group: "Reading and practice",
-    short: "One question at a time: reviews that are due first, then problems on what you have just read. Stop whenever you like; what is left waits for next time.",
+    short: "One question at a time: reviews that are due first, then problems on what you have just read, a few new concepts a day (Settings, Practice). Stop whenever you like; what is left waits for next time.",
   },
   review: {
     name: "review",

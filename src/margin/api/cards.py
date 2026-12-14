@@ -290,8 +290,8 @@ def rate_review(review_id: int, body: RateBody) -> dict:
 # ---------------------------------------------------------------- scopes, stats, tags
 
 
-def deck_rows(d, now: float | None = None) -> list[dict]:
-    counts = schedule.deck_counts(d, now)
+def deck_rows(d, now: float | None = None, review_cap: int | None = None) -> list[dict]:
+    counts = schedule.deck_counts(d, now, review_cap)
     rows = store.decks(d)
     by_name = {r["name"]: r["id"] for r in rows}
     return [

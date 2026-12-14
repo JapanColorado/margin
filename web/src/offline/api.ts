@@ -102,6 +102,7 @@ function countsOf(left: OfflineBatchEntry[], answered: number): PracticeCounts {
     cards_new: cards((e) => e.reason === "new"),
     cards_total: cards(() => true),
     answered_today: answered,
+    new_later: 0,
   };
 }
 

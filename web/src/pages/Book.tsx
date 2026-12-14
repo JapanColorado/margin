@@ -232,6 +232,11 @@ function BookHead({ ctx }: { ctx: BookCtx }) {
             <ModeBadge mode={b.mode} />
             <ModeSwitch book={b} onChanged={() => ctx.reload()} />
           </div>
+          {(ctx.today?.practice.new_later ?? 0) > 0 && (
+            <p className="muted small" data-testid="book-later">
+              {ctx.today!.practice.new_later} more read, not practised yet
+            </p>
+          )}
         </div>
         <MainActions ctx={ctx} />
       </div>

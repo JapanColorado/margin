@@ -229,6 +229,16 @@ interface ConceptPart {
   nodes: number[];
 }
 
+/** A concept answered in Practice (since the page loaded: the mock's whole history). */
+const introduced = (nodeId: number) => [...answered].some((id) => items[id]?.view.node_id === nodeId);
+
+/** What is left of today's allowance of new concepts, across every book. */
+function newConceptsLeft(): number {
+  const perDay = config.fields["review.new_concepts_per_day"].value as number;
+  const today = Object.keys(PRACTICE).filter((n) => introduced(Number(n))).length;
+  return Math.max(perDay - today, 0);
+}
+
 function slotsOf(bookId: number, part: { chapters?: number[]; nodes?: number[] } = {}): { slots: Slot[]; counts: PracticeCounts } {
   const chosen = part.nodes ?? [];
   const narrowed = (part.chapters?.length ?? 0) + chosen.length > 0;
@@ -240,6 +250,7 @@ function slotsOf(bookId: number, part: { chapters?: number[]; nodes?: number[] }
   const taken = new Set<number>();
   const slots: Slot[] = [];
   const nodes = { review: new Set<number>(), practice: new Set<number>() };
+  let later = 0;
   if (bookId === 1) {
     for (const r of REVIEW) {
       const nid = items[r.id]?.view.node_id ?? null;
@@ -248,9 +259,19 @@ function slotsOf(bookId: number, part: { chapters?: number[]; nodes?: number[] }
       taken.add(r.id);
       nodes.review.add(nid as number);
     }
+    // Today's allowance of new concepts (learner/practice.py): a concept never answered in
+    // Practice enters only while it lasts; the rest wait for later days (new_later).
+    let newLeft = newConceptsLeft();
     for (const [nid, ids] of Object.entries(PRACTICE)) {
       const node = Number(nid);
       if (!nodeOf(node).studied_at || !holds(node)) continue;
+      if (!introduced(node)) {
+        if (newLeft <= 0) {
+          later++;
+          continue;
+        }
+        newLeft--;
+      }
       for (const id of ids) {
         if (!servable(id) || taken.has(id)) continue;
         slots.push({ id, context: "practice", reason: learners.get(node)?.stability ? "shaky" : "new" });
@@ -273,7 +294,7 @@ function slotsOf(bookId: number, part: { chapters?: number[]; nodes?: number[] }
       extra++;
     }
   }
-  return { slots, counts: { due: nodes.review.size, practice: nodes.practice.size, prove: 0, extra, cards_due: 0, cards_new: 0, cards_total: 0, answered_today: answered.size } };
+  return { slots, counts: { due: nodes.review.size, practice: nodes.practice.size, prove: 0, extra, cards_due: 0, cards_new: 0, cards_total: 0, answered_today: answered.size, new_later: later } };
 }
 
 const empty = (s: PracticeScope) => !(s.decks?.length || s.books?.length || s.chapters?.length || s.tags?.length || s.nodes?.length);
@@ -337,13 +358,14 @@ function checkScope(s: PracticeScope) {
 
 function practiceCounts(s: PracticeScope): PracticeCounts {
   const holds = holdsCard(s);
-  const out: PracticeCounts = { due: 0, practice: 0, prove: 0, extra: 0, ...cardSide.counts(holds), answered_today: answered.size + cardSide.answeredToday(holds) };
+  const out: PracticeCounts = { due: 0, practice: 0, prove: 0, extra: 0, new_later: 0, ...cardSide.counts(holds), answered_today: answered.size + cardSide.answeredToday(holds) };
   for (const part of conceptParts(s)) {
     const c = slotsOf(part.bookId, part).counts;
     out.due += c.due;
     out.practice += c.practice;
     out.prove += c.prove;
     out.extra += c.extra;
+    out.new_later += c.new_later;
   }
   return out;
 }
@@ -637,6 +659,8 @@ const config: ConfigView = {
     "prepare.formula_cards": f(true, "bool"),
     "review.target_retention": f(0.9, "float", 0.7, 0.97),
     "review.stock": f(2, "int", 0, 6),
+    "review.new_concepts_per_day": f(5, "int", 0, 100),
+    "review.max_reviews_per_day": f(50, "int", 0, 9999),
     "calibration.levels": f([...CALIBRATION_LEVELS], "floats", 0.01, 0.99),
     "session.minutes": f(45, "int", 10, 240),
     "diagnostic.time_budget_min": f(30, "int", 5, 120),

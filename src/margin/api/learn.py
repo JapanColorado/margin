@@ -340,11 +340,7 @@ def _today_book(d, b, when) -> dict:
     plain = b["mode"] == "read"
     g = scheduler.load_graph(d, book_id)
     states = lm.states_for_book(d, book_id)
-    _slots, counts, _g, _s = queue.slots(d, queue.Scope(book_id), when)
-    counts.pop("last_node_id", None)
-    mix = practice.Mix(books=(book_id,))
-    counts.update(practice.card_counts(d, mix, when.timestamp()))
-    counts["answered_today"] += practice.cards_answered_today(d, mix, when.timestamp())
+    counts = practice.counts(d, practice.Mix(books=(book_id,)), when)
     read = _next_reading(d, book_id, g, states)
     needs = stock.needs(d, book_id, when) if plain else stock.needs(d, book_id, when, start=read["unit_id"] if read else None)
     live = [nid for nid in g.order if nid not in g.excluded]
@@ -368,7 +364,8 @@ def _today_book(d, b, when) -> dict:
 @router.get("/today")
 def today() -> dict:
     """Every book in progress (one whose text has been prepared for reading): its mode, what to
-    read next (the next unit), what is waiting in Practice for it (its concepts and its cards), its
+    read next (the next unit), today's share of Practice for it (its concepts and its cards, within
+    the daily limits: learner/practice.py), its
     plan and what is still to be prepared. Books with the most recent activity come first. Also what is
     waiting in all of Practice, cards outside any book included. The coming week's forecast is
     GET /api/practice/forecast."""

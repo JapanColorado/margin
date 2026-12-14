@@ -544,16 +544,29 @@ def next_due(db: DB, scope: Scope = EVERYTHING, when: float | None = None) -> fl
     return rows[0]["due"] if rows else None
 
 
-def deck_counts(db: DB, when: float | None = None) -> dict[int, dict]:
+# Due cards in review (stage 2): what Practice's daily review cap counts (learner/practice.py).
+REVIEW_DUE = "suspended = 0 AND stage = 2 AND due < ?"
+
+
+def capped(due: int, review: int, review_cap: int | None) -> int:
+    """Due cards with those in review held to `review_cap` (None: no cap); learning ones never are."""
+    return due if review_cap is None else due - review + min(review, review_cap)
+
+
+def deck_counts(db: DB, when: float | None = None, review_cap: int | None = None) -> dict[int, dict]:
     """For every deck, its cards and those of the decks under it: {deck id: {due, new, total}}
-    (new: cards waiting, not capped by today's allowance)."""
+    (new: cards waiting, not capped by today's allowance; due: with `review_cap`, at most that many
+    in review, as Practice serves them)."""
     now = clock() if when is None else when
     own = {
         r["deck_id"]: r
-        for r in db.all(f"SELECT deck_id, SUM({DUE}) AS due, SUM({NEW}) AS new, COUNT(*) AS total FROM cards GROUP BY deck_id", [next_day(now), now])
+        for r in db.all(
+            f"SELECT deck_id, SUM({DUE}) AS due, SUM({REVIEW_DUE}) AS review, SUM({NEW}) AS new, COUNT(*) AS total FROM cards GROUP BY deck_id",
+            [next_day(now), now, next_day(now)],
+        )
     }
     all_decks = store.decks(db)
-    out = {d["id"]: {"due": 0, "new": 0, "total": 0} for d in all_decks}
+    out = {d["id"]: {"due": 0, "review": 0, "new": 0, "total": 0} for d in all_decks}
     by_name = {d["name"]: d["id"] for d in all_decks}
     for d in all_decks:
         row = own.get(d["id"])
@@ -563,8 +576,10 @@ def deck_counts(db: DB, when: float | None = None) -> dict[int, dict]:
         for i in range(1, len(parts) + 1):
             target = by_name.get("::".join(parts[:i]))
             if target is not None:
-                for k in ("due", "new", "total"):
+                for k in ("due", "review", "new", "total"):
                     out[target][k] += row[k] or 0
+    for c in out.values():
+        c["due"] = capped(c["due"], c.pop("review"), review_cap)
     return out
 
 
@@ -580,19 +595,19 @@ def book_counts(db: DB, when: float | None = None) -> dict[int, dict]:
     return {r["book_id"]: {"due": r["due"] or 0, "new": min(r["new"] or 0, left), "total": r["total"]} for r in rows}
 
 
-def sections(db: DB, when: float | None = None) -> dict[int, list[dict]]:
+def sections(db: DB, when: float | None = None, review_cap: int | None = None) -> dict[int, list[dict]]:
     """For every book, the section tags its cards carry, as a tree in reading order: {book id:
     [{tag, name, parent (tag or None), due, new, total}]}. A section's counts include those of the
-    sections in it; new: cards waiting, not capped by today's allowance. A section's place is its
-    earliest card's page."""
+    sections in it; new: cards waiting, not capped by today's allowance; due: with `review_cap`, at
+    most that many in review. A section's place is its earliest card's page."""
     from .model import tag_part
 
     now = clock() if when is None else when
     roots = {b["id"]: tag_part(b["title"]) or "Book" for b in db.all("SELECT id, title FROM books")}
     rows = db.all(
-        f"SELECT c.book_id, c.page, g.tags, {due_sql('c.')} AS due, c.suspended = 0 AND c.stage = 0 AS new "
+        f"SELECT c.book_id, c.page, g.tags, {due_sql('c.')} AS due, c.suspended = 0 AND c.stage = 2 AND c.due < ? AS review, c.suspended = 0 AND c.stage = 0 AS new "
         "FROM cards c JOIN card_groups g ON g.id = c.group_id WHERE c.book_id IS NOT NULL AND g.tags != ''",
-        [next_day(now), now],
+        [next_day(now), now, next_day(now)],
     )
     nodes: dict[int, dict[str, dict]] = {}
     for r in rows:
@@ -609,13 +624,17 @@ def sections(db: DB, when: float | None = None) -> dict[int, list[dict]]:
         for t in tags:
             n = book_nodes.setdefault(
                 t, {"tag": t, "name": t.rsplit("::", 1)[-1].replace("_", " "), "parent": t.rsplit("::", 1)[0] if t.count("::") > 1 else None,
-                    "due": 0, "new": 0, "total": 0, "page": r["page"]},
+                    "due": 0, "review": 0, "new": 0, "total": 0, "page": r["page"]},
             )  # fmt: skip
             n["due"] += r["due"] or 0
+            n["review"] += r["review"] or 0
             n["new"] += r["new"] or 0
             n["total"] += 1
             if r["page"] is not None and (n["page"] is None or r["page"] < n["page"]):
                 n["page"] = r["page"]
+    for ns in nodes.values():
+        for n in ns.values():
+            n["due"] = capped(n["due"], n.pop("review"), review_cap)
     return {b: sorted(ns.values(), key=lambda n: (n["page"] is None, n["page"] or 0, n["tag"].count("::"), n["tag"])) for b, ns in nodes.items()}
 
 

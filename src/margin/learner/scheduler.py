@@ -10,6 +10,8 @@ Every possible activity is scored by its expected gain in verified mastery per m
           0.5 <= p < learned, and a node whose mastery came from the placement quiz alone counts
           as learned only from the quiz's "known" (0.90, model.PLACED_LEARNED), so one it placed
           at 0.80-0.90 is checked with the pair too instead of being skipped.
+          A concept marked read waits for the placement quiz (`awaiting_placement`): it is
+          no candidate at all until a quiz places it or an answer on it says something.
           A concept the learner marked as not known (model.mark_unknown) is learned like any
           frontier node (its section read again), and stays out of reviews until it is studied again.
   review  a studied node: the gain is how much a successful retrieval now lifts recall a week
@@ -17,7 +19,8 @@ Every possible activity is scored by its expected gain in verified mastery per m
           the learner has been overconfident on are pulled forward.
 
 Reviews and new material therefore compete on one scale (the plan's forecast uses the scores;
-Practice orders its questions in learner/queue.py). A review is always a surface the learner has
+Practice orders its questions in learner/queue.py, and learner/practice.py holds a day to the
+allowance of new concepts and the review cap). A review is always a surface the learner has
 not seen; when the stock of those is empty the node is flagged for the "prepare" job and, only
 as a last resort, an already-seen problem is reused (and counted for less by the learner model).
 """
@@ -201,6 +204,24 @@ def awaiting_lesson(db: DB, book_id: int, states: dict[int, lm.State_]) -> set[i
     return {nid for nid in lm.marked_unknown(db, book_id) if nid in states and not states[nid].learned}
 
 
+def awaiting_placement(db: DB, book_id: int) -> set[int]:
+    """Concepts marked read (read elsewhere, learner/marking.py) that wait for the placement quiz:
+    nothing has shown yet whether they are known (no answer on them, no "not known" mark) and no
+    placement quiz has placed them since they were marked. They stay out of Practice, neither
+    served nor counted, until a quiz covers them (its verdict then decides, `candidates`) or an
+    answer on them in the Reader does. One the quiz placed as known before it was marked keeps
+    its reviews (`candidates`)."""
+    from ..diagnostic.scope import EVIDENCE_SQL
+
+    rows = db.all(
+        f"""SELECT n.id FROM nodes n WHERE n.book_id = ? AND n.status = 'active' AND n.marked_read_at IS NOT NULL AND n.studied_at IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM learner_events e WHERE e.node_id = n.id AND e.source NOT IN {EVIDENCE_SQL})
+              AND NOT EXISTS (SELECT 1 FROM learner_events e WHERE e.node_id = n.id AND e.source = 'diagnostic' AND e.ts >= n.marked_read_at)""",
+        [book_id],
+    )
+    return {r["id"] for r in rows}
+
+
 @dataclass
 class Candidate:
     kind: str  # learn | prove | review
@@ -239,17 +260,21 @@ def candidates(
     c_min, r_min = concept_minutes(db, book_id), review_minutes(db)
     s0 = lm.first_stability()
     owed = awaiting_lesson(db, book_id, states)
+    held = awaiting_placement(db, book_id)
     out: list[Candidate] = []
     for nid in g.order:
         if nid in g.excluded:
             continue
         n, st = g.nodes[nid], states[nid]
+        if nid in held and not (st.placed and st.learned):
+            continue  # marked read: waits for the placement quiz (a verdict of known from before keeps its reviews)
         w = 1.0 if path is None or nid in path else OFF_PATH_WEIGHT
         n_unseen = sum(len(v) for v in stock.get(nid, {}).values())
         # Marked read (read elsewhere) with the placement quiz still all there is to go on: its
         # verdict decides, as for a concept not read. Known: reviewed when its memory says;
         # borderline: the two-question check; not known: practised as just read. Any answer on
-        # it since (st.placed is then False) decides instead.
+        # it since (st.placed is then False) decides instead. Until a quiz has placed it, it
+        # waits (`awaiting_placement`, above).
         placed_read = st.placed and n["studied_at"] is not None and n["marked_read_at"] is not None
         checkable = st.p >= PROVE_MIN_P and len(stock.get(nid, {}).get("variant", [])) >= 2
         if st.stability is not None and st.last_review_at is not None and nid not in owed:
