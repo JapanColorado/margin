@@ -248,5 +248,4 @@ client, the in-memory mock (`VITE_MOCK=1`), or offline practice's stand-in (`off
 
 ## Repository hygiene
 
-Books (`*.pdf`, `*.epub`) and databases (`*.db`) are gitignored and must stay out of history; a
-textbook PDF sits untracked in the repository root for local use.
+Books (`*.pdf`, `*.epub`) and databases (`*.db`) are gitignored and must stay out of history.

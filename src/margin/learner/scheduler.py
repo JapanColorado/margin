@@ -56,7 +56,6 @@ class Graph:
     order: list[int]  # book order
     parents: dict[int, list[tuple[int, float]]]
     children: dict[int, list[int]]
-    related: dict[int, set[int]]  # contrasts_with / confused_with, both directions
     excluded: set[int]  # nodes of plain chapters (learner/ahead.plain_chapters): a Read-only book's
     chapters: dict[int, Any] = field(default_factory=dict)
 
@@ -100,16 +99,12 @@ def _load_graph(db: DB, book_id: int) -> Graph:
     nodes = {r["id"]: r for r in rows}
     parents: dict[int, list[tuple[int, float]]] = {i: [] for i in nodes}
     children: dict[int, list[int]] = {i: [] for i in nodes}
-    related: dict[int, set[int]] = {i: set() for i in nodes}
     for e in db.all("SELECT src, dst, type, confidence FROM edges WHERE book_id = ? AND status = 'active'", [book_id]):
         if e["src"] not in nodes or e["dst"] not in nodes:
             continue
         if e["type"] == "prerequisite":
             parents[e["dst"]].append((e["src"], float(e["confidence"] or 0.7)))
             children[e["src"]].append(e["dst"])
-        elif e["type"] in ("contrasts_with", "confused_with"):
-            related[e["src"]].add(e["dst"])
-            related[e["dst"]].add(e["src"])
     # Left out of teaching and scheduling: the concepts of plain chapters, read without stops or
     # practice: every chapter of a Read-only book (its map and practice are kept, unused, until it
     # is switched back to Study).
@@ -118,7 +113,7 @@ def _load_graph(db: DB, book_id: int) -> Graph:
     plain = plain_chapters(db, book_id)
     excluded = {i for i, n in nodes.items() if n["chapter_id"] in plain}
     chapters = {c["id"]: c for c in db.all("SELECT * FROM chapters WHERE book_id = ?", [book_id])}
-    return Graph(nodes, [r["id"] for r in rows], parents, children, related, excluded, chapters)
+    return Graph(nodes, [r["id"] for r in rows], parents, children, excluded, chapters)
 
 
 # ------------------------------------------------------------------ stock of unseen items

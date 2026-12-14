@@ -21,8 +21,8 @@ What is built for each (chapters mapped, concepts, chapters ready to study) is i
   bundle contains.
 - `<slug>.json.gz`: the bundle. Gzipped JSON holding the pages that were transcribed (Markdown
   with LaTeX), the chunks citations point at, the knowledge graph (concepts, their quoted
-  citations, prerequisite and contrast links), the verified items (scenarios with their
-  simulations, practice variants, placement items), and sealed chapter tests. It does not hold
+  citations, prerequisite and contrast links), the verified items (practice problems,
+  placement items), and sealed chapter tests. It does not hold
   the reading layout: the questions asked inside the reading are written on the importing
   machine by its first prepare run.
 
@@ -63,7 +63,7 @@ it are Margin's.
    export MARGIN_HOME=~/.local/share/margin-starter-builds/<slug>
    pixi run margin add book.pdf
    pixi run margin build graph 1 1 2 3      # the chapters to map
-   pixi run margin build chapter 1 1        # the chapters to make ready for study
+   pixi run margin prepare 1                # the next sections' questions and practice; run again for more
    ```
 2. `pixi run margin starter export 1 <slug>` writes `<slug>.json.gz` and the measured fields of
    the catalogue entry (checksum, size, pages, `built`).

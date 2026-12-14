@@ -1,6 +1,6 @@
 // Stats: Study Reader's statistics for cards (stats.py through GET /api/cards/stats), for every card,
 // one deck or one book: today, the cards by state, the coming week (concepts and cards, from GET
-// /api/practice/forecast, which Today showed until 3 December 2026), the practice calendar (with
+// /api/practice/forecast), the practice calendar (with
 // rewards on, rewards.py's: every answer, concepts and cards, and the days a streak freeze covered;
 // otherwise the cards'), answers over the last 30 days, the next 30 days' forecast, true retention,
 // and the spread of intervals, stability, difficulty and recall chance. Then rewards (level, streak

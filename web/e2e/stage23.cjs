@@ -97,7 +97,7 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector('[data-testid="chapter-list"]');
     check("map: the map alone, the plan and preparing ahead on the book's page", (await count('[data-testid="plan-card"], [data-testid="material-card"]')) === 0);
     check("nav: Library is lit on a book's map", (await page.getAttribute('.nav a:has-text("Library")', "class")) === "active");
-    // Progress is no longer in the bar: the bare /progress knows the book, and Stats links each one.
+    // Progress is not in the bar: the bare /progress knows the book, and Stats links each one.
     await page.evaluate(() => {
       history.pushState({}, "", "/progress");
       dispatchEvent(new PopStateEvent("popstate"));
