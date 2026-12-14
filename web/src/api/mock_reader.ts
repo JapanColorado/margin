@@ -476,6 +476,7 @@ function view(u: MockUnit): ReaderUnit {
   const writing = !plain && u.full.base.status === "text" && jobs.some((j) => j.kind === "prepare" && j.book_id === u.full.base.book_id && live(j));
   return {
     ...v,
+    book_title: books.find((b) => b.id === u.full.base.book_id)?.title ?? "",
     plain,
     writing,
     more_job_id: plain ? null : moreJobFor(`unit:${u.full.base.id}`),
@@ -837,7 +838,7 @@ export const mockReader: ReaderApi = {
       job_id: null,
       after: refsOf(book, waitsFor(standing(book), chapterId)),
       units: list.map((u) => {
-        const { blocks: _b, stops: _s, concepts, book_id: _k, chapter_title: _c, paged: _p, plain: _pl, writing: _w, more_job_id: _m, prev_unit_id: _pr, next_unit_id: _n, ...summary } = view(u);
+        const { blocks: _b, stops: _s, concepts, book_id: _k, book_title: _bt, chapter_title: _c, paged: _p, plain: _pl, writing: _w, more_job_id: _m, prev_unit_id: _pr, next_unit_id: _n, ...summary } = view(u);
         return { ...summary, node_ids: concepts.map((c) => c.node_id), passed_over: u.known && u.read_at === null };
       }),
     };

@@ -50,7 +50,7 @@ export function MakeDeckDialog({ onClose, parent: startParent = "" }: { onClose:
         unit_id: from === "book" ? section : null,
         parent: parent.trim(),
       });
-      navigate(`/questions/drafts/${d.id}`);
+      navigate(`/cards/drafts/${d.id}`);
     } catch (e) {
       setError(e);
       setBusy(false);
@@ -171,7 +171,7 @@ export function ImproveDialog({ cardIds, onClose }: { cardIds: number[]; onClose
           setError(null);
           try {
             const d = await api.createDraft({ mode: "improve", card_ids: cardIds, instructions: instructions.trim() });
-            navigate(`/questions/drafts/${d.id}`);
+            navigate(`/cards/drafts/${d.id}`);
           } catch (err) {
             setError(err);
             setBusy(false);

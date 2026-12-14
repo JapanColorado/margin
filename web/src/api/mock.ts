@@ -401,12 +401,12 @@ export const books: Book[] = [
 
 const concepts: Record<number, ConceptSummary[]> = {
   1: [
-    { node_id: 101, name: "Informative versus uninformative evidence", description: "How the way evidence is produced determines what it tells you.", kind: "concept", order: 1, ready: true, n_variants: 2, studied_at: iso(-DAY), study_seconds: 760 },
-    { node_id: 102, name: "Conditioning on what you learn", description: "Restrict to the cases consistent with the evidence, then renormalise.", kind: "procedure", order: 2, ready: true, n_variants: 2, studied_at: null, study_seconds: 0 },
-    { node_id: 103, name: "Expected waiting time", description: "The mean number of independent trials until the first success is 1/p.", kind: "concept", order: 3, ready: true, n_variants: 1, studied_at: null, study_seconds: 0 },
-    { node_id: 104, name: "Symmetry arguments", description: "When relabelling outcomes cannot change the problem, they are equally likely.", kind: "concept", order: 4, ready: false, n_variants: 0, studied_at: null, study_seconds: 0 },
-    { node_id: 105, name: "Tax incidence", description: "Who bears a tax depends on how responsive buyers and sellers are, not on who hands the money over.", kind: "concept", order: 5, ready: true, n_variants: 1, studied_at: null, study_seconds: 0 },
-    { node_id: 108, name: "The tax wedge", description: "A per-unit tax separates the price buyers pay from the price sellers keep, and shrinks the quantity traded.", kind: "representation", order: 6, ready: true, n_variants: 0, studied_at: null, study_seconds: 0 },
+    { node_id: 101, name: "Informative versus uninformative evidence", description: "How the way evidence is produced determines what it tells you.", kind: "concept", order: 1, ready: true, n_variants: 2, studied_at: iso(-DAY), study_seconds: 760, state: "unknown" },
+    { node_id: 102, name: "Conditioning on what you learn", description: "Restrict to the cases consistent with the evidence, then renormalise.", kind: "procedure", order: 2, ready: true, n_variants: 2, studied_at: null, study_seconds: 0, state: "unknown" },
+    { node_id: 103, name: "Expected waiting time", description: "The mean number of independent trials until the first success is 1/p.", kind: "concept", order: 3, ready: true, n_variants: 1, studied_at: null, study_seconds: 0, state: "unknown" },
+    { node_id: 104, name: "Symmetry arguments", description: "When relabelling outcomes cannot change the problem, they are equally likely.", kind: "concept", order: 4, ready: false, n_variants: 0, studied_at: null, study_seconds: 0, state: "unknown" },
+    { node_id: 105, name: "Tax incidence", description: "Who bears a tax depends on how responsive buyers and sellers are, not on who hands the money over.", kind: "concept", order: 5, ready: true, n_variants: 1, studied_at: null, study_seconds: 0, state: "unknown" },
+    { node_id: 108, name: "The tax wedge", description: "A per-unit tax separates the price buyers pay from the price sellers keep, and shrinks the quantity traded.", kind: "representation", order: 6, ready: true, n_variants: 0, studied_at: null, study_seconds: 0, state: "unknown" },
   ],
 };
 
@@ -525,6 +525,7 @@ function chapterConcepts(bookId: number, chapterId: number): ConceptSummary[] {
       n_variants: nVariants,
       studied_at: n.studied_at,
       study_seconds: 0,
+      state: n.state,
       };
     });
 }

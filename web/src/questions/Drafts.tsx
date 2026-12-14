@@ -277,7 +277,7 @@ export function DraftPage() {
     try {
       if (deck.trim() && deck.trim() !== draft.deck) await api.changeDraft(draft.id, { deck: deck.trim() });
       const r = await api.saveDraft(draft.id);
-      navigate(`/questions?q=${encodeURIComponent(r.deck && !r.rewritten ? term("deck", r.deck) : `qid:${r.card_ids.join(",")}`)}`);
+      navigate(`/cards?q=${encodeURIComponent(r.deck && !r.rewritten ? term("deck", r.deck) : `qid:${r.card_ids.join(",")}`)}`);
     } catch (e) {
       setActionError(e);
       setBusy(false);
@@ -288,7 +288,7 @@ export function DraftPage() {
     return (
       <div className="dpage">
         <div className="crumbs">
-          <Link to="/questions">Questions</Link>
+          <Link to="/cards">Cards</Link>
         </div>
         <ErrorNote error={error} />
         <p className="muted">A draft is gone once it is saved or discarded.</p>
@@ -307,7 +307,7 @@ export function DraftPage() {
   return (
     <div className="dpage" data-testid="draft-page" data-status={draft.status}>
       <div className="crumbs">
-        <Link to="/questions">Questions</Link> › Draft
+        <Link to="/cards">Cards</Link> › Draft
       </div>
       <div className="page-head">
         <div>
@@ -443,7 +443,7 @@ export function DraftPage() {
               onClick={async () => {
                 try {
                   await api.discardDraft(draft.id);
-                  navigate("/questions");
+                  navigate("/cards");
                 } catch (e) {
                   setActionError(e);
                   setConfirm(false);

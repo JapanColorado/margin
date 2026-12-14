@@ -595,6 +595,8 @@ const game = {
   unlocked: { first: now() - 30 * DAY, streak_3: now() - 9 * DAY, goal_1: now() - 4 * DAY, early_bird: now() - 12 * DAY } as Record<string, number>,
   events: [] as RewardEvent[],
   nextEvent: 1,
+  /** Reset XP and achievements was used: the streak counts only days after it (the calendar keeps every day). */
+  reset: false,
 };
 
 function heatDays() {
@@ -611,14 +613,14 @@ function heatDays() {
 function rewardsStatus(since?: number): Rewards {
   const today = new Date(dayStart(now()));
   const start = new Date(today.getTime() - (18 * 7 - 1) * DAY);
-  const streak = game.streakDays - 1 + (game.today ? 1 : 0);
+  const streak = game.reset ? (game.today ? 1 : 0) : game.streakDays - 1 + (game.today ? 1 : 0);
   const live = game.sitting.last && now() - game.sitting.last < 30 * MIN;
   const achievements: Achievement[] = ACHIEVEMENTS.map(([id, icon, name, desc]) => ({ id, icon, name, desc, unlocked_at: game.unlocked[id] ? game.unlocked[id] / 1000 : null }));
   return {
     enabled: true,
     ...levelOf(game.xp),
     streak,
-    longest_streak: Math.max(streak, 11),
+    longest_streak: game.reset ? streak : Math.max(streak, 11),
     freezes: game.freezes,
     max_freezes: 2,
     freeze_every: 7,
@@ -630,7 +632,7 @@ function rewardsStatus(since?: number): Rewards {
     combo: now() - game.lastAt < 2 * MIN ? game.combo : 0,
     multiplier: multiplier(now() - game.lastAt < 2 * MIN ? game.combo : 0),
     sitting: live ? { attempts: game.sitting.attempts, xp: game.sitting.xp, best_combo: game.sitting.best_combo } : null,
-    heat: { start: start.toISOString().slice(0, 10), end: today.toISOString().slice(0, 10), days: heatDays(), frozen: [new Date(today.getTime() - 8 * DAY).toISOString().slice(0, 10)] },
+    heat: { start: start.toISOString().slice(0, 10), end: today.toISOString().slice(0, 10), days: heatDays(), frozen: game.reset ? [] : [new Date(today.getTime() - 8 * DAY).toISOString().slice(0, 10)] },
     achievements,
     last_event_id: game.nextEvent - 1,
     events: since === undefined ? [] : game.events.filter((e) => e.id > since),
@@ -964,6 +966,7 @@ export const mockCards: Pick<
   | "cardStats"
   | "rewards"
   | "rewardsFinished"
+  | "resetRewards"
   | "uploadMedia"
   | "cardFsrs"
   | "optimizeFsrs"
@@ -1126,6 +1129,12 @@ export const mockCards: Pick<
     if (body.caught_up) add("caught_up");
     if (body.quick) add("quick");
     return delay(rewardsStatus(before));
+  },
+  // rewards.py::reset: everything earned starts over; the reviews themselves stay.
+  resetRewards: () => {
+    Object.assign(game, { xp: 0, freezes: 1, goalDay: "", today: 0, combo: 0, lastAt: 0, unlocked: {}, reset: true });
+    game.sitting = { attempts: 0, xp: 0, best_combo: 0, last: 0 };
+    return delay(rewardsStatus());
   },
   cardFsrs: () => delay(fsrsStatus()),
   optimizeFsrs: () => {

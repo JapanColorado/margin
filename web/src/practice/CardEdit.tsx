@@ -53,7 +53,7 @@ function ReportCard({ cardId, onReported }: { cardId: number; onReported: () => 
             }}
             data-testid="card-report-dialog"
           >
-            <p className="muted">The card leaves practice until you fix it under Reported in Questions.</p>
+            <p className="muted">The card leaves practice until you fix it under Reported in Cards.</p>
             <label className="field">
               <span>What is wrong?</span>
               <select className="input" value={reason} onChange={(e) => setReason(e.target.value as CardReportReason)} data-testid="card-report-reason">

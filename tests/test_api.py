@@ -59,7 +59,7 @@ def test_study_flow_enforces_attempt_before_answer(built):
     client, db, book_id, ch1, ch2 = built
     detail = client.get(f"/api/chapters/{ch2}").json()
     assert [c["ready"] for c in detail["concepts"]] == [True, True, True] and detail["sealed_tests"][0]["status"] == "locked"
-    assert len(detail["concepts"]) == 3
+    assert len(detail["concepts"]) == 3 and all(c["state"] in ("unknown", "cleared", "borderline", "not_mastered") for c in detail["concepts"])
     node, node2 = detail["concepts"][0]["node_id"], detail["concepts"][1]["node_id"]
     sid = db.insert("sessions", kind="daily", book_id=book_id, started_at="2026-01-01T00:00:00+00:00")
     # The study sessions, the simulations and the prediction endpoints of the old flow are gone.

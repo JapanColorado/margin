@@ -1,6 +1,6 @@
 // Mark read and Mark unread (POST /api/books/{id}/mark-read and /mark-unread). A chapter's button
 // on the book's page (its row's menu, useMarkDialog) first asks the server what it would do (a dry run) and says it
-// in a line or two before doing it; a section's on its chapter's contents page (its row's menu,
+// in a line or two before doing it; a section's on its chapter's page (its row's menu,
 // markNow) acts at once. Either ends with one line on what was done (`doneText`).
 import { ReactNode, useState } from "react";
 import { createPortal } from "react-dom";
@@ -156,5 +156,5 @@ export function useMarkDialog({ bookId, request, title, onDone }: { bookId: numb
   return { ask: () => void ask(), dialog };
 }
 
-/** A section's Mark read or Mark unread (its menu on a chapter's contents page): done at once, with no confirmation. */
+/** A section's Mark read or Mark unread (its menu on its chapter's page): done at once, with no confirmation. */
 export const markNow = (bookId: number, request: MarkRequest): Promise<MarkReport> => run(bookId, request, false);

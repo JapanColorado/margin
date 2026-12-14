@@ -121,7 +121,7 @@ waits or the daily goal is met.
 | POST | `/books/{id}/reset` | Forget the learner's progress on the book or chosen chapters; keeps all material | `BookResetBody` → `BookResetResult` |
 | GET | `/books/{id}/pages/{n}/image` | PNG of PDF page `n` (404 for EPUB or a missing file) | image |
 | GET | `/books/{id}/pages/{n}/place` | Where page `n` is in the Reader (a card's source page) | → `ReaderPlace` |
-| GET | `/chapters/{id}` | A chapter with its concepts and unseen tests | → `ChapterDetail` |
+| GET | `/chapters/{id}` | A chapter with its concepts (each with the learner's `state`: the chapter page's Summary) and unseen tests; its sections are `/chapters/{id}/reader` | → `ChapterDetail` |
 | GET | `/chunks/{id}` | A text chunk (a citation's source) | → `ChunkView` |
 
 Jobs on one book run one at a time, in the order started (`queued` until their turn); card jobs use
@@ -167,7 +167,7 @@ mirrored in `web/src/components/chapterLinks.ts`). Every edit is logged in `grap
 | Method | Path | Purpose | Types |
 | --- | --- | --- | --- |
 | GET | `/chapters/{id}/reader` | A chapter's sections; cuts them on first use (no model); with no text yet, starts a prepare job (`job_id`) | → `ReaderContents` |
-| GET | `/reader/units/{id}` | A section with its blocks and stops; records it as the reading position and may start a prepare job | → `ReaderUnit` |
+| GET | `/reader/units/{id}` | A section with its blocks and stops (and its book's and chapter's titles, for the breadcrumb); records it as the reading position and may start a prepare job | → `ReaderUnit` |
 | GET | `/reader/units/{id}/excerpt` | The section's blocks alone, to read beside a citation; records nothing; 403 for a Study section not reached | → `ReaderExcerpt` |
 | GET | `/reader/units/{id}/figures/{block}` | The book's own drawing for a figure block with `image: true` (a web book's image as fetched, served with a sandboxing CSP) | image |
 | POST | `/reader/items/{item_id}/answer` | Answer a stop; returns the unit again (held blocks now shown) | `ReaderAnswerBody` → `ReaderAnswerResponse` |
@@ -188,7 +188,7 @@ answers are learner events of source `read`: they move mastery, not the memory s
 
 | Method | Path | Purpose | Types |
 | --- | --- | --- | --- |
-| GET | `/today` | Every book in progress (next section, counts, plan, stock) and Practice's counts: today's share, within the daily limits (`PracticeCounts`) | → `TodayView` |
+| GET | `/today` | Every book in progress (next section, sections and chapters read, counts, plan, stock) and Practice's counts: today's share, within the daily limits (`PracticeCounts`) | → `TodayView` |
 | GET | `/practice/next` | The next question, concept problem or card, in a scope | `PracticeScope` (query) → `PracticeNext` |
 | GET | `/practice/scopes` | What the picker offers, with counts (each row's today's share, within the daily limits) | → `PracticeScopes` |
 | GET | `/practice/forecast` | Concepts and cards due on each of the next `days` (7; 1-90) | `PracticeScope`, `days` → `PracticeForecastDay[]` |
@@ -254,9 +254,11 @@ own chapters. Starting a run while another runs for the book sets the old one as
 | GET | `/cards/stats` | Card statistics in a `CardScope` | → `CardStats` |
 | GET | `/rewards` | XP, level, streak, goal, achievements; events after `since` | → `Rewards` |
 | POST | `/rewards/finished` | Practice finished: the events it earned | `{caught_up, quick}` → `Rewards` |
+| POST | `/rewards/reset` | Start XP, level, achievements, streak and goals over from now; card reviews, attempts and schedules untouched | → `Rewards` |
 
 Rewards (`rewards.py`) are counted by replaying `card_reviews` and `attempts` past a checkpoint;
-nothing else calls into it.
+nothing else calls into it. A reset moves the checkpoint to the last attempt and keeps a `since`
+time: nothing before it earns XP or counts for the streak again (the practice calendar still shows it).
 
 ## Cards
 

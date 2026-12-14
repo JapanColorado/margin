@@ -146,13 +146,8 @@ Enforced by the server and asserted in tests:
 
 The gap between this file and the app on 14 December 2026. Remove a line when it is built.
 
-- Chapter page: one page (Summary + sections), replacing `/chapters/:id` (concepts) and
-  `/chapters/:id/read` (sections); Reader breadcrumb Library / Book / Chapter; no Concepts column
-  in the book's chapter table; "N concepts learned" copy replaced by sections.
 - Stats: one page holding Progress's memory and calibration, reading, and unseen test results;
   Progress, the tests list and `/progress`, `/map` redirects removed.
 - Unseen tests: one cumulative test per ~5 chapters read instead of one per chapter.
-- Rewards: reset XP and achievements in Settings.
-- Words: Questions tab → Cards; card tag groups → topics; "placement check" → placement quiz.
 - Removed: the columns, tables, item roles and stop kinds old databases still hold (listed in
   `status.md`), once nothing replays or renders them.

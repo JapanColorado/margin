@@ -321,7 +321,7 @@ def _next_reading(d, book_id: int, g: scheduler.Graph | None = None, states: dic
 
 def _today_book(d, b, when) -> dict:
     from ..diagnostic import scope as dscope
-    from ..learner import stock
+    from ..learner import ahead, stock
 
     book_id = b["id"]
     plain = b["mode"] == "read"
@@ -331,6 +331,9 @@ def _today_book(d, b, when) -> dict:
     read = _next_reading(d, book_id, g, states)
     needs = stock.needs(d, book_id, when) if plain else stock.needs(d, book_id, when, start=read["unit_id"] if read else None)
     live = [nid for nid in g.order if nid not in g.excluded]
+    units = d.one("SELECT COUNT(*) AS n, COUNT(read_at) AS r FROM reader_units WHERE book_id = ?", [book_id])
+    chapters = [c["id"] for c in ahead.chapters_in_order(d, book_id)]
+    read_chapters = ahead.standing(d, book_id).read
     return {
         "book_id": book_id,
         "title": b["title"],
@@ -338,6 +341,10 @@ def _today_book(d, b, when) -> dict:
         "read": read,
         "practice": counts,
         "concepts": {"total": len(live), "learned": sum(1 for n in live if states[n].learned), "mastered": sum(1 for n in live if states[n].mastered)},
+        # Sections cut so far (chapters ahead are cut as reading reaches them) and how many are read;
+        # chapters (front and back matter left out) and how many count as read (ahead.standing).
+        "sections": {"total": units["n"], "read": units["r"]},
+        "chapters": {"total": len(chapters), "read": sum(1 for c in chapters if c in read_chapters)},
         "plan": plan_view(d, book_id),
         # Chapters marked read whose placement check is ready (diagnostic/scope.py::check_chapter_ids).
         "placement_check": [] if plain else dscope.check_chapter_ids(d, book_id),

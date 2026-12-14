@@ -2,7 +2,9 @@
 // forgets what Margin knows about you there (answers, memory, sessions, reading, placement,
 // unseen-test results, head starts) and keeps every prepared question, reading and the concept
 // map. It is previewed first (a dry run counts what would go) and confirmed by typing a word. Reset
-// progress is in each book's right-click menu (a long press on a phone), with Open.
+// progress is in each book's right-click menu (a long press on a phone), with Open. Below the
+// books, Reset XP and achievements (POST /api/rewards/reset), confirmed in a dialog: it starts the
+// rewards over and changes no learning data.
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, Book, BookResetResult, ChapterSummary } from "../api";
@@ -19,9 +21,9 @@ const REMOVED: [string, (n: number) => string][] = [
   ["concepts", (n) => `${plural(n, "concept")} back to not seen yet`],
   ["answers", (n) => plural(n, "answer")],
   ["sessions", (n) => plural(n, "session")],
-  ["readings", (n) => `${plural(n, "sitting")} of reading marked unread`],
+  ["readings", (n) => `${plural(n, "section")} marked unread`],
   ["placement", (n) => plural(n, "placement quiz answer")],
-  ["placement_checks", (n) => `${plural(n, "check")} that came with a placement quiz`],
+  ["placement_checks", (n) => `${plural(n, "unseen test")} that came with a placement quiz`],
   ["unseen_tests", (n) => `${plural(n, "unseen test result")} (the tests stay, to be taken again)`],
   ["grade_checks", (n) => `${plural(n, "check")} you made on a marked answer`],
 ];
@@ -56,6 +58,7 @@ export function SettingsBooksPage() {
           ))}
         </>
       )}
+      <RewardsReset />
       {resetting && (
         <ResetDialog
           book={resetting}
@@ -100,6 +103,70 @@ function BookCard({ book: b, done, onReset }: { book: Book; done: BookResetResul
             {removedLines(done.removed).length ? `Forgotten: ${removedLines(done.removed).join("; ")}.` : "There was nothing to forget."}
           </span>
         </div>
+      )}
+    </div>
+  );
+}
+
+/** XP, level and achievements so far, and Reset XP and achievements behind a confirmation. */
+function RewardsReset() {
+  const status = useAsync(() => api.rewards(), []);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      status.setData(await api.resetRewards());
+      setOpen(false);
+      setDone(true);
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const r = status.data;
+  const unlocked = r ? r.achievements.filter((a) => a.unlocked_at).length : 0;
+  return (
+    <div className="card" data-testid="rewards-reset">
+      <div className="card-head">
+        <div>
+          <h2>XP and achievements</h2>
+          <div className="muted small">
+            {r ? `Level ${r.level} · ${r.xp} XP · ${plural(unlocked, "achievement")} · ${plural(r.streak, "day")} streak` : status.error ? "" : "…"}
+          </div>
+        </div>
+        <button className="btn btn-danger" onClick={() => setOpen(true)} disabled={!r} data-testid="rewards-reset-open">
+          Reset XP and achievements
+        </button>
+      </div>
+      {status.error && <ErrorNote error={status.error} onRetry={status.reload} />}
+      {done && (
+        <div className="note note-ok" role="status" data-testid="rewards-reset-done">
+          XP and achievements reset.
+        </div>
+      )}
+      {open && (
+        <Modal title="Reset XP and achievements?" onClose={() => setOpen(false)}>
+          <p>XP, level, achievements, the streak and daily goals start over from now.</p>
+          <p className="muted">Kept: every answer, card and schedule, and the practice calendar. This cannot be undone.</p>
+          {error && (
+            <div className="field-error" role="alert">
+              {error}
+            </div>
+          )}
+          <div className="actions">
+            <button className="btn" onClick={() => setOpen(false)} disabled={busy} autoFocus>
+              Cancel
+            </button>
+            <button className="btn btn-primary btn-danger-fill" onClick={() => void run()} disabled={busy} data-testid="rewards-reset-run">
+              {busy ? "Resetting…" : "Reset"}
+            </button>
+          </div>
+        </Modal>
       )}
     </div>
   );

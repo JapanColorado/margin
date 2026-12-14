@@ -244,3 +244,38 @@ def test_practice_days_match_day_of_across_clock_changes(env, monkeypatch):
     finally:
         monkeypatch.undo()
         time.tzset()
+
+
+def test_reset_starts_rewards_over_and_keeps_the_learning_data(env):
+    _, db, _ = env
+    a, b, c = cards(db, 3)
+    rewards.load(db, NOW - 4 * DAY)
+    for day in (3, 2, 1):
+        schedule.review(db, a, 3, now=NOW - day * DAY)
+    concept_attempt(db, NOW - DAY)
+    assert rewards.catch_up(db)
+    before = rewards.status(db, NOW - DAY)
+    assert before["xp"] > 0 and before["streak"] == 3 and any(x["unlocked_at"] for x in before["achievements"])
+    n_reviews, n_attempts = db.val("SELECT COUNT(*) FROM card_reviews"), db.val("SELECT COUNT(*) FROM attempts")
+    last_event = rewards.last_event_id(db)
+
+    rewards.reset(db, now=NOW - 3600)
+    status = rewards.status(db, NOW - 1800)
+    assert (status["xp"], status["level"], status["streak"], status["longest_streak"], status["today"]) == (0, 1, 0, 0, 0)
+    assert status["freezes"] == rewards.START_FREEZES and not status["lapsed"] and not status["goal_met"]
+    assert not any(x["unlocked_at"] for x in status["achievements"])
+    assert len(status["heat"]["days"]) == 3, "the practice calendar still shows every day"
+    assert db.val("SELECT COUNT(*) FROM card_reviews") == n_reviews and db.val("SELECT COUNT(*) FROM attempts") == n_attempts
+    assert rewards.last_event_id(db) == last_event, "the events stay, so their ids are never reused"
+    # Nothing replays the old attempts back in: not a catch-up, not loading the state again.
+    assert rewards.catch_up(db) == [] and rewards.load(db)["xp"] == 0
+    # An answer given on the phone before the reset, synced after it, earns nothing either.
+    schedule.review(db, b, 3, now=NOW - 7200, source="offline")
+    assert rewards.catch_up(db) == [] and rewards.status(db, NOW - 1800)["xp"] == 0
+
+    # Practice after the reset counts from scratch: first steps again, a one-day streak.
+    schedule.review(db, c, 3, now=NOW)
+    events = rewards.catch_up(db)
+    assert events[0]["kind"] == "xp" and "first" in {e.get("achievement") for e in events}
+    status = rewards.status(db, NOW)
+    assert status["xp"] == rewards.BASE_XP + rewards.NEW_XP and status["streak"] == 1 and status["today"] == 1

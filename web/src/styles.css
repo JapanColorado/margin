@@ -1841,49 +1841,6 @@ details[open] > summary {
   background: var(--accent-soft);
 }
 
-.concepts {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.concepts li {
-  display: grid;
-  grid-template-columns: 28px 1fr auto;
-  gap: 12px;
-  padding: 11px 0;
-  border-bottom: 1px solid var(--border);
-  align-items: start;
-}
-.concepts li:last-child {
-  border-bottom: 0;
-}
-.concept-idx {
-  font-family: var(--font-mono);
-  color: var(--muted);
-  font-size: 0.85rem;
-  padding-top: 2px;
-}
-.concept-name {
-  font-weight: 600;
-}
-.concept-desc {
-  color: var(--muted);
-  font-size: 0.9rem;
-}
-.concept-side {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-  font-size: 0.82rem;
-  color: var(--muted);
-}
-.concept-actions {
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-
 .timer-big {
   font-family: var(--font-mono);
   font-size: 2.2rem;
