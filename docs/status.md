@@ -52,7 +52,7 @@ at all:
 - **Units follow the transcription's headings**: a missed heading gives a unit an odd title or
   length. Recall stops are choice, numeric or graph; there is no free-text recall while reading.
 - **Generation may lag a fast reader**: the reader then meets plain text marked as being written.
-  A concept anchored to no unit gets practice only from a chapter job or More practice.
+  A concept anchored to no unit gets practice only from More practice.
 - **The learner model is approximate.** Slip, guess and learning rates are constants; an item's
   difficulty is its author's guess; implicit credit uses link confidence as a stand-in. The
   scheduler is greedy.
@@ -82,8 +82,7 @@ at all:
   The local "this page has maths" test misses most of OpenStax PDFs' maths: use
   `limits.transcribe = "all"` for them.
 - **Links between chapters.** A chapter linked while an earlier one was unmapped (before linking
-  moved into every job) is not asked again. A self-experiment never withdrawn keeps its chapters,
-  and those after them, unlinked.
+  moved into every job) is not asked again.
 - **UI rough edges.** No "update available" prompt from the service worker; charts have no hover
   read-out; figure labels can crowd; a citation's section text is not available offline; faded
   problems skipped in an old unit are remembered only on that device.
@@ -104,25 +103,27 @@ at all:
 
 ## 4. Vestigial code and data to remove
 
-Kept so far because databases are migrated in place; nothing reads them for the app's behaviour
-unless noted.
+Kept so far because databases are migrated in place (no table or column is dropped); nothing reads
+them for the app's behaviour unless noted.
 
-- **Columns.** `chapters.condition` (only migrated and written as NULL by `starter.py`; arms come
-  from `experiment.arms`), `chapters.timer_started_at`, `sessions.want_to_return`,
-  `attempts.explain_text` and `explain_seconds`, `items.audit_sample` (still copied by starters).
-- **Tables.** `item_reports` (inserted by `POST /api/items/{id}/report`, never read), `chat_bases`,
-  and the chat session columns `chats.session_id`, `messages.session_id`, `messages.session_uuid`.
+- **Columns.** `chapters.condition` (the self-experiment's arm; never written now),
+  `sealed_tests.experiment_id` (never written now), `chapters.timer_started_at`,
+  `sessions.want_to_return`, `attempts.explain_text` and `explain_seconds`, `items.audit_sample`
+  (still copied by starters).
+- **Tables.** `chat_bases`, and the chat session columns `chats.session_id`, `messages.session_id`,
+  `messages.session_uuid`. Tables of features removed on 14 December 2026, left in older databases
+  with their rows but no longer created in new ones (`schema.sql`) and read by nothing:
+  `apprentice_episodes`, `apprentice_turns`, `missions`, `experiments`, `experiment_units`,
+  `item_reports` (`POST /api/items/{id}/report` now only retires the item).
+- **Rows of removed features** in older databases: items of role `apprentice` and `mission` (left
+  out of starters, never served), jobs of kind `chapter`, `experiment`, `apprentice` and `mission`
+  (running one again fails with a message), the user setting `interests` (kept in `kv`, not
+  shown), and an `[apprentice]` section or the `examiner` and `apprentice` roles in `config.toml`
+  (ignored).
 - **Ladder stops** (faded sequences): no longer written; unread ones are replaced by one whole
   problem (`reader.swap_ladders`, `DB._drop_unread_ladders`), but read units still render them
   (`api/reader.py`, `web/src/reader/`).
-- **Old item roles** `prediction`, `micro`, `oral`, `explain` in old databases (`pipeline/material.py`
-  still reads `prediction`), and **old learner-event sources** (`presleep`, `micro`, `oral`,
-  `predict`) still listed in `learner/model.py`, `learner/measures.py` and `learner/fit.py`.
-- **Functions.** `learner/reading.py::next_units` (only `margin today` calls it);
-  `scheduler.frontier_options` and `plan_path_or_none` (no callers), `scheduler.interleave` (a test
-  only).
-- **Endpoints the web UI never calls**: `GET /api/cards/practice/next`, `GET /api/cards/scopes`,
-  `GET /api/items/{id}`, `GET /api/books/{id}/graph/review/stats`, `PATCH /api/chapters/{id}`
-  (each still has a method in `client.ts`).
-- **To go with the rework** (overview.md section 7): the apprentice and missions, the
-  self-experiment, whole-chapter Prepare (the `chapter` job).
+- **Old item roles** `prediction`, `micro`, `oral`, `explain` in old databases, and **old
+  learner-event sources** (`presleep`, `micro`, `oral`, `predict`, `mission`, `apprentice`) still
+  listed in `learner/model.py`, `learner/measures.py` and `learner/fit.py`, so that old logs replay
+  as before.

@@ -157,6 +157,5 @@ The gap between this file and the app on 14 December 2026. Remove a line when it
 - Unseen tests: one cumulative test per ~5 chapters read instead of one per chapter.
 - Rewards: reset XP and achievements in Settings.
 - Words: Questions tab → Cards; card tag groups → topics; "placement check" → placement quiz.
-- Removed: apprentice and missions; the self-experiment; whole-chapter Prepare (the `chapter`
-  job); concept right-click menus on the chapter page; dead endpoints, columns and old item
-  roles and stop kinds (listed in `status.md`).
+- Removed: the columns, tables, item roles and stop kinds old databases still hold (listed in
+  `status.md`), once nothing replays or renders them.

@@ -105,8 +105,8 @@ writes concepts, reading layouts and stops, practice problems; the Verifier acce
 routers) → `web/`. Each module's docstring has the detail; these are the places and the rules that
 hold across them.
 
-- **`llm.py` is the only place that calls Claude.** Builds, grading, the apprentice and Make a deck
-  go through the Claude Agent SDK (tool-less, JSON-schema structured, cached by a hash of the full
+- **`llm.py` is the only place that calls Claude.** Builds, grading and Make a deck go
+  through the Claude Agent SDK (tool-less, JSON-schema structured, cached by a hash of the full
   input, metered into `llm_calls`); chats and their titles through the Messages API
   (`llm.ChatAPI`). Models are chosen by *role*; auth modes and roles: `docs/reference.md`.
 - **Jobs** (`jobs.py`, `pipeline/build.py`) are asyncio tasks in the process that starts them. Steps
@@ -159,9 +159,6 @@ hold across them.
   `Field` in `FIELDS` and a `FieldSpec` on a Settings tab. All data lives in `$MARGIN_HOME`
   (default `~/.local/share/margin/`), never in the repository.
 - **`api/app.py`** serves `/api/*` plus `web/dist`; auth (token, Cloudflare Access): `docs/api.md`.
-- **To be removed** (overview.md section 7): the apprentice and missions (`api/stage3.py`,
-  `pipeline/material.py`), the self-experiment (`experiment.py`), whole-chapter Prepare (the
-  `chapter` job). Don't build on them.
 - **Hosting**: `Dockerfile` + `compose.yml` on the VPS, deployed by `git push server main`
   (`docs/reference.md`, `../CLAUDE.md`).
 
@@ -194,7 +191,10 @@ These are rules of the product, enforced in the API and asserted in tests. Do no
   `role` and on marker strings in the prompt, so changing prompt wording in `pipeline/prompts.py`
   can break its matching. `script.calls` records `(role, task)` for assertions;
 - the `env` fixture (isolated `MARGIN_HOME`, fresh DB via `db.set_db`), and `graph_book`
-  (a mapped book with Stage 0 material and a `TestClient`);
+  (a mapped book with Stage 0 material and a `TestClient`); `build_chapter(db, chapter_id)`
+  prepares a whole chapter at once from the prepare job's steps (a test-only helper: the app
+  prepares just ahead of reading), `complete_chapter` marks one's reading complete, `view_item`
+  shows an item as Practice serves it; `tests/cards_util.py::card_next` reads the cards' own queue;
 - web pages: `tests/webfake.py` serves pages, forum GraphQL answers and images through
   `fetch.TRANSPORT` (no network), with DNS answers set per host for the guard;
 - Colab: `tests/fake_colab.py`, a stand-in `colab` command that runs the "VM" in a folder with
