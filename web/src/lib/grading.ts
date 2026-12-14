@@ -3,8 +3,8 @@
 //
 //   parseNumber      margin/util.py  parse_number (both on the calculator's engine)
 //   isCorrect        margin/grading.py  is_correct
-//   predictionVerdict  the rule stated in docs/api.md under "Offline grading rules"
-//   graphCorrect     margin/grading.py  graph_correct (docs/api.md, "Figures and graph questions")
+//   predictionVerdict  margin/grading.py  prediction_verdict
+//   graphCorrect     margin/grading.py  graph_correct (docs/api.md, "Shared answering rules")
 //
 // Online, the page never grades: these run only against a decoded offline bundle, after the
 // attempt has been committed.

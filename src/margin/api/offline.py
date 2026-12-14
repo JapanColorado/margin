@@ -1,4 +1,4 @@
-"""Offline practice (plan 5.8): a batch of Practice's questions for a scope, carried to the phone
+"""Offline practice: a batch of Practice's questions for a scope, carried to the phone
 with their answers encoded, and the sync of what was answered without a connection.
 
 The batch (`GET /api/practice/offline-batch`) is what Practice would serve in the scope if every
@@ -14,7 +14,7 @@ each with an id the device made and the time it happened, and replays them:
 - `card`: a card answered (or revealed) on the device, with the rating the device showed, at its
   own time (cards/schedule.review, which puts an answer older than the card's last review in its
   place and replays the card: `rebuild_card`). A short answer the learner rated on the device keeps
-  that rating and is not graded; one left unrated is graded now (decision 3).
+  that rating and is not graded; one left unrated is graded now.
 - `rate`: a rating (or a short answer's verdict) changed on the device after the answer, as
   POST /api/cards/reviews/{id}/rate does.
 - `score`: the learner's own score for a written answer, which stands only if the grader cannot be

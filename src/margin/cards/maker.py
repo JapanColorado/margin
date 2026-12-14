@@ -1,5 +1,4 @@
-"""Make a deck with Claude and Improve with Claude (Study Reader's deck_maker.py; docs/margin-plan.md
-Phase 8 and the decision "Card verification").
+"""Make a deck with Claude and Improve with Claude (after Study Reader's deck_maker.py).
 
 Claude writes cards into a draft that the learner looks over before anything changes:
 

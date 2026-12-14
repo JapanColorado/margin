@@ -460,7 +460,7 @@ def usage() -> None:
     typer.echo(f"total ${total:.2f}")
 
 
-# ---------------------------------------------------------------- Study Reader (Phase 4)
+# ---------------------------------------------------------------- Study Reader
 
 
 @app.command("study-reader-pack")

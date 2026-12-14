@@ -1,7 +1,7 @@
 #!/bin/bash
 # Pull a consistent copy of the server's Margin home (database, books, card images, read-aloud audio, config.toml)
 # into server-backup/ here. Not colab/: it holds the Google sign-in of the `colab` command, which stays on the server
-# (sign in again after a restore: `margin colab sign-in`, design.md §3).
+# (sign in again after a restore: `margin colab sign-in`, docs/reference.md).
 #
 # The server holds the live data and no backup credentials; the laptop's daily restic job runs this first
 # (ExecStartPre in ~/.config/systemd/user/restic-backup@frequent.service.d/margin-pull.conf), so the copy ends

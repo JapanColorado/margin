@@ -1,4 +1,4 @@
-"""Cards linked to the concept they practise (decision 5: Study Reader's Perloff cards, so the
+"""Cards linked to the concept they practise (Study Reader's Perloff cards, so the
 concept map can list them), without a model. A link only lists the card on the map; the concept
 model never schedules cards.
 

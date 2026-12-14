@@ -1,4 +1,4 @@
-// A book's notes, in the chat panel (docs/margin-plan.md 5.1): in reading order, grouped by
+// A book's notes, in the chat panel: in reading order, grouped by
 // chapter and section, each with the passage it is on; those whose passage could not be found in
 // the Reader's text (notes brought over from Study Reader whose page was transcribed differently)
 // listed apart, by page. Each opens its place in the Reader, can be copied, edited or deleted (in

@@ -1,5 +1,5 @@
 """Rendering read-aloud audio on a Colab GPU through the `colab` CLI, from the server (ported from
-Study Reader's colab_render.py; docs/margin-plan.md 5.6).
+Study Reader's colab_render.py).
 
 Render on Colab (a `render` job: audio/render.py) narrates a book's units and queues them by
 writing `$MARGIN_HOME/colab/requests/<book_id>.json`, then starts the watcher. The watcher rents a
@@ -22,7 +22,7 @@ HOME (settings, log, history), its sessions file (`--config sessions.json`, so t
 Colab sessions are never touched) and its Google sign-in, kept by `keyring` in a plain file
 (`keyring/python_keyring/keyring_pass.cfg`, there being no desktop keyring on a server). That
 folder is not backed up (it holds the sign-in). Signing in is done once by the owner in a terminal
-(`margin colab sign-in`, docs/design.md 3.10). `colab exec` exits 0 even when the code raises, so
+(`margin colab sign-in`, docs/reference.md). `colab exec` exits 0 even when the code raises, so
 every snippet prints its result after MARK.
 """
 

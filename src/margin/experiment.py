@@ -1,4 +1,4 @@
-"""The self-experiment (docs/margin-plan.md decision 8; design.md 2.7), on any book.
+"""The self-experiment, on any book (to be removed: docs/overview.md, section 7).
 
     draft      choose untouched chapters in matched pairs; edit the pre-registration text
     register   the text is frozen (hash + time), THEN each pair is randomised from a recorded

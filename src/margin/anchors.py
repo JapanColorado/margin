@@ -1,4 +1,4 @@
-"""Anchors: where a passage a chat quoted, or a note, sits in a book's text (docs/margin-plan.md 5.1).
+"""Anchors: where a passage a chat quoted, or a note, sits in a book's text.
 
 An anchor is tied to the text, never to a rectangle of a page. While it can be placed it names the
 Reader unit and the blocks (their `i`) the quote starts and ends in, with character offsets into

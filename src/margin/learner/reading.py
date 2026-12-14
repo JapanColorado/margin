@@ -1,10 +1,9 @@
-"""Which part of the book to read next, and what reading it records.
+"""Reader units as summaries, the concepts a unit introduces, and what finishing a unit records
+(`mark_read`).
 
-New material is met by reading the book's own text (pipeline/reader.py), one unit at a sitting,
-in the book's order (Today's "Continue reading"). A unit is due when it introduces a concept on the learning frontier, so
-sections whose concepts the placement quiz found known are passed over (they stay readable
-from the chapter's contents). Short units that introduce no concept (a chapter's opening)
-are read on the way to the unit they lead into.
+Where "Continue reading" goes is not decided here but by learner/ahead.py (`next_place`, in the
+order of reading the concept map gives). `next_units`, the older choice by the learning frontier,
+is used only by `margin today` (docs/status.md lists it for removal).
 """
 
 from __future__ import annotations

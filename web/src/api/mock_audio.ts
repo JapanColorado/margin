@@ -1,4 +1,4 @@
-// Mock of web books and read-aloud (VITE_MOCK=1; docs/api.md "Web books" and "Read aloud"):
+// Mock of web books and read-aloud (VITE_MOCK=1; docs/api.md, "Web books and read-aloud"):
 //
 //  - Open web page…: a LessWrong post's address makes a web book of the post (sections at its
 //    headings, a figure, a table, formulas, its best comments as a last section); any other https

@@ -51,5 +51,5 @@ ENV PATH=/app/.pixi/envs/default/bin:$PATH \
     DISABLE_AUTOUPDATER=1
 USER 1000:1000
 EXPOSE 8000
-# One process: jobs and the push loop live in the server (docs/design.md, Operations).
+# One process: jobs and the push loop live in the server (docs/status.md, Operations).
 CMD ["margin", "serve", "--host", "0.0.0.0", "--port", "8000"]

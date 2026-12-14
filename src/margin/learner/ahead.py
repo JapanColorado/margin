@@ -1,4 +1,4 @@
-"""Generation just ahead of reading (docs/margin-plan.md 5.5), and the book's mode.
+"""Generation just ahead of reading, and the book's mode.
 
 A Study book's material is written a section or two ahead of the reader, not a chapter or a few
 days in advance. The reading position is the unit opened last (`reader_units.opened_at`). The
@@ -28,7 +28,7 @@ The self-experiment (experiment.py) decides per chapter: a running experiment's 
 chapters are plain in a Study book, and its Margin chapters are not plain in a Read-only one.
 `plain_chapter` is the one question asked per chapter, `plain_chapters` the same for a book.
 
-**The order of reading** (design.md 2.2c) is the map's, not the book's: a chapter opens once the
+**The order of reading** is the map's, not the book's: a chapter opens once the
 chapters it comes after on the map are read (`chapter_links`, `standing`), and "Continue reading"
 goes on from the chapter read last into the chapters open (`reading_order`, `next_place`). The
 targets above walk the same order.

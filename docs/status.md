@@ -1,0 +1,128 @@
+# Margin: what is unverified, weak or left over
+
+What Margin is meant to be: [`overview.md`](overview.md) (its section 7 lists what is not built
+yet). This file is what is known to be unchecked or weak in the app as it is, and what is left to
+clean up. Remove a line when it stops being true.
+
+## 1. Not verified
+
+Checked only offline (the pytest suite with a scripted model, the e2e scripts on the mock), or not
+at all:
+
+- **On a real phone.** Installing the web app, offline practice and its sync, Web Push delivery of
+  the daily reminder, the Android app's poll, and right-click menus as long presses (Android
+  Chrome, the app's WebView, iOS Safari, which sends no `contextmenu`). Only emulation so far.
+- **Behind Cloudflare Access, live.** What a `fetch` gets once the Access login has expired (taken
+  to be a redirect or a non-JSON 401/403), and the Android WebView keeping its login for the month.
+- **Chats on the real Messages API.** The cache and costs were measured; the refusal fallbacks, the
+  error bodies for spent credits and a spend limit, and how well replies keep to the instructions
+  (no quizzing, no answer before an attempt) were not.
+- **Make a deck and Improve with Claude with a real model.** The `maker` prompts, how often its
+  calculation and choice cards pass the Verifier, and how long a draft waits behind a book's build.
+- **Migrate from Anki with real files.** Only packages the tests build: not the owner's collection,
+  Anki exports of other versions, or an upload of hundreds of MB through Cloudflare.
+- **The card browser on the real library** (about 1,900 cards): paging was checked in the mock only.
+- **Today, Practice's merged queue and Stats on the real library**: mock and test server only.
+- **The Reader with real use.** How well the layout model judges filler, places predict stops and
+  finds worked examples; how many problems after worked examples survive verification.
+- **Graph questions and the "drawing must be the book's" check on real books.**
+- **Generation just ahead with real models.** One round was measured (about 13 minutes for a
+  chapter's first section, exercises included); not whether two sections ahead keeps up with real
+  reading, or how often concepts land in the units they are anchored to.
+- **The concept task with a real model**: how often the tempting wrong answer survives its check.
+- **Formula cards, card new versions (`varier`) and misprint notes with a real model**: how well the
+  author picks formulas, how often versions pass, how many misprints the transcriber flags wrongly.
+- **Web books and read-aloud at scale.** Sites other than the forums (readability); a long book
+  rendered on Colab (hours of GPU, a VM ended midway). Render times per GPU are not measured.
+- **Over time.** Automatic resume after a usage limit; the prepare and push loops running for days;
+  a time-zone change mid-study; two books studied at once; `margin fit` on a real history.
+- **Subjects and intake.** No quantum textbook has been through the pipeline (QuTiP is tested on a
+  fixture only). Scanned PDFs untried.
+- **Whether it teaches.** Retention, calibration and grader agreement are unmeasured; the item error
+  rate (target under 2%), map precision and placement accuracy need a person's audit.
+
+## 2. Known weaknesses
+
+- **Free text is weakly verified.** A rubric quoting the book is the only check; grading is one
+  model call; spot-checks happen only when chosen. Report error is the backstop.
+- **Figures.** Found by caption and nearest drawing: a figure laid out otherwise, and every EPUB
+  figure, is shown as its description. Figures named in questions are matched by number only;
+  tables ("Table 13.1") are not checked. The author sees a figure only as the transcription
+  describes it.
+- **Units follow the transcription's headings**: a missed heading gives a unit an odd title or
+  length. Recall stops are choice, numeric or graph; there is no free-text recall while reading.
+- **Generation may lag a fast reader**: the reader then meets plain text marked as being written.
+  A concept anchored to no unit gets practice only from a chapter job or More practice.
+- **The learner model is approximate.** Slip, guess and learning rates are constants; an item's
+  difficulty is its author's guess; implicit credit uses link confidence as a stand-in. The
+  scheduler is greedy.
+- **Mark as not known** is not offered offline, cannot be undone once the concept has been taught,
+  and a concept placed as known and then missed in a review is never taught unless marked.
+- **Offline.** Answers travel encoded, not encrypted, so "no answer before an attempt" is the app's
+  rule there, not the server's. The device does not schedule: each kept question is asked once,
+  and intervals shown are from when the batch was made. A question answered on another device is
+  asked again. Edit, flag, suspend and Report need the server. Nothing can be read offline.
+- **The calculator.** Derivatives are simplified by Margin's rules, so the two engines may write one
+  differently (same value). History is per browser. MathLive is about 800 kB (220 kB compressed),
+  loaded lazily. `arithmetic` items lose Σ and Π too. `\Delta t` is Δ·t; `ab^2` is (ab)².
+- **Cards.** Search covers most of Anki's syntax but not `card:`, `nc:`, `w:`. Deleting a card
+  deletes its history, and an Anki import run again brings it back. Image-labels shapes cannot be
+  drawn or edited. The maker reads text and cards only, and verifies only calculation and choice
+  cards. Anki note types beyond the standard ones come over as self-check cards from their first
+  template, without styling.
+- **Study Reader's import kept Study Reader's schedule** where a replay disagreed (most cards with
+  reviews); Margin's FSRS carries on from the next review.
+- **Chats.** A reply can still guess an answer. Passages are anchored by text, so one whose words
+  the transcription changed has no highlight. The whole transcript goes with every turn. The
+  request that crosses the monthly limit is served. Highlights need the CSS Custom Highlight API.
+- **Web books and read-aloud.** Readability may cut a page short or drop a small table; a post
+  without headings is one long unit. Both audio variants are rendered for every unit (twice the
+  disk). Reading aloud stops at a chapter's end.
+- **Intake.** EPUBs with nested or poor contents come out too coarse, and `--detect` is PDF-only.
+  The local "this page has maths" test misses most of OpenStax PDFs' maths: use
+  `limits.transcribe = "all"` for them.
+- **Links between chapters.** A chapter linked while an earlier one was unmapped (before linking
+  moved into every job) is not asked again. A self-experiment never withdrawn keeps its chapters,
+  and those after them, unlinked.
+- **UI rough edges.** No "update available" prompt from the service worker; charts have no hover
+  read-out; figure labels can crowd; a citation's section text is not available offline; faded
+  problems skipped in an old unit are remembered only on that device.
+- **Operations.** Jobs live in the server process. Backups are not encrypted. One token or one
+  Access login, no accounts.
+- **Starters.** Appendices and answer keys are not mapped. Bundles hold no reading layout or recall
+  prompts; those are written on your machine as reading reaches them.
+
+## 3. Open items
+
+- **Reader: find-in-book and footnote links.** Decided in the merge (Study Reader had both), never
+  built.
+- **Verification left open**: a real phone; chats on the real API; Make a deck with a real model;
+  Anki with real files (section 1).
+- **Before the repository is made public.** Its history holds a commercial textbook PDF, a database,
+  and a withdrawn starter bundle without a licence (`starters/odds.json.gz`, commit 208c501). There
+  is no licence file for the code.
+
+## 4. Vestigial code and data to remove
+
+Kept so far because databases are migrated in place; nothing reads them for the app's behaviour
+unless noted.
+
+- **Columns.** `chapters.condition` (only migrated and written as NULL by `starter.py`; arms come
+  from `experiment.arms`), `chapters.timer_started_at`, `sessions.want_to_return`,
+  `attempts.explain_text` and `explain_seconds`, `items.audit_sample` (still copied by starters).
+- **Tables.** `item_reports` (inserted by `POST /api/items/{id}/report`, never read), `chat_bases`,
+  and the chat session columns `chats.session_id`, `messages.session_id`, `messages.session_uuid`.
+- **Ladder stops** (faded sequences): no longer written; unread ones are replaced by one whole
+  problem (`reader.swap_ladders`, `DB._drop_unread_ladders`), but read units still render them
+  (`api/reader.py`, `web/src/reader/`).
+- **Old item roles** `prediction`, `micro`, `oral`, `explain` in old databases (`pipeline/material.py`
+  still reads `prediction`), and **old learner-event sources** (`presleep`, `micro`, `oral`,
+  `predict`) still listed in `learner/model.py`, `learner/measures.py` and `learner/fit.py`.
+- **Functions.** `learner/reading.py::next_units` (only `margin today` calls it);
+  `scheduler.frontier_options` and `plan_path_or_none` (no callers), `scheduler.interleave` (a test
+  only).
+- **Endpoints the web UI never calls**: `GET /api/cards/practice/next`, `GET /api/cards/scopes`,
+  `GET /api/items/{id}`, `GET /api/books/{id}/graph/review/stats`, `PATCH /api/chapters/{id}`
+  (each still has a method in `client.ts`).
+- **To go with the rework** (overview.md section 7): the apprentice and missions, the
+  self-experiment, whole-chapter Prepare (the `chapter` job).

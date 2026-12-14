@@ -1,4 +1,4 @@
-"""Chats beside the Reader and Practice (docs/margin-plan.md 5.3, 6.4), after Study Reader's ChatService.
+"""Chats beside the Reader and Practice, after Study Reader's ChatService.
 
 How a message reaches Claude. Each turn is one request to the Messages API (llm.ChatAPI, with the
 API key, billed to its Console organization), carrying the whole conversation:

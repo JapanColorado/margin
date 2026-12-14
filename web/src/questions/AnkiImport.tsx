@@ -3,8 +3,8 @@
 // interrupted upload carries on from what the server has when the same file is chosen again),
 // read into a list of its decks, the decks picked with the options Study Reader's dialog offered,
 // brought over by a job the page follows, and reported in plain sentences. Earlier imports are
-// listed below, to open again or forget, from its menu (docs/api.md, "Questions: migrating from
-// Anki").
+// listed below, to open again or forget, from its menu (docs/api.md, "Questions: reports,
+// Make a deck, Anki").
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { AnkiDeckSummary, AnkiImport, AnkiImportOptions, AnkiReport, AnkiSummary, api, ApiError } from "../api";

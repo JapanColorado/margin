@@ -1,5 +1,5 @@
 """Marking chapters or sections read without reading them in Margin, and undoing it (POST
-/api/books/{id}/mark-read and /mark-unread; design.md 2.2b). Exactly one of whole chapters or
+/api/books/{id}/mark-read and /mark-unread). Exactly one of whole chapters or
 sections is asked for at a time: the book's page marks a chapter, its contents page a section.
 
 Marking a section read does what finishing it in the Reader does (`reading.mark_read`, with no

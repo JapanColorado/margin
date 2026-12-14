@@ -1,4 +1,4 @@
-"""Web pages as books (docs/margin-plan.md 5.7): LessWrong, the Alignment Forum and the EA Forum
+"""Web pages as books: LessWrong, the Alignment Forum and the EA Forum
 through the sites' GraphQL API (posts, sequences, wiki pages), any other page through readability.
 
 `fetch_article` gives an `Article`: chapters of cleaned HTML. `to_markdown` turns one part into

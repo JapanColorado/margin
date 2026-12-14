@@ -1,4 +1,4 @@
-"""Checking an answer to a card, and the rating it earns (docs/margin-plan.md 5.2, decision 3).
+"""Checking an answer to a card, and the rating it earns.
 
 - choice and truefalse are graded here, by code; calculation too, reading the answer with
   `util.parse_number` (Margin's one answer grammar) and Study Reader's tolerance: the card's own

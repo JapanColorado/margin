@@ -1,4 +1,4 @@
-"""Render on Colab, per book, and the audio the Reader plays (docs/margin-plan.md 5.6).
+"""Render on Colab, per book, and the audio the Reader plays.
 
 `can_render` says why a book cannot be sent now (the colab command missing, Colab not signed in,
 too little free disk), in words for the book's page. Sending one starts a `render` job

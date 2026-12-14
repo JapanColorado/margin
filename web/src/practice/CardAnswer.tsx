@@ -43,7 +43,7 @@ export function choiceOrder(choices: string[], random = Math.random): number[] {
   return order;
 }
 
-/** The rating an answer earns (plan 5.2): wrong is Missed; right at 40 / 70 / 95% is Shaky / Got it / Easy. */
+/** The rating an answer earns : wrong is Missed; right at 40 / 70 / 95% is Shaky / Got it / Easy. */
 export const derivedRating = (verdict: CardVerdict, confidence: Confidence): CardRating => (verdict === "incorrect" ? 1 : verdict === "partial" ? 2 : ((confidence + 1) as CardRating));
 
 export interface CardDone {
@@ -125,7 +125,7 @@ export function CardAnswer({ card, head, onAnswered, onDone, onSkip }: { card: P
     onDone({ rating: r, passed: r > 1 });
   };
 
-  /** The learner's own verdict on a short answer (decision 3): the rating follows from it. */
+  /** The learner's own verdict on a short answer: the rating follows from it. */
   const overrule = async (v: CardVerdict) => {
     if (!result || busy || v === verdict) return;
     setBusy(true);

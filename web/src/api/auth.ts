@@ -62,7 +62,7 @@ export function useTokenGate(): TokenGateState {
 
 // ---------------------------------------------------------------- signed out (Cloudflare Access)
 
-// Behind Cloudflare Access (docs/design.md 3.5), the login in front of the server can expire while
+// Behind Cloudflare Access (docs/reference.md, section 5), the login in front of the server can expire while
 // the page is open. The server is then never reached: Access answers instead, with a redirect to its
 // login page, and client.ts reports that as a SignedOutError. The api proxy (index.ts) then calls
 // needSignIn(), which opens components/SignInGate.tsx. Signing in again is a page load (the login is

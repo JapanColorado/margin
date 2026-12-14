@@ -1,4 +1,4 @@
-// The chat panel (docs/margin-plan.md 5.3): beside the page on a wide screen, a sheet from the
+// The chat panel: beside the page on a wide screen, a sheet from the
 // bottom on a phone. It shows one chat (its messages, the reply as it streams, the box to write
 // in), the list of the book's chats, or the book's notes (NotesPanel). The Reader and Practice
 // open it (chat/store.ts); it lives in the app shell so a reply keeps arriving while the reader

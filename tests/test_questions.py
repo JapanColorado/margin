@@ -1,6 +1,6 @@
-"""The Questions page's backend beyond Phase 2's browser (docs/api.md, "Questions"): rescheduling
+"""The Questions page's backend beyond the browser (docs/api.md, "Questions"): rescheduling
 that a replay keeps, bulk actions on a selection, select-all, error reports, decks deleted only
-when empty, and the Phase 8 tables added to a database made before them."""
+when empty, and the tables added to a database made before them."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Migrating from Anki (docs/api.md, "Questions: migrating from Anki"; cards/anki.py).
+"""Migrating from Anki (docs/api.md, "Questions: reports, Make a deck, Anki"; cards/anki.py).
 
 A file is uploaded in pieces of `chunk_bytes` (Cloudflare refuses a request body over 100 MB):
 POST /api/anki/imports announces it, PUT .../chunk sends each piece at its offset (a piece can be

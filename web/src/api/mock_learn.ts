@@ -1070,7 +1070,7 @@ export function withPracticeBookkeeping(api: Pick<Api, "answer">): Pick<Api, "an
       answered.add(itemId);
       const node = items[itemId]?.view.node_id;
       if (node !== null && node !== undefined) lastItem = { node, at: Date.now() };
-      earnAttempt(first); // XP for every attempt (decision 7)
+      earnAttempt(first); // XP for every attempt
       return out;
     },
   };

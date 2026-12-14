@@ -1,5 +1,5 @@
 """Practice's one queue: concept problems (learner/queue.py) and cards (cards/schedule.py) in one
-line (GET /api/practice/next; plan section 5.2). In order:
+line (GET /api/practice/next). In order:
 
   1. due work from either side, the least likely to be recalled first: a concept's recall chance
      (its FSRS retrievability) against a card's own;
@@ -372,7 +372,7 @@ BATCH_MAX = 300
 
 
 def batch(db: DB, mix: Mix, n: int | None = None, when: datetime | None = None) -> list[dict]:
-    """What an offline batch carries (plan 5.8): the entries Practice would serve in this scope if
+    """What an offline batch carries: the entries Practice would serve in this scope if
     every answer were right, in its order, no question twice. Items are queue._entry dicts with
     their `book_id`; cards are {"kind": "card", "reason", "card"} as next_entry gives them. With n
     None, a day's worth: everything due or new today in both schedulers (each concept with

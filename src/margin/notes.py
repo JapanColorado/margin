@@ -1,4 +1,4 @@
-"""Notes on passages of a book (docs/margin-plan.md 5.1), after the Qt-free half of Study Reader's
+"""Notes on passages of a book, after the Qt-free half of Study Reader's
 notes.py: a book's notes in reading order, the unplaced ones apart, and their Markdown export.
 
 A note is anchored like a chat's passage (anchors.py): to the Reader unit and blocks it was made

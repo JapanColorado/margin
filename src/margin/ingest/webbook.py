@@ -1,6 +1,6 @@
 """Web books: a page fetched into the library (`open_page`), fetched again in place (`refetch`),
 and the web pages imported from Study Reader as PDF snapshots turned into web books
-(`refresh_imported`). docs/margin-plan.md 5.7.
+(`refresh_imported`).
 
 A web book is a book of format `web`: `books.source_url` is its address, `source_path` the folder
 holding its images, and each part of the article (a post's text, its comments, a tab of a wiki

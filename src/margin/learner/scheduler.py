@@ -5,13 +5,13 @@ Every possible activity is scored by its expected gain in verified mastery per m
 
   learn   a frontier node (never studied, all prerequisites learned): gains most of a node.
   prove   a node the placement quiz left borderline: a couple of fresh problems
-          can settle it for a fraction of the time a full lesson takes. The same holds for a
+          can settle it for a fraction of the time reading it anew takes. The same holds for a
           node marked read whose placement is still all there is to go on. "Borderline" is
           0.5 <= p < learned, and a node whose mastery came from the placement quiz alone counts
           as learned only from the quiz's "known" (0.90, model.PLACED_LEARNED), so one it placed
           at 0.80-0.90 is checked with the pair too instead of being skipped.
           A concept the learner marked as not known (model.mark_unknown) is learned like any
-          frontier node, and stays out of reviews until its lesson.
+          frontier node (its section read again), and stays out of reviews until it is studied again.
   review  a studied node: the gain is how much a successful retrieval now lifts recall a week
           out, which is nothing for a fresh memory and a lot for one about to be lost. Topics
           the learner has been overconfident on are pulled forward.

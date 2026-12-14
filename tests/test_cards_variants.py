@@ -1,5 +1,5 @@
 """New versions of cards, written by the scripted varier and checked by the Verifier (ported from
-Study Reader's test_variants.py; verification is new in Margin, decision 4)."""
+Study Reader's test_variants.py; verification is new in Margin)."""
 
 from __future__ import annotations
 

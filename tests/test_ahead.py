@@ -521,7 +521,7 @@ def test_migration_keeps_the_rows_and_backfills_modes_once(tmp_path):
     assert d2.val("SELECT mode FROM books WHERE id = 2") == "study" and d2.val("SELECT mode FROM books WHERE id = 3") == "read"
 
 
-# ---------------------------------------------------------------------- chats (Phase 6)
+# ---------------------------------------------------------------------- chats
 
 
 def _paras(unit) -> list[str]:

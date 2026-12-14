@@ -9,7 +9,7 @@ hostname behind Cloudflare Access, or `tailscale serve`).
 
 Pings are sent by `tick()`, called once a minute by the server, at the local times each kind of
 ping in `KINDS` names, when something waits for it. Each slot fires at most once. There is one
-kind (plan decision 6): the daily reminder, at the time the learner set in Settings
+kind: the daily reminder, at the time the learner set in Settings
 (`reminder_at`, "HH:MM"; empty, the default, is off). It says how many questions Practice has
 waiting across everything (due and new, concepts and cards), and is skipped when nothing waits or
 the day's practice is done (the daily goal reached, when rewards are on).

@@ -1,4 +1,4 @@
-"""Rewards for practicing (decision 7; Study Reader's gamify.py, moved to the server): XP and
+"""Rewards for practicing (Study Reader's gamify.py, moved to the server): XP and
 levels, a combo that raises the XP multiplier, a daily goal, a streak that streak freezes carry
 over a missed day, achievements. Nothing here touches scheduling, and XP never depends on how an
 answer went, so it never pays to rate a card better than it went.
@@ -20,8 +20,8 @@ cover is given back.
 What was earned is kept in `reward_events` (the page celebrates the ones it hasn't seen), and the
 running state (XP, freezes, frozen days, goals met, achievements, the combo, the checkpoint) in
 the one row of `rewards_state`. The first time, the state is made from the logs quietly, as
-Study Reader made it from its attempt log. `set_baseline` adds what another app earned (Phase 4's
-import of Study Reader's rewards).
+Study Reader made it from its attempt log. `set_baseline` adds what another app earned (the import of
+Study Reader's rewards).
 
 A combo is attempts in a row without a pause of COMBO_PAUSE or more between them; a sitting,
 attempts without a pause of SITTING_PAUSE (the "marathon" achievement, the 25-attempt
@@ -486,7 +486,7 @@ def set_baseline(
     achievements: dict[str, float] | None = None, goals: int = 0, events: list[dict] | None = None,
     goal_day: str | None = None, freeze_earned: str | None = None,
 ) -> dict:
-    """What another app earned before (Study Reader's rewards, Phase 4), added to Margin's: its XP,
+    """What another app earned before (Study Reader's rewards), added to Margin's: its XP,
     its practice days ({"2026-11-30": attempts}: only those not imported as card reviews, which
     count already), its freezes (replacing Margin's count), frozen days, achievements ({id: when}),
     daily goals met, and its history of rewards ([{kind, at, xp, ...}], stored as reward events

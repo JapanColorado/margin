@@ -507,7 +507,7 @@ CREATE TABLE IF NOT EXISTS reader_anchors (
 CREATE INDEX IF NOT EXISTS reader_anchors_unit ON reader_anchors(unit_id);
 
 -- =====================================================================================
--- Cards: Study Reader's questions, scheduled by their own FSRS (cards/, docs/design.md 2.8)
+-- Cards: Study Reader's questions, scheduled by their own FSRS (cards/)
 -- =====================================================================================
 -- Times in these tables are Unix seconds (REAL), as Study Reader stored them: the scheduler
 -- compares them on every query, and the importer carries them over unchanged.
@@ -599,7 +599,7 @@ CREATE TABLE IF NOT EXISTS reward_events (
 );
 CREATE INDEX IF NOT EXISTS reward_events_at ON reward_events(at);
 
--- The question browser (Phase 8, api/questions.py): drafts Claude writes, rewrites it made, error
+-- The question browser (api/questions.py): drafts Claude writes, rewrites it made, error
 -- reports, rescheduling by hand, and migrations from Anki. Times are Unix seconds, as above.
 
 -- A draft from Make a deck / Improve with Claude (cards/maker.py): new cards for a deck (mode
@@ -696,7 +696,7 @@ CREATE TABLE IF NOT EXISTS card_imports (
 );
 
 -- =====================================================================================
--- Chats, the passages they quote, and notes (docs/margin-plan.md 5.1). Study Reader's are
+-- Chats, the passages they quote, and notes. Study Reader's are
 -- imported as transcripts (imports/study_reader.py); chat.py makes them live. Columns added since
 -- (db.py): messages.context (JSON: what went with a user message beside its text, and what was
 -- sent with it, chat.py); and, unused since chats moved to the Messages API (4 December 2026),
@@ -816,7 +816,7 @@ CREATE INDEX IF NOT EXISTS chat_bases_chapter ON chat_bases(book_id, chapter_id)
 
 -- Books another app knew, and what became of each in Margin's library (the import from Study
 -- Reader). It keeps what Margin has no column for yet: a web page's address (so a page whose
--- snapshot is missing can be fetched again, Phase 9), the page last open, when it was finished.
+-- snapshot is missing can be fetched again), the page last open, when it was finished.
 CREATE TABLE IF NOT EXISTS book_imports (
   id INTEGER PRIMARY KEY,
   source_ref TEXT NOT NULL UNIQUE,   -- e.g. 'study-reader:book:12'
@@ -833,7 +833,7 @@ CREATE TABLE IF NOT EXISTS book_imports (
 );
 CREATE INDEX IF NOT EXISTS book_imports_book ON book_imports(book_id);
 
--- Read-aloud (audio/, docs/margin-plan.md 5.6). What a Reader unit says aloud, written when it is
+-- Read-aloud (audio/). What a Reader unit says aloud, written when it is
 -- first wanted (reading aloud, a little ahead, or a book sent to render) and kept under the hash of
 -- the unit's blocks and the rules' version, so a unit whose text changed is narrated again.
 -- sentences: JSON [{block, start, end, text, pause, words: [[a, b, s, e]]}]: the block's `i`, the

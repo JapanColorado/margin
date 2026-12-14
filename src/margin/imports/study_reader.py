@@ -1,4 +1,4 @@
-"""The import from Study Reader (`margin import-study-reader <pack>`, docs/margin-plan.md Phase 4).
+"""The import from Study Reader (`margin import-study-reader <pack>`).
 
 It reads a pack made on the laptop (study_reader_pack.py) and brings over, as often as it is run:
 
@@ -11,7 +11,7 @@ It reads a pack made on the laptop (study_reader_pack.py) and brings over, as of
   page's address, in `book_imports`, which also keeps the page last open and when it was finished;
 - decks, card groups and cards (types, fields, tags, flags, suspension, page, book), with the images
   their fields name copied to $MARGIN_HOME/media and the references rewritten to /api/media/<name>;
-  Study Reader's new versions of cards are not taken (none was checked by the Verifier, decision 4;
+  Study Reader's new versions of cards are not taken (none was checked by the Verifier;
   Margin writes and checks its own after the next answer), its "nothing to vary" marks are;
 - attempts as card reviews (source "import": they count for streaks and the calendar, not XP), then
   every card's schedule: replayed from its reviews (schedule.replay) and compared with what Study
@@ -686,7 +686,7 @@ class Importer:
                 store.update_card(self.db, card_id, **{k: target[k] for k in SCHEDULE}, updated_at=store.clock())
         for k in ("new", "copied", "replayed", "same", "differ", "differ_anki", "differ_other", "merged"):
             s.setdefault(k, 0)
-        # The check the cutover asks for: every card due when Study Reader has it due.
+        # The check that matters for the move: every card due when Study Reader has it due.
         due_same = due_mismatch = due_merged = 0
         for q in self.rows("SELECT id, due FROM questions"):
             card_id = self.card_ids.get(q["id"])

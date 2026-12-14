@@ -387,7 +387,7 @@ export const httpApi: Api = {
   onboarding: () => get("/api/onboarding"),
   setOnboarding: (body) => put("/api/onboarding", body),
 
-  // web books and read-aloud (Phase 9)
+  // web books and read-aloud
   openWebPage: (url) => post("/api/books/web", { url }),
   refetchBook: (bookId) => post(`/api/books/${bookId}/refetch`),
   unitNarration: (unitId) => get(`/api/reader/units/${unitId}/narration`),

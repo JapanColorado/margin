@@ -1,4 +1,4 @@
-// Reading aloud (docs/design.md, "Read aloud"): the player behind the Reader's read-aloud bar.
+// Reading aloud (audio/ on the server): the player behind the Reader's read-aloud bar.
 //
 // One player for the whole app, outside any page, so that it keeps going from one section to the
 // next (it turns the page itself) and with the screen off. A section is read from its narration

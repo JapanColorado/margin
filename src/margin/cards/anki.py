@@ -1,4 +1,4 @@
-"""Migrating from Anki (docs/margin-plan.md Phase 8): Study Reader's anki_import.py, ported to
+"""Migrating from Anki: Study Reader's anki_import.py, ported to
 Margin's card tables and to files uploaded through the page rather than read from the machine.
 
 The learner uploads a collection (collection.anki2 from an Anki profile folder: no images), a

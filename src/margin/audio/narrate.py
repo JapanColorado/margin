@@ -1,4 +1,4 @@
-"""Narration: what a Reader unit says aloud (docs/margin-plan.md 5.6).
+"""Narration: what a Reader unit says aloud.
 
 A unit's blocks are said by speech.py's rules: each word of a block's Markdown said as Study Reader
 said a word of a page (abbreviations and addresses expanded, Unicode maths named), each formula

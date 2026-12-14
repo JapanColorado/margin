@@ -17,10 +17,8 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-# Role -> model. The design doc routes offline generation to Opus; the build moved the author
-# roles to Sonnet and transcription to Haiku on 29 November 2026 because Opus authoring was about
-# 85% of the measured cost. The Verifier still gates everything, and the blind solver moved to
-# Opus so that it stays a different model from the author.
+# Role -> model (docs/reference.md, section 3). Authoring is on Sonnet and transcription on Haiku
+# for cost; the blind solver is on Opus so that it stays a different model from the author.
 DEFAULT_MODELS = {
     "structure": "claude-haiku-5-5",  # chapter detection when a PDF has no bookmarks
     "transcribe": "claude-haiku-5-5",  # page -> Markdown + LaTeX
@@ -32,8 +30,7 @@ DEFAULT_MODELS = {
     "apprentice": "claude-sonnet-5-5",  # the Flawed Apprentice's in-character replies
     "varier": "claude-sonnet-5-5",  # a card's new version after an attempt (cards/variants.py), checked by the solver
     "maker": "claude-sonnet-5-5",  # Make a deck / Improve with Claude: drafts of cards (cards/maker.py), calculation and choice cards checked by the solver
-    # Chats (chat.py). Study Reader's chats ran on Claude Code's default model, which on the owner's
-    # plan is Opus; the plan's capacity sums (docs/margin-plan.md 6.4) assume Opus 5.5 too.
+    # Chats (chat.py), on Opus as Study Reader's were.
     "chat": "claude-opus-5-5",  # the chat beside the Reader and Practice (a chat may pick its own)
     "titler": "claude-haiku-5-5",  # a chat's title, from its first exchange
     "narrator": "claude-haiku-5-5",  # read-aloud: a table or dense formula put into words (audio/narrate.py)

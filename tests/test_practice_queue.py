@@ -1,5 +1,5 @@
 """Practice's one queue (learner/practice.py): concept problems and cards in one line, the order of
-plan section 5.2, and scopes made of decks, books, chapters, sections and concepts."""
+docs/overview.md, and scopes made of decks, books, chapters, sections and concepts."""
 
 from __future__ import annotations
 

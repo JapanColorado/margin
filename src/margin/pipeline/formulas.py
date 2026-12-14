@@ -1,5 +1,5 @@
-"""Formula cards: a self-check card for each concept read whose key formula the book states
-(design.md 2.2d). The worked problems of Practice use a formula without asking for it; this card
+"""Formula cards: a self-check card for each concept read whose key formula the book states.
+The worked problems of Practice use a formula without asking for it; this card
 asks for it, and the cards' own FSRS brings it back until it is remembered.
 
 The prepare job writes them (`needed`, then `build`, one request per chapter under the `smith`

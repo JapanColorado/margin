@@ -61,7 +61,7 @@ def graph_answered(mode: str, answer: dict | None) -> bool:
 
 
 def graph_correct(mode: str, figure: dict, key: dict, answer: dict | None) -> bool:
-    """Grade a graph answer against the key (both in the GraphAnswer shape of docs/api.md).
+    """Grade a graph answer against the key (both in the GraphAnswer shape of web/src/api/types.ts).
     Regions: the same set of ids. Point, curve: the one id. Shift: curve and direction.
     Place: within PLACE_TOL of the target, each axis scaled by its range."""
     if not graph_answered(mode, answer):

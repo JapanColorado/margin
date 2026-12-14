@@ -1,4 +1,4 @@
-"""New versions of cards for practice (decision 4; Study Reader's variants.py, verified).
+"""New versions of cards for practice (Study Reader's variants.py, verified).
 
 After a calculation card is answered, the `varier` role writes the same problem with new numbers,
 with exact Python for its answer; after a multiple-choice card, a new set of choices for the same
@@ -17,7 +17,7 @@ card. A calculation the varier says has nothing to vary (a definition rather tha
 problem) is remembered ({"skip": true}) unless it is marked `varies: true`.
 
 Short answers, which Study Reader also varied, are not: the Verifier has nothing to check a
-rewritten free-text question against, and decision 4 allows only verified versions.
+rewritten free-text question against, and only verified versions are shown.
 """
 
 from __future__ import annotations

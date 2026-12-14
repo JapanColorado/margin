@@ -1,4 +1,4 @@
-"""Offline practice (api/offline.py, plan 5.8): the batch for a scope, both sides in Practice's
+"""Offline practice (api/offline.py): the batch for a scope, both sides in Practice's
 order with their answers encoded, and the sync's replay rules: in the order given, at their own
 times, once per event id, a card rebuilt when an answer is older than its last review, a concept
 replayed in time order, short answers rated on the device kept as rated, rewards counted from the
@@ -213,7 +213,7 @@ def snapshot(d, world: dict) -> dict:
 
 
 def test_answers_synced_late_give_what_the_same_answers_gave_online(env, tmp_path, monkeypatch):
-    """The plan's test for Phase 5: a batch practised in airplane mode syncs with schedules and XP
+    """A batch practised in airplane mode syncs with schedules and XP
     matching the same answers given online."""
 
     async def down(*a, **k):  # a short answer the learner rates either way (the grader is out)

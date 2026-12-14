@@ -1,4 +1,4 @@
-// Mock of migrating from Anki (docs/api.md, "Questions: migrating from Anki"): uploads kept in
+// Mock of migrating from Anki (docs/api.md, "Questions: reports, Make a deck, Anki"): uploads kept in
 // memory and sent in small pieces (64 KiB, so a file of a few hundred KB takes several), with the
 // server's rules for offsets (a piece can be sent again; a gap is a 409); reading a file gives a
 // fixed summary of five decks (one nested, one whose cards are all here already, FSRS on); a file

@@ -469,7 +469,7 @@ function rubricLines(data: Record<string, unknown>): string[] {
     .filter(Boolean);
 }
 
-/** XP for a concept answer (decision 7): the same as a card's. */
+/** XP for a concept answer : the same as a card's. */
 export const earnAttempt = (first: boolean): RewardEvent[] => earn(first);
 
 const cardOr404 = (id: number) => cards.find((c) => c.id === id) ?? fail(404, "card not found");

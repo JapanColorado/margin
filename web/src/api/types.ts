@@ -1,4 +1,4 @@
-// Mirrors docs/api.md exactly. Keep the two in sync.
+// The shapes of the HTTP API (docs/api.md lists the endpoints). Keep in step with the routes in src/margin/api/.
 
 export type Confidence = 1 | 2 | 3;
 export type JobStatus = "queued" | "running" | "paused" | "done" | "error" | "cancelled";
@@ -234,7 +234,7 @@ export interface Book {
   id: number;
   title: string;
   author: string | null;
-  /** web: a page fetched from its address (Phase 9), Read only by default; Fetch a fresh copy reads it again. */
+  /** web: a page fetched from its address , Read only by default; Fetch a fresh copy reads it again. */
   format: "pdf" | "epub" | "web";
   mode: BookMode;
   /** A web book's address (null for a file). */
@@ -2473,7 +2473,7 @@ export interface Api {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Chats and notes (docs/api.md, "Chats" and "Notes"): conversations with Claude beside the Reader
+// Chats and notes (docs/api.md, "Chats and notes"): conversations with Claude beside the Reader
 // and Practice, the Reader's highlights, and notes on passages of a book.
 
 /** What a message quoted: a passage of the Reader's text, an image (imported), or a figure. */
@@ -2703,7 +2703,7 @@ export interface Api {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Web books and read-aloud (docs/api.md, "Web books" and "Read aloud"; Phase 9).
+// Web books and read-aloud (docs/api.md, "Web books and read-aloud").
 // ---------------------------------------------------------------------------------------------
 
 export interface WebOpenResult {

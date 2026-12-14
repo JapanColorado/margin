@@ -1,4 +1,4 @@
-"""Chats, the Reader's highlights and notes (docs/api.md, "Chats" and "Notes"; chat.py, notes.py).
+"""Chats, the Reader's highlights and notes (docs/api.md, "Chats and notes"; chat.py, notes.py).
 
 A message's reply streams back over server-sent events, from the request that sent it, and can be
 followed again (`GET /api/chats/{id}/stream`) by a page that left or reloaded: the reply runs on the
