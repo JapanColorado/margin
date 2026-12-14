@@ -381,7 +381,7 @@ export interface ConceptSummary {
 
 /**
  * An unseen test. `span`: one across the chapters read since the last (learner/unseen.py), its
- * label "chapters 3–7". Older kinds (one per chapter, a placement check) are listed only once
+ * label "chapters 3–7". Older kinds (one per chapter, a check after the placement quiz) are listed only once
  * taken; an old cumulative exam never.
  */
 export interface SealedTestSummary {

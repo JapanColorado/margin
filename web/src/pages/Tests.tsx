@@ -12,7 +12,7 @@ import "../styles/learn.css";
 
 /**
  * A test's name in words: a span's label ("chapters 3–7"); an older chapter test's "+7d" becomes
- * "7 days after study"; an older placement check.
+ * "7 days after study"; an older check after the placement quiz.
  */
 export function testName(t: Pick<SealedTestSummary, "label" | "kind">): string {
   const m = /^\+(\d+)d$/.exec(t.label.trim());
@@ -20,7 +20,7 @@ export function testName(t: Pick<SealedTestSummary, "label" | "kind">): string {
     const n = Number(m[1]);
     return `${n} ${n === 1 ? "day" : "days"} after study`;
   }
-  if (t.kind === "diagnostic_check") return "placement check";
+  if (t.kind === "diagnostic_check") return "after the placement quiz";
   return t.label;
 }
 
