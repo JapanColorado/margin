@@ -292,8 +292,7 @@
 /* ---------- the layout of the page: full-width cards, and one pair side by side ---------- */
 
 .progress-stack,
-.progress [data-testid="calibration-tab"],
-.progress [data-testid="experiments-tab"] {
+.progress [data-testid="calibration-tab"] {
   display: flex;
   flex-direction: column;
   gap: 16px;

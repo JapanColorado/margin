@@ -14,7 +14,6 @@ import { loadSettings } from "./lib/settings";
 import { BookPage } from "./pages/Book";
 import { ChapterPage } from "./pages/Chapter";
 import { DiagnosticPage } from "./pages/Diagnostic";
-import { BookExperimentPage, ExperimentRecordPage } from "./pages/Experiment";
 import { HelpPage } from "./pages/Help";
 import { LibraryPage } from "./pages/Library";
 import { OfflinePracticePage } from "./pages/OfflinePractice";
@@ -31,7 +30,6 @@ import { SettingsSystemPage } from "./pages/SettingsSystem";
 import { TestsPage, TestTakePage } from "./pages/Tests";
 import { BookRedirect, ReaderRedirect, TodayPage } from "./pages/Today";
 import { StatsPage } from "./pages/Stats";
-import { ApprenticePage, MissionPage } from "./pages/ConceptActivity";
 import { QuestionsPage } from "./pages/Questions";
 import { AnkiImportPage } from "./questions/AnkiImport";
 import { DraftPage } from "./questions/Drafts";
@@ -43,14 +41,13 @@ import { ReaderPage } from "./reader/ReaderPage";
 const GraphPage = lazy(() => import("./pages/GraphPage").then((m) => ({ default: m.GraphPage })));
 
 // These patterns keep the nav entries lit on every screen that belongs to them. A book's page, its
-// map, chapters and placement quiz belong to the Library; its Progress, the experiments and unseen
-// tests to Stats (they are reached from there and from the book).
+// map, chapters and placement quiz belong to the Library; its Progress and unseen tests to Stats (they are reached from there and from the book).
 const TODAY = /^\/(today$|books\/\d+\/plan$)/;
 const LIBRARY = /^\/($|map$|books\/\d+($|\/(graph|diagnostic))|chapters\/\d+$|concepts\/)/;
 const READER = /^\/(reader$|read\/|chapters\/\d+\/read$)/;
 const PRACTICE = /^\/practice(\/offline)?$/;
 const QUESTIONS = /^\/questions(\/|$)/;
-const STATS = /^\/(stats$|progress$|experiments\/\d+$|tests(\/|$)|books\/\d+\/(progress|experiment)$)/;
+const STATS = /^\/(stats$|progress$|tests(\/|$)|books\/\d+\/progress$)/;
 const SETTINGS = /^\/settings(\/|$)/;
 
 /** The margin mark: lines of text with a bracket in the margin (scripts/make-icons.cjs draws the same). */
@@ -181,16 +178,10 @@ export function App() {
           <Route path="/books/:id/progress" element={<ProgressPage />} />
           <Route path="/chapters/:id" element={<ChapterPage />} />
           <Route path="/concepts/:nodeId/practise" element={<PractiseRedirect />} />
-          <Route path="/concepts/:nodeId/apprentice" element={<ApprenticePage />} />
-          <Route path="/concepts/:nodeId/mission" element={<MissionPage />} />
           <Route path="/chapters/:chapterId/read" element={<ContentsPage />} />
           <Route path="/read/:unitId" element={<ReaderPage />} />
           <Route path="/tests" element={<TestsPage />} />
           <Route path="/tests/:id" element={<TestTakePage />} />
-          {/* The old address of the pilot report, gone: experiments are listed on Stats. */}
-          <Route path="/experiment" element={<Navigate to="/stats" replace />} />
-          <Route path="/books/:id/experiment" element={<BookExperimentPage />} />
-          <Route path="/experiments/:id" element={<ExperimentRecordPage />} />
           <Route
             path="/books/:id/graph"
             element={

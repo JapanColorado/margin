@@ -220,16 +220,6 @@ export const GLOSSARY = {
     group: "Reading and practice",
     short: "Points for each answer, more for harder questions and for runs without a long pause. They add up to your level; they do not affect what you are asked.",
   },
-  spot_mistake: {
-    name: "argue with the apprentice",
-    group: "Reading and practice",
-    short: "A worked solution written by a deliberately unreliable student, the apprentice. You find the wrong steps and argue why they are wrong, or accept the solution if it is sound. Opened from a concept, on the map or its chapter's page.",
-  },
-  apply: {
-    name: "mission",
-    group: "Reading and practice",
-    short: "Two unfamiliar situations, set where your interests lie: you choose which method fits, compute, then say where the idea stops applying. It checks that you can use a concept outside the setting you learned it in. Opened from a concept.",
-  },
   second_look: {
     name: "second look",
     group: "Reading and practice",
@@ -265,59 +255,12 @@ export const GLOSSARY = {
     group: "Measuring",
     short: "You look at a random sample of the map's links and say whether each is correct. It measures how reliable the concept map is.",
   },
-  experiment: {
-    name: "experiment",
-    group: "Measuring",
-    short: "A test, on you and any book, of whether Margin's questions and practice teach more per hour than reading alone: matched chapters, one read each way, compared with unseen tests later.",
-    more: "It is set up from a book's page (or from Stats). It can be withdrawn at any time: it is then kept as a record, and its chapters become ordinary chapters again.",
-  },
-  reading_only: {
-    name: "reading only",
-    group: "Measuring",
-    short: "A chapter the experiment set aside to be read without Margin's help: in the Reader, with its questions and practice turned off. Your time reading it is counted, as it is for the chapters read with Margin.",
-  },
-  arm: {
-    name: "arm",
-    group: "Measuring",
-    short: "In the experiment each chapter is read one of two ways: with Margin (questions between the paragraphs, then practice), or reading only. The way a chapter is read is its arm.",
-  },
-  pair: {
-    name: "pair",
-    group: "Measuring",
-    short: "Two chapters you judge about equally hard and long. Chance decides which is read with Margin and which is reading only, so the two can be compared fairly.",
-  },
-  prereg: {
-    name: "pre-registration",
-    group: "Measuring",
-    short: "A short text, frozen before anything is assigned, saying what is measured and how the result will be read, so it cannot be read whichever way looks best afterwards.",
-  },
-  speedup: {
-    name: "speed-up",
-    group: "Measuring",
-    short: "Unseen-test score per hour of study with Margin, divided by the same for the reading-only chapter of the pair. Above 1× means Margin taught more per hour.",
-    more: "Pairs are combined by their geometric mean, and the 95% interval comes from resampling the pairs.",
-  },
-  kill_rule: {
-    name: "decision rule",
-    group: "Measuring",
-    short: "Fixed when you register: if the speed-up is below a set level after a set number of weeks, the experiment says to cut Margin back to the parts that helped. Also called the kill rule.",
-  },
-  exclusion: {
-    name: "exclusion",
-    group: "Measuring",
-    short: "A test left out of the result. That happens only for a reason fixed in advance (too few checked questions in it), and every exclusion is listed.",
-  },
 
   // ----- behind the scenes -----
   job: {
     name: "background job",
     group: "Behind the scenes",
     short: "Work Margin does on its own, such as reading a book or writing questions. It can take minutes, and it picks up where it left off if interrupted.",
-  },
-  interests: {
-    name: "interests",
-    group: "Behind the scenes",
-    short: "A few lines on your work and what you care about. Missions are set in situations from them. Optional, and only ever sent with a request to write a mission.",
   },
   usage: {
     name: "usage",

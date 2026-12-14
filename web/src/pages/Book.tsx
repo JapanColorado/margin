@@ -2,11 +2,11 @@
 // map, plan, Progress and placement quiz lead here). Every control for the book is in view, in
 // sections from top to bottom: the header (title, format, the mode and its switch, the main
 // actions), then for a Study book: setting up (the trail and the next step, while it is set up),
-// jobs, chapters (one table: status, numbers, Open and Prepare, Mark read or unread), the concept
+// jobs, chapters (one table: status, numbers, Open, Mark read or unread), the concept
 // map, the placement quiz, the plan and preparing ahead; for a Read-only book: jobs and its
 // chapters. A Study chapter that comes after one not read yet on the map says so ("After
-// Chapter 5") in place of Open and Prepare; it can still be opened from its title. Then, for
-// either: the self-experiment, a web book's page (Fetch a fresh copy) and Read aloud (Render on Colab).
+// Chapter 5") in place of Open; it can still be opened from its title. Then, for either: a web
+// book's page (Fetch a fresh copy) and Read aloud (Render on Colab).
 // Delete this book ends both. The concept map itself is /books/:id/graph.
 //
 // A section is a component that takes the page's `BookCtx` and renders a <BookSection> (or
@@ -15,9 +15,8 @@ import { ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, Book, BuildRequest, ChapterSummary, TodayBook } from "../api";
 import { ModeBadge, ModeSwitch } from "../components/BookMode";
-import { BookExperimentControls } from "../components/BookExperiment";
 import { MaterialCard, PlanLine } from "../components/BookStanding";
-import { bookState, BookState, chapterLabel, chapterState, ChapterState, inExperiment, readingLink, readSome, readWhole, STATE_NAME, waitingFor, webHost } from "../components/bookState";
+import { bookState, BookState, chapterLabel, chapterState, ChapterState, readingLink, readWhole, STATE_NAME, waitingFor, webHost } from "../components/bookState";
 import { Badge, ErrorNote, Spinner } from "../components/controls";
 import { Term } from "../components/help";
 import { isActive, JobCard } from "../components/JobCard";
@@ -108,7 +107,6 @@ export function BookPage() {
       <PlacementSection ctx={ctx} />
       <PlanSection ctx={ctx} />
       <PreparingSection ctx={ctx} />
-      <ExperimentSection ctx={ctx} />
       <WebPageSection ctx={ctx} />
       <ReadAloudSection ctx={ctx} />
       <DeleteSection ctx={ctx} />
@@ -261,10 +259,6 @@ function MainActions({ ctx }: { ctx: BookCtx }) {
         <button className="btn btn-primary" disabled={busy} onClick={() => void build({ kind: "graph" })}>
           {b.graph.status === "error" ? "Try mapping again" : "Map its concepts"}
         </button>
-      ) : next.kind === "prepare" ? (
-        <button className="btn btn-primary" disabled={busy} onClick={() => void build({ kind: "chapter", chapter_ids: [next.chapter.id] })}>
-          {next.chapter.stage0.status === "error" ? `Prepare ${chapterLabel(next.chapter)} again` : `Prepare ${chapterLabel(next.chapter)}`}
-        </button>
       ) : next.kind === "quiz" ? (
         <>
           <Link className="btn btn-primary" to={`/books/${b.id}/diagnostic`}>
@@ -297,7 +291,7 @@ function MainActions({ ctx }: { ctx: BookCtx }) {
 
 // ---------- setting up ----------
 
-type Step = "added" | "mapped" | "chapter" | "placement" | "studying";
+type Step = "added" | "mapped" | "placement" | "studying";
 type StepState = "done" | "partial" | "todo";
 
 /** Where a book being set up stands, as a trail of steps. */
@@ -329,7 +323,6 @@ function SetupSection({ ctx }: { ctx: BookCtx }) {
   const steps: { key: Step; label: ReactNode; state: StepState; note?: string }[] = [
     { key: "added", label: "Added", state: "done" },
     { key: "mapped", label: s.partlyMapped ? "Concepts partly mapped" : "Concepts mapped", state: s.mapped ? "done" : s.partlyMapped ? "partial" : "todo" },
-    { key: "chapter", label: "First chapter ready", state: s.ready.length > 0 ? "done" : "todo" },
     { key: "placement", label: <Term k="placement">Placement quiz</Term>, state: b.diagnostic_bank.taken ? "done" : "todo", note: "optional" },
     { key: "studying", label: "Reading", state: s.studied ? "done" : "todo" },
   ];
@@ -340,10 +333,6 @@ function SetupSection({ ctx }: { ctx: BookCtx }) {
       <div className="book-next-note" data-testid="book-next-note">
         {next.kind === "map" ? (
           <p className="muted small">Mapping its concepts {COSTLY}</p>
-        ) : next.kind === "prepare" ? (
-          <p className="muted small">
-            Preparing {chapterLabel(next.chapter)} {COSTLY}
-          </p>
         ) : next.kind === "quiz" ? (
           <p className="muted small">The quiz uses no model time.</p>
         ) : null}
@@ -374,7 +363,7 @@ function JobsSection({ ctx }: { ctx: BookCtx }) {
 /**
  * A chapter's Mark read, or Mark unread once every section of it is read (or, in a Study book, its
  * reading is complete), as an item of its row's menu with the confirmation it opens. None while a
- * job is marking it (the row says so instead), nor on a chapter of a self-experiment.
+ * job is marking it (the row says so instead).
  */
 function useChapterMark(ctx: BookCtx, c: ChapterSummary, onDone: (m: MarkReport) => void): { item: MenuItem; marking: ReactNode; dialog: ReactNode } {
   const { book: b, s } = ctx;
@@ -386,7 +375,6 @@ function useChapterMark(ctx: BookCtx, c: ChapterSummary, onDone: (m: MarkReport)
     title: undo ? `Mark ${name} unread?` : `Mark ${name} read?`,
     onDone,
   });
-  if (c.condition !== null || inExperiment(c)) return { item: null, marking: null, dialog: null };
   if (s.active.some((j) => j.kind === "mark_read" && j.chapter_ids.includes(c.id)))
     return {
       item: null,
@@ -400,7 +388,7 @@ function useChapterMark(ctx: BookCtx, c: ChapterSummary, onDone: (m: MarkReport)
   return { item: { label: undo ? "Mark unread" : "Mark read", onSelect: ask, testid: undo ? "chapter-mark-unread" : "chapter-mark-read" }, marking: null, dialog };
 }
 
-/** One table of the book's chapters: what each holds, Open or Prepare (or where its preparing stands, or what it comes after), and Mark read. */
+/** One table of the book's chapters: what each holds, Open (or where its preparing stands, or what it comes after), and Mark read. */
 function ChaptersSection({ ctx }: { ctx: BookCtx }) {
   const { book: b, s, busy, build, reload } = ctx;
   const [showAll, setShowAll] = useState(false);
@@ -458,8 +446,6 @@ function ChaptersSection({ ctx }: { ctx: BookCtx }) {
                   chapter={c}
                   reading={c.id === readingId}
                   paged={paged}
-                  busy={busy}
-                  onBuild={() => void build({ kind: "chapter", chapter_ids: [c.id] })}
                   onMarked={onMarked}
                 />
               ) : (
@@ -488,13 +474,11 @@ function ChapterTitle({
   to,
   reading,
   studied = false,
-  readingOnly = false,
 }: {
   chapter: ChapterSummary;
   to: string | null;
   reading: boolean;
   studied?: boolean;
-  readingOnly?: boolean;
 }) {
   return (
     <span className="chapter-title">
@@ -511,14 +495,6 @@ function ChapterTitle({
         <>
           {" "}
           <Badge tone="info">reading</Badge>
-        </>
-      )}
-      {readingOnly && (
-        <>
-          {" "}
-          <Badge>
-            <Term k="reading_only" />
-          </Badge>
         </>
       )}
     </span>
@@ -554,23 +530,11 @@ function AfterNote({ chapter: c }: { chapter: ChapterSummary }) {
   );
 }
 
-/** Whether a Study chapter offers Prepare (or Try again, after a failure). */
-const preparable = (c: ChapterSummary, state: ChapterState) =>
-  !(state === "building" || state === "queued" || state === "ready" || state === "studied" || state === "read") && !waitingFor(c).length && !inExperiment(c);
-
-/** What a chapter shows beside its numbers: where its preparing stands, what it comes after, or Prepare. Open is its title (and its menu). */
-function StudyAction({ chapter: c, state, busy, onBuild }: { chapter: ChapterSummary; state: ChapterState; busy: boolean; onBuild: () => void }) {
-  if (state === "building" || state === "queued") return <span className="muted small">{STATE_NAME[state]}</span>;
+/** What a chapter shows beside its numbers: where its preparing stands, or what it comes after. Open is its title (and its menu). */
+function StudyAction({ chapter: c, state }: { chapter: ChapterSummary; state: ChapterState }) {
+  if (state === "building") return <span className="muted small">{STATE_NAME[state]}</span>;
   if (waitingFor(c).length) return <AfterNote chapter={c} />;
-  if (!preparable(c, state)) return null;
-  return (
-    <>
-      {state === "error" && <span className="is-bad small chapter-failed">Failed</span>}
-      <button className="btn btn-small" disabled={busy} onClick={onBuild}>
-        {state === "error" ? "Try again" : "Prepare"}
-      </button>
-    </>
-  );
+  return null;
 }
 
 /** A Read-only book's chapter: its title opens it; its menu has Open and Mark read or unread. */
@@ -596,22 +560,18 @@ function ReadRow({ ctx, chapter: c, reading, paged, onMarked }: { ctx: BookCtx; 
   );
 }
 
-/** A Study book's chapter: its numbers, Prepare (or how its preparing stands), and a menu with Open, Read, Prepare and Mark read or unread. */
+/** A Study book's chapter: its numbers, how its preparing stands, and a menu with Open, Read and Mark read or unread. */
 function StudyRow({
   ctx,
   chapter: c,
   reading,
   paged,
-  busy,
-  onBuild,
   onMarked,
 }: {
   ctx: BookCtx;
   chapter: ChapterSummary;
   reading: boolean;
   paged: boolean;
-  busy: boolean;
-  onBuild: () => void;
   onMarked: (m: MarkReport) => void;
 }) {
   const navigate = useNavigate();
@@ -620,15 +580,14 @@ function StudyRow({
   const s = c.stage0;
   const concepts = ready ? s.n_concepts : c.graph.n_nodes;
   const minutes = c.study.total_seconds > 0 ? Math.max(1, Math.round(c.study.total_seconds / 60)) : 0;
-  // A reading-only chapter of an experiment has no questions by design: no count of nothing.
-  const counted = ready && (s.n_items > 0 || c.condition !== "baseline");
-  const to = ready || readSome(c) || waitingFor(c).length > 0 ? `/chapters/${c.id}` : null;
+  const counted = ready;
+  // Every chapter opens: one not prepared yet is prepared as reading reaches it.
+  const to = `/chapters/${c.id}`;
   const mark = useChapterMark(ctx, c, onMarked);
   const menu = useContextMenu(
     () => [
-      to && { label: "Open", onSelect: () => navigate(to) },
+      { label: "Open", onSelect: () => navigate(to) },
       ready && !waitingFor(c).length && { label: "Read", onSelect: () => navigate(`/chapters/${c.id}/read`) },
-      preparable(c, state) && { label: state === "error" ? "Prepare again" : "Prepare", onSelect: onBuild, disabled: busy },
       "-",
       mark.item,
     ],
@@ -637,7 +596,7 @@ function StudyRow({
   return (
     <tr data-chapter-id={c.id} data-chapter-state={state} {...menu}>
       <td className="stack-head">
-        <ChapterTitle chapter={c} to={to} reading={reading} studied={state === "studied"} readingOnly={c.condition === "baseline"} />
+        <ChapterTitle chapter={c} to={to} reading={reading} studied={state === "studied"} />
       </td>
       {paged && <PagesCell chapter={c} />}
       <td className={`num chapter-fact${concepts > 0 ? "" : " stack-hide"}`} data-label="Concepts">
@@ -652,7 +611,7 @@ function StudyRow({
       </td>
       <td className="chapter-action">
         <div className="table-actions">
-          <StudyAction chapter={c} state={state} busy={busy} onBuild={onBuild} />
+          <StudyAction chapter={c} state={state} />
           {mark.marking}
         </div>
         {mark.dialog}
@@ -771,20 +730,6 @@ function PreparingSection({ ctx }: { ctx: BookCtx }) {
   return (
     <BookSection title="Preparing ahead" testid="book-preparing">
       <MaterialCard key={ctx.today.book_id} book={ctx.today} onChanged={ctx.reload} />
-    </BookSection>
-  );
-}
-
-// ---------- the experiment ----------
-
-/** The self-experiment (pages/Experiment.tsx), on any book with chapters: where it stands, the
- * way in to set one up or open it, Withdraw behind its confirmation, and the withdrawn ones. */
-function ExperimentSection({ ctx }: { ctx: BookCtx }) {
-  const { book: b } = ctx;
-  if (b.chapters.length === 0) return null;
-  return (
-    <BookSection title="Self-experiment" testid="book-experiment">
-      <BookExperimentControls bookId={b.id} onChanged={ctx.reload} />
     </BookSection>
   );
 }

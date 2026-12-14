@@ -1,5 +1,5 @@
-// Settings the learner changes at run time: their interests (read when a mission is written),
-// notifications on this device, the daily reminder, and the time zone. Shown on the General tab of
+// Settings the learner changes at run time: notifications on this device, the daily reminder, and
+// the time zone. Shown on the General tab of
 // Settings (/settings).
 import { useEffect, useState } from "react";
 import { api, Settings } from "../api";
@@ -7,9 +7,6 @@ import { errText } from "../lib/format";
 import { loadSettings, setSettings, useSettings } from "../lib/settings";
 import { ErrorNote, Spinner } from "./controls";
 import { PushSetting } from "./PushSetting";
-
-/** The server's limit (api/learn.py MAX_INTERESTS). */
-const INTERESTS_MAX = 2000;
 
 const browserZone = (): string => {
   try {
@@ -33,23 +30,21 @@ export function SettingsCard() {
 
 function SettingsForm({ settings }: { settings: Settings }) {
   const [timezone, setTimezone] = useState(settings.timezone);
-  const [interests, setInterests] = useState(settings.interests);
   const [reminder, setReminder] = useState(settings.reminder_at ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const zone = browserZone();
-  const dirty = timezone !== settings.timezone || interests !== settings.interests || reminder !== (settings.reminder_at ?? "");
+  const dirty = timezone !== settings.timezone || reminder !== (settings.reminder_at ?? "");
   const touch = () => setSaved(false);
 
   const save = async () => {
     setBusy(true);
     setError(null);
     try {
-      const s = await api.saveSettings({ timezone: timezone.trim(), interests, reminder_at: reminder });
+      const s = await api.saveSettings({ timezone: timezone.trim(), reminder_at: reminder });
       setSettings(s);
       setTimezone(s.timezone);
-      setInterests(s.interests);
       setReminder(s.reminder_at ?? "");
       setSaved(true);
     } catch (e) {
@@ -62,23 +57,6 @@ function SettingsForm({ settings }: { settings: Settings }) {
   return (
     <div className="card" data-testid="settings-card">
       <div className="settings-grid">
-        <label className="field">
-          <span>Interests</span>
-          <textarea
-            className="input"
-            rows={4}
-            maxLength={INTERESTS_MAX}
-            value={interests}
-            placeholder="For example: I work in hospital logistics, and I follow football and cooking."
-            data-testid="interests"
-            onChange={(e) => {
-              setInterests(e.target.value);
-              touch();
-            }}
-          />
-          <div className="field-hint">Optional. Missions are set in situations from them.</div>
-        </label>
-
         <PushSetting settings={settings} />
 
         <div className="field" data-testid="reminder-setting">

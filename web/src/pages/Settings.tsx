@@ -1,4 +1,4 @@
-// Settings, the General tab (/settings): what a learner changes first (theme, interests,
+// Settings, the General tab (/settings): what a learner changes first (theme,
 // notifications, the daily reminder, time zone) and the setup guide. A failing health check is shown
 // at the top in plain words, with its fix; the checks themselves are on the System tab.
 import { useState } from "react";

@@ -39,13 +39,6 @@ require("fs").mkdirSync(OUT, { recursive: true });
     await page.click(".lib-row[data-book-id='1'] [data-testid='book-open']");
     await page.waitForSelector("[data-testid='book-page'][data-book-id='1']");
     await shot("book");
-    // start a chapter build from the chapter table and watch the job progress
-    await page.locator("[data-testid='book-chapters'] tr[data-chapter-id]", { hasText: "Truth Tables" }).locator("button", { hasText: /^Prepare$/ }).click();
-    await page.waitForSelector('.job[data-job-status="running"]', { timeout: 8000 });
-    await page.waitForTimeout(2500);
-    await shot("book-job-running");
-    await page.waitForSelector("[data-testid='book-chapters'] tr[data-chapter-state='ready']:has-text('Truth Tables')", { timeout: 20000 });
-    console.log("    job finished and chapter row flipped to ready");
   });
 
   await step("upload", async () => {
@@ -61,18 +54,10 @@ require("fs").mkdirSync(OUT, { recursive: true });
     await shot("chapter-margin");
   });
 
-  await step("chapter (reading only, in a running experiment)", async () => {
-    await page.goto(BASE + "/");
-    await page.evaluate(() => localStorage.setItem("margin.mock.experiment", "registered"));
-    await page.goto(BASE + "/chapters/9");
-    await page.waitForSelector('[data-testid="chapter-reading-only"]');
-    await shot("chapter-reading-only");
-    await page.evaluate(() => localStorage.removeItem("margin.mock.experiment"));
-  });
-
   await step("chapter (unbuilt)", async () => {
     await page.goto(BASE + "/chapters/5");
-    await page.waitForSelector("text=Prepare this chapter");
+    await page.waitForSelector("main h1");
+    if ((await page.locator("text=Prepare this chapter").count()) !== 0) throw new Error("a whole-chapter Prepare is still offered");
   });
 
   await step("tests list + take early", async () => {
@@ -93,12 +78,6 @@ require("fs").mkdirSync(OUT, { recursive: true });
     await page.waitForSelector('[data-testid="test-score"]');
     console.log("    score:", await page.textContent('[data-testid="test-score"]'), "| solutions shown:", await page.locator("text=Solution").count());
     await shot("test-result", false);
-  });
-
-  await step("experiment", async () => {
-    await page.goto(BASE + "/books/1/experiment");
-    await page.waitForSelector('[data-testid="experiment-none"]');
-    await shot("experiment");
   });
 
   // The map never draws a whole book: one tile per chapter, then one chapter's concepts.

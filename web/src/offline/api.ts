@@ -149,8 +149,6 @@ export function createOfflineApi(stored: StoredBatch): Partial<Api> {
       const books = new Set(batch.flatMap((e) => (e.kind === "item" ? [e.book_id] : [])));
       return { next, counts: countsOf(left, answered), book_id: books.size === 1 && !batch.some((e) => e.kind === "card") ? [...books][0] : null };
     },
-    item: async (itemId) => itemEntry(itemId).item,
-
     answer: async (itemId, body): Promise<AnswerResult> => {
       const entry = itemEntry(itemId);
       const v = entry.item;
@@ -277,7 +275,7 @@ export function createOfflineApi(stored: StoredBatch): Partial<Api> {
     },
 
     reportItem: async () => fail(0, "Reporting a question needs the server. Note it down and report it once you are back online."),
-    settings: async (): Promise<Settings> => ({ timezone: "", push: false, interests: "", reminder_at: "", calibration_levels: stored.batch.calibration_levels, target_retention: 0.9, prepare_auto: false }),
+    settings: async (): Promise<Settings> => ({ timezone: "", push: false, reminder_at: "", calibration_levels: stored.batch.calibration_levels, target_retention: 0.9, prepare_auto: false }),
   };
   return api;
 }

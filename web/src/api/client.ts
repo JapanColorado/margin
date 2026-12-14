@@ -148,8 +148,6 @@ type CardsApi = Pick<
   | "editCard"
   | "deleteCard"
   | "bulkCards"
-  | "cardScopes"
-  | "nextCard"
   | "answerCard"
   | "revealCard"
   | "rateCardReview"
@@ -174,8 +172,6 @@ const cardsHttp: CardsApi = {
   editCard: (id, body) => patch(`/api/cards/${id}`, body),
   deleteCard: (id) => del(`/api/cards/${id}`),
   bulkCards: (body) => post("/api/cards/bulk", body),
-  cardScopes: () => get("/api/cards/scopes"),
-  nextCard: (scope = {}, opts = {}) => get(`/api/cards/practice/next${cardQuery({ ...scope, ...opts })}`),
   answerCard: (id, body) => post(`/api/cards/${id}/answer`, body),
   revealCard: (id, body = {}) => post(`/api/cards/${id}/reveal`, body),
   rateCardReview: (reviewId, body) => post(`/api/cards/reviews/${reviewId}/rate`, body),
@@ -260,7 +256,6 @@ export const httpApi: Api = {
   book: (id) => get(`/api/books/${id}`),
   deleteBook: (id) => del(`/api/books/${id}`),
   build: (bookId, body) => post(`/api/books/${bookId}/build`, body),
-  patchChapter: (id, body) => patch(`/api/chapters/${id}`, body),
   jobs: () => get("/api/jobs"),
   job: (id) => get(`/api/jobs/${id}`),
   cancelJob: (id) => post(`/api/jobs/${id}/cancel`),
@@ -270,7 +265,6 @@ export const httpApi: Api = {
   chunk: (id) => get(`/api/chunks/${id}`),
 
   chapter: (id) => get(`/api/chapters/${id}`),
-  item: (itemId) => get(`/api/items/${itemId}`),
   answer: (itemId, body) => post(`/api/items/${itemId}/answer`, body),
 
   readerContents: (chapterId) => get(`/api/chapters/${chapterId}/reader`),
@@ -282,12 +276,10 @@ export const httpApi: Api = {
   spotCheck: (attemptId, body) => post(`/api/attempts/${attemptId}/spot-check`, body),
   reportItem: (itemId, body) => post(`/api/items/${itemId}/report`, body),
 
-  studyComplete: (chapterId) => post(`/api/chapters/${chapterId}/study-complete`),
 
   sealedTests: () => get("/api/sealed-tests"),
   startTest: (id, body) => post(`/api/sealed-tests/${id}/start`, body),
   submitTest: (id, body) => post(`/api/sealed-tests/${id}/submit`, body),
-  experiments: () => get("/api/experiments"),
 
   graph: (bookId) => get(`/api/books/${bookId}/graph`),
   node: (id) => get(`/api/nodes/${id}`),
@@ -301,7 +293,6 @@ export const httpApi: Api = {
   deleteEdge: (id) => del(`/api/edges/${id}`),
   reviewNext: (bookId) => get(`/api/books/${bookId}/graph/review/next`),
   reviewEdge: (edgeId, body) => post(`/api/edges/${edgeId}/review`, body),
-  reviewStats: (bookId) => get(`/api/books/${bookId}/graph/review/stats`),
 
   startDiagnostic: (bookId, body) => post(`/api/books/${bookId}/diagnostic`, body),
   latestDiagnostic: (bookId) => get(`/api/books/${bookId}/diagnostic/latest`),
@@ -331,13 +322,6 @@ export const httpApi: Api = {
   memory: (bookId) => get(`/api/books/${bookId}/memory`),
   calibration: (bookId) => get(`/api/calibration${q({ book_id: bookId })}`),
 
-  openApprentice: (nodeId, fresh) => post(`/api/concepts/${nodeId}/apprentice`, { fresh: !!fresh }),
-  openMission: (nodeId, fresh) => post(`/api/concepts/${nodeId}/mission`, { fresh: !!fresh }),
-  apprentice: (episodeId) => get(`/api/apprentice/${episodeId}`),
-  apprenticeTurn: (episodeId, body) => post(`/api/apprentice/${episodeId}/turn`, body),
-  mission: (id) => get(`/api/missions/${id}`),
-  missionCase: (id, itemId, body) => post(`/api/missions/${id}/cases/${itemId}/answer`, body),
-  missionBoundary: (id, body) => post(`/api/missions/${id}/boundary`, body),
 
   grading: () => get("/api/grading"),
 
@@ -351,13 +335,6 @@ export const httpApi: Api = {
   offlineBatch: (scope) => get(`/api/practice/offline-batch${cardQuery(practiceQuery(scope))}`),
   offlineSync: (events) => post("/api/practice/offline-sync", { events }),
 
-  bookExperiments: (bookId) => get(`/api/books/${bookId}/experiment`),
-  createExperiment: (bookId, body) => post(`/api/books/${bookId}/experiment`, body),
-  editExperiment: (id, body) => put(`/api/experiments/${id}`, body),
-  deleteExperiment: (id) => del(`/api/experiments/${id}`),
-  registerExperiment: (id) => post(`/api/experiments/${id}/register`),
-  withdrawExperiment: (id) => post(`/api/experiments/${id}/withdraw`),
-  experimentById: (id) => get(`/api/experiments/${id}`),
 
   chats: (query = {}) => get(`/api/chats${q(query)}`),
   createChat: (body) => post("/api/chats", body),

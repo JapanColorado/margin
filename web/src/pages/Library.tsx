@@ -12,7 +12,7 @@ import { api, Book, BuildRequest, Job } from "../api";
 import { MODE_NAME } from "../components/BookMode";
 import { useContextMenu } from "../components/ContextMenu";
 import { useDeleteBook } from "../components/DeleteBook";
-import { bookState, byRecentlyRead, chapterLabel, jobWord, readingLink, whereLine } from "../components/bookState";
+import { bookState, byRecentlyRead, jobWord, readingLink, whereLine } from "../components/bookState";
 import { BookUpload } from "../components/BookUpload";
 import { OpenWebPage } from "../components/OpenWebPage";
 import { Badge, ErrorNote, Modal, Spinner } from "../components/controls";
@@ -191,12 +191,6 @@ function BookRow({ book: b, jobs, first, onChanged }: { book: Book; jobs: Job[];
       action = (
         <button className={btn} disabled={busy} onClick={() => void build({ kind: "graph" })}>
           {b.graph.status === "error" ? "Try mapping again" : "Map its concepts"}
-        </button>
-      );
-    else if (next.kind === "prepare")
-      action = (
-        <button className={btn} disabled={busy} onClick={() => void build({ kind: "chapter", chapter_ids: [next.chapter.id] })}>
-          {next.chapter.stage0.status === "error" ? `Prepare ${chapterLabel(next.chapter)} again` : `Prepare ${chapterLabel(next.chapter)}`}
         </button>
       );
     else if (next.kind === "quiz")

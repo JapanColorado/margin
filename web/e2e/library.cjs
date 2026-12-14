@@ -5,11 +5,11 @@
 // word, and one main button; a tap anywhere else on the row opens the book's page; Add book opens
 // the drop zone. With twelve books (`?mocklibrary=full`, as the owner's library is) it fits about
 // one desktop screen. The book's page: a Study book's every section (setting up, jobs, chapters in
-// one table, the concept map, the placement quiz, the plan, preparing ahead, the experiment,
+// one table, the concept map, the placement quiz, the plan, preparing ahead,
 // Delete), a Read-only book's (Continue reading, its chapters opened from their titles, Find the
 // chapters when it has none), no "Manage this book" fold anywhere; the map's back link to the book.
 // Right-click menus (a long press on a phone): a Library row's (Open, reading, the map, Progress,
-// Delete behind its confirmation) and a chapter's (Open, Read, Prepare, Mark read or unread).
+// Delete behind its confirmation) and a chapter's (Open, Read, Mark read or unread).
 //
 //   VIEW=phone|desktop  SCHEME=light|dark
 //
@@ -47,7 +47,7 @@ const { open } = require("./lib.cjs");
     check("Read only: where reading is, when it was read", /^Chapter 2 of 26 · read [23] days ago$/.test(await text(`${row(21)} [data-testid="book-where"] .muted`)), await text(`${row(21)} [data-testid="book-where"]`));
     check("a web page read before: when", /^Read [34] days ago$/.test(await text(`${row(23)} [data-testid="book-where"] .muted`)), await text(`${row(23)} [data-testid="book-where"]`));
     check("a web page never opened: its site, Not started", /^From lesswrong\.com · not started/.test(await text(`${row(25)} [data-testid="book-where"] .muted`)), await text(`${row(25)} [data-testid="book-where"]`));
-    check("a new book: how far it is set up, and its next step as the button", /^New/.test(await text(`${row(2)} [data-testid="book-where"] .muted`)) && /Prepare Chapter 1/.test(await text(`${row(2)} [data-testid="book-next"]`)), await text(row(2)));
+    check("a mapped book not started: nothing prepared, and Start reading (sections are prepared as reading reaches them)", /^Not started · 0 of 20 chapters prepared/.test(await text(`${row(2)} [data-testid="book-where"] .muted`)) && /Start reading/.test(await text(`${row(2)} [data-testid="book-next"]`)), await text(row(2)));
     check("a running job in a word", /Finding chapters/.test(await text(`${row(29)} [data-testid="book-job"]`)) && (await count(`${row(29)} [data-testid="book-next"] .btn`)) === 0, await text(row(29)));
     check("each row's mode", (await page.getAttribute(`${row(1)} [data-testid="book-mode"]`, "data-mode")) === "study" && (await page.getAttribute(`${row(21)} [data-testid="book-mode"]`, "data-mode")) === "read");
     const buttons = await page.evaluate(() => [...document.querySelectorAll(".lib-row")].map((r) => r.querySelectorAll('[data-testid="book-next"] .btn').length));
@@ -135,7 +135,7 @@ const { open } = require("./lib.cjs");
     await go("/books/1");
     await page.waitForSelector('[data-testid="book-page"][data-book-id="1"] [data-testid="book-plan"]');
     check("set up already: no trail", (await count('[data-testid="book-setup"]')) === 0);
-    for (const s of ["book-chapters", "book-map", "book-placement", "book-plan", "book-preparing", "book-experiment", "book-delete"]) check(`section ${s}`, (await count(`[data-testid="${s}"]`)) === 1);
+    for (const s of ["book-chapters", "book-map", "book-placement", "book-plan", "book-preparing", "book-delete"]) check(`section ${s}`, (await count(`[data-testid="${s}"]`)) === 1);
     check("no fold", (await count("main details")) === 0 && (await count('main summary:has-text("Manage this book")')) === 0);
     check("header: the mode and its switch", (await page.getAttribute('[data-testid="book-mode-line"] [data-testid="book-mode"]', "data-mode")) === "study" && /Switch to Read only/.test(await text('[data-testid="mode-switch"]')));
     check("header: Continue reading, Map and Progress", /Continue reading/.test(await text('[data-testid="book-next"] .btn-primary')) && (await count('[data-testid="book-next"] a:has-text("Map")')) >= 1 && (await count('[data-testid="book-next"] a:has-text("Progress")')) === 1);
@@ -143,26 +143,17 @@ const { open } = require("./lib.cjs");
     const head = await page.evaluate(() => [...document.querySelectorAll('[data-testid="book-chapters"] th')].map((th) => th.textContent.trim()));
     check("its columns", head.join("|") === "Chapter|Pages|Concepts|Questions|Time|", head.join("|"));
     check("the chapter being read is marked", (await count('[data-testid="book-chapters"] tr[data-chapter-id="6"] .badge:has-text("reading")')) === 1);
-    check("a chapter not prepared has Prepare", (await count('[data-testid="book-chapters"] tr[data-chapter-id="3"] button:has-text("Prepare")')) === 1);
-    check("a failed one has Try again", (await count('[data-testid="book-chapters"] tr[data-chapter-id="4"] button:has-text("Try again")')) === 1);
+    check("no whole-chapter Prepare or Try again", (await count('[data-testid="book-chapters"] button:has-text("Prepare")')) === 0 && (await count('[data-testid="book-chapters"] button:has-text("Try again")')) === 0);
     check("a ready one opens from its title, with no Open button", (await count('[data-testid="book-chapters"] tr[data-chapter-id="1"] a[href="/chapters/1"]')) === 1 && (await count('[data-testid="book-chapters"] tr[data-chapter-id="1"] .btn')) === 0);
     const ready = await t.menuLabels('[data-testid="book-chapters"] tr[data-chapter-id="1"]');
     check("a ready chapter's menu: Open, Read, Mark read or unread", ready[0] === "Open" && ready[1] === "Read" && /^Mark (un)?read$/.test(ready[ready.length - 1]), ready.join("|"));
     const unprepared = await t.menuLabels('[data-testid="book-chapters"] tr[data-chapter-id="3"]');
-    check("an unprepared chapter's menu has Prepare", unprepared.includes("Prepare") && !unprepared.includes("Read"), unprepared.join("|"));
+    check("an unprepared chapter's menu: no Prepare, no Read", !unprepared.includes("Prepare") && !unprepared.includes("Read"), unprepared.join("|"));
     check("rejected questions counted apart", /1 turned down/.test(await text('[data-testid="book-chapters"] tr[data-chapter-id="1"]')));
     check("map: counts and Map again", /concepts · \d+ links/.test(await text('[data-testid="map-state"]')) && /Map the book again/.test(await text('[data-testid="map-build"]')));
     check("placement: its state and Take it", /of \d+ concepts have placement questions/.test(await text('[data-testid="placement-state"]')) && (await count('[data-testid="book-placement"] a:has-text("Take it")')) === 1);
     check("plan and preparing ahead", /reach your goal|finish/.test(await text('[data-testid="plan-card"]')) && (await count('[data-testid="material-card"]')) === 1);
-    check("the self-experiment in its own block, with the way in", /None running/.test(await text('[data-testid="book-experiment"]')) && (await count('[data-testid="book-experiment"] a[href="/books/1/experiment"]')) === 1);
     await shot("library-06-study-book");
-  });
-
-  await step("book page: Prepare from the chapter table", async () => {
-    await page.click('[data-testid="book-chapters"] tr[data-chapter-id="3"] button:has-text("Prepare")');
-    await page.waitForSelector('[data-testid="book-chapters"] tr[data-chapter-id="3"]:not([data-chapter-state="none"])', { timeout: 8000 });
-    await page.waitForSelector('[data-testid="book-jobs"] .job', { timeout: 8000 });
-    check("the job on the page", /Truth Tables/.test(await text('[data-testid="book-jobs"]')), await text('[data-testid="book-jobs"]'));
   });
 
   await step("book page: a Read-only book", async () => {
@@ -173,7 +164,7 @@ const { open } = require("./lib.cjs");
     const labels = await t.menuLabels('[data-testid="book-chapters"] tr[data-chapter-id]');
     check("a chapter's menu: Open and Mark read or unread", labels[0] === "Open" && /^Mark (un)?read$/.test(labels[1]) && labels.length === 2, labels.join("|"));
     check("only what applies", (await count('[data-testid="book-map"], [data-testid="book-placement"], [data-testid="book-plan"], [data-testid="book-preparing"], [data-testid="book-setup"]')) === 0);
-    check("a Read-only book can have a self-experiment too", (await count('[data-testid="book-experiment"] a[href="/books/3/experiment"]')) === 1);
+    check("no self-experiment", (await count('[data-testid="book-experiment"]')) === 0);
     check("the switch to Study and Delete", /Switch to Study/.test(await text('[data-testid="mode-switch"]')) && (await count('[data-testid="book-delete"] button')) === 1);
     await shot("library-07-read-only-book");
   });

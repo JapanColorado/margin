@@ -695,21 +695,15 @@ function asked(b: Book, body: { chapter_ids?: number[] | null; unit_ids?: number
   return { whole: [], sections };
 }
 
-function refuseExperiment(left: ChapterSummary[]): never {
-  const one = left.length === 1;
-  const what = one ? (left[0].number !== null ? `Chapter ${left[0].number}` : `“${left[0].title}”`) : "These chapters";
-  return fail(409, `${what} ${one ? "is" : "are"} part of your running self-experiment, which decides how ${one ? "it is" : "they are"} read.`);
-}
-
 function completeChapter(c: ChapterSummary, now: string): void {
   if (c.study.completed_at) return;
   c.study = { ...c.study, completed_at: now };
   for (const t of sealedTests) if (t.chapter_id === c.id && t.kind === "chapter") t.available_at = iso((t.delay_days ?? 7) * DAY);
 }
 
-/** A Study book's chapter, not in a self-experiment's arm, whose every section is read (counting `also`): reading it through completes it (marking.complete_if_read). */
+/** A Study book's chapter whose every section is read (counting `also`): reading it through completes it (marking.complete_if_read). */
 function completesWhenRead(b: Book, c: ChapterSummary, also: Set<MockUnit> = new Set()): boolean {
-  if (b.mode !== "study" || c.condition !== null || c.study.completed_at || !cut(c.id)) return false;
+  if (b.mode !== "study" || c.study.completed_at || !cut(c.id)) return false;
   const list = chapterUnits(c.id);
   return list.length > 0 && list.every((u) => u.read_at !== null || also.has(u));
 }
@@ -744,11 +738,7 @@ export const mockMarking: MarkApi = {
     const b = bookOrFail(bookId);
     const study = b.mode === "study";
     const req = asked(b, body);
-    const chaptersOfUnits = b.chapters.filter((c) => req.sections.some((u) => u.full.base.chapter_id === c.id));
-    const left = [...req.whole, ...chaptersOfUnits].filter((c) => c.condition !== null);
-    const whole = req.whole.filter((c) => c.condition === null);
-    const sections = req.sections.filter((u) => !left.some((c) => c.id === u.full.base.chapter_id));
-    if (left.length && !whole.length && !sections.length) refuseExperiment(left);
+    const { whole, sections } = req;
     const toPrepare = whole.filter((c) => !cut(c.id));
     const wholeCut = whole.filter((c) => cut(c.id));
     const scope = [...wholeCut.flatMap((c) => chapterUnits(c.id)), ...sections];
@@ -773,7 +763,6 @@ export const mockMarking: MarkApi = {
       completed: complete.map((c) => ({ ...refOf(c), test_days: testDays(c.id) })),
       practice: study ? { concepts: noPractice.length, chapters: needChapters.size, minutes: PRACTICE_MINUTES_PER_CHAPTER * needChapters.size } : { concepts: 0, chapters: 0, minutes: 0 },
       placement_check: study && (fresh.length > 0 || unmapped.length > 0),
-      left_out: left.map(refOf),
       job_id: null,
       prepare_job_id: null,
     };
@@ -800,12 +789,8 @@ export const mockMarking: MarkApi = {
     const b = bookOrFail(bookId);
     const study = b.mode === "study";
     const req = asked(b, body);
-    const chaptersOfUnits = b.chapters.filter((c) => req.sections.some((u) => u.full.base.chapter_id === c.id));
-    const left = [...req.whole, ...chaptersOfUnits].filter((c) => c.condition !== null);
-    const whole = req.whole.filter((c) => c.condition === null);
-    const sections = req.sections.filter((u) => !left.some((c) => c.id === u.full.base.chapter_id));
+    const { whole, sections } = req;
     const list = [...whole.filter((c) => cut(c.id)).flatMap((c) => chapterUnits(c.id)), ...sections];
-    if (left.length && !whole.length && !list.length) refuseExperiment(left);
     const concepts = new Map([...anchoredIn(bookId, list), ...(study ? nodesIn(bookId, whole.map((c) => c.id)) : [])].map((n) => [n.id, n]));
     const studied = [...concepts.values()].filter((n) => n.studied_at !== null);
     const kept = studied.filter((n) => learners.has(n.id));
@@ -823,7 +808,6 @@ export const mockMarking: MarkApi = {
       concepts_kept: study ? kept.length : 0,
       reopened: done.filter((c) => !taken(c)).map(refOf),
       tests_kept: done.filter(taken).map(refOf),
-      left_out: left.map(refOf),
     };
     if (body.dry_run) return delay(report);
     for (const u of list) u.read_at = null;
@@ -851,7 +835,6 @@ export const mockReader: ReaderApi = {
       title: book.chapters.find((c) => c.id === chapterId)?.title ?? "Chapter",
       plain: book.mode === "read",
       job_id: null,
-      experiment: (book.chapters.find((c) => c.id === chapterId)?.condition ?? null) !== null,
       after: refsOf(book, waitsFor(standing(book), chapterId)),
       units: list.map((u) => {
         const { blocks: _b, stops: _s, concepts, book_id: _k, chapter_title: _c, paged: _p, plain: _pl, writing: _w, more_job_id: _m, prev_unit_id: _pr, next_unit_id: _n, ...summary } = view(u);

@@ -1,7 +1,6 @@
 // Where a book stands, worked out from GET /api/books and the jobs: the Library's row and the
 // book's page (pages/Book.tsx) say it the same way. A Study book being set up has one next step
-// (map its concepts, prepare its first chapter, the optional placement quiz); after that it is
-// studied. A Read-only book is opened, or continued where reading stopped.
+// (map its concepts, the optional placement quiz); after that it is studied. A Read-only book is opened, or continued where reading stopped.
 import { Book, ChapterRef, ChapterSummary, Job } from "../api";
 import { fmtAgo, plural } from "../lib/format";
 import { isActive } from "./JobCard";
@@ -19,20 +18,18 @@ export const waitingFor = (c: ChapterSummary): ChapterRef[] => (c.reading && !c.
 
 /** A chapter's state for the learner, in plain words. A chapter read whole (marked read, too) is
  * Read, or Studied once its reading is complete, whether or not its questions were prepared. */
-export type ChapterState = "none" | "queued" | "building" | "error" | "ready" | "read" | "studied";
+export type ChapterState = "none" | "building" | "error" | "ready" | "read" | "studied";
 export const chapterState = (c: ChapterSummary): ChapterState =>
   c.stage0.status === "ready" || readWhole(c) ? (c.study.completed_at ? "studied" : readWhole(c) ? "read" : "ready") : c.stage0.status;
-export const STATE_NAME: Record<ChapterState, string> = { none: "Not prepared", queued: "Waiting to prepare", building: "Preparing", error: "Preparing failed", ready: "Ready", read: "Read", studied: "Studied" };
+export const STATE_NAME: Record<ChapterState, string> = { none: "Not prepared", building: "Preparing", error: "Preparing failed", ready: "Ready", read: "Read", studied: "Studied" };
 
 /** "Chapter 3" (or the title, for a chapter without a number), for buttons and offers. */
 export const chapterLabel = (c: Pick<ChapterSummary, "number" | "title">) => (c.number !== null ? `Chapter ${c.number}` : `“${c.title}”`);
-/** Chapters of a drafted or running self-experiment are not offered a placement quiz, nor prepared from here (the experiment prepares them). */
-export const inExperiment = (c: ChapterSummary) => c.placement?.excluded_reason === "experiment";
 /** Build jobs whose result a new book's next step waits for. */
-const BUILD_KINDS: Job["kind"][] = ["structure", "graph", "chapter", "diagnostic_bank"];
+const BUILD_KINDS: Job["kind"][] = ["structure", "graph", "diagnostic_bank"];
 
 /** A Study book's one next step while it is set up; "study" once it can be studied. */
-export type NextStep = { kind: "job" } | { kind: "map" } | { kind: "prepare"; chapter: ChapterSummary } | { kind: "quiz" } | { kind: "study" };
+export type NextStep = { kind: "job" } | { kind: "map" } | { kind: "quiz" } | { kind: "study" };
 
 export interface BookState {
   /** The book's chapters: covers, contents pages and indexes left out. */
@@ -71,14 +68,12 @@ export function bookState(book: Book, jobs: Job[]): BookState {
   const read = study.some(readSome) || active.some((j) => j.kind === "mark_read");
   const studied = (book.n_concepts_studied ?? 0) > 0 || read;
   const bank = book.diagnostic_bank;
-  const toPrepare = study.find((c) => c.stage0.status !== "ready" && !readWhole(c) && !inExperiment(c));
-  // Until a chapter is ready (or read), a running build is the next step. Once something can be
-  // studied, studying is, with the optional quiz first.
+  // Until a chapter is ready (or read), a running build is the next step. Once the map is drawn,
+  // studying is, with the optional quiz first.
   let next: NextStep;
   if (building("structure") || (ready.length === 0 && !read && running.length > 0)) next = { kind: "job" };
   else if (!mapped && !partlyMapped && ready.length === 0 && !read) next = { kind: "map" };
-  else if (ready.length === 0 && !read && toPrepare) next = { kind: "prepare", chapter: toPrepare };
-  else if (ready.length > 0 && bank.n_items > 0 && !bank.taken && !studied) next = { kind: "quiz" };
+  else if (bank.n_items > 0 && !bank.taken && !studied) next = { kind: "quiz" };
   else next = { kind: "study" };
   const reading = book.chapters.find((c) => c.id === book.resume.chapter_id) ?? null;
   // Not `resume.unit_id`: it names the first section of a book never opened once its text is cut.
@@ -115,8 +110,6 @@ export function whereLine(book: Book, s: BookState, now = Date.now()): string {
       return join(["new", "being set up"]);
     case "map":
       return join(["new", `${plural(s.study.length, "chapter")}, not mapped yet`]);
-    case "prepare":
-      return join(["new", `${plural(book.graph.n_nodes, "concept")} mapped`]);
   }
   const prepared = `${s.ready.length} prepared`;
   if (!s.started) return join(["not started", `${s.ready.length} of ${plural(s.study.length, "chapter")} prepared`]);
@@ -133,17 +126,13 @@ export function webHost(url: string): string {
 }
 
 const JOB_WORD: Record<Job["kind"], string> = {
-  chapter: "Preparing",
   graph: "Mapping",
   diagnostic_bank: "Writing the quiz",
   structure: "Finding chapters",
   prepare: "Preparing ahead",
   more: "Writing practice",
-  apprentice: "Writing",
-  mission: "Writing",
   cards_draft: "Writing cards",
   cards_import: "Importing",
-  experiment: "Preparing the experiment",
   render: "Rendering audio",
   mark_read: "Marking read",
 };

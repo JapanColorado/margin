@@ -143,7 +143,7 @@ const TAP = () => {
   });
 
   // ---------------------------------------------------------------- the chapter page, and practising one concept
-  await step("chapter: each concept's status, and its one action", async () => {
+  await step("chapter: each concept's status, and practice on one", async () => {
     // A client-side move keeps the mock's state (a full load would reset it).
     await page.evaluate(() => {
       history.pushState({}, "", "/chapters/6");
@@ -154,17 +154,14 @@ const TAP = () => {
     check("chapter: reading the chapter is the main way in", (await count('[data-testid="chapter-read"] a.btn-primary')) === 1);
     check("chapter: no second way of studying it", (await count('a[href*="/study"], button:has-text("Start studying")')) === 0);
     check("chapter: the concepts just read", (await page.getAttribute(row(21), "data-status")) === "read" && (await page.getAttribute(row(22), "data-status")) === "read");
-    // Read its section comes once the chapter's sections have loaded (a request of its own).
-    let unreadMenu = [];
-    for (let k = 0; k < 20 && !unreadMenu.includes("Read its section"); k++) {
-      if (k) await page.waitForTimeout(250);
-      unreadMenu = await t.menuLabels(row(23));
-    }
-    check("chapter: a concept not read yet has Read its section in its menu", (await page.getAttribute(row(23), "data-status")) === "unread" && unreadMenu.includes("Read its section"), unreadMenu.join("|"));
+    check("chapter: a concept not read yet", (await page.getAttribute(row(23), "data-status")) === "unread");
     check("chapter: the tally", /2 read · 2 not read yet/.test(await text('[data-testid="concept-tally"]')), await text('[data-testid="concept-tally"]'));
     await shot("reader-08a-chapter");
-    await t.menu(row(21), "Practise this concept");
-    await page.waitForURL(/\/practice\?node=21$/);
+    // Concepts have no menu here; a concept's practice is reached from the map (below) or Practice.
+    await page.evaluate(() => {
+      history.pushState({}, "", "/practice?node=21");
+      dispatchEvent(new PopStateEvent("popstate"));
+    });
     await page.waitForSelector(".item-answer");
     check("practise: the concept named, what is waiting counted", /Conditional probability/.test(await text("h1")) && /^1 just read/.test(await text('[data-testid="practice-counts"]')), await text('[data-testid="practice-counts"]'));
     await shot("reader-08b-practise");
@@ -187,7 +184,7 @@ const TAP = () => {
     await page.waitForSelector('[data-testid="node-actions"]');
     check("map: read its section", (await page.getAttribute('[data-testid="node-actions"] a:has-text("Read its section")', "href")) === "/read/601");
     check("map: practise, once read", (await page.getAttribute('[data-testid="node-actions"] a:has-text("Practise")', "href")) === "/practice?node=21");
-    check("map: the apprentice and a mission", (await count('[data-testid="node-actions"] [data-testid="open-apprentice"]')) === 1 && (await count('[data-testid="node-actions"] [data-testid="open-mission"]')) === 1);
+    check("map: no apprentice or mission", (await count('[data-testid="node-actions"] [data-testid="open-apprentice"]')) === 0 && (await count('[data-testid="node-actions"] [data-testid="open-mission"]')) === 0);
   });
 
   // ---------------------------------------------------------------- the chapter's sections

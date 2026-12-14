@@ -1,6 +1,6 @@
 // The whole in-memory API (VITE_MOCK=1): books, the map and items from mock.ts; Today, Practice,
-// the plan and settings from mock_learn.ts; the apprentice and missions from mock_stage3.ts; the
-// Reader from mock_reader.ts; unseen tests and the experiment from mock_stage4.ts; the offline
+// the plan and settings from mock_learn.ts; the
+// Reader from mock_reader.ts; the grading record, the token and push from mock_stage4.ts; the offline
 // batch and its sync from mock_offline.ts; the starter textbooks and the first-run guide from
 // mock_starters.ts; the memory model's parameters from mock_memory.ts; cards, decks, rewards and card
 // statistics from mock_cards.ts; chats, the Reader's highlights and notes from mock_chat.ts; the
@@ -11,7 +11,6 @@ import { SignedOutError } from "./auth";
 import { Api, ApiError } from "./types";
 import { mockCore } from "./mock";
 import { mockConfig, mockLearn, withPracticeBookkeeping } from "./mock_learn";
-import { mockStage3 } from "./mock_stage3";
 import { mockStage4, tokenHeld, tokenRequired } from "./mock_stage4";
 import { mockOffline } from "./mock_offline";
 import { mockStarters } from "./mock_starters";
@@ -25,7 +24,7 @@ import { mockAnki } from "./mock_anki";
 import { mockAudio } from "./mock_audio";
 
 installReading();
-const online = { ...mockCore, ...mockLearn, ...mockConfig, ...mockStage3, ...mockStage4, ...mockStarters, ...mockMemory, ...mockReader, ...mockMarking, ...mockCards, ...mockChat, ...mockQuestions, ...mockDrafts, ...mockAnki, ...mockAudio, ...withPracticeBookkeeping(mockCore) };
+const online = { ...mockCore, ...mockLearn, ...mockConfig, ...mockStage4, ...mockStarters, ...mockMemory, ...mockReader, ...mockMarking, ...mockCards, ...mockChat, ...mockQuestions, ...mockDrafts, ...mockAnki, ...mockAudio, ...withPracticeBookkeeping(mockCore) };
 const assembled: Api = { ...online, ...mockOffline(online as unknown as Api) };
 
 // The fixtures signal an error by throwing on the spot. The HTTP client never does that: it

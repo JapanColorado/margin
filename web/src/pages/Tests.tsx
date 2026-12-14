@@ -29,8 +29,6 @@ export function testName(t: Pick<SealedTestSummary, "label" | "kind">): string {
   return t.label;
 }
 
-/** The experiment's two conditions, in plain words. */
-const CONDITION_NAME: Record<string, string> = { margin: "read with Margin", baseline: "reading only" };
 
 export function TestsPage() {
   const tests = useAsync(() => api.sealedTests(), []);
@@ -111,7 +109,6 @@ function TestRow({ test: t, now }: { test: SealedTestSummary; now: number }) {
         <div className="muted small">
           {t.book_title}
           {KIND_NOTE[t.kind] ? ` · ${KIND_NOTE[t.kind]}` : ""}
-          {t.condition ? ` · ${CONDITION_NAME[t.condition] ?? t.condition}` : ""}
         </div>
       </td>
       <td data-label="Status">
@@ -230,11 +227,6 @@ export function TestTakePage() {
             <Link className="btn btn-primary" to="/tests">
               All unseen tests
             </Link>
-            {test.condition && (
-              <Link className="btn" to="/experiment">
-                See the experiment report
-              </Link>
-            )}
           </div>
         </div>
       </div>
@@ -279,11 +271,6 @@ export function TestTakePage() {
                 </button>
               </div>
             </>
-          )}
-          {test.condition && (
-            <p className="muted small">
-              Part of the experiment: this chapter is {CONDITION_NAME[test.condition] ?? test.condition}.
-            </p>
           )}
         </div>
         {confirmEarly && (

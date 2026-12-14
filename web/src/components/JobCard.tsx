@@ -9,17 +9,13 @@ import "../styles/library.css";
 export const isActive = (j: Job) => j.status === "queued" || j.status === "running" || j.status === "paused";
 
 const KIND_LABEL: Record<Job["kind"], string> = {
-  chapter: "Preparing a chapter",
   graph: "Mapping the concepts",
   diagnostic_bank: "Writing the placement quiz",
   structure: "Finding the chapters",
   prepare: "Preparing material",
   more: "Writing more practice",
-  apprentice: "Writing an apprentice exchange",
-  mission: "Writing a mission",
   cards_draft: "Writing cards with Claude",
   cards_import: "Bringing cards over from Anki",
-  experiment: "Preparing the experiment's chapters",
   render: "Rendering on Colab",
   mark_read: "Marking chapters read",
 };
@@ -27,13 +23,8 @@ const KIND_LABEL: Record<Job["kind"], string> = {
 /** "chapter 3, Truth Tables", or the title alone for a chapter without a number. */
 export const chapterName = (c: Pick<ChapterSummary, "number" | "title">) => (c.number !== null ? `chapter ${c.number}, ${c.title}` : c.title);
 
-/** The job's name; a chapter job names its chapter when `chapters` (the book's) are given. */
+/** The job's name; a mark-read job names its chapter when `chapters` (the book's) are given. */
 function jobLabel(job: Job, chapters?: ChapterSummary[]): string {
-  if (job.kind === "chapter") {
-    const named = (chapters ?? []).filter((c) => job.chapter_ids.includes(c.id));
-    if (job.chapter_ids.length === 1 && named.length === 1) return `Preparing ${chapterName(named[0])}`;
-    if (job.chapter_ids.length > 1) return `Preparing ${plural(job.chapter_ids.length, "chapter")}`;
-  }
   // Chapters marked read before they had sections: their text is prepared, then marked.
   if (job.kind === "mark_read") {
     const named = (chapters ?? []).filter((c) => job.chapter_ids.includes(c.id));
@@ -59,8 +50,6 @@ const STAGE_WORDS: [RegExp, string][] = [
   [/^practice for the next concepts/, "Writing and checking practice problems"],
   [/^review problems for the next concepts/, "Writing and checking review problems"],
   [/^exercises as practice/, "Turning the chapter's exercises into practice"],
-  [/^apprentice episode/, "Writing and checking the apprentice's worked solution"],
-  [/^transfer mission/, "Writing and checking the mission"],
   [/^writing cards/, "Writing the cards"],
   [/^checking calculation/, "Checking the calculation and choice cards"],
   [/^bringing cards over/, "Bringing the cards over"],
