@@ -198,12 +198,12 @@ async def test_chapter_material_is_verified_repaired_and_sealed(env, pdf_path):
     assert json.loads(first["verification"])["repaired"] is True
     assert db.val("SELECT COUNT(*) FROM items WHERE status = 'rejected'") == 0
 
-    # Sealed bank: held-out textbook exercises + one far-transfer item per concept, in one +7d form.
+    # Sealed bank: held-out textbook exercises + one far-transfer item per concept; no test of the
+    # chapter's own (one spans the chapters read: learner/unseen.py).
     sealed = db.all("SELECT * FROM items WHERE chapter_id = ? AND role = 'sealed_test'", [ch["id"]])
     assert all(i["sealed"] == 1 and i["status"] == "verified" for i in sealed)
     assert {i["source"] for i in sealed} == {"textbook_exercise", "far_transfer"}
-    test = db.one("SELECT * FROM sealed_tests WHERE chapter_id = ?", [ch["id"]])
-    assert test["label"] == "+7d" and sorted(json.loads(test["item_ids"])) == sorted(i["id"] for i in sealed) and test["available_at"] is None
+    assert db.val("SELECT COUNT(*) FROM sealed_tests", [], 0) == 0 and db.kv_get(f"sealed_built:{ch['id']}") is True
     # The exercises not held out became practice in their concepts' pools, never one held out.
     held = {json.loads(i["payload"]).get("exercise_label") for i in sealed if i["source"] == "textbook_exercise"}
     practice = db.all("SELECT * FROM items WHERE chapter_id = ? AND role = 'variant' AND source = 'textbook_exercise'", [ch["id"]])

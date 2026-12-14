@@ -2,8 +2,8 @@
 
 A starter is two things in `starters/`: an entry in `catalog.json` (what the book is, its
 licence, where the publisher serves its file) and a bundle `<slug>.json.gz` (what Margin
-built from it: transcribed pages, chunks, the knowledge graph, verified items, sealed chapter
-tests). Importing a starter inserts the bundle into the library and fetches the book's file
+built from it: transcribed pages, chunks, the knowledge graph, verified items, the chapters'
+unseen-test material). Importing a starter inserts the bundle into the library and fetches the book's file
 from its publisher, so the repository carries no PDF.
 
 A bundle holds content only. Nothing about a learner travels in it: no attempts, mastery,
@@ -156,21 +156,19 @@ def export_bundle(book_id: int, db: DB | None = None) -> dict:
     )
     edges = _rows(db, "SELECT * FROM edges WHERE book_id = ? AND status = 'active' ORDER BY id", [book_id], _EDGE_COLS)
 
-    # Verified items only, none of a removed kind; sealed forms that belong to a diagnostic run
-    # or a cumulative exam stay behind.
-    tests = [t for t in db.all("SELECT * FROM sealed_tests WHERE book_id = ? AND kind = 'chapter' ORDER BY id", [book_id]) if t["chapter_id"] in kept_ready]
-    test_items = {i for t in tests for i in jload(t["item_ids"], [])}
+    # Verified items only, none of a removed kind. The unseen-test material (sealed items) of the
+    # chapters whose material is written; no test (one spans the chapters a learner reads:
+    # learner/unseen.py).
+    from .learner import unseen
+
+    built = {cid for cid in kept_ready if unseen.material_built(db, cid)}
     items = []
     for r in db.all(f"SELECT * FROM items WHERE book_id = ? AND status = 'verified' AND role NOT IN {REMOVED_ROLES} ORDER BY id", [book_id]):
-        if r["role"] == "sealed_test" and r["id"] not in test_items:
+        if r["role"] == "sealed_test" and r["chapter_id"] not in built:
             continue
         items.append({c: r[c] for c in _ITEM_COLS})
-    item_ids = {i["id"] for i in items}
-    sealed_tests = [
-        {"chapter_id": t["chapter_id"], "label": t["label"], "delay_days": t["delay_days"], "item_ids": [i for i in jload(t["item_ids"], []) if i in item_ids]} for t in tests
-    ]
 
-    kv: dict[str, Any] = {"exercises": {}, "sealed_exercise_labels": {}, "reconciled": db.kv_get(f"reconciled:{book_id}", [])}
+    kv: dict[str, Any] = {"exercises": {}, "sealed_exercise_labels": {}, "sealed_built": {str(c): True for c in sorted(built)}, "reconciled": db.kv_get(f"reconciled:{book_id}", [])}
     for cid in kept_ready:
         for name in ("exercises", "sealed_exercise_labels"):
             v = db.kv_get(f"{name}:{cid}")
@@ -187,7 +185,7 @@ def export_bundle(book_id: int, db: DB | None = None) -> dict:
         "fingerprint": fingerprint,
         "tables": {
             "chapters": chapters, "pages": pages, "chunks": chunks, "nodes": nodes, "node_citations": citations, "edges": edges,
-            "items": items, "sealed_tests": sealed_tests,
+            "items": items, "sealed_tests": [],
         },
         "kv": kv,
     }
@@ -443,15 +441,18 @@ def insert_bundle(db: DB, bundle: dict, source_path: Path, sha256: str, texts: d
             m = jload(n.get("misconception"), None)
             if m:
                 con.execute("UPDATE nodes SET misconception = ? WHERE id = ?", [jdump({**m, "item_id": it.get(m.get("item_id"))}), nd[n["id"]]])
-        for s in t["sealed_tests"]:
-            con.execute(
-                "INSERT INTO sealed_tests (kind, book_id, chapter_id, label, delay_days, item_ids) VALUES ('chapter', ?, ?, ?, ?, ?)",
-                [book_id, ch[s["chapter_id"]], s["label"], s["delay_days"], jdump([it[x] for x in s["item_ids"] if x in it])],
-            )
         kv = bundle.get("kv") or {}
 
         def put(key: str, value: Any) -> None:
             con.execute("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [key, json.dumps(value)])
+
+        # A chapter's unseen-test material is written: listed in the bundle, or (an older bundle)
+        # the chapter came with a test of its own, which is not made a test here.
+        from .learner import unseen
+
+        for cid in {*(int(c) for c in (kv.get("sealed_built") or {})), *(s["chapter_id"] for s in t.get("sealed_tests") or [])}:
+            if cid in ch:
+                put(unseen.built_key(ch[cid]), True)
 
         for name in ("exercises", "sealed_exercise_labels"):
             for cid, value in (kv.get(name) or {}).items():

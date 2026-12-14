@@ -15,9 +15,8 @@ import pytest
 
 from margin import util
 from margin.jobs import create_job
-from margin.learner import ahead
+from margin.learner import ahead, unseen
 from margin.pipeline.build import run_job
-from margin.util import parse_iso
 
 
 @pytest.fixture(autouse=True)
@@ -103,7 +102,7 @@ def today_read(client, book_id: int) -> dict | None:
 
 async def test_a_chapter_with_sections_marked_read_and_unread(graph_book):
     """A prepared chapter marked read: its sections read, every concept studied, its reading
-    complete (the unseen test's clock starts), all at once and with no model call. Again: nothing
+    complete (it counts towards the next unseen test), all at once and with no model call. Again: nothing
     more. Unread: the marks, the concepts and the completion go; its questions stay."""
     client, db, book_id, ch1, ch2, script = graph_book
     n_units, n_concepts = len(units(db, ch2)), len(concepts(db, ch2))
@@ -114,7 +113,7 @@ async def test_a_chapter_with_sections_marked_read_and_unread(graph_book):
     dry = mark(client, book_id, chapter_ids=[ch2], dry_run=True)
     assert dry["sections"] == n_units and dry["already_read"] == 0 and dry["concepts"] == n_concepts
     assert dry["to_prepare"] == [] and "left_out" not in dry and dry["job_id"] is None
-    assert [c["id"] for c in dry["completed"]] == [ch2] and dry["completed"][0]["test_days"] == [7]
+    assert [c["id"] for c in dry["completed"]] == [ch2] and "test_days" not in dry["completed"][0]
     assert dry["practice"] == {"concepts": 0, "chapters": 0, "minutes": 0}, "preparing the chapter wrote its practice"
     assert all(u["read_at"] is None for u in units(db, ch2)), "a dry run changes nothing"
 
@@ -123,8 +122,7 @@ async def test_a_chapter_with_sections_marked_read_and_unread(graph_book):
     assert all(u["read_at"] for u in units(db, ch2)) and all(n["studied_at"] for n in concepts(db, ch2))
     assert all(u["status"] == "ready" for u in units(db, ch2)), "the sections keep their layout"
     completed = db.val("SELECT study_completed_at FROM chapters WHERE id = ?", [ch2])
-    test = db.one("SELECT * FROM sealed_tests WHERE chapter_id = ? AND kind = 'chapter'", [ch2])
-    assert completed and parse_iso(test["available_at"]) - parse_iso(completed) == timedelta(days=7)
+    assert completed and [c["id"] for c in unseen.pending(db, book_id)] == [ch2], "it counts towards the next unseen test"
     assert script.calls[calls:] == [], "marking makes no model call"
     # Its concepts wait for the placement quiz, out of Practice (not counted, not served).
     assert client.get("/api/practice/next", params={"chapter": ch2}).json() == {"next": None, "counts": {**practice_counts(client, ch2)}, "book_id": book_id}
@@ -145,7 +143,7 @@ async def test_a_chapter_with_sections_marked_read_and_unread(graph_book):
     assert (rep["sections"], rep["concepts_out"]) == (n_units, n_concepts)
     assert not any(u["read_at"] for u in units(db, ch2)) and not any(n["studied_at"] for n in concepts(db, ch2))
     assert db.val("SELECT study_completed_at FROM chapters WHERE id = ?", [ch2]) is None
-    assert db.val("SELECT available_at FROM sealed_tests WHERE id = ?", [test["id"]]) is None, "the unseen test locks again"
+    assert unseen.pending(db, book_id) == [], "no longer counted towards a test"
     assert db.val("SELECT COUNT(*) FROM items WHERE chapter_id = ?", [ch2]) == items, "its questions stay"
     assert client.get("/api/practice/next", params={"chapter": ch2}).json()["next"] is None
     assert unmark(client, book_id, chapter_ids=[ch2])["sections"] == 0, "and again: nothing more"
@@ -180,11 +178,16 @@ async def test_unread_keeps_concepts_with_practice_history_and_a_taken_unseen_te
     assert db.val("SELECT studied_at FROM nodes WHERE id = ?", [placed]) is None
     assert tuple(db.one("SELECT p_mastery, stability FROM learner_state WHERE node_id = ?", [placed])) == state_before, "the quiz's placement stands"
 
-    # Marked read again; its unseen test is taken after the delay; then unread.
+    # Marked read again; an unseen test across it (one chapter a test here) is taken after the
+    # delay; then unread.
+    from margin.config import get_settings
+
+    get_settings().tests_chapters_per_test = 1
     mark(client, book_id, chapter_ids=[ch2])
     util.shift_clock(timedelta(days=8))
-    t = next(t for t in client.get("/api/sealed-tests").json() if t["chapter_id"] == ch2)
-    assert t["status"] == "available"
+    client.get("/api/today")
+    [t] = client.get("/api/sealed-tests").json()
+    assert t["status"] == "available" and t["chapter_ids"] == [ch2]
     s = client.post(f"/api/sealed-tests/{t['id']}/start", json={}).json()
     client.post(f"/api/sealed-tests/{t['id']}/submit", json={"session_id": s["session_id"], "seconds": 60, "answers": []})
     dry = unmark(client, book_id, chapter_ids=[ch2], dry_run=True)
@@ -313,9 +316,8 @@ async def test_a_chapter_without_sections_is_cut_and_marked_by_a_job(graph_book,
     assert all(n["studied_at"] for n in concepts(db, ch1)), "every concept, anchored or not"
     for n in concepts(db, ch1):
         assert db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'variant' AND status = 'verified'", [n["id"]]), n["name"]
-    test = db.one("SELECT * FROM sealed_tests WHERE chapter_id = ? AND kind = 'chapter'", [ch1])
     completed = db.val("SELECT study_completed_at FROM chapters WHERE id = ?", [ch1])
-    assert completed and test and parse_iso(test["available_at"]) - parse_iso(completed) == timedelta(days=7)
+    assert completed and unseen.material_built(db, ch1) and ch1 in {c["id"] for c in unseen.pending(db, book_id)}
     assert db.kv_get(f"exercise_practice:{ch1}") is not None
     assert not any(ahead.needs(db, book_id).values())
     summary = next(c for c in book_view(client, book_id)["chapters"] if c["id"] == ch1)
@@ -344,7 +346,7 @@ async def test_a_chapter_not_mapped_gets_its_concepts_found(added):
 async def test_sections_marked_one_by_one(graph_book):
     """A section alone: it and its concepts, the chapter's completion left alone. The last unread
     section of a chapter completes it, as the chapter's own Mark read does. A section's Mark
-    unread takes the chapter out of complete again (its unseen test locks)."""
+    unread takes the chapter out of complete again."""
     client, db, book_id, ch1, ch2, script = graph_book
     first, *rest = units(db, ch2)
     assert rest
@@ -359,12 +361,11 @@ async def test_sections_marked_one_by_one(graph_book):
     assert dry["sections"] == len(rest) and [c["id"] for c in dry["completed"]] == [ch2]
     mark(client, book_id, unit_ids=[u["id"] for u in rest])
     completed = db.val("SELECT study_completed_at FROM chapters WHERE id = ?", [ch2])
-    assert completed and db.val("SELECT available_at FROM sealed_tests WHERE chapter_id = ? AND kind = 'chapter'", [ch2])
+    assert completed and [c["id"] for c in unseen.pending(db, book_id)] == [ch2]
     # One section unread: the chapter is no longer complete.
     rep = unmark(client, book_id, unit_ids=[rest[-1]["id"]])
     assert rep["sections"] == 1 and [c["id"] for c in rep["reopened"]] == [ch2]
-    assert db.val("SELECT study_completed_at FROM chapters WHERE id = ?", [ch2]) is None
-    assert db.val("SELECT available_at FROM sealed_tests WHERE chapter_id = ? AND kind = 'chapter'", [ch2]) is None
+    assert db.val("SELECT study_completed_at FROM chapters WHERE id = ?", [ch2]) is None and unseen.pending(db, book_id) == []
 
 
 async def test_finishing_the_last_section_in_the_reader_completes_the_chapter(graph_book):

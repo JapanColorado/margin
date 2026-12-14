@@ -60,6 +60,7 @@ class DB:
         ("books", "source_url", "TEXT"),  # a web book's address (ingest/webbook.py)
         ("books", "renamed", "INTEGER NOT NULL DEFAULT 0"),  # 1: the owner gave it its title (PUT /api/books/{id}/title)
         ("nodes", "marked_read_at", "TEXT"),  # when Mark read counted it as studied (learner/marking.py); NULL: read here, or not read
+        ("sealed_tests", "chapter_ids", "TEXT"),  # JSON: the chapters an unseen test of kind span covers (learner/unseen.py)
     ]
 
     def _migrate(self, con: sqlite3.Connection) -> None:

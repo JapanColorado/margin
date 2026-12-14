@@ -139,8 +139,11 @@ async def test_prepare_job_writes_the_next_units_and_their_pools(graph_book, env
     assert ("smith", "concept") in calls and ("smith", "review_stock") in calls
     # Chapter 2's pools existed: none of its concepts was written again.
     assert db.val("SELECT COUNT(*) FROM items i JOIN nodes n ON n.id = i.node_id WHERE n.chapter_id = ? AND i.role = 'variant'", [ch2]) == ch2_variants
-    # Once per chapter, its first unit having been opened: the unseen test, the exercises not held out, placement items.
-    assert db.val("SELECT COUNT(*) FROM sealed_tests WHERE chapter_id = ? AND kind = 'chapter'", [ch1]) >= 1
+    # Once per chapter, its first unit having been opened: the unseen-test material (no test of its own), the exercises not held out, placement items.
+    from margin.learner import unseen
+
+    assert unseen.material_built(db, ch1) and db.val("SELECT COUNT(*) FROM sealed_tests", [], 0) == 0
+    assert db.val("SELECT COUNT(*) FROM items WHERE chapter_id = ? AND role = 'sealed_test' AND status = 'verified'", [ch1])
     assert db.kv_get(f"exercise_practice:{ch1}") is not None
     assert db.val("SELECT COUNT(*) FROM items WHERE chapter_id = ? AND role = 'diagnostic' AND status = 'verified'", [ch1]) or db.val(
         "SELECT COUNT(*) FROM items i JOIN nodes n ON n.id = i.node_id WHERE n.chapter_id = ? AND i.role = 'diagnostic' AND i.status = 'verified'", [ch1]
@@ -160,21 +163,23 @@ async def test_prepare_job_writes_the_next_units_and_their_pools(graph_book, env
 
 
 async def test_unseen_tests_and_placement_work_on_chapters_prepared_ahead(graph_book, env):
-    """A chapter prepared section by section has its unseen test (taken after the delay, sealed
-    items only there) and placement questions, as one prepared by a chapter job does."""
+    """A chapter prepared section by section has its unseen-test material (a test across it,
+    with one chapter a test, taken after the delay, sealed items only there) and placement
+    questions, as one prepared by a chapter job does."""
     from datetime import timedelta
 
     from margin import util
 
     client, db, book_id, ch1, ch2, script = graph_book
+    env[0].tests_chapters_per_test = 1
     client.get(f"/api/chapters/{ch1}/reader")
     for u in units_of(db, ch1):
         client.get(f"/api/reader/units/{u['id']}")
         await run_job(create_job(db, "prepare", book_id, force=True))
         client.post(f"/api/reader/units/{u['id']}/done", json={"seconds": 30})
-    tests = client.get("/api/sealed-tests").json()
-    mine = [t for t in tests if t["chapter_id"] == ch1]
-    assert mine, "the chapter has its unseen test"
+    await run_job(create_job(db, "prepare", book_id, force=True))
+    mine = [t for t in client.get("/api/sealed-tests").json() if ch1 in t["chapter_ids"]]
+    assert [t["kind"] for t in mine] == ["span"], "the prepare job wrote the test across the chapter read"
     sealed = db.all("SELECT * FROM items WHERE chapter_id = ? AND sealed = 1", [ch1])
     assert sealed and any(r["source"] == "textbook_exercise" for r in sealed)
     # Sealed items are never served in Practice.
@@ -188,12 +193,9 @@ async def test_unseen_tests_and_placement_work_on_chapters_prepared_ahead(graph_
 
         answer_item(client, None, nxt["item"], db, context=nxt["context"])
     assert not served & {r["id"] for r in sealed}
-    # The chapter is finished; after the delay the test opens, and it holds only sealed items.
-    from tests.conftest import complete_chapter
-
-    complete_chapter(db, ch1)
+    # After the delay the test opens, and it holds only sealed items.
     util.shift_clock(timedelta(days=8))
-    t = next(t for t in client.get("/api/sealed-tests").json() if t["chapter_id"] == ch1)
+    t = next(t for t in client.get("/api/sealed-tests").json() if t["id"] == mine[0]["id"])
     assert t["status"] != "locked", t
     started = client.post(f"/api/sealed-tests/{t['id']}/start", json={}).json()
     assert started["items"] and all(db.val("SELECT sealed FROM items WHERE id = ?", [it["item_id"]]) == 1 for it in started["items"])

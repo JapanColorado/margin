@@ -263,9 +263,7 @@ async def test_graph_items_through_the_api(graph_book):
     with pytest.raises(HTTPException) as e:
         view_item(held)
     assert e.value.status_code == 404
-    t = next(x for x in client.get("/api/sealed-tests").json() if x["chapter_id"] == ch2)
-    ids = jload(db.one("SELECT item_ids FROM sealed_tests WHERE id = ?", [t["id"]])["item_ids"], [])
-    db.update("sealed_tests", t["id"], item_ids=json.dumps(ids + [held]))
+    t = {"id": db.insert("sealed_tests", kind="span", book_id=book_id, chapter_ids=json.dumps([ch2]), label="chapter 2", delay_days=7, item_ids=json.dumps([held]))}
     started = client.post(f"/api/sealed-tests/{t['id']}/start", json={"force": True}).json()
     served = next(v for v in started["items"] if v["item_id"] == held)
     assert served["kind"] == "graph" and served["graph"]["mode"] == "point"

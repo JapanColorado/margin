@@ -85,7 +85,7 @@ def book(env):
         for j, k in enumerate(keys):
             d.insert("reader_anchors", node_id=nodes[k], unit_id=uid, after_block=j)
         units[ch] = {"id": uid, "stop_item": rid}
-        tests[ch] = d.insert("sealed_tests", kind="chapter", book_id=bid, chapter_id=ch, label="+7d", delay_days=7, item_ids=jdump([items[k]["sealed"] for k in keys]))
+        tests[ch] = d.insert("sealed_tests", kind="span", book_id=bid, chapter_ids=jdump([ch]), label=f"chapter {ch}", delay_days=7, item_ids=jdump([items[k]["sealed"] for k in keys]))
     yield {"db": d, "book_id": bid, "nodes": nodes, "items": items, "chapters": (ch1, ch2), "units": units, "tests": tests}
     util.shift_clock(None)
 
@@ -261,7 +261,7 @@ def test_resetting_the_whole_book(book):
     assert today.status_code == 200, today.text
     t = next(x for x in today.json()["books"] if x["book_id"] == bid)
     assert t["concepts"]["learned"] == 0 and t["practice"]["due"] == 0 and t["practice"]["answered_today"] == 0
-    for path in (f"/api/books/{bid}/graph", f"/api/books/{bid}/memory", f"/api/calibration?book_id={bid}", f"/api/chapters/{book['chapters'][0]}/reader", f"/api/books/{bid}/plan"):
+    for path in (f"/api/books/{bid}/graph", f"/api/stats/memory?book_id={bid}", f"/api/stats/reading?book_id={bid}", f"/api/calibration?book_id={bid}", f"/api/chapters/{book['chapters'][0]}/reader", f"/api/books/{bid}/plan"):
         assert client.get(path).status_code == 200, path
     assert all(nd["learner"] is None for nd in client.get(f"/api/books/{bid}/graph").json()["nodes"])
     assert t["read"]["unit_id"] == book["units"][book["chapters"][0]]["id"] and "A" in t["read"]["new_concepts"], "the book is read from its start again"

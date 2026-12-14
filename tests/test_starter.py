@@ -90,9 +90,9 @@ def test_bundle_holds_content_and_nothing_about_a_learner(exported):
     # Chapter 1 is exported as mapped but not prepared.
     assert by_number[1]["stage0_status"] == "none" and by_number[1]["graph_status"] == "ready"
     assert by_number[2]["stage0_status"] == "ready"
-    assert [s["chapter_id"] for s in t["sealed_tests"]] == [by_number[2]["id"]]
-    sealed = {i["id"] for i in t["items"] if i["role"] == "sealed_test"}
-    assert sealed and sealed == set(t["sealed_tests"][0]["item_ids"])
+    # Chapter 2's unseen-test material, and no test (one spans the chapters a learner reads).
+    assert t["sealed_tests"] == [] and bundle["kv"]["sealed_built"] == {str(by_number[2]["id"]): True}
+    assert {i["chapter_id"] for i in t["items"] if i["role"] == "sealed_test"} == {by_number[2]["id"]}
     assert set(bundle["kv"]["exercises"]) == {str(by_number[2]["id"])}
     assert bundle["fingerprint"] and len(t["pages"]) == bundle["book"]["n_pages"]
 
@@ -125,10 +125,10 @@ def test_import_into_another_library(exported, tmp_path, monkeypatch, epub_path)
         assert db.val("SELECT COUNT(*) FROM nodes WHERE book_id = ? AND (p_mastery IS NOT NULL OR studied_at IS NOT NULL OR study_seconds > 0)", [book_id], 0) == 0
         assert db.val("SELECT COUNT(*) FROM plans") == 0 and db.val("SELECT COUNT(*) FROM items WHERE role = 'mission'") == 0
         own_chunks = {r["id"] for r in db.all("SELECT id FROM chunks WHERE book_id = ?", [book_id])}
-        own_items = {r["id"] for r in db.all("SELECT id FROM items WHERE book_id = ?", [book_id])}
         assert {r["chunk_id"] for r in db.all("SELECT nc.chunk_id FROM node_citations nc JOIN nodes n ON n.id = nc.node_id WHERE n.book_id = ?", [book_id])} <= own_chunks
-        test = db.one("SELECT * FROM sealed_tests WHERE book_id = ?", [book_id])
-        assert set(jload(test["item_ids"])) <= own_items and test["taken_at"] is None and test["available_at"] is None
+        assert db.val("SELECT COUNT(*) FROM sealed_tests WHERE book_id = ?", [book_id]) == 0
+        assert db.kv_get(f"sealed_built:{by_number[2]['id']}") is True and db.kv_get(f"sealed_built:{by_number[1]['id']}") is None
+        assert db.val("SELECT COUNT(*) FROM items WHERE book_id = ? AND role = 'sealed_test'", [book_id]) > 0
         for r in db.all("SELECT value FROM kv WHERE key LIKE 'exercises:%'"):
             assert {e["chunk"] for e in jload(r["value"])} <= own_chunks
         assert db.kv_get(f"reconciled:{book_id}") == [c["id"] for c in book["chapters"] if c["number"] in (1, 2)]

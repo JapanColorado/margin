@@ -7,10 +7,11 @@ cached, so a job that is cancelled, rate-limited or crashes can simply be run ag
                           units after the one being read, their chapter's text and concepts,
                           their layout and stops, their concepts' practice pools (and pools for
                           concepts already read without one); once per chapter, when a unit of
-                          it is first opened, its sealed test forms, its exercises turned into
-                          practice and its placement items (build_chapter_once); review stock
-                          for concepts coming due. A plain chapter (a Read-only book's): text
-                          only.
+                          it is first opened, its unseen-test material, its exercises turned
+                          into practice and its placement items (build_chapter_once); then the
+                          unseen test across the chapters read, when one is due
+                          (learner/unseen.py); review stock for concepts coming due. A plain
+                          chapter (a Read-only book's): text only.
   more job:               More practice: one extra pool top-up for a section's or a concept's
                           concepts, asked for by the learner
   graph job (Stage 1):    pages -> chunks -> concepts for every chapter -> cross-chapter
@@ -31,7 +32,6 @@ import json
 import math
 import random
 import re
-from datetime import timedelta
 from typing import Any
 
 from ..config import Settings, get_settings
@@ -42,11 +42,9 @@ from ..ingest import transcribe as tr
 from ..ingest.chunk import chunk_chapter, render_for_prompt
 from ..ingest.structure import detect_chapters_with_model
 from ..llm import LLM, get_llm
-from ..util import jdump, jload, now_iso, parse_iso
+from ..util import jdump, jload, now_iso
 from . import bookfig, graphops, prompts, reader, verify
 
-SEALED_TRANSFER_ROUNDS = 4  # rounds of far-transfer items a chapter with several unseen-test forms may get
-FORM_TARGET = 6  # questions each of several unseen-test forms is written to have, so a question or two turned down leaves enough
 
 
 class JobCtx:
@@ -341,15 +339,14 @@ class Builder:
     # ================================================================== sealed test (Stage 0)
 
     async def build_sealed(self, chapter_id: int, system: str) -> None:
-        """The chapter's unseen tests: one disjoint form per delay (`stage0.sealed_delays_days`),
-        from a share of its end-of-chapter exercises held out and far-transfer items written for
-        its concepts. With several forms, more far-transfer items are written, in rounds, until
-        each form can have FORM_TARGET questions: a chapter without exercises, or with few
-        concepts, would otherwise give forms too short to count. Idempotent: a chapter with
-        forms is left alone."""
-        if self.db.val("SELECT COUNT(*) FROM sealed_tests WHERE chapter_id = ? AND kind = 'chapter'", [chapter_id], 0) > 0:
+        """The chapter's unseen-test material: a share of its end-of-chapter exercises held out
+        and far-transfer items written for its concepts, verified and sealed. No test is written
+        here: one test spans several chapters read (learner/unseen.py::write_due). Idempotent: a
+        chapter whose material is written is left alone."""
+        from ..learner import unseen
+
+        if unseen.material_built(self.db, chapter_id):
             return
-        delays = self.s.sealed_delays_days or [7]
         ch = self.db.one("SELECT * FROM chapters WHERE id = ?", [chapter_id])
         nodes = self.active_nodes(chapter_id)
         by_key = {n["key"]: n for n in nodes}
@@ -399,21 +396,10 @@ class Builder:
                     _insert_item(con, node, "sealed_test", p.get("kind", "numeric"), "textbook_exercise", 1, rep.ok, payload, facts.get("exact"), facts.get("correct_index"), rep.as_json(), chapter=ch)
             self.ctx.tick(len(group))
 
-        # 2. One far-transfer item per concept (and, in later rounds, one more each, set apart
-        # from those it has).
-        def sealed_of(node_id: int) -> list[Any]:
-            return self.db.all("SELECT payload FROM items WHERE node_id = ? AND role = 'sealed_test' ORDER BY id", [node_id])
-
-        async def transfer(group: list[Any], round_no: int = 1) -> None:
+        # 2. One far-transfer item per concept.
+        async def transfer(group: list[Any]) -> None:
             listing = "\n".join(f"- {n['key']}: {n['name']}. {n['description']}" for n in group)
             task = prompts.TRANSFER_ITEMS_TASK.format(nodes=listing, code_rules=prompts.CODE_RULES, problem_fields=prompts.PROBLEM_FIELDS)
-            if round_no > 1:
-                have = []
-                for n in group:
-                    for r in sealed_of(n["id"]):
-                        p = jload(r["payload"], {})
-                        have.append(f"- ({n['key']}) " + " ".join(((p.get("setup_md") or "") + " " + (p.get("question_md") or "")).split())[:160])
-                task += prompts.TRANSFER_MORE.format(round=round_no, existing="\n".join(have) or "- (none kept)")
             out = await self.llm.structured("smith", system, task, prompts.NODE_ITEMS_SCHEMA, job_id=self.job_id)
             got = [(by_key[it["node"]], it["problem"]) for it in out.get("items", []) if it.get("node") in by_key]
             checked = await verify.verify_problems(self.llm, [p for _, p in got], solver_model=solver_model, job_id=self.job_id, system=system, chunks_by_id=chunk_text, figs=figs)
@@ -427,49 +413,9 @@ class Builder:
         self.ctx.stage(f"sealed test: {ch['title']}", len(held) + len(nodes))
         await asyncio.gather(*(convert(g) for g in ex_groups), *(transfer(g) for g in node_groups))
 
-        def n_verified() -> int:
-            return self.db.val("SELECT COUNT(*) FROM items WHERE chapter_id = ? AND role = 'sealed_test' AND status = 'verified'", [chapter_id], 0)
-
-        want = len(delays) * FORM_TARGET if len(delays) > 1 else 0
-        for round_no in range(2, SEALED_TRANSFER_ROUNDS + 1):
-            short = want - n_verified()
-            if short <= 0 or not nodes:
-                break
-            counts = {n["id"]: len(sealed_of(n["id"])) for n in nodes}
-            pick = sorted(nodes, key=lambda n: (counts[n["id"]], n["ord"], n["id"]))[: min(len(nodes), short)]
-            self.ctx.stage(f"more unseen-test questions: {ch['title']}", len(pick))
-            await asyncio.gather(*(transfer(pick[i : i + 5], round_no) for i in range(0, len(pick), 5)))
-
-        # 3. Split the verified sealed items into one disjoint form per delay.
-        items = self.db.all(
-            "SELECT id, source FROM items WHERE chapter_id = ? AND role = 'sealed_test' AND status = 'verified' ORDER BY id", [chapter_id]
-        )
-        forms: list[list[int]] = [[] for _ in delays]
-        k = 0
-        for source in ("textbook_exercise", "far_transfer"):
-            ids = [r["id"] for r in items if r["source"] == source]
-            rnd.shuffle(ids)
-            for i in ids:
-                forms[k % len(delays)].append(i)
-                k += 1
-        with self.db.tx() as con:
-            # Checked again inside the transaction: if the same job was started twice (resumed
-            # while it was still running), the run that finishes second must not add a second
-            # set of forms.
-            if con.execute("SELECT COUNT(*) FROM sealed_tests WHERE chapter_id = ? AND kind = 'chapter'", [chapter_id]).fetchone()[0] > 0:
-                return
-            # A chapter whose reading was marked complete before its forms were written (a chapter
-            # marked read: learner/marking.py) has its tests open their delay after that.
-            completed = con.execute("SELECT study_completed_at FROM chapters WHERE id = ?", [chapter_id]).fetchone()[0]
-            for d, ids in zip(delays, forms):
-                label = f"+{d}d"
-                opens = (parse_iso(completed) + timedelta(days=d)).isoformat(timespec="seconds") if completed else None
-                con.execute(
-                    "INSERT INTO sealed_tests (kind, book_id, chapter_id, label, delay_days, item_ids, available_at) VALUES ('chapter', ?, ?, ?, ?, ?, ?)",
-                    [ch["book_id"], chapter_id, label, d, jdump(ids), opens],
-                )
-                con.executemany("UPDATE items SET form = ? WHERE id = ?", [(label, i) for i in ids])
-        self.ctx.log(f"{ch['title']}: sealed forms " + ", ".join(f"+{d}d: {len(f)} items" for d, f in zip(delays, forms)))
+        self.db.kv_set(unseen.built_key(chapter_id), True)
+        n = self.db.val("SELECT COUNT(*) FROM items WHERE chapter_id = ? AND role = 'sealed_test' AND status = 'verified'", [chapter_id], 0)
+        self.ctx.log(f"{ch['title']}: {n} unseen-test question(s) verified")
 
     # ================================================================== review stock (Stage 2)
 
@@ -559,8 +505,10 @@ class Builder:
         key = f"exercise_practice:{chapter_id}"
         if self.db.kv_get(key) is not None:
             return 0
-        if not self.db.val("SELECT COUNT(*) FROM sealed_tests WHERE chapter_id = ? AND kind = 'chapter'", [chapter_id], 0):
-            return 0  # which exercises the test holds out is decided when it is built
+        from ..learner import unseen
+
+        if not unseen.material_built(self.db, chapter_id):
+            return 0  # which exercises the tests hold out is decided when their material is written
         ch = self.db.one("SELECT * FROM chapters WHERE id = ?", [chapter_id])
         exercises = self.db.kv_get(f"exercises:{chapter_id}")
         if exercises is None:
@@ -613,7 +561,7 @@ class Builder:
 
     async def build_chapter_once(self, chapter_id: int) -> None:
         """What a chapter gets once, when a unit of it is first opened or read (marked read, too):
-        its unseen-test forms, its exercises not held out turned into practice, and (where the
+        its unseen-test material, its exercises not held out turned into practice, and (where the
         placement quiz may cover it and something in it is still to be learned) its placement
         items. Each part is idempotent."""
         from ..learner import ahead
@@ -704,6 +652,12 @@ class Builder:
             await grp(groups[0])
             await asyncio.gather(*(grp(g) for g in groups[1:]))
 
+    def _write_unseen_test(self, book_id: int, read_only: bool) -> None:
+        from ..learner import unseen
+
+        if not read_only and (tid := unseen.write_due(self.db, book_id)) is not None:
+            self.ctx.log(f"unseen test {tid} written: " + self.db.val("SELECT label FROM sealed_tests WHERE id = ?", [tid], ""))
+
     async def run_prepare_job(self, book_id: int, force: bool = False, start: int | None = None, chapter_ids: list[int] | None = None) -> None:
         """Write what the reading needs next (learner/ahead.py): the next units' chapter text and
         concepts, their layout and stops, their concepts' practice pools; each chapter's once-only
@@ -733,6 +687,7 @@ class Builder:
         if text:
             need = stock.needs(self.db, book_id, start=start)  # their units are known now
         if not any(need[k] for k in ("units", "pools", "chapter", "review", "formulas")):
+            self._write_unseen_test(book_id, read_only)
             return
         self._note_targets(need["units"])
 
@@ -752,10 +707,12 @@ class Builder:
         if pools:
             await self.build_pools(pools, force)
 
-        # 4. Once per chapter, when a unit of it has been opened.
+        # 4. Once per chapter, when a unit of it has been opened; then the unseen test across
+        # the chapters read, when one is due (it needs no model).
         for cid in need["chapter"]:
             self._prepare_cap(force)
             await self.build_chapter_once(cid)
+        self._write_unseen_test(book_id, read_only)
 
         # 5. Fresh review material for concepts already met that come due with too little left.
         review = need.get("review", [])

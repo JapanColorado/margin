@@ -8,8 +8,8 @@ wait in Practice and the prepare job writes their practice where it is missing
 (`ahead.met_without_pool`). A whole chapter marked read in a Study book goes further: all its
 active concepts count as studied, those anchored to no section too (reading the whole chapter
 met them). In a Study book a chapter whose every section is read, however it got there, has its
-reading marked complete (`complete_if_read`), so its unseen tests open after their delay; the
-Reader does the same when its last section is finished.
+reading marked complete (`complete_if_read`), which counts it towards the book's next unseen test
+(learner/unseen.py); the Reader does the same when its last section is finished.
 In a Read-only book only the read marks show (no Practice, no unseen tests); as in the Reader, the
 concepts anchored to the sections (of a book once studied) count as studied, which matters only
 if it is switched to Study. A chapter read counts for the order of reading (learner/ahead.py):
@@ -26,8 +26,8 @@ unless the learner has practice history on them: an answer on one of their quest
 learning event other than the placement quiz's, a sealed test's or a "not known" mark. Such a
 concept stays as it is, with its history. Nothing else of a concept is touched, so one the
 placement quiz placed goes back to exactly where the quiz left it. The chapters the sections are
-in are no longer complete, and their unseen tests not taken lock again (`reset.reopen_chapters`),
-unless one of them has been taken. Practice questions already written stay (they are needed when
+in are no longer complete (`reset.reopen_chapters`), and an unseen test not taken that covers them
+locks until they are complete again, unless an unseen test covering them has been taken. Practice questions already written stay (they are needed when
 the chapter is read later), and so do the reading position (the section opened last) and time
 spent. The undo runs in one transaction, and its dry run is that transaction rolled back
 (`reset.in_transaction`), so the confirmation's counts are exactly what it does.
@@ -37,17 +37,16 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
-from ..config import get_settings
 from ..db import DB
 from ..util import now
-from . import ahead
+from . import ahead, unseen
 from .reset import _fill, _ids, in_transaction, reopen_chapters
 
 # Model time to write a chapter's practice in the background (its concepts' practice problems
-# and review stock, its exercises as practice, its unseen tests), measured on the server in
+# and review stock, its exercises as practice, its unseen-test material), measured on the server in
 # December 2026: about 13 minutes a chapter, most of it the chapter's exercises.
 PRACTICE_MINUTES_PER_CHAPTER = 13
 
@@ -113,17 +112,16 @@ def _chapter_concepts(db_or_con, chapter_ids: list[int]) -> list[int]:
 
 
 def complete_chapters(con: sqlite3.Connection, chapter_ids: list[int], when: datetime | None = None) -> list[int]:
-    """Mark these chapters' reading complete (those not already): the stamp, and each of their
-    unseen tests opens its delay after it (a test written later takes its time from the stamp:
-    pipeline/build.py::build_sealed). Returns the chapters stamped now."""
+    """Mark these chapters' reading complete (those not already): the stamp, which counts them
+    towards the book's next unseen test and dates it (learner/unseen.py). Returns the chapters
+    stamped now."""
     when = when or now()
     stamp = when.isoformat(timespec="seconds")
     done: list[int] = []
     for cid in chapter_ids:
         if con.execute("UPDATE chapters SET study_completed_at = ? WHERE id = ? AND study_completed_at IS NULL", [stamp, cid]).rowcount:
             done.append(cid)
-            for t in con.execute("SELECT id, delay_days FROM sealed_tests WHERE chapter_id = ? AND kind = 'chapter'", [cid]).fetchall():
-                con.execute("UPDATE sealed_tests SET available_at = ? WHERE id = ?", [(when + timedelta(days=t["delay_days"] or 0)).isoformat(timespec="seconds"), t["id"]])
+    unseen.reopen(con, done)
     return done
 
 
@@ -145,11 +143,6 @@ def practised(con: sqlite3.Connection, node_ids: list[int]) -> set[int]:
         )
     )
     return out
-
-
-def _test_delays(db: DB, chapter_id: int) -> list[int]:
-    rows = db.all("SELECT delay_days FROM sealed_tests WHERE chapter_id = ? AND kind = 'chapter' ORDER BY delay_days", [chapter_id])
-    return [int(r["delay_days"] or 0) for r in rows] or [int(d) for d in (get_settings().sealed_delays_days or [7])]
 
 
 # ---------------------------------------------------------------------- mark read
@@ -256,9 +249,9 @@ def mark_read(db: DB, book_id: int, chapter_ids: list[int] | None = None, unit_i
         now_read = set(scope_units)
         complete = [c for c in touched if db.val("SELECT study_completed_at FROM chapters WHERE id = ?", [c]) is None and _all_read(db, c, now_read)]
         complete += [c for c in to_prepare if db.val("SELECT study_completed_at FROM chapters WHERE id = ?", [c]) is None]
-        report["completed"] = [{**_chapter_ref(db, c), "test_days": _test_delays(db, c)} for c in complete]
+        report["completed"] = [_chapter_ref(db, c) for c in complete]
         # Chapters whose practice is still to be written: concepts with none, the once-only
-        # material of a chapter read (its unseen tests, its exercises as practice), or a chapter
+        # material of a chapter read (its unseen-test material, its exercises as practice), or a chapter
         # not cut yet whose concepts are still to be found.
         need = {db.val("SELECT chapter_id FROM nodes WHERE id = ?", [n]) for n in no_practice}
         need |= {c for c in touched if ahead.chapter_material_missing(db, c, placement=False)}
@@ -332,7 +325,7 @@ def mark_unread(db: DB, book_id: int, chapter_ids: list[int] | None = None, unit
         tests_kept: list[int] = []
         if study and touched:
             done = _ids(con, f"SELECT id FROM chapters WHERE id IN ({_marks(touched)}) AND study_completed_at IS NOT NULL", touched)
-            taken = set(_ids(con, f"SELECT DISTINCT chapter_id FROM sealed_tests WHERE kind = 'chapter' AND taken_at IS NOT NULL AND chapter_id IN ({_marks(done)})", done)) if done else set()
+            taken = unseen.taken_chapters(db, done)
             reopened = [c for c in done if c not in taken]
             tests_kept = [c for c in done if c in taken]
             reopen_chapters(con, reopened)

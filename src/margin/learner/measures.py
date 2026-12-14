@@ -1,7 +1,8 @@
 """Measures of the learner and of the learner model.
 
   memory_report        retention curves, and how well the model's predicted recall matched what
-                       happened (Stage 2's two measures).
+                       happened (Stage 2's two measures), for one book or every Study book.
+  reading_report       sections read and time spent, by book and chapter (Stats).
   calibration_ledger   the learner's own calibration: confidence taps as probabilities, Brier
                        score per topic and over time, and session score forecasts (Stage 3).
 """
@@ -32,11 +33,20 @@ def _log_loss(pairs: list[tuple[float, float]]) -> float | None:
     return -sum(y * math.log(max(eps, p)) + (1 - y) * math.log(max(eps, 1 - p)) for p, y in pairs) / len(pairs)
 
 
-def memory_report(db: DB, book_id: int, when: datetime | None = None) -> dict:
+def _study_book_ids(db: DB, book_id: int | None) -> list[int]:
+    if book_id is not None:
+        return [book_id]
+    return [r["id"] for r in db.all("SELECT id FROM books WHERE mode != 'read' ORDER BY id")]
+
+
+def memory_report(db: DB, book_id: int | None, when: datetime | None = None) -> dict:
+    """One book's, or (book_id None) every Study book's together."""
+    books = _study_book_ids(db, book_id)
+    marks = ",".join("?" * len(books)) or "NULL"
     rows = db.all(
         f"""SELECT correct, recall_pred, success_pred, elapsed_days FROM learner_events
-            WHERE book_id = ? AND source IN {RETRIEVALS} AND credit >= 1 AND repeat = 0 AND correct IS NOT NULL""",
-        [book_id],
+            WHERE book_id IN ({marks}) AND source IN {RETRIEVALS} AND credit >= 1 AND repeat = 0 AND correct IS NOT NULL""",
+        books,
     )
     obs = [(r, 1.0 if r["correct"] >= lm.PASS_SCORE else 0.0) for r in rows]
 
@@ -72,7 +82,7 @@ def memory_report(db: DB, book_id: int, when: datetime | None = None) -> dict:
     brier = _brier(pairs)
     brier_base = _brier([(base, y) for _, y in pairs]) if pairs else None
 
-    states = lm.states_for_book(db, book_id)
+    states = {nid: st for b in books for nid, st in lm.states_for_book(db, b).items()}
     when = when or lm._now()
     weather: dict[str, int] = {"fog": 0, "clear": 0, "cloudy": 0, "rain": 0, "storm": 0}
     for st in states.values():
@@ -97,6 +107,43 @@ def memory_report(db: DB, book_id: int, when: datetime | None = None) -> dict:
         "n_nodes": len(states),
         "target_retention": get_settings().target_retention,
     }
+
+
+def reading_report(db: DB, book_id: int | None = None) -> dict:
+    """Sections read and time spent (chapters.study_seconds: reading, and time on a chapter's
+    concepts), by book and chapter; only chapters with something read or timed, and (for every
+    book) only books with any. {"books": [{book_id, title, mode, sections, sections_read, seconds,
+    last_read_at, chapters: [{chapter_id, number, title, sections, sections_read, seconds,
+    completed_at}]}]}"""
+    where, args = ("WHERE id = ?", [book_id]) if book_id is not None else ("", [])
+    out = []
+    for b in db.all(f"SELECT id, title, mode FROM books {where} ORDER BY id", args):
+        chapters = db.all(
+            """SELECT c.id, c.number, c.title, c.study_seconds, c.study_completed_at,
+                      COUNT(u.id) AS sections, COALESCE(SUM(u.read_at IS NOT NULL), 0) AS sections_read, MAX(u.read_at) AS last_read
+               FROM chapters c LEFT JOIN reader_units u ON u.chapter_id = c.id WHERE c.book_id = ? GROUP BY c.id ORDER BY c.ord, c.id""",
+            [b["id"]],
+        )
+        rows = [c for c in chapters if c["sections_read"] or (c["study_seconds"] or 0) >= 1]
+        if not rows and book_id is None:
+            continue
+        out.append(
+            {
+                "book_id": b["id"], "title": b["title"], "mode": b["mode"],
+                "sections": sum(c["sections"] for c in chapters), "sections_read": sum(c["sections_read"] for c in chapters),
+                "seconds": round(sum(c["study_seconds"] or 0 for c in chapters)),
+                "last_read_at": max((c["last_read"] for c in chapters if c["last_read"]), default=None),
+                "chapters": [
+                    {
+                        "chapter_id": c["id"], "number": c["number"], "title": c["title"], "sections": c["sections"], "sections_read": c["sections_read"],
+                        "seconds": round(c["study_seconds"] or 0), "completed_at": c["study_completed_at"],
+                    }
+                    for c in rows
+                ],
+            }
+        )  # fmt: skip
+    out.sort(key=lambda b: b["last_read_at"] or "", reverse=True)
+    return {"books": out}
 
 
 # ------------------------------------------------------------------ the learner's own calibration

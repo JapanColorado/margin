@@ -29,7 +29,6 @@ from .model import Candidate, DiagnosticModel, likelihoods, state_of
 # Stop asking when the best available question is expected to remove less than this many
 # bits of uncertainty about the run's concepts.
 MIN_GAIN_BITS = 0.35
-CHECK_SIZE = 15
 
 _models: dict[int, DiagnosticModel] = {}
 
@@ -339,13 +338,14 @@ def record_answer(
     m.run(sweeps=30, keep=10)
 
 
-def finish_run(db: DB, run_id: int) -> int | None:
-    """Write the estimates to the graph and create the 'diagnostic check' quiz: sealed items
-    on a sample of cleared nodes, to measure whether clearing can be trusted. Only the run's
-    own concepts are written (a top-up's chapters, or every chapter the quiz may cover)."""
+def finish_run(db: DB, run_id: int) -> None:
+    """Write the estimates to the graph. Only the run's own concepts are written (a top-up's
+    chapters, or every chapter the quiz may cover). No test is written after it any more (the
+    "placement check" test, kind diagnostic_check, until December 2026): its sealed check items
+    are drawn on by the unseen tests across chapters read (learner/unseen.py)."""
     run = db.one("SELECT * FROM diagnostic_runs WHERE id = ?", [run_id])
     if run["status"] == "finished":
-        return jload(run["summary"], {}).get("check_test_id")
+        return
     _require_running(run)
     m = _model(db, run)
     marg = _in_scope(db, run, m.marginal_map())
@@ -361,32 +361,13 @@ def finish_run(db: DB, run_id: int) -> int | None:
 
     tested = {r["node_id"] for r in db.all("SELECT node_id FROM diagnostic_responses WHERE run_id = ?", [run_id])}
     cleared = [nid for nid, p in marg.items() if state_of(p) == "cleared"]
-    # Prefer nodes cleared by inference rather than by a direct answer: those test the model.
-    rnd = random.Random(run["seed"])
     inferred = [n for n in cleared if n not in tested]
-    direct = [n for n in cleared if n in tested]
-    rnd.shuffle(inferred)
-    rnd.shuffle(direct)
-    check_items: list[int] = []
-    for nid in inferred + direct:
-        it = db.one("SELECT id FROM items WHERE node_id = ? AND role = 'sealed_check' AND status = 'verified' ORDER BY id LIMIT 1", [nid])
-        if it:
-            check_items.append(it["id"])
-        if len(check_items) >= CHECK_SIZE:
-            break
-    check_id = None
-    if check_items:
-        check_id = db.insert(
-            "sealed_tests", kind="diagnostic_check", book_id=run["book_id"], label="diagnostic check", delay_days=0,
-            item_ids=jdump(check_items), available_at=now_iso(),
-        )
     with_items = scope.chapters_with_items(db, run["book_id"])
     summary = {
         "counts": _counts(marg),
         "n_answered": len(tested),
         "n_cleared_by_inference": len(inferred),
-        "n_cleared_directly": len(direct),
-        "check_test_id": check_id,
+        "n_cleared_directly": len(cleared) - len(inferred),
         # Concepts the Reader will not teach: placed at the quiz's "known" or above
         # (learner.model.PLACED_LEARNED). One placed from 0.5 up to that gets a two-question
         # check first; below 0.5 it is taught.
@@ -398,4 +379,3 @@ def finish_run(db: DB, run_id: int) -> int | None:
     if run["session_id"]:
         db.update("sessions", run["session_id"], ended_at=now_iso(), active_seconds=_elapsed(run))
     _models.pop(run_id, None)
-    return check_id

@@ -170,9 +170,14 @@ async def test_read_then_practise_then_spaced_reviews(graph_book):
     assert res["learner"]["recall_before"] < 1
 
     # ---- the measures
-    mem = client.get(f"/api/books/{book_id}/memory").json()
+    mem = client.get("/api/stats/memory", params={"book_id": book_id}).json()
     assert mem["n_reviews"] >= 1 and mem["retention_curve"] and mem["model_calibration"]["n"] >= 4 and mem["n_mastered"] >= 1
-    assert 0 <= mem["model_calibration"]["brier"] <= 1 and len(mem["due_forecast"]) == 14 and mem["weather"]["fog"] >= 1
+    assert 0 <= mem["model_calibration"]["brier"] <= 1 and mem["weather"]["fog"] >= 1
+    assert client.get("/api/stats/memory").json() == mem, "every Study book together: here the one"
+    assert client.get("/api/stats/memory", params={"book_id": 999}).status_code == 404
+    reading = client.get("/api/stats/reading").json()["books"]
+    assert [b["book_id"] for b in reading] == [book_id] and reading[0]["sections_read"] >= 1 and reading[0]["chapters"]
+    assert all(c["sections_read"] or c["seconds"] for c in reading[0]["chapters"])
     cal = client.get("/api/calibration", params={"book_id": book_id}).json()
     assert cal["n"] >= 4 and len(cal["levels"]) == 3 and cal["by_topic"] and cal["brier"] is not None
 

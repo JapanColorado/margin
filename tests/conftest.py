@@ -517,7 +517,7 @@ def env(tmp_path, monkeypatch):
     config_mod.reset_settings_cache()
     s = config_mod.get_settings()
     s.transcribe = "none"
-    s.sealed_delays_days = [7]
+    s.tests_delay_days = 7
     s.prepare_formula_cards = False  # on in tests/test_formulas.py: elsewhere its cards would change the card counts
     db_mod.set_db(None)
     d = db_mod.get_db()

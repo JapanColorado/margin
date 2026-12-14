@@ -58,7 +58,7 @@ def test_health_and_library(built):
 def test_study_flow_enforces_attempt_before_answer(built):
     client, db, book_id, ch1, ch2 = built
     detail = client.get(f"/api/chapters/{ch2}").json()
-    assert [c["ready"] for c in detail["concepts"]] == [True, True, True] and detail["sealed_tests"][0]["status"] == "locked"
+    assert [c["ready"] for c in detail["concepts"]] == [True, True, True] and detail["sealed_tests"] == []
     assert len(detail["concepts"]) == 3
     node, node2 = detail["concepts"][0]["node_id"], detail["concepts"][1]["node_id"]
     sid = db.insert("sessions", kind="daily", book_id=book_id, started_at="2026-01-01T00:00:00+00:00")
@@ -102,18 +102,22 @@ def test_sealed_items_never_leak_and_tests_grade_leniently(built):
     sid = db.insert("sessions", kind="daily", book_id=book_id, started_at="2026-01-01T00:00:00+00:00")
     assert client.post(f"/api/items/{sealed}/answer", json={"session_id": sid, "text": "0.5", "confidence": 2}).status_code == 404
 
-    tests = client.get("/api/sealed-tests").json()
-    t = next(x for x in tests if x["chapter_id"] == ch2)
-    assert t["status"] == "locked" and t["label"] == "+7d" and t["available_at"] is None
-    assert client.post(f"/api/sealed-tests/{t['id']}/start", json={}).status_code == 403
+    # No test is written for a chapter: one spans the chapters read (learner/unseen.py).
+    assert client.get("/api/sealed-tests").json() == []
 
-    # The chapter's reading is complete (its last section read, learner/marking.py): the test opens after its delay.
+    # The chapter's reading is complete (its last section read, learner/marking.py), and with one
+    # chapter a test, Today writes the test: it opens after its delay.
+    from margin.config import get_settings
     from margin.learner.marking import complete_chapters
 
+    get_settings().tests_chapters_per_test = 1
     with db.tx() as con:
         complete_chapters(con, [ch2])
-    t = next(x for x in client.get("/api/sealed-tests").json() if x["id"] == t["id"])
+    assert next(b for b in client.get("/api/today").json()["books"] if b["book_id"] == book_id)["unseen_test"] is None
+    [t] = client.get("/api/sealed-tests").json()
+    assert t["kind"] == "span" and t["chapter_ids"] == [ch2] and t["label"] == "chapter 2"
     assert t["status"] == "locked" and t["available_at"] > iso_in(6.9)
+    assert client.post(f"/api/sealed-tests/{t['id']}/start", json={}).status_code == 403
 
     started = client.post(f"/api/sealed-tests/{t['id']}/start", json={"force": True}).json()
     items = started["items"]
@@ -216,9 +220,8 @@ def test_adaptive_diagnostic_run(built):
 
     placed = [n["p_mastery"] for n in nodes if n["p_mastery"] is not None]
     assert fin["progress"]["n_not_taught"] == sum(1 for p in placed if p >= lm.PLACED_LEARNED) == fin["progress"]["counts"]["cleared"]
-    if fin["check_test_id"]:
-        check = next(t for t in client.get("/api/sealed-tests").json() if t["id"] == fin["check_test_id"])
-        assert check["kind"] == "diagnostic_check" and check["status"] == "available"
+    # No test is written after it (the placement check test is gone).
+    assert set(fin) == {"progress"} and client.get("/api/sealed-tests").json() == []
     # A run survives a server restart: the model is rebuilt from the stored answers.
     from margin.diagnostic import service
 

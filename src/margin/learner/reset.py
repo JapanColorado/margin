@@ -81,15 +81,17 @@ def in_transaction(db: DB, work, dry_run: bool):
 
 
 def reopen_chapters(con: sqlite3.Connection, chapter_ids: Iterable[int]) -> None:
-    """These chapters' reading is no longer complete: their own unseen tests not yet taken lock
-    again, and open after their delay once the chapter is next complete (learner/marking.py).
+    """These chapters' reading is no longer complete: an unseen test not yet taken that covers them
+    locks again, and opens after its delay once they are complete again (learner/unseen.py).
     Taken tests keep their results."""
+    from . import unseen
+
     ids = [int(c) for c in chapter_ids]
     if not ids:
         return
     marks = ",".join("?" * len(ids))
     con.execute(f"UPDATE chapters SET study_completed_at = NULL WHERE id IN ({marks})", ids)
-    con.execute(f"UPDATE sealed_tests SET available_at = NULL WHERE kind = 'chapter' AND taken_at IS NULL AND chapter_id IN ({marks})", ids)
+    unseen.lock(con, ids)
 
 
 def reset_progress(db: DB, book_id: int, chapter_ids: list[int] | None = None, dry_run: bool = False) -> dict:

@@ -401,6 +401,7 @@ def node_detail(d: DB, node_id: int) -> dict:
 
 
 def sealed_test_view(d: DB, t) -> dict:
+    from ..learner import unseen
     from ..util import now, parse_iso
 
     book = d.one("SELECT title FROM books WHERE id = ?", [t["book_id"]])
@@ -418,6 +419,7 @@ def sealed_test_view(d: DB, t) -> dict:
         "book_title": book["title"] if book else "",
         "chapter_id": t["chapter_id"],
         "chapter_title": ch["title"] if ch else None,
+        "chapter_ids": unseen.chapters_of(t),
         "label": t["label"],
         "n_items": len(jload(t["item_ids"], [])),
         "available_at": t["available_at"],

@@ -177,9 +177,10 @@ CREATE INDEX IF NOT EXISTS attempts_item ON attempts(item_id, session_id);
 
 CREATE TABLE IF NOT EXISTS sealed_tests (
   id INTEGER PRIMARY KEY,
-  kind TEXT NOT NULL,                -- chapter | diagnostic_check
+  kind TEXT NOT NULL,                -- span (one across the chapters read since the last: learner/unseen.py); older: chapter | diagnostic_check | cumulative
   book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
-  chapter_id INTEGER REFERENCES chapters(id) ON DELETE CASCADE,
+  chapter_id INTEGER REFERENCES chapters(id) ON DELETE CASCADE,  -- a chapter test's (older); NULL for a span
+  chapter_ids TEXT,                  -- JSON list: the chapters a span covers
   label TEXT NOT NULL,
   delay_days INTEGER,
   item_ids TEXT NOT NULL,            -- JSON list

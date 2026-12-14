@@ -81,8 +81,11 @@ transcribe = "auto"      # "auto": only pages with math/tables/little text go to
 [stage0]
 target_concepts = 15     # concepts per chapter
 variants_per_concept = 3
-sealed_fraction = 0.25   # share of end-of-chapter problems held out
-sealed_delays_days = [7] # one disjoint sealed form per delay; the full protocol uses [1, 7, 28]
+sealed_fraction = 0.25   # share of end-of-chapter problems held out for the unseen tests
+
+[tests]
+chapters_per_test = 5    # an unseen test once this many chapters of a book are read since its last one
+delay_days = 7           # it opens this many days after the last of those chapters is read
 
 [diagnostic]
 time_budget_min = 30
@@ -146,7 +149,8 @@ class Settings:
     target_concepts: int = 15
     variants_per_concept: int = 3
     sealed_fraction: float = 0.25
-    sealed_delays_days: list[int] = field(default_factory=lambda: [7])
+    tests_chapters_per_test: int = 5
+    tests_delay_days: int = 7
     diag_time_budget_min: int = 30
     diag_max_items: int = 40
     diag_items_per_node: int = 2
@@ -218,7 +222,10 @@ def load_settings(home: Path | None = None, raw: dict | None = None) -> Settings
     s.target_concepts = int(st0.get("target_concepts", s.target_concepts))
     s.variants_per_concept = int(st0.get("variants_per_concept", s.variants_per_concept))
     s.sealed_fraction = float(st0.get("sealed_fraction", s.sealed_fraction))
-    s.sealed_delays_days = [int(d) for d in st0.get("sealed_delays_days", s.sealed_delays_days)]
+    # (An old file's stage0.sealed_delays_days, one test per chapter per delay, is ignored.)
+    ts = raw.get("tests", {})
+    s.tests_chapters_per_test = int(ts.get("chapters_per_test", s.tests_chapters_per_test))
+    s.tests_delay_days = int(ts.get("delay_days", s.tests_delay_days))
     dg = raw.get("diagnostic", {})
     s.diag_time_budget_min = int(dg.get("time_budget_min", s.diag_time_budget_min))
     s.diag_max_items = int(dg.get("max_items", s.diag_max_items))
@@ -286,6 +293,8 @@ def load_settings(home: Path | None = None, raw: dict | None = None) -> Settings
         raise ValueError("read_aloud: voice must be one of Kokoro's, gpu one of T4, L4, G4, A100, and speed between 0.5 and 3")
     if s.new_concepts_per_day < 0 or s.max_reviews_per_day < 0:
         raise ValueError("review.new_concepts_per_day and review.max_reviews_per_day must be 0 or more")
+    if s.tests_chapters_per_test < 1 or s.tests_delay_days < 0:
+        raise ValueError("tests.chapters_per_test must be 1 or more, and tests.delay_days 0 or more")
     if s.cards_new_per_day < 0 or s.rewards_daily_goal < 1:
         raise ValueError("cards.new_per_day must be 0 or more, and rewards.daily_goal 1 or more")
     return s
@@ -401,7 +410,8 @@ FIELDS: list[Field] = [
     Field("stage0.target_concepts", "target_concepts", "int", 4, 40),
     Field("stage0.variants_per_concept", "variants_per_concept", "int", 1, 6),
     Field("stage0.sealed_fraction", "sealed_fraction", "float", 0, 0.5),
-    Field("stage0.sealed_delays_days", "sealed_delays_days", "ints", 1, 90, min_len=1, max_len=4),
+    Field("tests.chapters_per_test", "tests_chapters_per_test", "int", 1, 30),
+    Field("tests.delay_days", "tests_delay_days", "int", 0, 90),
     Field("cards.new_per_day", "cards_new_per_day", "int", 0, 500),
     Field("cards.desired_retention", "cards_desired_retention", "float", 0.7, 0.99),
     Field("cards.variants", "cards_variants", "bool"),

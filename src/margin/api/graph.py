@@ -319,7 +319,7 @@ def diagnostic_finish(run_id: int) -> dict:
     d = db()
     need(d.one("SELECT id FROM diagnostic_runs WHERE id = ?", [run_id]), "diagnostic run")
     try:
-        check_id = diag.finish_run(d, run_id)
+        diag.finish_run(d, run_id)
     except diag.DiagnosticError as e:
         raise HTTPException(e.status, str(e)) from None
-    return {"progress": diag.progress(d, run_id), "check_test_id": check_id}
+    return {"progress": diag.progress(d, run_id)}

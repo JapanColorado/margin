@@ -17,8 +17,8 @@ from ..jobs import create_job
 from ..learner import measures, reading, scheduler
 from ..learner import model as lm
 from ..learner import plan as plan_mod
-from ..learner import practice, queue
-from ..util import jload, now
+from ..learner import practice
+from ..util import jload, now, parse_iso
 from .common import db, need, node_view
 
 router = APIRouter(prefix="/api")
@@ -319,6 +319,18 @@ def _next_reading(d, book_id: int, g: scheduler.Graph | None = None, states: dic
     }
 
 
+def _unseen_test_ready(d, book_id: int, when) -> dict | None:
+    """The book's unseen test ready to take, for Today's line: {"id", "label"} or None. One that
+    is due is written first (it needs no model: learner/unseen.py)."""
+    from ..learner import unseen
+
+    unseen.write_due(d, book_id)
+    t = unseen.waiting(d, book_id)
+    if t is None or not t["available_at"] or parse_iso(t["available_at"]) > when:
+        return None
+    return {"id": t["id"], "label": t["label"]}
+
+
 def _today_book(d, b, when) -> dict:
     from ..diagnostic import scope as dscope
     from ..learner import stock
@@ -341,6 +353,7 @@ def _today_book(d, b, when) -> dict:
         "plan": plan_view(d, book_id),
         # Chapters marked read whose placement check is ready (diagnostic/scope.py::check_chapter_ids).
         "placement_check": [] if plain else dscope.check_chapter_ids(d, book_id),
+        "unseen_test": None if plain else _unseen_test_ready(d, book_id, when),
         "stock": {
             "review_needed": len(needs["review"]), "units_needed": len(needs["units"]), "pools_needed": len(needs["pools"]), "text_needed": len(needs["text"]),
             "job_id": active_prepare_job(d, book_id), "spent_today_usd": round(prepare_spend_today(d), 3), "auto": get_settings().prepare_auto,
@@ -351,7 +364,7 @@ def _today_book(d, b, when) -> dict:
 @router.get("/today")
 def today() -> dict:
     """Every book in progress (one whose text has been prepared for reading): its mode, what to
-    read next (the next unit), today's share of Practice for it (its concepts and its cards, within
+    read next (the next unit), an unseen test ready to take, today's share of Practice for it (its concepts and its cards, within
     the daily limits: learner/practice.py), its
     plan and what is still to be prepared. Books with the most recent activity come first. Also what is
     waiting in all of Practice, cards outside any book included. The coming week's forecast is
@@ -458,13 +471,22 @@ def mark_unknown(node_id: int) -> dict:
 # ---------------------------------------------------------------- measures
 
 
-@router.get("/books/{book_id}/memory")
-def memory(book_id: int) -> dict:
+@router.get("/stats/memory")
+def memory(book_id: int | None = None) -> dict:
+    """The concepts' memory (Stats): one book's, or every Study book's together."""
     d = db()
-    need(d.one("SELECT id FROM books WHERE id = ?", [book_id]), "book")
-    out = measures.memory_report(d, book_id)
-    out["due_forecast"] = queue.due_forecast(d, book_id, days=14)
-    return out
+    if book_id is not None:
+        need(d.one("SELECT id FROM books WHERE id = ?", [book_id]), "book")
+    return measures.memory_report(d, book_id)
+
+
+@router.get("/stats/reading")
+def reading_stats(book_id: int | None = None) -> dict:
+    """Sections read and time spent, by book and chapter (Stats)."""
+    d = db()
+    if book_id is not None:
+        need(d.one("SELECT id FROM books WHERE id = ?", [book_id]), "book")
+    return measures.reading_report(d, book_id)
 
 
 @router.get("/calibration")

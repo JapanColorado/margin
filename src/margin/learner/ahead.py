@@ -11,7 +11,7 @@ before its questions were written:
   units    each target unit laid out with its stops (pipeline/reader.layout_unit)
   pools    practice pools for the target units' concepts that have none: variants with the
            tempting wrong answer, and review stock, all verified
-  chapter  once per chapter, when a unit of it is first opened: unseen-test forms, the
+  chapter  once per chapter, when a unit of it is first opened: unseen-test material, the
            end-of-chapter exercises not held out turned into practice, placement items
 
 Everything is decided from what is missing, never from a chapter's number or how it was built:
@@ -456,12 +456,14 @@ def placement_wanted(db: DB, chapter_id: int) -> bool:
 
 
 def chapter_material_missing(db: DB, chapter_id: int, placement: bool = True) -> bool:
-    """A chapter's once-only material is missing: its unseen-test forms, its exercises turned
+    """A chapter's once-only material is missing: its unseen-test material, its exercises turned
     into practice, or (where the placement quiz may cover it and something in it is still to be
     learned: `placement_wanted`) placement items. `placement`: count the placement items too."""
     if not db.val("SELECT COUNT(*) FROM nodes WHERE chapter_id = ? AND status = 'active'", [chapter_id], 0):
         return False
-    if not db.val("SELECT COUNT(*) FROM sealed_tests WHERE chapter_id = ? AND kind = 'chapter'", [chapter_id], 0):
+    from . import unseen
+
+    if not unseen.material_built(db, chapter_id):
         return True
     if db.kv_get(f"exercise_practice:{chapter_id}") is None:
         return True

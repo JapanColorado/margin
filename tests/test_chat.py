@@ -262,7 +262,7 @@ def _fresh_settings():
     config_mod.reset_settings_cache()
     s = config_mod.get_settings()
     s.transcribe = "none"
-    s.sealed_delays_days = [7]
+    s.tests_delay_days = 7
     s.prepare_auto = False
     return s
 

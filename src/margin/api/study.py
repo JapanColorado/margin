@@ -63,7 +63,10 @@ def chapter_detail(chapter_id: int) -> dict:
                 "study_seconds": round(n["study_seconds"] or 0, 1),
             }
         )
-    tests = d.all("SELECT * FROM sealed_tests WHERE chapter_id = ? AND kind = 'chapter' ORDER BY delay_days", [chapter_id])
+    from ..learner import unseen
+
+    # The unseen tests the learner sees that cover this chapter (a span across it, or its own older test once taken).
+    tests = [t for t in d.all(f"SELECT * FROM sealed_tests WHERE book_id = ? AND {unseen.SHOWN} ORDER BY id", [c["book_id"]]) if chapter_id in unseen.chapters_of(t)]
     out.update({"book_id": c["book_id"], "book_title": book["title"], "concepts": concepts, "sealed_tests": [sealed_test_view(d, t) for t in tests]})
     return out
 

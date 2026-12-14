@@ -463,14 +463,6 @@ Return one entry per component, with `node` set to its key.
 {code_rules}
 {problem_fields}"""
 
-# Appended to TRANSFER_ITEMS_TASK when a chapter's unseen tests need more questions than one per
-# component gives (several forms, build.py::build_sealed).
-TRANSFER_MORE = """
-
-These components already have sealed items (round {round} asks for one more each). Write new \
-ones that share none of their contexts, quantities or wording:
-{existing}"""
-
 NODE_ITEMS_SCHEMA = _obj({"items": _arr(_obj({"node": STR, "problem": PROBLEM_SCHEMA}))})
 
 # ------------------------------------------------------------------ Smith: diagnostic bank

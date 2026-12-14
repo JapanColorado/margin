@@ -64,7 +64,7 @@ def test_edit_keeps_comments_and_takes_effect(client, env):
         {"review.target_retention": 0.5},
         {"calibration.levels": [0.9, 0.5, 0.7]},
         {"limits.transcribe": "some"},
-        {"stage0.sealed_delays_days": []},
+        {"tests.chapters_per_test": 0},
         {"models.solver": cfg.DEFAULT_MODELS["smith"]},  # the blind solver must differ from the author
         {"server.port": 1},
         {"models.nobody": "claude-opus-5-5"},

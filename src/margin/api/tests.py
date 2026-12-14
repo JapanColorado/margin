@@ -1,4 +1,4 @@
-"""Sealed tests (the unseen tests)."""
+"""Sealed tests (the unseen tests): one across every few chapters read (learner/unseen.py)."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from ..learner import model as lm
+from ..learner import unseen
 from ..util import jdump, jload, now_iso
 from .common import db, grade_lenient, item_view, need, sealed_test_view
 
@@ -20,9 +21,10 @@ AUDIT_TARGET = 50
 
 @router.get("/sealed-tests")
 def list_tests() -> list[dict]:
+    """The tests the learner sees (unseen.SHOWN): every span, and older tests (one per chapter, a
+    placement check) only once taken. Not taken first, then the most recently taken."""
     d = db()
-    # A cumulative exam (a kind of test no longer offered) is left out, taken or not.
-    return [sealed_test_view(d, t) for t in d.all("SELECT * FROM sealed_tests WHERE kind != 'cumulative' ORDER BY (taken_at IS NOT NULL), COALESCE(available_at, '9999'), id")]
+    return [sealed_test_view(d, t) for t in d.all(f"SELECT * FROM sealed_tests WHERE {unseen.SHOWN} ORDER BY (taken_at IS NOT NULL), COALESCE(available_at, '9999'), taken_at DESC, id")]
 
 
 class StartBody(BaseModel):
@@ -33,6 +35,8 @@ class StartBody(BaseModel):
 def start_test(test_id: int, body: StartBody | None = None) -> dict:
     d = db()
     t = need(d.one("SELECT * FROM sealed_tests WHERE id = ?", [test_id]), "sealed test")
+    if not unseen.shown(t):
+        raise HTTPException(404, "This unseen test is no longer offered.")
     view = sealed_test_view(d, t)
     if view["status"] == "taken":
         raise HTTPException(409, "This test has already been taken; sealed items are used once.")
