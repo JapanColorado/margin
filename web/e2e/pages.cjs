@@ -50,7 +50,7 @@ require("fs").mkdirSync(OUT, { recursive: true });
 
   await step("chapter (margin)", async () => {
     await page.goto(BASE + "/chapters/1");
-    await page.waitForSelector(".concepts");
+    await page.waitForSelector('[data-testid="chapter-summary"]');
     await shot("chapter-margin");
   });
 
@@ -98,7 +98,7 @@ require("fs").mkdirSync(OUT, { recursive: true });
     must((await page.locator('[data-testid="chapter-list"] .chapter-row').count()) === 12, "chapter list in the side panel");
     await page.locator('[data-testid="chapter-list"] li').first().click({ button: "right", position: { x: 8, y: 8 } });
     const rowMenu = (await page.locator('[data-testid="context-menu"] [role=menuitem]').allTextContents()).map((x) => x.trim());
-    must(rowMenu.join("|") === "Show its concepts|Open the chapter|Read", `a chapter's menu: ${rowMenu.join("|")}`);
+    must(rowMenu.join("|") === "Show its concepts|Open the chapter", `a chapter's menu: ${rowMenu.join("|")}`);
     await page.keyboard.press("Escape");
     // Chapters not open to read yet (their chapters on the map unread): faint tiles, "After …" in the list.
     const nLocked = await mapCount(".chapter.locked");
@@ -245,7 +245,7 @@ require("fs").mkdirSync(OUT, { recursive: true });
     }
     await page.waitForSelector('[data-testid="diagnostic-summary"]');
     await shot("diagnostic-summary", false);
-    if ((await page.locator('[data-testid="diagnostic-summary"] a[href^="/tests/"]').count()) !== 0) throw new Error("a placement check is still offered");
+    if ((await page.locator('[data-testid="diagnostic-summary"] a[href^="/tests/"]').count()) !== 0) throw new Error("an unseen test is still offered after the placement quiz");
   });
 
   // Note: the mock is in-memory, so this reload shows the map reset to unknown.

@@ -547,6 +547,7 @@ function todayBook(bookId: number): TodayBook {
   const front = plain ? [] : frontier(bookId);
   // The next sections whose questions are still to be written (two ahead of the reading).
   const units = prepared.has(bookId) ? Math.min(2, front.filter((f) => unitFor(f.node_id)?.plain).length) : nodesOf(bookId).length ? 2 : 0;
+  const chapters = deriveBook(book).chapters.filter((ch) => !ch.matter);
   return {
     book_id: bookId,
     title: book.title,
@@ -554,6 +555,8 @@ function todayBook(bookId: number): TodayBook {
     read: nextReading(bookId),
     practice: practiceCounts({ books: [bookId] }),
     concepts: plain ? { total: 0, learned: 0, mastered: 0 } : { total: nodesOf(bookId).length, learned: c.learned, mastered: c.mastered },
+    sections: { total: chapters.reduce((n, ch) => n + (ch.reading?.n_units ?? 0), 0), read: chapters.reduce((n, ch) => n + (ch.reading?.n_read ?? 0), 0) },
+    chapters: { total: chapters.length, read: chapters.filter((ch) => ch.reading?.read).length },
     plan: planView(bookId),
     placement_check: plain ? [] : (deriveBook(book).diagnostic_bank.check_chapter_ids ?? []),
     unseen_test: plain ? null : unseenReady(bookId),

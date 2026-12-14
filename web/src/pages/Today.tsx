@@ -16,7 +16,7 @@ import { blockedOnPreparing, usePrepare } from "../components/BookStanding";
 import { useContextMenu } from "../components/ContextMenu";
 import { ErrorNote, Spinner } from "../components/controls";
 import { lastBook, rememberBook } from "../lib/book";
-import { fmtDay } from "../lib/format";
+import { fmtDay, plural } from "../lib/format";
 import { useAsync } from "../lib/hooks";
 import { unreachable, useOnline } from "../lib/online";
 import { OFFLINE, OfflineHome, OfflineKeep } from "../offline/OfflinePanel";
@@ -132,7 +132,7 @@ function BookRow({ book: b, onChanged }: { book: TodayBook; onChanged: () => voi
   const blocked = blockedOnPreparing(b);
   // Only a book with nothing to read waits on its job: Today is read again when it stops.
   const prep = usePrepare(b, onChanged, b.read === null && !plain);
-  const allRead = b.plan.forecast.n_remaining === 0 || (b.concepts.total > 0 && b.concepts.learned >= b.concepts.total);
+  const allRead = b.plan.forecast.n_remaining === 0 || (b.chapters.total > 0 && b.chapters.read >= b.chapters.total);
   const remember = () => rememberBook(b.book_id);
   const navigate = useNavigate();
   const go = (to: string) => () => {
@@ -192,7 +192,7 @@ function BookRow({ book: b, onChanged }: { book: TodayBook; onChanged: () => voi
           <>
             <span className="muted"> · </span>
             <Link to={`/books/${b.book_id}/diagnostic?chapters=${b.placement_check.join(",")}`} onClick={remember} data-testid="book-check">
-              Placement check
+              Placement quiz
             </Link>
           </>
         )}
@@ -277,8 +277,8 @@ function DeckList({ scopes }: { scopes: PracticeScopes }) {
   );
 }
 
-/** The Questions search for a deck and the decks inside it, the whole term quoted ("deck:A::B c"). */
-const deckSearch = (name: string) => `/questions?q=${encodeURIComponent(`"deck:${name.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`)}`;
+/** The Cards search for a deck and the decks inside it, the whole term quoted ("deck:A::B c"). */
+const deckSearch = (name: string) => `/cards?q=${encodeURIComponent(`"deck:${name.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`)}`;
 
 /** A deck: its subdecks' twist, its name and counts, and ▶ (its one button); its menu has Practise and Show its cards. */
 function DeckRow({ deck: d, depth, has, open, onToggle }: { deck: Deck; depth: number; has: boolean; open: boolean; onToggle: () => void }) {
@@ -346,7 +346,7 @@ export function ReaderRedirect() {
               <Link key={b.book_id} to={`/books/${b.book_id}`} className="entry">
                 <span className="entry-title">{b.title}</span>
                 <span className="entry-text">
-                  {b.concepts.learned} of {b.concepts.total} concepts learned
+                  {b.chapters.read} of {plural(b.chapters.total, "chapter")} read · {plural(b.sections.read, "section")} read
                 </span>
               </Link>
             ))}

@@ -247,6 +247,18 @@ def test_rewards_and_stats(client):
     assert c.get("/api/cards/stats", params={"deck": deck + 100}).json()["counts"]["total"] == 0
 
 
+def test_rewards_reset(client):
+    c, db, _ = client
+    (card,) = make(c, "truefalse", QUIZ[1])
+    c.post(f"/api/cards/{card['id']}/answer", json={"response": {"value": False}, "confidence": 2})
+    assert c.get("/api/rewards").json()["xp"] > 0
+    out = c.post("/api/rewards/reset").json()
+    assert (out["xp"], out["level"], out["streak"], out["today"], out["events"]) == (0, 1, 0, 0, [])
+    assert not any(a["unlocked_at"] for a in out["achievements"])
+    assert c.get("/api/rewards").json()["xp"] == 0, "a later catch-up does not bring it back"
+    assert db.val("SELECT COUNT(*) FROM card_reviews") == 1, "the review stays"
+
+
 def test_media(client):
     c, db, _ = client
     png = b"\x89PNG\r\n\x1a\n" + b"0" * 64

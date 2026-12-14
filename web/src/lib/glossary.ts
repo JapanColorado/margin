@@ -27,6 +27,11 @@ export const GLOSSARY = {
     short: "The book's concepts and how they depend on each other. Margin uses it to decide what you are ready to learn next.",
     more: "A link from A to B means A comes first. A model draws the map from the book, so it can be wrong in places; any concept or link can be corrected.",
   },
+  section: {
+    name: "section",
+    group: "Material",
+    short: "One sitting of reading: a few pages of the book's own text, with questions between its paragraphs. A chapter's page lists its sections, read or not.",
+  },
   prerequisite: {
     name: "needs",
     group: "Material",
@@ -195,6 +200,11 @@ export const GLOSSARY = {
     group: "Reading and practice",
     short: "A named group of cards, which can hold smaller decks. Practising a deck includes the decks inside it.",
   },
+  topic: {
+    name: "topic",
+    group: "Reading and practice",
+    short: "Cards that share a tag, across decks. Practice can be limited to a topic, under a book or chapter in its picker.",
+  },
   new_card: {
     name: "new card",
     group: "Reading and practice",
@@ -218,7 +228,7 @@ export const GLOSSARY = {
   xp: {
     name: "XP",
     group: "Reading and practice",
-    short: "Points for each answer, more for harder questions and for runs without a long pause. They add up to your level; they do not affect what you are asked.",
+    short: "Points for each answer, more for harder questions and for runs without a long pause. They add up to your level; they do not affect what you are asked. Settings, Books, resets XP and achievements.",
   },
   second_look: {
     name: "second look",

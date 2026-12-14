@@ -98,7 +98,7 @@ const { open, fillAnswer } = require("./lib.cjs");
     if (VIEW === "phone") {
       // As a thumb does it: a tap on the box brings MathLive's keyboard up, and Enter (its return
       // key) without a confidence steps out of the box. The keyboard goes and stays gone, with the
-      // focus out of the box, so that 1, 2 or 3 pick how sure (it used to come back 300 ms later).
+      // focus out of the box, so that 1, 2 or 3 pick how sure.
       const box = page.locator(".item-answer .input-answer").first();
       await box.tap();
       await page.waitForFunction(() => window.mathVirtualKeyboard && window.mathVirtualKeyboard.visible);

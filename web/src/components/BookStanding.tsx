@@ -2,9 +2,8 @@
 // plan's finish date and pace with Edit plan, and preparing ahead (what is still needed, the job
 // while it runs, Prepare now, the daily budget). Material is written just ahead of the reading
 // (learner/ahead.py): the next sections' questions and their concepts' practice. A Read-only book
-// has neither. Both used to sit under each book on Today, then above the concept map's chapter
-// tiles; since 4 December 2026 they are on the book's page, and `usePrepare` is what Today's line
-// for a book shares with the section here. The figures are the book's entry in GET /api/today.
+// has neither. `usePrepare` is what Today's line for a book shares with the section here. The
+// figures are the book's entry in GET /api/today.
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, TodayBook } from "../api";
@@ -68,7 +67,7 @@ export function PlanLine({ book: b }: { book: TodayBook }) {
       <div className="standing-body">
         <PlanForecastLine forecast={p.forecast} examDate={p.exam_date} />
         <p className="muted small" data-testid="plan-details">
-          {b.concepts.learned} of {plural(b.concepts.total, "concept")} learned · {p.daily_minutes} min a day, {p.days_per_week} {p.days_per_week === 1 ? "day" : "days"} a week
+          {b.chapters.read} of {plural(b.chapters.total, "chapter")} read · {p.daily_minutes} min a day, {p.days_per_week} {p.days_per_week === 1 ? "day" : "days"} a week
           {p.exam_date && !examSaid ? ` · exam ${fmtDay(p.exam_date, false)}` : ""}
         </p>
       </div>

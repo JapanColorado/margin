@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from .. import grader
+from ..diagnostic.model import state_of
 from ..learner import model as lm
 from ..llm import get_llm
 from ..util import jdump, jload, now_iso, parse_iso
@@ -43,6 +44,9 @@ def _item(item_id: int, roles: tuple[str, ...]):
 
 @router.get("/chapters/{chapter_id}")
 def chapter_detail(chapter_id: int) -> dict:
+    """A chapter: its summary (reading, placement), its concepts each with the learner's state
+    (known / shaky / not known yet / not seen yet, as on the concept map), and its unseen tests.
+    Its sections are `GET /chapters/{id}/reader`."""
     d = db()
     c = need(d.one("SELECT * FROM chapters WHERE id = ?", [chapter_id]), "chapter")
     out = chapter_summary(d, c)
@@ -61,6 +65,7 @@ def chapter_detail(chapter_id: int) -> dict:
                 "n_variants": nv,
                 "studied_at": n["studied_at"],
                 "study_seconds": round(n["study_seconds"] or 0, 1),
+                "state": state_of(n["p_mastery"]),
             }
         )
     from ..learner import unseen

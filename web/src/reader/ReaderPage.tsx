@@ -47,7 +47,7 @@ function ReaderUnitScreen({ unitId }: { unitId: number }) {
   return (
     <div className="page-narrow reader-page-wrap" style={{ margin: "0 auto" }}>
       <div className="crumbs">
-        <Link to="/">Library</Link> / <Link to={`/chapters/${unit.chapter_id}/read`}>{unit.chapter_title}</Link>
+        <Link to="/">Library</Link> / <Link to={`/books/${unit.book_id}`}>{unit.book_title}</Link> / <Link to={`/chapters/${unit.chapter_id}`}>{unit.chapter_title}</Link>
       </div>
       {ready && (
         <div className="note note-info" role="status" data-testid="reader-questions-ready">
@@ -96,8 +96,8 @@ function ReaderUnitScreen({ unitId }: { unitId: number }) {
                 Next section
               </Link>
             )}
-            <Link className="btn" to={`/chapters/${unit.chapter_id}/read`}>
-              All sections
+            <Link className="btn" to={`/chapters/${unit.chapter_id}`}>
+              The chapter
             </Link>
           </div>
           {!unit.plain && unit.concepts.length > 0 && <MorePractice start={() => api.moreForUnit(unit.id)} jobId={unit.more_job_id} nodeIds={unit.concepts.map((c) => c.node_id)} />}

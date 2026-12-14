@@ -145,7 +145,7 @@ def unit_view(d, unit_id: int) -> dict:
     from ..learner import ahead
     from .learn import more_job
 
-    u = need(d.one("SELECT u.*, c.title AS chapter_title FROM reader_units u JOIN chapters c ON c.id = u.chapter_id WHERE u.id = ?", [unit_id]), "unit")
+    u = need(d.one("SELECT u.*, c.title AS chapter_title, b.title AS book_title FROM reader_units u JOIN chapters c ON c.id = u.chapter_id JOIN books b ON b.id = u.book_id WHERE u.id = ?", [unit_id]), "unit")
     # A Read-only book's units are its text alone: no stops (and nothing folded by an editor),
     # whatever was laid out while it was a Study book.
     plain = ahead.plain_chapter(d, u["chapter_id"])
@@ -202,6 +202,7 @@ def unit_view(d, unit_id: int) -> dict:
         **summary,
         "book_id": u["book_id"],
         "chapter_title": u["chapter_title"],
+        "book_title": u["book_title"],
         "paged": book["format"] == "pdf",
         "plain": plain,
         "writing": not plain and _writing(d, u),

@@ -1,6 +1,6 @@
-// Make a deck and Improve with Claude (/questions, /questions/drafts/:id) against the MOCK build
+// Make a deck and Improve with Claude (/cards, /cards/drafts/:id) against the MOCK build
 // (see run.cjs; mock_drafts.ts): a deck asked for from a book's section, the draft written by a
-// job and listed under Questions meanwhile; the draft with a calculation the Verifier failed
+// job and listed under Cards meanwhile; the draft with a calculation the Verifier failed
 // (flagged, unticked, the checks shown), each card's menu (right-click, or a long press: Tick or
 // Untick, Edit, Drop), that card changed by hand, another dropped, a follow-up to
 // Claude ("drop #1", rename), and saving into the deck; improving cards chosen in the browser (a
@@ -26,7 +26,7 @@ const { open } = require("./lib.cjs");
   const saveText = () => text('[data-testid="draft-save"]');
 
   await step("make a deck from a book's section", async () => {
-    await page.goto(BASE + "/questions");
+    await page.goto(BASE + "/cards");
     await page.waitForSelector(rows);
     await page.click('[data-testid="make-deck-open"]');
     await page.waitForSelector('[data-testid="make-deck"]');
@@ -40,13 +40,13 @@ const { open } = require("./lib.cjs");
     await page.fill('[data-testid="make-parent"]', "Probability");
     await shot("drafts-make");
     await page.click('[data-testid="make-start"]');
-    await page.waitForURL(/\/questions\/drafts\/\d+$/);
+    await page.waitForURL(/\/cards\/drafts\/\d+$/);
     await page.waitForSelector('[data-testid="draft-writing"]');
     check("the job shown while Claude writes", /Writing cards with Claude/.test(await text('[data-testid="draft-writing"]')), await text('[data-testid="draft-writing"]'));
     check("where it came from", /section 2 of Conditional Probability/.test(await text(".page-head")), await text(".page-head"));
     await shot("drafts-writing");
     // In the page (a reload would start the mock afresh).
-    await page.click('.crumbs a[href="/questions"]');
+    await page.click('.crumbs a[href="/cards"]');
     await page.waitForSelector('[data-testid="drafts-line"]');
     check("listed under Questions meanwhile", /The traps in conditional probability\s*being written/.test(await text('[data-testid="drafts-line"]')), await text('[data-testid="drafts-line"]'));
     await page.click('[data-testid^="draft-link-"]');
@@ -101,7 +101,7 @@ const { open } = require("./lib.cjs");
     check("my changed card kept", /Changed by you/.test(await text(item(3))));
     await shot("drafts-after-ask");
     await page.click('[data-testid="draft-save"]');
-    await page.waitForURL(/\/questions\?q=/);
+    await page.waitForURL(/\/cards\?q=/);
     await page.waitForSelector(rows);
     await page.waitForTimeout(300);
     check("Questions shows the new deck", decodeURIComponent(new URL(page.url()).searchParams.get("q")) === '"deck:Conditional probability, the traps"', page.url());
@@ -112,7 +112,7 @@ const { open } = require("./lib.cjs");
   });
 
   await step("improve cards chosen in the browser", async () => {
-    await page.goto(BASE + "/questions?q=deck%3APhysics");
+    await page.goto(BASE + "/cards?q=deck%3APhysics");
     await page.waitForSelector(rows);
     await page.waitForTimeout(300);
     for (let i = 0; i < 3; i++) await page.locator(`${rows} input[type=checkbox]`).nth(i).check();
@@ -122,7 +122,7 @@ const { open } = require("./lib.cjs");
     await page.fill('[data-testid="improve-instructions"]', "make them harder");
     await shot("drafts-improve-ask", false);
     await page.click('[data-testid="improve-start"]');
-    await page.waitForURL(/\/questions\/drafts\/\d+$/);
+    await page.waitForURL(/\/cards\/drafts\/\d+$/);
     await ready();
     check("a rewrite beside the card as it is", (await count(`${item(1)} .dcompare`)) === 1 && /Now.*Proposed/s.test(await text(item(1))) && /Calculation/.test(await text(item(1))));
     check("a split into two", /Split into 2/.test(await text(item(2))));
@@ -132,7 +132,7 @@ const { open } = require("./lib.cjs");
     check("no deck to name (nothing new)", (await count('[data-testid="draft-deck"]')) === 0);
     await shot("drafts-improve");
     await page.click('[data-testid="draft-save"]');
-    await page.waitForURL(/\/questions\?q=qid/);
+    await page.waitForURL(/\/cards\?q=qid/);
     await page.waitForSelector(rows);
     await page.waitForTimeout(300);
     check("the changed cards listed (the two rewritten, the split's new one)", (await count(rows)) === 3, String(await count(rows)));
@@ -148,14 +148,14 @@ const { open } = require("./lib.cjs");
   });
 
   await step("a request that fails, tried again; a draft discarded", async () => {
-    await page.goto(BASE + "/questions");
+    await page.goto(BASE + "/cards");
     await page.waitForSelector(rows);
     await page.click('[data-testid="make-deck-open"]');
     await page.fill('[data-testid="make-description"]', "nothing usable here");
     await page.check('[data-testid="make-from-text"]');
     await page.fill('[data-testid="make-material"]', "Some notes on Bayes' rule.");
     await page.click('[data-testid="make-start"]');
-    await page.waitForURL(/\/questions\/drafts\/\d+$/);
+    await page.waitForURL(/\/cards\/drafts\/\d+$/);
     await page.waitForSelector('[data-testid="draft-page"][data-status="error"]', { timeout: 15000 });
     check("says what went wrong", /could not be read as cards/.test(await text('[data-testid="draft-error"]')));
     await shot("drafts-error");
@@ -164,7 +164,7 @@ const { open } = require("./lib.cjs");
     check("written on the second try", (await count('[data-testid^="draft-item-"]')) === 6);
     await page.click('[data-testid="draft-discard"]');
     await page.click('[data-testid="draft-discard-ok"]');
-    await page.waitForURL(/\/questions$/);
+    await page.waitForURL(/\/cards$/);
     check("discarded", (await mock(() => window.__marginMock.deckDrafts())).length === 0);
   });
 

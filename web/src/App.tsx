@@ -1,6 +1,6 @@
 import { onSchemeChange, setTheme, shownScheme } from "./lib/theme";
 import { lazy, Suspense, useEffect, useState } from "react";
-import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, MOCK } from "./api";
 import { ChatDock } from "./chat/ChatPanel";
 import { ContextMenuHost } from "./components/ContextMenu";
@@ -33,7 +33,6 @@ import { QuestionsPage } from "./pages/Questions";
 import { AnkiImportPage } from "./questions/AnkiImport";
 import { DraftPage } from "./questions/Drafts";
 import { WelcomePage } from "./pages/Welcome";
-import { ContentsPage } from "./reader/ContentsPage";
 import { ReaderPage } from "./reader/ReaderPage";
 
 // The knowledge map pulls in cytoscape + dagre; load it only when the map is opened.
@@ -43,11 +42,22 @@ const GraphPage = lazy(() => import("./pages/GraphPage").then((m) => ({ default:
 // map, chapters and placement quiz belong to the Library; an unseen test to Stats (which holds the results).
 const TODAY = /^\/(today$|books\/\d+\/plan$)/;
 const LIBRARY = /^\/($|books\/\d+($|\/(graph|diagnostic))|chapters\/\d+$|concepts\/)/;
-const READER = /^\/(reader$|read\/|chapters\/\d+\/read$)/;
+const READER = /^\/(reader$|read\/)/;
 const PRACTICE = /^\/practice(\/offline)?$/;
-const QUESTIONS = /^\/questions(\/|$)/;
+const CARDS = /^\/cards(\/|$)/;
 const STATS = /^\/(stats$|tests\/)/;
 const SETTINGS = /^\/settings(\/|$)/;
+
+/** /questions/... (the card browser's old address) → the same place under /cards. */
+function OldCardsRedirect() {
+  const loc = useLocation();
+  return <Navigate to={{ pathname: loc.pathname.replace(/^\/questions/, "/cards"), search: loc.search }} replace />;
+}
+
+/** /chapters/:id/read (the chapter's sections, once a page of their own) → the chapter's page. */
+function ChapterReadRedirect() {
+  return <Navigate to={`/chapters/${useParams().id}`} replace />;
+}
 
 /** The margin mark: lines of text with a bracket in the margin (scripts/make-icons.cjs draws the same). */
 function BrandMark() {
@@ -134,8 +144,8 @@ export function App() {
           <Link to="/practice" className={lit(PRACTICE)}>
             Practice
           </Link>
-          <Link to="/questions" className={lit(QUESTIONS)}>
-            Questions
+          <Link to="/cards" className={lit(CARDS)}>
+            Cards
           </Link>
           <Link to="/stats" className={lit(STATS)}>
             Stats
@@ -164,9 +174,11 @@ export function App() {
           <Route path="/today" element={<TodayPage />} />
           <Route path="/practice" element={<PracticePage />} />
           <Route path="/practice/offline" element={<OfflinePracticePage />} />
-          <Route path="/questions" element={<QuestionsPage />} />
-          <Route path="/questions/drafts/:id" element={<DraftPage />} />
-          <Route path="/questions/anki" element={<AnkiImportPage />} />
+          <Route path="/cards" element={<QuestionsPage />} />
+          <Route path="/cards/drafts/:id" element={<DraftPage />} />
+          <Route path="/cards/anki" element={<AnkiImportPage />} />
+          {/* The card browser's old address (Questions), kept for links and bookmarks. */}
+          <Route path="/questions/*" element={<OldCardsRedirect />} />
           <Route path="/reader" element={<ReaderRedirect />} />
           <Route path="/stats" element={<StatsPage />} />
           <Route path="/books/:id" element={<BookPage />} />
@@ -174,7 +186,7 @@ export function App() {
           <Route path="/books/:id/plan" element={<PlanPage />} />
           <Route path="/chapters/:id" element={<ChapterPage />} />
           <Route path="/concepts/:nodeId/practise" element={<PractiseRedirect />} />
-          <Route path="/chapters/:chapterId/read" element={<ContentsPage />} />
+          <Route path="/chapters/:id/read" element={<ChapterReadRedirect />} />
           <Route path="/read/:unitId" element={<ReaderPage />} />
           <Route path="/tests/:id" element={<TestTakePage />} />
           <Route

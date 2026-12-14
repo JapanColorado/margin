@@ -124,7 +124,9 @@ def test_continue_reading_opens_the_next_unit_then_practice_follows(graph_book):
     client, db, book_id, _ch1, ch2, _script = graph_book
     book = next(b for b in client.get("/api/today").json()["books"] if b["book_id"] == book_id)
     read = book["read"]
+    assert book["sections"]["read"] == 0 and book["sections"]["total"] >= 1 and book["chapters"]["read"] == 0 and book["chapters"]["total"] >= 2
     unit = client.get(f"/api/reader/units/{read['unit_id']}").json()
+    assert unit["book_title"] == db.val("SELECT title FROM books WHERE id = ?", [book_id])  # the breadcrumb: Library / Book / Chapter
     taught = [c["node_id"] for c in unit["concepts"]]
     assert read["n_units"] >= 1 and all(db.val("SELECT studied_at FROM nodes WHERE id = ?", [n]) is None for n in taught)
     assert client.get("/api/practice/next", params={"book": book_id}).json()["counts"]["practice"] == 0
@@ -141,8 +143,10 @@ def test_continue_reading_opens_the_next_unit_then_practice_follows(graph_book):
     if with_problems:
         assert nxt["next"]["context"] == "practice" and nxt["next"]["node_id"] in with_problems
     # Read once: "Continue reading" moves on.
-    again = next(b for b in client.get("/api/today").json()["books"] if b["book_id"] == book_id)["read"]
+    again_book = next(b for b in client.get("/api/today").json()["books"] if b["book_id"] == book_id)
+    again = again_book["read"]
     assert again is None or again["unit_id"] != read["unit_id"]
+    assert again_book["sections"]["read"] == 1
 
     contents = client.get(f"/api/chapters/{ch2}/reader").json()
     assert [x["title"] for x in contents["units"]] and all("est_minutes" in x for x in contents["units"])

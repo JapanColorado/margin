@@ -28,7 +28,7 @@ export type FullStop = FullQuestionStop | FullLadderStop;
 
 /** Everything the server keeps for a unit: every block, every step's working, every key. */
 export interface FullUnit {
-  base: Omit<ReaderUnit, "blocks" | "stops" | "figures_ahead" | "figure_refs">;
+  base: Omit<ReaderUnit, "blocks" | "stops" | "figures_ahead" | "figure_refs" | "book_title">;
   blocks: ReaderTextBlock[];
   stops: FullStop[];
   keys: Record<string, ReaderAnswerKey>;
@@ -38,7 +38,7 @@ export interface FullUnit {
 export type Results = ReadonlyMap<number, ReaderResult>;
 
 /** The unit as the learner may see it now: the server's `unit_view`. `chapter`: every unit of its chapter, in order (for figures_ahead). */
-export function viewOf(full: FullUnit, results: Results, chapter: FullUnit[] = []): ReaderUnit {
+export function viewOf(full: FullUnit, results: Results, chapter: FullUnit[] = []): Omit<ReaderUnit, "book_title"> {
   const hidden = new Map<number, number>();
   const stops: ReaderStop[] = [];
   for (const s of full.stops) {

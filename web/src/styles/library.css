@@ -442,60 +442,12 @@
 
 /* ---------- a chapter ---------- */
 
-/* Its unseen tests on a phone: the test and its button on one line, its state under them. */
-@media (max-width: 640px) {
-  table.stack.chapter-tests tr {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 14px;
-  }
-  table.stack.chapter-tests td {
-    padding: 0;
-  }
-  table.stack.chapter-tests td.stack-head {
-    flex: 1 1 calc(100% - 120px);
-    min-width: 0;
-  }
-  table.stack.chapter-tests td.right {
-    order: 1;
-    flex: none;
-    width: auto;
-  }
-  table.stack.chapter-tests td.stack-wide {
-    order: 2;
-    flex: 1 1 100%;
-  }
-}
-
 .chapter-sub {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 10px;
 }
-.chapter-times {
-  list-style: none;
-  margin: 6px 0 0;
-  padding: 0;
-}
-.chapter-times li {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 3px 0;
-  border-bottom: 1px dotted var(--border);
-  font-size: 0.88rem;
-}
-.chapter-times li:last-child {
-  border-bottom: 0;
-}
-.chapter-times li > span:last-child {
-  flex: none;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
 /* the file button and, beside it, the starter textbooks */
 .dropzone-actions {
   display: flex;
@@ -503,22 +455,34 @@
   gap: 8px;
 }
 
-/* Finished reading? with its button beside it. */
-.chapter-complete {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 16px;
-}
-.chapter-complete h3 {
+/* The chapter's page: the Summary (its concepts and where you stand), then its sections. */
+.chapter-actions {
   margin: 0;
 }
-.chapter-complete p {
-  margin: 2px 0 0;
+.chapter-summary {
+  margin: 4px 0 18px;
 }
-/* The chapter's numbers, under its concepts. */
-.chapter-numbers {
-  padding-top: 12px;
-  border-top: 1px solid var(--border);
+.chapter-summary h2,
+.chapter-sections-head {
+  font-size: 1.05rem;
+  margin: 0 0 8px;
+}
+.chapter-summary ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.chapter-summary li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 4px 0;
+  border-bottom: 1px dotted var(--border);
+}
+.chapter-summary li:last-child {
+  border-bottom: 0;
+}
+.chapter-summary .badge {
+  flex: none;
 }

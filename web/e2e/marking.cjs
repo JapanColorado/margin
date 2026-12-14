@@ -2,12 +2,12 @@
 //
 // A Study book (Odds & Ends), whose map runs 1 → 3 → 4 → 5 → 6 → 7 → 8 …: no buttons for the
 // whole book; a chapter that comes after one not read yet says "After Chapter 7" in place of Prepare
-// (on its row, its chapter page and its contents, whose sections still open); a chapter marked
+// (on its row and its chapter page, whose sections still open); a chapter marked
 // read from its row's menu (right-click, or a long press on a phone) behind a confirmation of two lines at most (concepts into Practice and the
 // model time), which opens the chapter after it and brings the placement check (the book's page,
 // the chapter's, Today's book line), and marked unread again (what leaves Practice,
 // no unseen test covering it); a chapter with no sections yet, marked by a job that prepares
-// its text first; sections marked read and unread from their menus on the contents page at once, with no dialog,
+// its text first; sections marked read and unread from their menus on the chapter page at once, with no dialog,
 // the last one completing the chapter and an unmarked one taking that back. A Read-only book
 // (Rivers and the Land): nothing waits; a chapter marked read (no concepts, no Practice),
 // Continue reading then going past it, the book first in the Library; marked unread again.
@@ -74,12 +74,11 @@ const { open } = require("./lib.cjs");
     await shot("marking-01-book");
   });
 
-  await step("a chapter not open yet: its page and its contents", async () => {
+  await step("a chapter not open yet: its page, with its sections", async () => {
     await go("/chapters/8");
     await page.waitForSelector('[data-testid="chapter-after"]');
     check("its page says what it comes after", /^Comes after Chapter 7, not read yet\.$/.test(await text('[data-testid="chapter-after"]')), await text('[data-testid="chapter-after"]'));
     check("no Mark reading complete", (await page.locator("button", { hasText: "Mark reading complete" }).count()) === 0);
-    await go("/chapters/8/read");
     await page.waitForSelector('[data-testid="reader-contents"]');
     check("its sections are listed and open", (await count('[data-testid="reader-contents"] li a.reader-entry')) > 0);
     check("a line in place of Start reading", /^Comes after Chapter 7, not read yet\.$/.test(await text('[data-testid="chapter-after"]')) && (await page.locator("a", { hasText: "Start reading" }).count()) === 0);
@@ -112,10 +111,10 @@ const { open } = require("./lib.cjs");
     await shot("marking-04-chapter-read");
   });
 
-  await step("the placement check on the chapter's page and Today", async () => {
+  await step("the placement quiz on the chapter's page and Today", async () => {
     await go("/chapters/6");
-    await page.waitForSelector('[data-testid="chapter-check"]');
-    check("the chapter's page offers it", /^Chapter 6 is marked read\. Check what you already know in it\.$/.test(await text('[data-testid="chapter-check"]')), await text('[data-testid="chapter-check"]'));
+    await page.waitForSelector('[data-testid="chapter-placement"]');
+    check("the chapter's page offers it, in a line", /^Placement quiz waiting for this chapter\.$/.test(await text('[data-testid="chapter-placement"]')) && (await page.getAttribute('[data-testid="chapter-placement"] a', "href")) === "/books/1/diagnostic?chapters=6", await text('[data-testid="chapter-placement"]'));
     await go("/today");
     await page.waitForSelector('[data-book-id="1"] [data-testid="book-check"]');
     check("Today's book line links to it", (await page.getAttribute('[data-book-id="1"] [data-testid="book-check"]', "href")) === "/books/1/diagnostic?chapters=6");
@@ -128,11 +127,11 @@ const { open } = require("./lib.cjs");
   });
 
   await step("the chapter's sections show it, and Continue reading goes on", async () => {
-    await go("/chapters/6/read");
+    await go("/chapters/6");
     await page.waitForSelector('[data-testid="reader-contents"]');
     check("every section read", (await count('[data-testid="reader-contents"] li.is-read')) === 3);
     check("each offers Mark unread", (await unitMarks()).every((l) => l === "Mark unread"));
-    check("nothing left to read here", (await count('a:has-text("Next section")')) === 0);
+    check("nothing left to read here", (await count('a:has-text("Continue reading"), a:has-text("Start reading")')) === 0);
     await go("/books/1");
     await page.waitForSelector(row(7));
     const cont = await page.getAttribute('[data-testid="book-continue"]', "href");
@@ -175,7 +174,7 @@ const { open } = require("./lib.cjs");
   });
 
   await step("sections marked read and unread at once, with no dialog", async () => {
-    await go("/chapters/6/read");
+    await go("/chapters/6");
     await page.waitForSelector('[data-unit="601"]');
     check("no buttons beside the sections", (await count('[data-testid="reader-contents"] li button')) === 0);
     const before = await unitMarks();
@@ -208,7 +207,7 @@ const { open } = require("./lib.cjs");
     await page.waitForSelector(row(301));
     check("every chapter open, with Mark read", (await count('[data-testid="chapter-after"]')) === 0 && (await count(`${row(302)} .chapter-title a`)) === 1 && (await markOf(300)) === "Mark read");
     // The first chapter's sections, so that it is marked at once.
-    await go("/chapters/300/read");
+    await go("/chapters/300");
     await page.waitForSelector('[data-testid="reader-contents"]');
     await go("/books/3");
     await page.waitForSelector(row(300));

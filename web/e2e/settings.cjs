@@ -5,7 +5,7 @@
 // that the checker differs from the writer; the Studying tab's percentages; a book reset (whole
 // book and chosen chapters, from the book's right-click menu (a long press on a phone; its button
 // does the same): counted
-// first, confirmed by typing, then done); the access token; a failed job's Resume button and its
+// first, confirmed by typing, then done); Reset XP and achievements, confirmed in a dialog; the access token; a failed job's Resume button and its
 // menu (Resume, the log); the daily reminder on the General tab.
 // Screenshots into e2e/shots/. Exits non-zero on a failed check, a layout problem (see lib.cjs)
 // or any browser console error.
@@ -211,6 +211,19 @@ const { open } = require("./lib.cjs");
     await page.click('[data-testid="reset-run"]');
     await page.waitForSelector('[data-testid="reset-done"]');
     check("says what was forgotten", /Progress on 1 chapter reset/.test(await text('[data-testid="reset-done"]')), await text('[data-testid="reset-done"]'));
+  });
+
+  await step("Books: reset XP and achievements, after a confirmation", async () => {
+    const card = '[data-testid="rewards-reset"]';
+    await page.waitForSelector(`${card} .card-head .muted:has-text("XP")`);
+    check("what there is to reset, in a line", /^Level \d+ · \d+ XP · \d+ achievements? · \d+ days? streak$/.test((await text(`${card} .card-head .muted`)).trim()) && !/· 0 XP/.test(await text(card)), await text(card));
+    await page.click('[data-testid="rewards-reset-open"]');
+    await page.waitForSelector('[data-testid="rewards-reset-run"]');
+    check("asked first, saying what is kept", /Kept: every answer, card and schedule/.test(await text(".modal")), await text(".modal"));
+    await shot("settings-rewards-reset", false);
+    await page.click('[data-testid="rewards-reset-run"]');
+    await page.waitForSelector('[data-testid="rewards-reset-done"]');
+    check("back to the start", /^Level 1 · 0 XP · 0 achievements · 0 days streak$/.test((await text(`${card} .card-head .muted`)).trim()), await text(`${card} .card-head .muted`));
   });
 
   await step("System: health, the configuration file, the token", async () => {

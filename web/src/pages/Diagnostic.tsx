@@ -455,13 +455,9 @@ function Summary({ bookId, finish, onBack }: { bookId: number; finish: Finish; o
       </p>
       <StateSummary progress={progress} />
       <p style={{ marginTop: 14 }} data-testid="not-taught">
-        {notTaught === 0 ? (
-          "Every concept will be taught, starting where you are."
-        ) : (
-          <>
-            Today will not ask you to read for the {notTaught === 1 ? "concept" : `${notTaught} concepts`} marked known.
-          </>
-        )}
+        {notTaught === 0
+          ? "Nothing placed as known: each section is read as usual, then practised."
+          : `${plural(notTaught, "concept")} placed as known go${notTaught === 1 ? "es" : ""} to reviews; reading skips sections that hold only known concepts.`}
       </p>
       <div className="actions">
         <Link className="btn btn-primary" to="/today">

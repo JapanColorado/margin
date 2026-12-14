@@ -151,11 +151,15 @@ const TAP = () => {
     });
     await page.waitForSelector('[data-testid="concept-list"] li[data-node="24"]');
     const row = (n) => `[data-testid="concept-list"] li[data-node="${n}"]`;
-    check("chapter: reading the chapter is the main way in", (await count('[data-testid="chapter-read"] a.btn-primary')) === 1);
+    check("chapter: the breadcrumb is Library / Book", /^Library \/ Odds & Ends$/.test((await text(".crumbs")).trim()), await text(".crumbs"));
+    check("chapter: reading on is the main way in", (await count('[data-testid="chapter-read"] a.btn-primary')) === 1 && /Continue reading/.test(await text('[data-testid="chapter-read"] a.btn-primary')), await text('[data-testid="chapter-read"]'));
+    check("chapter: Practise this chapter beside it", (await page.getAttribute('[data-testid="practise-chapter"]', "href")) === "/practice?chapter=6");
     check("chapter: no second way of studying it", (await count('a[href*="/study"], button:has-text("Start studying")')) === 0);
-    check("chapter: the concepts just read", (await page.getAttribute(row(21), "data-status")) === "read" && (await page.getAttribute(row(22), "data-status")) === "read");
-    check("chapter: a concept not read yet", (await page.getAttribute(row(23), "data-status")) === "unread");
-    check("chapter: the tally", /2 read · 2 not read yet/.test(await text('[data-testid="concept-tally"]')), await text('[data-testid="concept-tally"]'));
+    check("chapter: the summary gives each concept its state, in the glossary's words", /^(known|shaky|not known yet|not seen yet)$/.test((await text(`${row(21)} .badge`)).trim()), await text(row(21)));
+    check("chapter: the summary has nothing to act on", (await count('[data-testid="chapter-summary"] .btn, [data-testid="chapter-summary"] a')) === 0);
+    check("chapter: its sections follow, in order", (await count('[data-testid="reader-contents"] li[data-unit]')) === 3);
+    check("chapter: sections read, in one line", /^1 of 3 sections read/.test(await text('[data-testid="chapter-facts"]')), await text('[data-testid="chapter-facts"]'));
+    check("chapter: no unseen tests or numbers block", (await count('[data-testid="chapter-tests"], [data-testid="chapter-numbers"]')) === 0);
     await shot("reader-08a-chapter");
     // Concepts have no menu here; a concept's practice is reached from the map (below) or Practice.
     await page.evaluate(() => {
@@ -189,17 +193,19 @@ const TAP = () => {
 
   // ---------------------------------------------------------------- the chapter's sections
   await step("contents: the chapter's sections", async () => {
-    // A client-side move keeps the mock's state (a full load would reset it).
+    // A client-side move keeps the mock's state (a full load would reset it). The old address of
+    // the sections leads to the chapter's page.
     await page.evaluate(() => {
       history.pushState({}, "", "/chapters/6/read");
       dispatchEvent(new PopStateEvent("popstate"));
     });
+    await page.waitForURL(/\/chapters\/6$/);
     await page.waitForSelector('[data-testid="reader-contents"]');
     const rows = await page.$$eval('[data-testid="reader-contents"] li', (els) => els.map((e) => e.textContent.replace(/\s+/g, " ").trim()));
     check("contents: three sections in order", rows.length === 3 && /^6\.1/.test(rows[0]) && /^6\.2/.test(rows[1]) && /^6\.3/.test(rows[2]), rows.join(" | "));
     check("contents: the section just read is marked", /read /.test(rows[0]), rows[0]);
     check("contents: minutes for each", rows.every((r) => /\b\d+ min/.test(r)), rows.join(" | "));
-    check("contents: a known section is passed over by Today", /Already known, skipped on Today/.test(rows[2]) && !/Already known/.test(rows[1]), rows[2]);
+    check("contents: a known section is passed over by Today", /Known, skipped/.test(rows[2]) && !/Known, skipped/.test(rows[1]), rows[2]);
     await shot("reader-08-contents");
     await page.click('[data-unit="602"] a');
     await page.waitForSelector('[data-testid="reader-unit"][data-unit="602"]');
@@ -208,6 +214,7 @@ const TAP = () => {
   // ---------------------------------------------------------------- one section on its own page
   await step("page: a section read on its own", async () => {
     check("page: titled", /6\.2 Order matters/.test(await text(".reader-title")));
+    check("page: the breadcrumb is Library / Book / Chapter", /^Library \/ Odds & Ends \/ Conditional Probability$/.test((await text(".crumbs")).trim()) && (await page.getAttribute('.crumbs a[href="/chapters/6"]', "href")) === "/chapters/6", await text(".crumbs"));
     const s = stop("recall");
     await fillAnswer(page, `${s} .input-answer`, "0.25");
     await confidence(s, 2);
