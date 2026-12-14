@@ -75,11 +75,10 @@ async def test_chapter_build_lays_out_the_reading(graph_book):
     n_nodes = db.val("SELECT COUNT(*) FROM nodes WHERE chapter_id = ? AND status = 'active'", [ch2])
     assert db.val("SELECT COUNT(*) FROM reader_anchors a JOIN reader_units u ON u.id = a.unit_id WHERE u.chapter_id = ?", [ch2]) == n_nodes
     # Building again changes nothing and asks the model nothing.
-    from margin.jobs import create_job
-    from margin.pipeline.build import Builder, JobCtx
+    from .conftest import build_chapter
 
     n_calls = len(script.calls)
-    await reader.build_reader(Builder(JobCtx(db, create_job(db, "prepare", u["book_id"]))), ch2)
+    await build_chapter(db, ch2)
     assert len(script.calls) == n_calls
 
 

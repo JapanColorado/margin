@@ -54,7 +54,7 @@ class Graph:
     parents: dict[int, list[tuple[int, float]]]
     children: dict[int, list[int]]
     related: dict[int, set[int]]  # contrasts_with / confused_with, both directions
-    excluded: set[int]  # nodes of plain chapters (learner/ahead.plain_chapters): a Read-only book's, an experiment's reading-only arm
+    excluded: set[int]  # nodes of plain chapters (learner/ahead.plain_chapters): a Read-only book's
     chapters: dict[int, Any] = field(default_factory=dict)
 
 
@@ -108,9 +108,8 @@ def _load_graph(db: DB, book_id: int) -> Graph:
             related[e["src"]].add(e["dst"])
             related[e["dst"]].add(e["src"])
     # Left out of teaching and scheduling: the concepts of plain chapters, read without stops or
-    # practice. That is every chapter of a Read-only book (its map and practice are kept, unused,
-    # until it is switched back to Study) except those a running experiment gives to Margin, and
-    # the chapters a running experiment gives to reading only (experiment.py).
+    # practice: every chapter of a Read-only book (its map and practice are kept, unused, until it
+    # is switched back to Study).
     from .ahead import plain_chapters
 
     plain = plain_chapters(db, book_id)
@@ -216,8 +215,7 @@ class Candidate:
 
 def _learned(g: Graph, states: dict[int, lm.State_], nid: int) -> bool:
     """Enough to build on, as a prerequisite: learned, or of a chapter whose reading the learner
-    has marked complete (POST /chapters/{id}/study-complete, or a whole chapter marked read:
-    learner/marking.py). The learner's word that a chapter is done opens the reading after it, as
+    has completed (its last section read, or the whole chapter marked read: learner/marking.py). The learner's word that a chapter is done opens the reading after it, as
     it always has for a plain chapter's concepts, which are never practised; a concept read but
     not yet practised still waits in Practice as before."""
     return bool(g.nodes[nid]["ch_completed"]) or states[nid].learned
@@ -299,41 +297,6 @@ def candidates(
     return out
 
 
-def frontier_options(g: Graph, cands: list[Candidate], n: int = 3) -> list[Candidate]:
-    """Up to n learnable nodes to choose between, from different chapters where possible."""
-    learn = [c for c in cands if c.kind == "learn" and c.ready]
-    out: list[Candidate] = []
-    seen_chapters: set[int] = set()
-    for c in learn:
-        ch = g.nodes[c.node_id]["chapter_id"]
-        if ch not in seen_chapters:
-            out.append(c)
-            seen_chapters.add(ch)
-        if len(out) == n:
-            return out
-    for c in learn:
-        if c not in out:
-            out.append(c)
-        if len(out) == n:
-            break
-    return out
-
-
-def interleave(g: Graph, node_ids: list[int]) -> list[int]:
-    """Order retrievals so the same node never comes twice in a row and confusable nodes
-    (contrasts_with / confused_with) sit next to each other: choosing between them is the practice."""
-    left = list(node_ids)
-    out: list[int] = []
-    while left:
-        prev = out[-1] if out else None
-        pick = next((x for x in left if prev is not None and x != prev and x in g.related.get(prev, ())), None)
-        if pick is None:
-            pick = next((x for x in left if x != prev), left[0])
-        left.remove(pick)
-        out.append(pick)
-    return out
-
-
 # ------------------------------------------------------------------ what the prepare job should write
 
 
@@ -355,12 +318,6 @@ def stock_needs(db: DB, book_id: int, when: datetime | None = None) -> dict[str,
         if n_unseen < s.review_stock and (st.due_at is None or st.due_at <= soon or not st.learned):
             review.append(nid)
     return {"review": review}
-
-
-def plan_path_or_none(db: DB, book_id: int, g: Graph | None = None) -> set[int] | None:
-    from .plan import path_set
-
-    return path_set(db, book_id, g)
 
 
 def options_count(item: Any) -> int:

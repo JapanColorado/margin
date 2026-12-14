@@ -376,7 +376,7 @@ async def verify_problems(
     return list(locals_)
 
 
-# ------------------------------------------------------------------ free-text prompts (recall, a mission's boundary question)
+# ------------------------------------------------------------------ free-text prompts (recall)
 
 FREE_MODEL_MIN = 0.8  # the rubric must recognise the author's own model answer
 

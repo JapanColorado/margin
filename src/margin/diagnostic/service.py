@@ -5,8 +5,8 @@ A run either covers the whole book or, as a top-up, only some chapters (`chapter
 chapters prepared after the quiz was taken. Either way the model spans the whole graph, so
 prerequisites inform the estimates; a top-up also replays what earlier finished runs learned,
 and it asks, and writes estimates, only within its chapters, so it never overwrites the
-placement of other chapters with weaker inference. Chapters of the self-experiment are never
-asked about or written to (see scope.py).
+placement of other chapters with weaker inference. Front and back matter is never asked about
+(see scope.py).
 
 The model for a run lives in memory; it is rebuilt from the stored answers if the server
 restarts, so a run survives restarts.
@@ -161,10 +161,7 @@ def start_run(db: DB, book_id: int, time_budget_min: float | None, max_items: in
             ch = db.one("SELECT * FROM chapters WHERE id = ?", [cid])
             if ch is None or ch["book_id"] != book_id:
                 raise DiagnosticError(f"Chapter {cid} is not in this book.", 400)
-            why = excluded.get(cid)
-            if why == "experiment":
-                raise DiagnosticError(f"{_chapter_name(ch)} is part of your experiment, so it is not in the placement quiz while the experiment runs.")
-            if why == "matter":
+            if excluded.get(cid) == "matter":
                 raise DiagnosticError(f"{_chapter_name(ch)} is not a chapter to study, so it has no placement questions.")
             scoped.append(cid)
         if _items_in(db, book_id, scoped) == 0:

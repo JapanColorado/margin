@@ -15,7 +15,7 @@ from margin.llm import BudgetExceeded, RateLimited
 from margin.pipeline import graphops
 from margin.pipeline.build import Builder, JobCtx, run_job
 
-from .conftest import make_pdf
+from .conftest import build_chapter, make_pdf
 
 
 def test_pdf_structure_from_bookmarks(env, pdf_path):
@@ -156,15 +156,16 @@ def test_local_cleanup_drops_headers_and_footers_that_change(tmp_path):
     assert "13 . Explain why" in pages[9] and "14 . Explain why" in pages[10]
 
 
-async def test_chapter_build_verifies_repairs_and_seals(env, pdf_path):
+async def test_chapter_material_is_verified_repaired_and_sealed(env, pdf_path):
+    """A chapter's material as preparing just ahead writes it (tests/conftest.py::build_chapter
+    runs the same steps for the whole chapter at once)."""
     s, db, script = env
     book_id, _ = add_book(pdf_path)
     ch = db.one("SELECT * FROM chapters WHERE book_id = ? AND number = 2", [book_id])
-    job = create_job(db, "chapter", book_id, chapter_ids=[ch["id"]])
-    await run_job(job)
+    job = await build_chapter(db, ch["id"])
 
     ch = db.one("SELECT * FROM chapters WHERE id = ?", [ch["id"]])
-    assert ch["stage0_status"] == "ready" and ch["condition"] is None  # chapters.condition is unused
+    assert ch["stage0_status"] == "ready"
 
     # Text was cleaned locally (transcribe = none): running head and page number are gone.
     text = "\n".join(r["text"] for r in db.all("SELECT text FROM chunks WHERE chapter_id = ? ORDER BY ord", [ch["id"]]))
@@ -216,9 +217,9 @@ async def test_chapter_build_verifies_repairs_and_seals(env, pdf_path):
         assert roles == ["diagnostic", "sealed_check"], roles
     assert "placement questions for 3 of 3 concept(s)" in db.val("SELECT log FROM jobs WHERE id = ?", [job])
 
-    # Running the job again does nothing new: every step is idempotent.
+    # Running it again does nothing new: every step is idempotent.
     n_calls = len(script.calls)
-    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch["id"]]))
+    await build_chapter(db, ch["id"])
     assert len(script.calls) == n_calls
 
 
@@ -238,7 +239,7 @@ async def test_wrong_item_that_cannot_be_repaired_is_rejected(env, pdf_path):
     try:
         book_id, _ = add_book(pdf_path)
         ch = db.one("SELECT * FROM chapters WHERE book_id = ? AND number = 1", [book_id])
-        await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch["id"]]))
+        await build_chapter(db, ch["id"])
     finally:
         conftest.Scripted.__call__ = real
     rejected = db.all("SELECT * FROM items WHERE status = 'rejected' AND role != 'reader'")  # (the scripted solver also trips on one reader question in this chapter)
@@ -247,46 +248,6 @@ async def test_wrong_item_that_cannot_be_repaired_is_rejected(env, pdf_path):
     assert [c["name"] for c in failed] == ["independent_solver"] and "got 0.25" in failed[0]["detail"]
     # The rest of that concept still shipped.
     assert db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND status = 'verified' AND role = 'variant'", [rejected[0]["node_id"]]) == 2
-
-
-async def test_experiment_chapters_never_get_placement_questions(env, pdf_path):
-    """A pre-test would contaminate the self-experiment: its units get no placement items from
-    a chapter build or from the quiz's own job, and are never in a placement quiz."""
-    from fastapi.testclient import TestClient
-
-    from margin import experiment as ex
-    from margin.api.app import create_app
-
-    _, db, script = env
-    book_id, _ = add_book(pdf_path)
-    ch1, ch2 = (db.val("SELECT id FROM chapters WHERE book_id = ? AND number = ?", [book_id, k]) for k in (1, 2))
-    ex.create(db, book_id, "Pilot", [[ch1, ch2]])  # a draft is enough
-    # Built for study by a chapter job run directly (the API refuses one on a drafted chapter):
-    # study material, no placement items.
-    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch1]))
-    assert db.one("SELECT stage0_status FROM chapters WHERE id = ?", [ch1])["stage0_status"] == "ready"
-    assert ("smith", "concept") in script.calls and ("smith", "diagnostic") not in script.calls
-    await run_job(create_job(db, "graph", book_id, chapter_ids=[]))
-    await run_job(create_job(db, "diagnostic_bank", book_id))
-    assert ("smith", "diagnostic") not in script.calls
-    assert db.val("SELECT COUNT(*) FROM items WHERE role IN ('diagnostic', 'sealed_check')") == 0
-
-    # Even if placement items existed (written before the chapter joined the experiment), the
-    # quiz would not ask them and the library would not offer them.
-    node = db.one("SELECT * FROM nodes WHERE chapter_id = ? AND status = 'active' ORDER BY ord", [ch2])
-    db.insert("items", book_id=book_id, chapter_id=ch2, node_id=node["id"], role="diagnostic", kind="numeric", source="generated", sealed=0,
-              status="verified", payload=json.dumps({"question_md": "?", "answer": {"kind": "number"}}), exact=1.0, verification="{}", created_at="2026-01-01T00:00:00+00:00")
-    with TestClient(create_app()) as client:
-        book = client.get(f"/api/books/{book_id}").json()
-        assert book["diagnostic_bank"]["n_items"] == 0 and book["diagnostic_bank"]["n_nodes_total"] == 0 and book["diagnostic_bank"]["topup_chapter_ids"] == []
-        assert {c["placement"]["excluded_reason"] for c in book["chapters"]} == {"experiment"}
-        r = client.post(f"/api/books/{book_id}/diagnostic", json={})
-        assert r.status_code == 409 and "no placement questions" in r.json()["detail"]
-        r = client.post(f"/api/books/{book_id}/diagnostic", json={"chapter_ids": [ch2]})
-        assert r.status_code == 409 and "experiment" in r.json()["detail"]
-        assert client.post(f"/api/books/{book_id}/diagnostic", json={"chapter_ids": [999]}).status_code == 400
-        r = client.post(f"/api/books/{book_id}/build", json={"kind": "diagnostic_bank"})
-        assert r.status_code == 409 and "experiment" in r.json()["detail"]
 
 
 async def test_turned_down_placement_questions_are_retried_then_left_alone(env, pdf_path):

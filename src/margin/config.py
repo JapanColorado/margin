@@ -23,11 +23,9 @@ DEFAULT_MODELS = {
     "structure": "claude-haiku-5-5",  # chapter detection when a PDF has no bookmarks
     "transcribe": "claude-haiku-5-5",  # page -> Markdown + LaTeX
     "cartographer": "claude-sonnet-5-5",  # knowledge components + edges
-    "smith": "claude-sonnet-5-5",  # practice problems, review stock, apprentice episodes, missions
+    "smith": "claude-sonnet-5-5",  # practice problems, review stock, Reader stops, unseen tests
     "solver": "claude-opus-5-5",  # independent blind solve (must differ from smith's model)
     "grader": "claude-haiku-5-5",  # short free-text answers against a rubric
-    "examiner": "claude-sonnet-5-5",  # arguments put to the apprentice
-    "apprentice": "claude-sonnet-5-5",  # the Flawed Apprentice's in-character replies
     "varier": "claude-sonnet-5-5",  # a card's new version after an attempt (cards/variants.py), checked by the solver
     "maker": "claude-sonnet-5-5",  # Make a deck / Improve with Claude: drafts of cards (cards/maker.py), calculation and choice cards checked by the solver
     # Chats (chat.py), on Opus as Study Reader's were.
@@ -43,8 +41,6 @@ DEFAULT_EFFORT = {
     "smith": "high",
     "solver": "medium",
     "grader": "low",
-    "examiner": "medium",
-    "apprentice": "low",
     "varier": "medium",
     "maker": "medium",
     "chat": "medium",
@@ -108,10 +104,6 @@ lookahead_days = 3       # review stock is written for concepts due within this 
 ahead_units = 2          # sections after the one being read whose questions and practice are written ahead
 formula_cards = true     # a card for each concept read whose key formula the book states (deck Formulas::<book>)
 
-[apprentice]
-clean_share = 0.25       # share of apprentice solutions that contain no bug
-max_turns = 3
-
 [calibration]
 levels = [0.4, 0.7, 0.95] # the probability each confidence tap stands for (low, medium, high)
 
@@ -166,8 +158,6 @@ class Settings:
     prepare_lookahead_days: int = 3
     prepare_ahead_units: int = 2
     prepare_formula_cards: bool = True
-    apprentice_clean_share: float = 0.25
-    apprentice_max_turns: int = 3
     calibration_levels: list[float] = field(default_factory=lambda: [0.4, 0.7, 0.95])
     server_token: str = ""
     # Cards (cards/) and rewards (rewards.py)
@@ -212,7 +202,8 @@ def load_settings(home: Path | None = None, raw: dict | None = None) -> Settings
     if raw is None:
         raw = tomllib.loads(s.config_path.read_text()) if s.config_path.exists() else {}
     s.auth_mode = raw.get("auth", {}).get("mode", s.auth_mode)
-    # Roles the code no longer has (an old file's adjudicator, profiler) are ignored.
+    # Roles the code no longer has (an old file's adjudicator, profiler, examiner, apprentice) are
+    # ignored, as are sections it no longer reads ([apprentice]).
     s.models.update({k: v for k, v in raw.get("models", {}).items() if k in DEFAULT_MODELS})
     s.effort.update({k: v for k, v in raw.get("effort", {}).items() if k in DEFAULT_EFFORT})
     lim = raw.get("limits", {})
@@ -241,9 +232,6 @@ def load_settings(home: Path | None = None, raw: dict | None = None) -> Settings
     s.prepare_lookahead_days = int(pr.get("lookahead_days", s.prepare_lookahead_days))
     s.prepare_ahead_units = int(pr.get("ahead_units", s.prepare_ahead_units))
     s.prepare_formula_cards = bool(pr.get("formula_cards", s.prepare_formula_cards))
-    ap = raw.get("apprentice", {})
-    s.apprentice_clean_share = float(ap.get("clean_share", s.apprentice_clean_share))
-    s.apprentice_max_turns = int(ap.get("max_turns", s.apprentice_max_turns))
     levels = [float(x) for x in raw.get("calibration", {}).get("levels", s.calibration_levels)]
     if len(levels) == 3 and all(0 < x < 1 for x in levels) and levels == sorted(levels):
         s.calibration_levels = levels
@@ -400,8 +388,6 @@ FIELDS: list[Field] = [
     Field("session.minutes", "session_minutes", "int", 10, 240),
     Field("diagnostic.time_budget_min", "diag_time_budget_min", "int", 5, 120),
     Field("diagnostic.max_items", "diag_max_items", "int", 5, 120),
-    Field("apprentice.clean_share", "apprentice_clean_share", "float", 0, 0.6),
-    Field("apprentice.max_turns", "apprentice_max_turns", "int", 1, 6),
     Field("stage0.target_concepts", "target_concepts", "int", 4, 40),
     Field("stage0.variants_per_concept", "variants_per_concept", "int", 1, 6),
     Field("stage0.sealed_fraction", "sealed_fraction", "float", 0, 0.5),

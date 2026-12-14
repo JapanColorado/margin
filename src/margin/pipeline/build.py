@@ -8,27 +8,17 @@ cached, so a job that is cancelled, rate-limited or crashes can simply be run ag
                           their layout and stops, their concepts' practice pools (and pools for
                           concepts already read without one); once per chapter, when a unit of
                           it is first opened, its sealed test forms, its exercises turned into
-                          practice and its placement items; review stock for concepts coming
-                          due. A plain chapter (a Read-only book's, an experiment's reading-only
-                          one): text only.
-  chapter job (Stage 0):  a whole chapter at once: pages -> chunks -> concepts -> per concept:
-                          practice variants and its tempting wrong answer -> sealed test forms
-                          -> the exercises not held out as practice -> the chapter laid out for
-                          reading (pipeline/reader.py) -> placement items (never for a chapter
-                          of an experiment)
-  experiment job:         what a registered self-experiment's chapters need (experiment.py),
-                          the same for both arms: text, concepts, units, and sealed forms at
-                          +1, +7 and +28 days with enough questions in each
+                          practice and its placement items (build_chapter_once); review stock
+                          for concepts coming due. A plain chapter (a Read-only book's): text
+                          only.
   more job:               More practice: one extra pool top-up for a section's or a concept's
                           concepts, asked for by the learner
   graph job (Stage 1):    pages -> chunks -> concepts for every chapter -> cross-chapter
                           reconciliation -> acyclic prerequisite graph. Every job that finds a
-                          chapter's concepts (prepare, chapter, experiment, mark_read) links it
-                          too (link_chapters, linking_plan); `link_only`: only the links missing
+                          chapter's concepts (prepare, mark_read) links it too (link_chapters,
+                          linking_plan); `link_only`: only the links missing
   diagnostic bank job:    placement items (+ sealed check items) for every node of the
                           chapters the placement quiz may cover (diagnostic/scope.py)
-  apprentice / mission:   one Flawed Apprentice episode or transfer mission for a concept,
-                          written the first time the learner opens it (pipeline/material.py)
   mark_read job:          chapters marked read before they had sections (learner/marking.py):
                           their text (in a Study book their concepts where none were found),
                           sections cut without a model, marked read; then the prepare job
@@ -56,6 +46,7 @@ from ..util import jdump, jload, now_iso, parse_iso
 from . import bookfig, graphops, prompts, reader, verify
 
 SEALED_TRANSFER_ROUNDS = 4  # rounds of far-transfer items a chapter with several unseen-test forms may get
+FORM_TARGET = 6  # questions each of several unseen-test forms is written to have, so a question or two turned down leaves enough
 
 
 class JobCtx:
@@ -257,7 +248,7 @@ class Builder:
 
     async def build_concept(self, node_id: int, system: str, chunk_text: dict[int, str]) -> dict:
         """Practice variants for one concept, with the tempting wrong answer a learner who has not
-        taken the concept in would give on one of them (the Flawed Apprentice's seed)."""
+        taken the concept in would give on one of them."""
         node = self.db.one("SELECT * FROM nodes WHERE id = ?", [node_id])
         # Built once: a concept whose problems were all rejected is not tried again (the repair
         # round already had its say). A concept built with a prediction scenario and no variants
@@ -349,19 +340,16 @@ class Builder:
 
     # ================================================================== sealed test (Stage 0)
 
-    async def build_sealed(self, chapter_id: int, system: str, delays: list[int] | None = None, experiment_id: int | None = None) -> None:
-        """The chapter's unseen tests: one disjoint form per delay (`stage0.sealed_delays_days`
-        unless given), from a share of its end-of-chapter exercises held out and far-transfer
-        items written for its concepts. With several forms (an experiment's three), more
-        far-transfer items are written, in rounds, until each form can have
-        experiment.FORM_TARGET questions: a chapter without exercises, or with few concepts,
-        would otherwise give forms too short to count. Idempotent: a chapter with forms is left
-        alone."""
-        from ..experiment import FORM_TARGET
-
+    async def build_sealed(self, chapter_id: int, system: str) -> None:
+        """The chapter's unseen tests: one disjoint form per delay (`stage0.sealed_delays_days`),
+        from a share of its end-of-chapter exercises held out and far-transfer items written for
+        its concepts. With several forms, more far-transfer items are written, in rounds, until
+        each form can have FORM_TARGET questions: a chapter without exercises, or with few
+        concepts, would otherwise give forms too short to count. Idempotent: a chapter with
+        forms is left alone."""
         if self.db.val("SELECT COUNT(*) FROM sealed_tests WHERE chapter_id = ? AND kind = 'chapter'", [chapter_id], 0) > 0:
             return
-        delays = delays or self.s.sealed_delays_days or [7]
+        delays = self.s.sealed_delays_days or [7]
         ch = self.db.one("SELECT * FROM chapters WHERE id = ?", [chapter_id])
         nodes = self.active_nodes(chapter_id)
         by_key = {n["key"]: n for n in nodes}
@@ -477,8 +465,8 @@ class Builder:
                 label = f"+{d}d"
                 opens = (parse_iso(completed) + timedelta(days=d)).isoformat(timespec="seconds") if completed else None
                 con.execute(
-                    "INSERT INTO sealed_tests (kind, book_id, chapter_id, label, delay_days, item_ids, experiment_id, available_at) VALUES ('chapter', ?, ?, ?, ?, ?, ?, ?)",
-                    [ch["book_id"], chapter_id, label, d, jdump(ids), experiment_id, opens],
+                    "INSERT INTO sealed_tests (kind, book_id, chapter_id, label, delay_days, item_ids, available_at) VALUES ('chapter', ?, ?, ?, ?, ?, ?)",
+                    [ch["book_id"], chapter_id, label, d, jdump(ids), opens],
                 )
                 con.executemany("UPDATE items SET form = ? WHERE id = ?", [(label, i) for i in ids])
         self.ctx.log(f"{ch['title']}: sealed forms " + ", ".join(f"+{d}d: {len(f)} items" for d, f in zip(delays, forms)))
@@ -721,25 +709,20 @@ class Builder:
         concepts, their layout and stops, their concepts' practice pools; each chapter's once-only
         material when a unit of it has been opened; fresh review material for concepts coming due;
         practice pools for concepts already read without one; formula cards for concepts read
-        (pipeline/formulas.py). A plain chapter (all of a Read-only book's, an experiment's
-        reading-only ones) gets its text and units and nothing else.
+        (pipeline/formulas.py). A Read-only book's chapters get their text and units and nothing
+        else.
         `start`: a unit to prepare with the one after it (Prepare now on Today's next section);
-        `chapter_ids`: chapters whose text is wanted now (their contents were opened). Apprentice
-        episodes and missions are written when they are first opened (run_material_job)."""
-        from .. import experiment as ex
+        `chapter_ids`: chapters whose text is wanted now (their contents were opened)."""
         from ..learner import ahead, stock
 
         read_only = ahead.read_only(self.db, book_id)
-        in_experiment = set(ex.arms(self.db, book_id))
         need = stock.needs(self.db, book_id, start=start)
         text = list(dict.fromkeys([*(chapter_ids or []), *need["text"]]))
         self.ctx.log("needed: " + ", ".join(f"{k} {len(v)}" for k, v in {**need, "text": text}.items()))
 
-        # 1. Chapters the next units fall in: their text (and, for Study, concepts) first. A
-        # running experiment's chapters were cut the same way for both arms when it was
-        # registered; were one not, it is cut as a Study chapter is, whatever the book's mode.
+        # 1. Chapters the next units fall in: their text (and, for Study, concepts) first.
         for cid in text:
-            if read_only and cid not in in_experiment:
+            if read_only:
                 await self.prepare_plain(cid)
             else:
                 self._prepare_cap(force)
@@ -845,159 +828,18 @@ class Builder:
         if active:
             await self.build_pools(active, force=True, salt=f"more-{self.job_id or 0}")
 
-    # ================================================================== Stage 3 material (see material.py)
-
-    async def build_apprentice(self, node_id: int, system: str, chunk_text: dict[int, str]) -> bool:
-        from . import material
-
-        return await material.build_apprentice(self, node_id, system, chunk_text)
-
-    async def build_mission(self, node_id: int, system: str, chunk_text: dict[int, str]) -> bool:
-        from . import material
-
-        return await material.build_mission(self, node_id, system, chunk_text)
-
-    async def run_material_job(self, kind: str, node_id: int) -> None:
-        """One apprentice episode or one mission for a concept, written when the learner first
-        opens it (POST /api/concepts/{id}/apprentice or /mission). Idempotent: a verified one that
-        has not been used yet is left alone."""
-        table = "apprentice_episodes" if kind == "apprentice" else "missions"
-        if self.db.val(f"SELECT COUNT(*) FROM {table} WHERE node_id = ? AND status = 'verified' AND used_at IS NULL", [node_id], 0):
-            return
-        cid = self.db.val("SELECT chapter_id FROM nodes WHERE id = ?", [node_id])
-        await self.prepare_text([cid])
-        _ch, _b, system, chunk_text = self.chapter_context(cid)
-        self.ctx.stage(f"{'apprentice episode' if kind == 'apprentice' else 'transfer mission'}", 1)
-        fn = self.build_apprentice if kind == "apprentice" else self.build_mission
-        # The author tries again once if the first attempt is rejected by the verifier.
-        for _ in range(2):
-            if await fn(node_id, system, chunk_text):
-                break
-        self.ctx.tick(1)
-
-    # ================================================================== jobs
-
-    async def run_chapter_job(self, chapter_ids: list[int]) -> None:
-        for cid in chapter_ids:
-            self.db.update("chapters", cid, stage0_status="building")
-        try:
-            await self.prepare_text(chapter_ids)
-            for cid in chapter_ids:
-                ch, _book, system, chunk_text = self.chapter_context(cid)
-                self.ctx.stage(f"extracting concepts: {ch['title']}", 1)
-                n = await self.extract_nodes(cid)
-                self.ctx.tick(1, f"{n} concepts")
-                if n == 0:
-                    self.db.update("chapters", cid, stage0_status="error")
-                    continue
-                # Linked to the chapters before it before its material is written: a concept
-                # found to be an earlier one is merged into it, and is not written twice.
-                await self.link_chapters(ch["book_id"])
-                nodes = self.active_nodes(cid)
-                self.ctx.stage(f"building study material: {ch['title']}", len(nodes))
-
-                async def one(node) -> None:
-                    try:
-                        r = await self.build_concept(node["id"], system, chunk_text)
-                        if not r.get("skipped"):
-                            self.ctx.log(
-                                f"{node['name']}: {r['variants_ok']} variant(s) ok, tempting wrong answer {'kept' if r['misconception'] else 'none'}"
-                                + (" (after repair)" if r["repaired"] else "")
-                            )
-                    finally:
-                        self.ctx.tick(1, node["name"])
-
-                # The first call warms the prompt cache for the rest.
-                if nodes:
-                    await one(nodes[0])
-                    await asyncio.gather(*(one(n) for n in nodes[1:]))
-                await self.build_sealed(cid, system)
-                await self.build_exercise_practice(cid, system, chunk_text)
-                # The chapter laid out for reading in the app: the book's own text with stops.
-                await reader.build_reader(self, cid)
-                self.db.update("chapters", cid, stage0_status="ready")
-        except BaseException:
-            for cid in chapter_ids:
-                if self.db.val("SELECT stage0_status FROM chapters WHERE id = ?", [cid]) == "building":
-                    self.db.update("chapters", cid, stage0_status="error")
-            raise
-        # Placement questions come with each chapter, so the placement quiz (or a short top-up
-        # of it) can cover the chapter as soon as it is ready. Never for a chapter of the
-        # self-experiment: a pre-test would contaminate it. The chapters are already ready, so
-        # a failure here (a usage limit, say) leaves them studyable and a rerun writes the rest.
-        from ..diagnostic import scope
-
-        if not chapter_ids:
-            return
-        book_id = self.db.val("SELECT book_id FROM chapters WHERE id = ?", [chapter_ids[0]])
-        eligible = set(scope.eligible_chapter_ids(self.db, book_id))
-        ready = [c for c in chapter_ids if self.db.val("SELECT stage0_status FROM chapters WHERE id = ?", [c]) == "ready"]
-        left_out = [c for c in ready if c not in eligible]
-        if left_out:
-            self.ctx.log(f"no placement questions for {len(left_out)} chapter(s): part of an experiment")
-        targets = [c for c in ready if c in eligible]
-        if targets:
-            await self.build_placement_items(targets)
-
-    async def run_experiment_job(self, experiment_id: int) -> None:
-        """What a registered self-experiment's chapters need (experiment.py), the same for both
-        arms so the comparison is fair: their pages' text (transcribed as a Study chapter's is),
-        concepts, units, and unseen tests at experiment.DELAYS, each form with enough questions
-        to count. Nothing else: a Margin chapter's stops and practice come with generation just
-        ahead, as any chapter's do, and a reading-only chapter gets none. Idempotent. Stops at an
-        experiment withdrawn meanwhile, and tidies what it wrote after that (experiment.withdraw
-        is idempotent)."""
-        from .. import experiment as ex
-
-        def live() -> bool:
-            return self.db.val("SELECT status FROM experiments WHERE id = ?", [experiment_id]) == "registered"
-
-        ids = [r["chapter_id"] for r in self.db.all("SELECT chapter_id FROM experiment_units WHERE experiment_id = ? ORDER BY pair_no, id", [experiment_id])]
-        if not live() or not ids:
-            self.ctx.log("the experiment is not running: nothing to prepare")
-            return
-        for cid in ids:
-            self.db.run("UPDATE chapters SET stage0_status = 'building' WHERE id = ? AND stage0_status IN ('none', 'error')", [cid])
-        try:
-            await self.prepare_text(ids)
-            for cid in ids:
-                if not live():
-                    break
-                ch = self.db.one("SELECT * FROM chapters WHERE id = ?", [cid])
-                self.ctx.stage(f"extracting concepts: {ch['title']}", 1)
-                n = await self.extract_nodes(cid)
-                self.ctx.tick(1, f"{n} concepts")
-                if n == 0:
-                    self.db.update("chapters", cid, stage0_status="error")
-                    continue
-                await reader.prepare_units(self, cid)
-                _ch, _b, system, _chunks = self.chapter_context(cid)
-                await self.build_sealed(cid, system, ex.DELAYS, experiment_id=experiment_id)
-                self.db.run("UPDATE chapters SET stage0_status = 'ready' WHERE id = ? AND stage0_status IN ('none', 'building', 'error')", [cid])
-            # Its chapters, and those after them, are linked when it ends (linking_plan); the
-            # chapters before them may be linked now.
-            if live():
-                await self.link_chapters(self.db.val("SELECT book_id FROM experiments WHERE id = ?", [experiment_id]))
-        except BaseException:
-            if live():  # a failure: the chapters say so (an experiment withdrawn meanwhile cancels this job)
-                self.db.run(f"UPDATE chapters SET stage0_status = 'error' WHERE id IN ({','.join('?' * len(ids))}) AND stage0_status = 'building'", ids)
-            raise
-        finally:
-            # A chapter not reached (the experiment was withdrawn) is as it was before.
-            self.db.run(f"UPDATE chapters SET stage0_status = 'none' WHERE id IN ({','.join('?' * len(ids))}) AND stage0_status = 'building'", ids)
-            if self.db.val("SELECT status FROM experiments WHERE id = ?", [experiment_id]) == "withdrawn":
-                ex.withdraw(self.db, experiment_id)  # tidies tests written after it was withdrawn
+    # ================================================================== the map
 
     def graph_chapters(self, book_id: int) -> list[Any]:
         """Chapters worth mapping: everything except front and back matter."""
         return graph_chapters(self.db, book_id)
 
-    async def run_graph_job(self, book_id: int, chapter_ids: list[int] | None, link_only: bool = False, during_experiment: bool = False) -> None:
+    async def run_graph_job(self, book_id: int, chapter_ids: list[int] | None, link_only: bool = False) -> None:
         """Map chapters (the whole book by default): their text, their concepts, then the links
         between chapters (link_chapters). `link_only`: no text and no concepts, only the links
         still missing (`margin build links`)."""
         if link_only:
-            await self.link_chapters(book_id, during_experiment=during_experiment)
+            await self.link_chapters(book_id)
             return
         chapters = self.graph_chapters(book_id)
         if chapter_ids:
@@ -1023,13 +865,13 @@ class Builder:
                     self.db.update("chapters", cid, graph_status="error")
             raise
 
-    async def link_chapters(self, book_id: int, force: bool = True, during_experiment: bool = False) -> int:
+    async def link_chapters(self, book_id: int, force: bool = True) -> int:
         """Cross-chapter duplicates and edges for every mapped chapter that can be linked now
         (linking_plan), then the prerequisite graph made acyclic. Called by every job that maps
         concepts, so a chapter is linked to the chapters before it whichever job mapped it and in
         whatever order. One cartographer call per chapter, asked once (kv `reconciled:{book}`).
         `force` False: the prepare job's daily budget applies. Returns the chapters linked."""
-        plan = linking_plan(self.db, book_id, during_experiment)
+        plan = linking_plan(self.db, book_id)
         todo = plan["ready"]
         if plan["waiting"] and todo:
             self.ctx.log("waiting to be linked: " + "; ".join(f"{c['title']} ({why})" for c, why in plan["waiting"]))
@@ -1098,14 +940,14 @@ class Builder:
 
     async def run_diagnostic_bank_job(self, book_id: int) -> None:
         """Placement items for every concept that lacks them, in the chapters the placement quiz
-        may cover (never an experiment's units: see diagnostic/scope.py)."""
+        may cover (diagnostic/scope.py)."""
         from ..diagnostic import scope
 
         eligible = set(scope.eligible_chapter_ids(self.db, book_id))
         chapters = self.db.all("SELECT id FROM chapters WHERE book_id = ? AND graph_status = 'ready' ORDER BY ord", [book_id])
         skipped = [c["id"] for c in chapters if c["id"] not in eligible]
         if skipped:
-            self.ctx.log(f"{len(skipped)} chapter(s) left out: part of the experiment, textbook only, or front or back matter")
+            self.ctx.log(f"{len(skipped)} chapter(s) left out: front or back matter")
         await self.build_placement_items([c["id"] for c in chapters if c["id"] in eligible])
 
     def placement_needs(self, node_id: int, per_node: int) -> int | None:
@@ -1199,18 +1041,14 @@ def _chapter_name(c: Any) -> str:
     return f"chapter {c['number']}" if c["number"] is not None else f"“{c['title']}”"
 
 
-def linking_plan(db: DB, book_id: int, during_experiment: bool = False) -> dict[str, list]:
+def linking_plan(db: DB, book_id: int) -> dict[str, list]:
     """Which mapped chapters can be linked to the chapters before them now, and which wait.
 
     {"ready": [(chapter row, model calls 0 or 1)], "waiting": [(chapter row, reason)]}, in book
     order. A mapped chapter not linked yet (kv `reconciled:{book}`) is ready once every chapter
     before it worth mapping (graph_chapters) has been mapped, so it is asked about all of them at
     once and the links come out the same whatever order the chapters were mapped in. Waiting:
-    one with an earlier chapter still unmapped, and, while a self-experiment runs on the book,
-    its chapters and every one after the first of them: new links there would change what the
-    running experiment teaches (the order of the reading, prerequisite credit, merged concepts),
-    so they are made when it ends (`during_experiment`: the owner's choice to link them now,
-    `margin build links --during-experiment`). A Read-only book is not linked (its concepts are
+    one with an earlier chapter still unmapped. A Read-only book is not linked (its concepts are
     not taught)."""
     out: dict[str, list] = {"ready": [], "waiting": []}
     book = db.one("SELECT mode FROM books WHERE id = ?", [book_id])
@@ -1225,15 +1063,6 @@ def linking_plan(db: DB, book_id: int, during_experiment: bool = False) -> dict[
         [book_id],
     )
     worth = {c["id"] for c in graph_chapters(db, book_id)}
-    exp_ords = [
-        r["ord"]
-        for r in db.all(
-            """SELECT c.ord FROM experiment_units u JOIN experiments e ON e.id = u.experiment_id JOIN chapters c ON c.id = u.chapter_id
-               WHERE e.book_id = ? AND e.status = 'registered'""",
-            [book_id],
-        )
-    ]
-    first_exp = min(exp_ords) if exp_ords and not during_experiment else None
     gap = None  # the first chapter worth mapping that is not mapped yet
     seen_nodes = False
     for c in rows:
@@ -1241,8 +1070,6 @@ def linking_plan(db: DB, book_id: int, during_experiment: bool = False) -> dict[
         if mapped and c["id"] not in done and c["graph_status"] != "building":
             if gap is not None:
                 out["waiting"].append((c, f"{_chapter_name(gap)} is not mapped yet"))
-            elif first_exp is not None and c["ord"] >= first_exp:
-                out["waiting"].append((c, "a self-experiment is running"))
             else:
                 out["ready"].append((c, 1 if c["n_active"] and seen_nodes else 0))
         if gap is None and not mapped and c["id"] in worth:
@@ -1343,12 +1170,8 @@ async def run_job(job_id: int, db: DB | None = None, llm: LLM | None = None, set
     job = db.one("SELECT * FROM jobs WHERE id = ?", [job_id])
     params = jload(job["params"], {})
     b = Builder(JobCtx(db, job_id), db, llm, settings)
-    if job["kind"] == "chapter":
-        await b.run_chapter_job(params.get("chapter_ids", []))
-    elif job["kind"] == "experiment":
-        await b.run_experiment_job(int(params["experiment_id"]))
-    elif job["kind"] == "graph":
-        await b.run_graph_job(job["book_id"], params.get("chapter_ids") or None, bool(params.get("link_only")), bool(params.get("during_experiment")))
+    if job["kind"] == "graph":
+        await b.run_graph_job(job["book_id"], params.get("chapter_ids") or None, bool(params.get("link_only")))
     elif job["kind"] == "diagnostic_bank":
         await b.run_diagnostic_bank_job(job["book_id"])
     elif job["kind"] == "structure":
@@ -1372,8 +1195,6 @@ async def run_job(job_id: int, db: DB | None = None, llm: LLM | None = None, set
         await b.run_more_job([int(n) for n in params.get("node_ids") or []])
     elif job["kind"] == "mark_read":  # chapters marked read before they had sections (learner/marking.py)
         await b.run_mark_read_job(job["book_id"], [int(c) for c in params.get("chapter_ids") or []])
-    elif job["kind"] in ("apprentice", "mission"):
-        await b.run_material_job(job["kind"], int(params["node_id"]))
     elif job["kind"] == "cards_draft":  # Make a deck / Improve with Claude (cards/maker.py)
         from ..cards import maker
 
@@ -1386,5 +1207,7 @@ async def run_job(job_id: int, db: DB | None = None, llm: LLM | None = None, set
         from ..audio import render
 
         await render.run_render_job(db, job["book_id"], b.ctx, b.llm, b.s)
+    elif job["kind"] in ("chapter", "experiment", "apprentice", "mission"):
+        raise ValueError(f"jobs of kind {job['kind']!r} were removed in December 2026")
     else:
         raise ValueError(f"unknown job kind {job['kind']!r}")

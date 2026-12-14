@@ -11,7 +11,8 @@ import pytest
 from margin.ingest.structure import add_book
 from margin.jobs import create_job
 from margin.pipeline.build import linking_plan, run_job
-from margin.util import now_iso
+
+from .conftest import build_chapter
 
 
 def chapter_ids(db, book_id: int) -> tuple[int, int]:
@@ -37,14 +38,14 @@ def reconcile_prompts(llm_calls: list) -> list[str]:
 EXPECTED = {(1, "k0", 2, "k0", "prerequisite")}  # the scripted model links the first earlier concept to the first of the chapter
 
 
-async def test_a_chapter_job_links_its_chapter_before_writing_its_material(env, pdf_path):
+async def test_a_chapters_preparation_links_it_before_writing_its_material(env, pdf_path):
     _s, db, script = env
     book_id, _ = add_book(pdf_path)
     ch1, ch2 = chapter_ids(db, book_id)
     await run_job(create_job(db, "graph", book_id, chapter_ids=[ch1]))
     assert db.kv_get(f"reconciled:{book_id}") == [ch1] and ("cartographer", "reconcile") not in script.calls  # nothing before chapter 1
 
-    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch2]))
+    await build_chapter(db, ch2)
     assert db.kv_get(f"reconciled:{book_id}") == [ch1, ch2]
     assert cross_links(db, book_id) == EXPECTED
     assert script.calls.count(("cartographer", "reconcile")) == 1
@@ -75,22 +76,6 @@ async def test_the_links_are_the_same_whatever_order_the_chapters_are_mapped_in(
     for n in db.all("SELECT * FROM nodes WHERE chapter_id = ?", [ch1]):
         assert f"- {n['id']} [ch 1] {n['name']}" in prompt
     assert linking_plan(db, book_id) == {"ready": [], "waiting": []}
-
-
-async def test_a_running_experiment_keeps_its_chapters_unlinked_until_it_ends(env, pdf_path):
-    _s, db, script = env
-    book_id, _ = add_book(pdf_path)
-    ch1, ch2 = chapter_ids(db, book_id)
-    eid = db.insert("experiments", book_id=book_id, name="E", status="registered", prereg_md="#", prereg_sha="x", registered_at=now_iso(), seed=1, created_at=now_iso())
-    db.insert("experiment_units", experiment_id=eid, chapter_id=ch2, pair_no=1, condition="margin")
-    await run_job(create_job(db, "graph", book_id, chapter_ids=[]))
-    assert db.kv_get(f"reconciled:{book_id}") == [ch1] and cross_links(db, book_id) == set()
-    assert [why for _c, why in linking_plan(db, book_id)["waiting"]] == ["a self-experiment is running"]
-    assert [c["id"] for c, _n in linking_plan(db, book_id, during_experiment=True)["ready"]] == [ch2]
-
-    db.update("experiments", eid, status="withdrawn", withdrawn_at=now_iso())
-    await run_job(create_job(db, "graph", book_id, link_only=True))
-    assert cross_links(db, book_id) == EXPECTED and script.calls.count(("cartographer", "reconcile")) == 1
 
 
 async def test_a_read_only_book_is_not_linked(env, pdf_path):

@@ -1,9 +1,8 @@
 """Grading free-text answers against a rubric, by a model that sees nothing but the question,
-the rubric and the answer (no learner state, no experiment condition: grading is blind).
+the rubric and the answer (no learner state: grading is blind).
 
-Used for recall prompts, the Reader's written stops, the apprentice's arguments and missions'
-"when would this not apply" answers. Numeric and multiple-choice answers never come here;
-they are graded by code (grading.py).
+Used for recall prompts and the Reader's written stops. Numeric and multiple-choice answers
+never come here; they are graded by code (grading.py).
 """
 
 from __future__ import annotations

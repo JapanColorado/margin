@@ -5,7 +5,7 @@ answer went, so it never pays to rate a card better than it went.
 
 XP is earned for every attempt: card reviews made in practice or synced from a phone
 (`card_reviews` with source practice | offline) and Margin's own attempts (the `attempts` table:
-concept problems, Reader stops, apprentice turns, missions). Sealed tests, placement questions and
+concept problems, Reader stops; apprentice turns and missions in older data). Sealed tests, placement questions and
 the explanation written after an answer earn nothing (EXCLUDED_PHASES), and neither do reviews
 imported from another app (their days still count for the streak and the calendar).
 

@@ -2,8 +2,7 @@
 (`mark_read`).
 
 Where "Continue reading" goes is not decided here but by learner/ahead.py (`next_place`, in the
-order of reading the concept map gives). `next_units`, the older choice by the learning frontier,
-is used only by `margin today` (docs/status.md lists it for removal).
+order of reading the concept map gives).
 """
 
 from __future__ import annotations
@@ -48,52 +47,6 @@ def new_nodes_of(db: DB, unit_id: int, g, states: dict[int, lm.State_]) -> list[
     """The unit's concepts the learner has neither studied nor been found to know."""
     rows = db.all("SELECT a.node_id FROM reader_anchors a JOIN nodes n ON n.id = a.node_id WHERE a.unit_id = ? AND n.status = 'active' ORDER BY a.after_block, n.ord", [unit_id])
     return [r["node_id"] for r in rows if r["node_id"] in states and r["node_id"] not in g.excluded and not states[r["node_id"]].learned and g.nodes[r["node_id"]]["studied_at"] is None]
-
-
-def next_units(
-    db: DB, g, states: dict[int, lm.State_], learn_ids: list[int], *, path: set[int] | None = None, prefer_node: int | None = None,
-    exclude_units: set[int] | None = None, budget_minutes: float = 30.0,
-) -> list[dict]:
-    """The reading for one session: the earliest unit of the book that introduces a learnable
-    concept (on the plan's path if there is one), preceded by any unread opening units that
-    fit. Each entry is a unit summary with `new_nodes`."""
-    exclude_units = exclude_units or set()
-    chapters: list[int] = []
-    for nid in learn_ids:
-        ch = g.nodes[nid]["chapter_id"]
-        if ch not in chapters:
-            chapters.append(ch)
-    for ch in chapters[:4]:
-        reader.ensure_units(db, ch)
-    if not learn_ids:
-        return []
-    marks = ",".join("?" * len(learn_ids))
-    rows = db.all(
-        f"""SELECT a.node_id, u.id AS unit_id, u.ord AS u_ord, c.ord AS c_ord FROM reader_anchors a
-            JOIN reader_units u ON u.id = a.unit_id JOIN chapters c ON c.id = u.chapter_id WHERE a.node_id IN ({marks})""",
-        learn_ids,
-    )
-    rows = [r for r in rows if r["unit_id"] not in exclude_units]
-    if not rows:
-        return []
-    preferred = next((r for r in rows if r["node_id"] == prefer_node), None) if prefer_node is not None else None
-    target = preferred or min(rows, key=lambda r: (path is not None and r["node_id"] not in path, r["c_ord"], r["u_ord"]))
-    unit = db.one("SELECT * FROM reader_units WHERE id = ?", [target["unit_id"]])
-    picked = [unit]
-    # Unread units just before it that introduce nothing (the chapter's opening, a bridge).
-    spent = unit_summary(db, unit)["est_minutes"]
-    for prev in db.all("SELECT * FROM reader_units WHERE chapter_id = ? AND ord < ? ORDER BY ord DESC", [unit["chapter_id"], unit["ord"]]):
-        if prev["read_at"] is not None or prev["id"] in exclude_units or db.val("SELECT COUNT(*) FROM reader_anchors WHERE unit_id = ?", [prev["id"]], 0):
-            break
-        est = unit_summary(db, prev)["est_minutes"]
-        if spent + est > budget_minutes:
-            break
-        picked.insert(0, prev)
-        spent += est
-    out = []
-    for u in picked:
-        out.append({**unit_summary(db, u), "new_nodes": new_nodes_of(db, u["id"], g, states)})
-    return out
 
 
 def mark_read(db: DB, unit_id: int, seconds: float = 0.0) -> None:

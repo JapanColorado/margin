@@ -875,17 +875,8 @@ async def layout_units(b, chapter_id: int, unit_ids: list[int]) -> dict:
     return totals
 
 
-async def build_reader(b, chapter_id: int) -> dict:
-    """Make one whole chapter readable in the app: better page text where it was poor, units, and
-    each unit laid out with verified stops. Safe to run again."""
-    if not await prepare_units(b, chapter_id):
-        return {"units": 0}
-    todo = [r["id"] for r in b.db.all("SELECT id FROM reader_units WHERE chapter_id = ? AND status = 'text' AND read_at IS NULL ORDER BY ord", [chapter_id])]
-    return await layout_units(b, chapter_id, todo)
-
-
 def unit_minutes(n_words: int, n_stops: int) -> float:
     return round(n_words / READING_WPM + n_stops * STOP_MINUTES, 1)
 
 
-__all__: list[Any] = ["build_reader", "prepare_units", "layout_units", "ensure_units", "write_units", "layout_unit", "unit_minutes", "render_clip_png"]
+__all__: list[Any] = ["prepare_units", "layout_units", "ensure_units", "write_units", "layout_unit", "unit_minutes", "render_clip_png"]

@@ -25,7 +25,7 @@ from margin import db as db_mod
 from margin import llm as llm_mod
 from margin.db import DB
 from margin.util import jload, sha
-from tests.cards_util import quiz_cards
+from tests.cards_util import card_next, quiz_cards
 
 KEY = "sk-ant-api03-test-" + "k" * 30
 
@@ -232,7 +232,7 @@ def built_home(tmp_path_factory):
     from margin.ingest.structure import add_book
     from margin.jobs import create_job
     from margin.pipeline.build import run_job
-    from tests.conftest import Scripted, make_pdf
+    from tests.conftest import Scripted, build_chapter, make_pdf
 
     root = tmp_path_factory.mktemp("chat-book")
     with pytest.MonkeyPatch.context() as mp:
@@ -245,7 +245,7 @@ def built_home(tmp_path_factory):
         try:
             book_id, _ = add_book(make_pdf(root / "tiny.pdf"))
             ch2 = db.val("SELECT id FROM chapters WHERE book_id = ? AND number = 2", [book_id])
-            asyncio.run(run_job(create_job(db, "chapter", book_id, chapter_ids=[ch2], baseline=False)))
+            asyncio.run(build_chapter(db, ch2))
             asyncio.run(run_job(create_job(db, "graph", book_id, chapter_ids=[])))
             # Run here rather than by a JobRunner, which marks them done: otherwise each test's app
             # would take them for interrupted and run them again behind its back.
@@ -926,7 +926,7 @@ async def test_a_cards_answer_reaches_the_chat_only_after_it_is_answered(book):
 
     client, db, book_id, _ch2, _unit, api = book
     card = quiz_cards(db, book_id)[0]  # "How many legs?", Seven, "Page 1 says seven."
-    shown = client.get("/api/cards/practice/next", params={"card": card}).json()["card"]
+    shown = card_next({"card": card})["card"]
     c = client.post("/api/chats", json={"card_id": card}).json()
     q = {"card_id": card, "answered": True, "version": shown["version"]}
     stream(client, f"/api/chats/{c['id']}/messages", {"text": "Help", "question": q})

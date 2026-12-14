@@ -45,7 +45,7 @@ class DB:
         ("attempts", "grade", "TEXT"),  # JSON: the grader's per-point marks and feedback
         ("attempts", "context", "TEXT"),  # practice | review | prove (micro | presleep in older databases)
         ("attempts", "pending", "INTEGER NOT NULL DEFAULT 0"),  # free text waiting for a grade
-        ("sealed_tests", "experiment_id", "INTEGER"),
+        ("sealed_tests", "experiment_id", "INTEGER"),  # unused since December 2026 (the self-experiment's, removed)
         ("diagnostic_runs", "chapter_ids", "TEXT"),  # JSON: a top-up's chapters; NULL = the whole book
         ("nodes", "misconception", "TEXT"),  # JSON {why_md, value, item_id}: the concept's tempting wrong answer
         ("attempts", "client_id", "TEXT"),  # an answer given offline: the id the device gave it (api/offline.py)
@@ -59,10 +59,6 @@ class DB:
         ("chats", "base_id", "INTEGER REFERENCES chat_base_texts(id) ON DELETE SET NULL"),  # the base its turns send (chat.py)
         ("books", "source_url", "TEXT"),  # a web book's address (ingest/webbook.py)
         ("books", "renamed", "INTEGER NOT NULL DEFAULT 0"),  # 1: the owner gave it its title (PUT /api/books/{id}/title)
-        # Withdrawing an experiment (experiment.py): what each unit stood at, kept as the record
-        ("experiments", "withdrawn_at", "TEXT"),
-        ("experiment_units", "study_seconds", "REAL"),
-        ("experiment_units", "completed_at", "TEXT"),
         ("nodes", "marked_read_at", "TEXT"),  # when Mark read counted it as studied (learner/marking.py); NULL: read here, or not read
     ]
 
@@ -87,10 +83,6 @@ class DB:
                 f"""UPDATE {table} SET {column} = json_remove({column}, '$.explanation_md', '$.worked_example_md')
                     WHERE ({column} LIKE '%"explanation_md"%' OR {column} LIKE '%"worked_example_md"%') AND json_valid({column})"""
             )
-        # Margin was called Crucible: chapters studied with the app (rather than the experiment's
-        # baseline) were stored with the condition 'crucible'.
-        for table in ("chapters", "experiment_units"):
-            con.execute(f"UPDATE {table} SET condition = 'margin' WHERE condition = 'crucible'")
         # Book modes came after the import from Study Reader: the books it added to the library (not
         # the ones it matched to a book already here, such as Perloff) are read, not studied. Done
         # once, so a book the owner later switches to Study stays Study.

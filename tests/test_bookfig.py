@@ -10,6 +10,8 @@ from margin.pipeline import bookfig, verify
 from margin.pipeline.build import _insert_item, _problem_payload
 from margin.util import jdump, jload, now_iso
 
+from .conftest import view_item
+
 CLIP = [50.0, 50.0, 300.0, 200.0]
 
 
@@ -109,7 +111,7 @@ async def test_a_figure_the_learner_would_not_see_rejects_the_question(figbook):
     ]:
         rep, facts = await verify.verify_local(_q(setup), figs)
         assert not rep.ok and why in rep.failures() and "book_figures" not in facts, (setup, rep.failures())
-    # Without the book's figures (cards, the apprentice) there is no such check.
+    # Without the book's figures (cards) there is no such check.
     rep, _ = await verify.verify_local(_q("A fair die, as in Figure 7.7, is rolled and the result is even."))
     assert rep.ok
 
@@ -144,15 +146,15 @@ def test_item_view_shows_the_figure_and_finds_it_again(figbook):
     with db.tx() as con:
         item = _insert_item(con, None, "variant", "numeric", "generated", 0, True, {**_q("As in Figure 2.2."), "book_figures": [link]}, 2 / 3, None, {}, chapter=ch)
     with TestClient(create_app()) as client:
-        v = client.get(f"/api/items/{item}").json()
+        v = view_item(item)
         assert v["book_figures"] == [{"unit_id": ub, "block": 1, "label": "Figure 2.2"}]
         assert client.get(f"/api/reader/units/{ub}/figures/1").content[:4] == b"\x89PNG"
         # The units were written again since: found by its label.
         db.run("UPDATE items SET payload = json_set(payload, '$.book_figures[0].unit_id', 99999) WHERE id = ?", [item])
-        assert client.get(f"/api/items/{item}").json()["book_figures"] == [{"unit_id": ub, "block": 1, "label": "Figure 2.2"}]
+        assert view_item(item)["book_figures"] == [{"unit_id": ub, "block": 1, "label": "Figure 2.2"}]
         # Gone from the book: left out, the question still served.
         db.run("UPDATE reader_units SET blocks = '[]' WHERE id = ?", [ub])
-        assert client.get(f"/api/items/{item}").json()["book_figures"] == []
+        assert view_item(item)["book_figures"] == []
 
 
 def test_recheck_links_retires_and_reports(figbook):

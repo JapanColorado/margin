@@ -8,8 +8,8 @@ wait in Practice and the prepare job writes their practice where it is missing
 (`ahead.met_without_pool`). A whole chapter marked read in a Study book goes further: all its
 active concepts count as studied, those anchored to no section too (reading the whole chapter
 met them). In a Study book a chapter whose every section is read, however it got there, has its
-reading marked complete (`complete_if_read`, as POST /chapters/{id}/study-complete does), so its
-unseen tests open after their delay; the Reader does the same when its last section is finished.
+reading marked complete (`complete_if_read`), so its unseen tests open after their delay; the
+Reader does the same when its last section is finished.
 In a Read-only book only the read marks show (no Practice, no unseen tests); as in the Reader, the
 concepts anchored to the sections (of a book once studied) count as studied, which matters only
 if it is switched to Study. A chapter read counts for the order of reading (learner/ahead.py):
@@ -31,9 +31,6 @@ unless one of them has been taken. Practice questions already written stay (they
 the chapter is read later), and so do the reading position (the section opened last) and time
 spent. The undo runs in one transaction, and its dry run is that transaction rolled back
 (`reset.in_transaction`), so the confirmation's counts are exactly what it does.
-
-A chapter of a running self-experiment is never marked either way: its arm decides how it is
-read, and when its reading is complete (the chapter page's Mark reading complete).
 """
 
 from __future__ import annotations
@@ -92,19 +89,6 @@ def _check_chapters(db: DB, book_id: int, chapter_ids: list[int]) -> list[int]:
     return sorted(ids, key=lambda c: order[c])
 
 
-def in_experiment(db: DB, book_id: int) -> set[int]:
-    """Chapters of a running (registered) self-experiment: never marked here."""
-    from ..experiment import arms
-
-    return set(arms(db, book_id))
-
-
-def _refuse_experiment(db: DB, left_out: list[int]) -> None:
-    names = [_chapter_ref(db, c) for c in left_out]
-    what = f"Chapter {names[0]['number']}" if len(names) == 1 and names[0]["number"] is not None else "These chapters" if len(names) > 1 else f"“{names[0]['title']}”"
-    raise MarkError(f"{what} {'is' if len(names) == 1 else 'are'} part of your running self-experiment, which decides how {'it is' if len(names) == 1 else 'they are'} read.", 409)
-
-
 def _units_of(db: DB, chapter_ids: list[int]) -> list[Any]:
     return db.all(f"SELECT id, chapter_id, ord, read_at FROM reader_units WHERE chapter_id IN ({_marks(chapter_ids)}) ORDER BY chapter_id, ord", chapter_ids)
 
@@ -143,11 +127,6 @@ def complete_chapters(con: sqlite3.Connection, chapter_ids: list[int], when: dat
     return done
 
 
-def complete_chapter(db: DB, chapter_id: int) -> None:
-    with db.tx() as con:
-        complete_chapters(con, [chapter_id])
-
-
 def practised(con: sqlite3.Connection, node_ids: list[int]) -> set[int]:
     """Concepts the learner has practice history on: an answer on one of their questions (sealed
     and placement questions aside), or a learning event that is not the placement quiz's, a sealed
@@ -180,12 +159,10 @@ def _test_delays(db: DB, chapter_id: int) -> list[int]:
 class _Scope:
     whole: list[int] = field(default_factory=list)  # whole chapters
     units: list[int] = field(default_factory=list)  # sections asked for one by one
-    left_out: list[int] = field(default_factory=list)  # running experiment's chapters
 
 
 def _scope(db: DB, book_id: int, chapter_ids: list[int] | None, unit_ids: list[int] | None) -> _Scope:
-    """Whole chapters or sections, never both; a running experiment's chapters left out (409 when
-    nothing else is left)."""
+    """Whole chapters or sections, never both."""
     if (chapter_ids is None) == (unit_ids is None):
         raise MarkError("Give chapter_ids or unit_ids (one of them).")
     out = _Scope()
@@ -200,12 +177,8 @@ def _scope(db: DB, book_id: int, chapter_ids: list[int] | None, unit_ids: list[i
         chapters: list[int] = []
     else:
         chapters = _check_chapters(db, book_id, chapter_ids or [])
-    running = in_experiment(db, book_id)
-    out.left_out = list(dict.fromkeys([c for c in chapters if c in running] + [u["chapter_id"] for u in sections if u["chapter_id"] in running]))
-    out.whole = [c for c in chapters if c not in running]
-    out.units = [u["id"] for u in sections if u["chapter_id"] not in running]
-    if out.left_out and not out.whole and not out.units:
-        _refuse_experiment(db, out.left_out)
+    out.whole = chapters
+    out.units = [u["id"] for u in sections]
     return out
 
 
@@ -229,18 +202,13 @@ def _all_read(db_or_con, chapter_id: int, also: set[int] | None = None) -> bool:
 def complete_if_read(con: sqlite3.Connection, chapter_ids: list[int]) -> list[int]:
     """A Study book's chapter whose every unit is read has its reading marked complete
     (`complete_chapters`): reading its last section in the Reader, or marking it read, does what
-    "Mark reading complete" did. Not in a Read-only book, nor for a plain chapter or one of a
-    running self-experiment, whose arm decides when its reading is complete. Returns those stamped."""
+    "Mark reading complete" did. Not in a Read-only book. Returns those stamped."""
     done: list[int] = []
     for cid in chapter_ids:
         row = con.execute("SELECT b.mode, c.study_completed_at FROM chapters c JOIN books b ON b.id = c.book_id WHERE c.id = ?", [cid]).fetchone()
         if row is None or row["mode"] == "read" or row["study_completed_at"] is not None or not _all_read(con, cid):
             continue
-        in_arm = con.execute(
-            "SELECT 1 FROM experiment_units u JOIN experiments e ON e.id = u.experiment_id WHERE e.status = 'registered' AND u.condition IS NOT NULL AND u.chapter_id = ?", [cid]
-        ).fetchone()
-        if in_arm is None:
-            done += complete_chapters(con, [cid])
+        done += complete_chapters(con, [cid])
     return done
 
 
@@ -280,7 +248,6 @@ def mark_read(db: DB, book_id: int, chapter_ids: list[int] | None = None, unit_i
         "completed": [],
         "practice": {"concepts": 0, "chapters": 0, "minutes": 0},
         "placement_check": False,
-        "left_out": [_chapter_ref(db, c) for c in sc.left_out],
         "job_id": None,
         "prepare_job_id": None,
     }
@@ -331,12 +298,9 @@ def _apply(db: DB, book_id: int, whole: list[int], unit_ids: list[int], study: b
 
 def mark_whole(db: DB, book_id: int, chapter_ids: list[int]) -> int:
     """Mark these chapters read whole, as `mark_read` does (the `mark_read` job, once it has cut
-    them into sections). A chapter that a running experiment has taken meanwhile is left alone.
-    Returns the sections marked."""
-    running = in_experiment(db, book_id)
-    chapters = [c for c in chapter_ids if c not in running]
-    units = _units_of(db, chapters)
-    _apply(db, book_id, chapters, [u["id"] for u in units], not ahead.read_only(db, book_id))
+    them into sections). Returns the sections marked."""
+    units = _units_of(db, chapter_ids)
+    _apply(db, book_id, chapter_ids, [u["id"] for u in units], not ahead.read_only(db, book_id))
     return sum(1 for u in units if u["read_at"] is None)
 
 
@@ -349,7 +313,7 @@ def mark_unread(db: DB, book_id: int, chapter_ids: list[int] | None = None, unit
     book = _check_book(db, book_id)
     study = book["mode"] != "read"
     sc = _scope(db, book_id, chapter_ids, unit_ids)
-    whole, left_out = sc.whole, sc.left_out
+    whole = sc.whole
     units = [u["id"] for u in _units_of(db, whole)] + sc.units
     touched = list(dict.fromkeys([*whole, *_chapters_of(db, sc.units)]))
 
@@ -379,5 +343,4 @@ def mark_unread(db: DB, book_id: int, chapter_ids: list[int] | None = None, unit
     out = in_transaction(db, work, dry_run)
     out["reopened"] = [_chapter_ref(db, c) for c in out["reopened"]]
     out["tests_kept"] = [_chapter_ref(db, c) for c in out["tests_kept"]]
-    out["left_out"] = [_chapter_ref(db, c) for c in left_out]
     return out

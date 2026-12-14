@@ -29,21 +29,14 @@ log = logging.getLogger("margin.learn")
 DEFAULT_USER_SETTINGS = {
     "timezone": "",  # IANA name; empty = this machine's zone
     "push": False,
-    "interests": "",  # a few lines on the learner's work and interests: where missions are set
     "reminder_at": "",  # "HH:MM", local time of the daily reminder (push.py); empty = off
 }
-MAX_INTERESTS = 2000  # characters
 
 
 def user_settings(d=None) -> dict:
     d = d or db()
     stored = d.kv_get("user_settings", {}) or {}
-    out = {**DEFAULT_USER_SETTINGS, **{k: v for k, v in stored.items() if k in DEFAULT_USER_SETTINGS}}
-    if "interests" not in stored:
-        # Interests used to be kept in the profile (removed): carried over as lines of text.
-        old = (d.kv_get("profile", {}) or {}).get("interests") or []
-        out["interests"] = "\n".join(str(x) for x in old if str(x).strip())[:MAX_INTERESTS]
-    return out
+    return {**DEFAULT_USER_SETTINGS, **{k: v for k, v in stored.items() if k in DEFAULT_USER_SETTINGS}}
 
 
 def tzinfo():
@@ -73,7 +66,6 @@ def day_start(when: datetime | None = None) -> datetime:
 class SettingsBody(BaseModel):
     timezone: str | None = None
     push: bool | None = None
-    interests: str | None = None
     reminder_at: str | None = None  # "HH:MM", or "" for no reminder
 
     @field_validator("reminder_at")
@@ -110,11 +102,8 @@ def put_settings(body: SettingsBody) -> dict:
         cur["push"] = body.push
     if body.reminder_at is not None:
         cur["reminder_at"] = body.reminder_at
-    if body.interests is not None:
-        if len(body.interests) > MAX_INTERESTS:
-            raise HTTPException(422, f"Keep your interests under {MAX_INTERESTS} characters.")
-        cur["interests"] = body.interests.strip()
-    d.kv_set("user_settings", cur)
+    # Keys no longer used (an old `interests`) are kept as they were.
+    d.kv_set("user_settings", {**(d.kv_get("user_settings", {}) or {}), **cur})
     return get_settings_()
 
 
@@ -267,9 +256,7 @@ def _start_more(request: Request, d, book_id: int, node_ids: list[int], **ref) -
 
     plain = ahead.plain_chapters(d, book_id)
     if plain and any(d.val("SELECT chapter_id FROM nodes WHERE id = ?", [n]) in plain for n in node_ids):
-        if ahead.read_only(d, book_id):
-            raise HTTPException(409, "This book is Read only: it has no practice problems. Switch it to Study on its page first.")
-        raise HTTPException(409, "This chapter is read without questions for your experiment: it has no practice problems while the experiment runs.")
+        raise HTTPException(409, "This book is Read only: it has no practice problems. Switch it to Study on its page first.")
     if not node_ids:
         raise HTTPException(409, "This section introduces no concepts, so there is nothing to practise from it.")
     running = more_job(d, **ref)

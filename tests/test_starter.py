@@ -18,7 +18,7 @@ from margin.jobs import create_job
 from margin.pipeline.build import run_job
 from margin.util import jload, now_iso
 
-from .conftest import reading_only
+from .conftest import build_chapter
 
 
 def fresh_home(tmp_path, monkeypatch, name: str):
@@ -38,20 +38,17 @@ def set_source(directory: Path, slug: str, url: str) -> None:
 
 @pytest.fixture
 async def exported(env, pdf_path, tmp_path, monkeypatch):
-    """The fixture book built (chapter 2 for study, chapter 1 read without questions for a running
-    experiment, graph, diagnostic bank), given some learner history, and exported as the starter
-    "tiny".
+    """The fixture book built (chapter 2 prepared, chapter 1 only mapped, diagnostic bank), given
+    some learner history, and exported as the starter "tiny".
     Yields (starters directory, bundle, source db, book id)."""
     _, db, _ = env
     book_id, _ = add_book(pdf_path)
-    ch1 = db.one("SELECT id FROM chapters WHERE book_id = ? AND number = 1", [book_id])["id"]
     ch2 = db.one("SELECT id FROM chapters WHERE book_id = ? AND number = 2", [book_id])["id"]
-    await run_job(create_job(db, "chapter", book_id, chapter_ids=[ch2]))
-    # Mapped and linked before the experiment starts: once it runs, its chapters wait to be linked.
+    await build_chapter(db, ch2)
     await run_job(create_job(db, "graph", book_id, chapter_ids=[]))
-    await reading_only(db, book_id, ch1)
     await run_job(create_job(db, "diagnostic_bank", book_id))
-    # Things that must not travel: what the learner did, and material written for them.
+    # Things that must not travel: what the learner did, and material written for them (a mission,
+    # of the kind written before December 2026).
     node = db.one("SELECT * FROM nodes WHERE chapter_id = ? AND status = 'active' ORDER BY ord", [ch2])
     db.run("UPDATE nodes SET p_mastery = 0.9, studied_at = ?, study_seconds = 300 WHERE id = ?", [now_iso(), node["id"]])
     db.run("UPDATE chapters SET study_seconds = 600 WHERE id = ?", [ch2])
@@ -90,9 +87,8 @@ def test_bundle_holds_content_and_nothing_about_a_learner(exported):
     assert "MY-BIKE-SHOP" not in raw and "p_mastery" not in raw and "study_seconds" not in raw
     assert all(i["role"] != "mission" for i in t["items"])
     by_number = {c["number"]: c for c in t["chapters"]}
-    # The experiment's reading-only chapter is exported as a chapter that is mapped but not
-    # built: its unseen tests (somebody's experiment) stay behind, and so do its held-out exercises.
-    assert by_number[1]["stage0_status"] == "none" and by_number[1]["condition"] is None and by_number[1]["graph_status"] == "ready"
+    # Chapter 1 is exported as mapped but not prepared.
+    assert by_number[1]["stage0_status"] == "none" and by_number[1]["graph_status"] == "ready"
     assert by_number[2]["stage0_status"] == "ready"
     assert [s["chapter_id"] for s in t["sealed_tests"]] == [by_number[2]["id"]]
     sealed = {i["id"] for i in t["items"] if i["role"] == "sealed_test"}
@@ -120,11 +116,10 @@ def test_import_into_another_library(exported, tmp_path, monkeypatch, epub_path)
         book = out["book"]
         book_id = book["id"]
         assert book_id != src_book and counts(db, book_id) == want
-        # Chapter 1 was in an experiment in the source library, so it has no placement questions.
-        assert book["graph"]["status"] == "ready" and book["diagnostic_bank"]["n_nodes_covered"] == 3 and book["diagnostic_bank"]["n_nodes_total"] == 6
+        assert book["graph"]["status"] == "ready" and book["diagnostic_bank"]["n_nodes_covered"] == 6 and book["diagnostic_bank"]["n_nodes_total"] == 6
         by_number = {c["number"]: c for c in book["chapters"]}
         assert by_number[2]["stage0"]["status"] == "ready" and by_number[2]["stage0"]["n_items"] == 10  # nine variants and one exercise
-        assert by_number[1]["stage0"]["status"] == "none" and by_number[1]["condition"] is None
+        assert by_number[1]["stage0"]["status"] == "none"
 
         # Nothing of the learner arrived, and nothing points outside the new book.
         assert db.val("SELECT COUNT(*) FROM nodes WHERE book_id = ? AND (p_mastery IS NOT NULL OR studied_at IS NOT NULL OR study_seconds > 0)", [book_id], 0) == 0
