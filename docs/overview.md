@@ -26,7 +26,8 @@ What the learner sees:
 | **Section** | One sitting of reading, a few pages: the book's text cut into blocks, with stops between them. (Internally a *unit*, `reader_units`.) | a chapter |
 | **Stop** | A question between blocks: *recall* what was just read, *predict* what comes next (the next blocks are held back until answered), or *your turn*, one whole problem after a worked example. | a section |
 | **Problem** | A verified question on one concept, served in Practice. Each review is a problem not seen before, while stock lasts. | a concept |
-| **Card** | A flashcard (eight types, from Anki or Study Reader, made with Claude, or written by you). | a deck; optionally a book, page or concept |
+| **Card** | A flashcard (eight built-in types or a note type of your own; from Anki or Study Reader, made with Claude, or written by you). | a deck; optionally a book, page or concept |
+| **Note type** | Your own kind of card, as in Anki: named fields, one or more card templates (a front and a back each) and a style sheet. Each template whose front is not empty makes a card. Designed, restyled and filled with Claude, written by hand, or brought from Anki. | the learner |
 | **Deck** | A named group of cards (`A::B` nesting). Card *tags* group cards across decks; the screens call a tag group a *topic*. | — |
 | **Placement quiz** | A short quiz that settles which concepts you already know: for a new book, or for chapters you marked read. | a book (or chosen chapters) |
 | **Unseen test** | A delayed test you never practise on, one per ~5 chapters read, to measure what stuck. | a book |
@@ -98,7 +99,9 @@ On a phone the six are a bottom tab bar.
   decks and books → chapters → topics), then one question at a time, ending in a short summary.
   Also offline, from a batch kept on the device.
 - **Cards**. The card browser (search, edit, bulk actions), Make a deck / Improve with Claude,
-  Migrate from Anki.
+  Migrate from Anki, and **Note types** (a list, and an editor with Fields, Cards and Style tabs
+  beside a live preview of a real card; a box asks Claude to design or restyle it, shown as a
+  before/after preview to keep or discard).
 - **Stats**. One page, filterable by book or deck: practice load and memory (answers a day, the
   coming week, true retention, the calendar), reading (sections and time by book and chapter),
   calibration (how sure you said you were against how often you were right), unseen test results,
@@ -121,6 +124,10 @@ On a phone the six are a bottom tab bar.
   rest is spread over the next days, the least remembered first.
 - **Unseen test.** After about five more chapters are read, and a week after the last of them,
   Today shows "Unseen test ready". Its score shows on Stats; it never changes what Practice serves.
+- **Your own note type.** Cards → Note types → New, describe it to Claude ("era and event on the
+  front, the date large on the back, significance under it") or write it, check the preview, save.
+  To move cards into it: select them in Cards → Change note type → Claude splits each card's text
+  into the new fields → review the table → Apply. Their schedules and history stay.
 - **Ask Claude.** Select text in the Reader (or open a card or answered problem) → chat. A chat
   sees only what the page has shown.
 
@@ -141,6 +148,12 @@ Enforced by the server and asserted in tests:
   question, nothing a stop holds back, no section not yet reached.
 - **Push messages carry only `{kind, n, book_id}`.**
 - **State is replayable.** Concept and card state are rebuilt from their event logs.
+- **Note types run no code.** A template is HTML with Anki's placeholders, kept to the same
+  formatting allowlist as card text; its style sheet applies only inside the card's face (no
+  `@import`, no outside `url()`). Practice still shows nothing of the back before Show answer.
+- **Claude moves card text, never writes it.** Changing cards' note type with Claude only
+  redistributes each card's own words among the new fields; a proposal with words the card did not
+  have is refused for that card. Claude writes templates and style, not card content.
 
 ## 7. Not built yet
 

@@ -19,6 +19,11 @@ at all:
   (no quizzing, no answer before an attempt) were not.
 - **Make a deck and Improve with Claude with a real model.** The `maker` prompts, how often its
   calculation and choice cards pass the Verifier, and how long a draft waits behind a book's build.
+- **Note types with Claude, with a real model.** The design, restyle and fill prompts
+  (`cards/notetype_ai.py`) were tested only against a scripted stand-in: not how good real designs
+  look on both backgrounds, how often a reply fails the checks, how often fill proposals are refused
+  for added words. (They run under the `maker` role's model but in the interactive lane, `llm.waiting()`,
+  so they do not queue behind a book's build.)
 - **Migrate from Anki with real files.** Only packages the tests build: not the owner's collection,
   Anki exports of other versions, or an upload of hundreds of MB through Cloudflare.
 - **The card browser on the real library** (about 1,900 cards): paging was checked in the mock only.
@@ -78,8 +83,11 @@ at all:
 - **Cards.** Search covers most of Anki's syntax but not `card:`, `nc:`, `w:`. Deleting a card
   deletes its history, and an Anki import run again brings it back. Image-labels shapes cannot be
   drawn or edited. The maker reads text and cards only, and verifies only calculation and choice
-  cards. Anki note types beyond the standard ones come over as self-check cards from their first
-  template, without styling.
+  cards. Anki note types beyond the standard ones come over as note types (fields, templates,
+  style), except one Margin can't take (over 30 fields or 10 templates), which still comes as
+  self-check cards from its first template. Importing again never updates a note type brought
+  before: new notes fill its fields by name, so a field renamed here since stays empty. A note
+  brought as a self-check card before is moved to its note type only if it was not edited here.
 - **Study Reader's import kept Study Reader's schedule** where a replay disagreed (most cards with
   reviews); Margin's FSRS carries on from the next review.
 - **Chats.** A reply can still guess an answer. Passages are anchored by text, so one whose words

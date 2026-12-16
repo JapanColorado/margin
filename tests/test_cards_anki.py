@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import sqlite3
 import struct
 import time
@@ -15,7 +16,7 @@ import pytest
 import zstandard
 from fastapi.testclient import TestClient
 
-from margin.cards import anki, schedule, store
+from margin.cards import anki, notetypes, schedule, store
 from margin.config import get_settings
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"wave-image-bytes"
@@ -337,13 +338,14 @@ def test_a_modern_package_imported_twice_and_with_more_decks(client, tmp_path):
     assert (decks["Physics"]["already"], decks["Physics::Waves"]["already"], decks["Languages"]["already"]) == (2, 3, 1)
     report = run_import(c, again["id"], [d["id"] for d in again["summary"]["decks"]], fsrs=True)
     assert (report["cards"], report["notes"], report["already"], report["from_study_reader"], report["reviews"]) == (3, 2, 5, 1, 0)
-    assert report["fallback_types"] == {} and report["sounds"] == 1 and report["media_copied"] == 1  # Vocab is read through its template
+    assert report["fallback_types"] == {} and report["note_types"] == {"Vocab": 1} and report["converted"] == 0  # Vocab is kept as a note type
+    assert report["sounds"] == 1 and report["media_copied"] == 1
     assert report["parameters"][:19] == pytest.approx(WEIGHTS, abs=1e-4) and report["retention"] == 0.85
     assert schedule.parameters(db)[:19] == pytest.approx(WEIGHTS, abs=1e-4) and get_settings().cards_desired_retention == 0.85
     c3 = by_ref(db, C["c3"])
     assert c3["group_id"] == c2["group_id"] and c3["ord"] == 1 and c3["suspended"] == 1 and store.deck(db, c3["deck_id"])["name"] == "Languages"
-    vocab = fields_of(db, by_ref(db, C["c6"]))
-    assert vocab["front"] == "Hund" and vocab["back"].startswith("dog\n\nDer Hund bellt.")
+    vocab = by_ref(db, C["c6"])
+    assert store.group(db, vocab["group_id"])["kind"] == "custom" and fields_of(db, vocab) == {"Word": "Hund", "Meaning": "dog", "Example": "Der Hund bellt. [sound:hund.mp3]"}
     eye = by_ref(db, C["c7"])
     eye_fields = fields_of(db, eye)
     assert store.group(db, eye["group_id"])["kind"] == "image_labels" and eye_fields["header"] == "The eye" and eye_fields["shapes"][0]["ord"] == 1
@@ -452,3 +454,149 @@ def test_a_custom_note_type_is_read_through_its_template():
     # A question side that shows no field of the note: the fallback.
     nt = anki.NoteType(3, "Odd", ["A", "B"], ["{{Tags}}"])
     assert anki.from_template(nt, ["a", "b"]) is None and anki.note_fields(nt, ["a", "b"])[1] == {"front": "a", "back": "b", "extra": ""}
+
+
+# ---------------------------------------------------------------- note types not Anki's own
+
+WORDS, WORDS_DECK = 7001, 7100
+W = {k: 1_650_000_000_000 + i for i, k in enumerate(["n1", "n2"])}
+WC = {k: 1_650_000_100_000 + i for i, k in enumerate(["n1.0", "n1.1", "n2.0", "n2.1"])}
+WORD_FIELDS = ["Word", "Meaning:English", "Example"]
+WORD_TEMPLATES = [
+    ("Recognition", '<div class="word">{{Word}}</div>', '{{FrontSide}}<hr id=answer>{{Meaning:English}}{{#Example}}<i>{{Example}}</i>{{/Example}}'),
+    ("Recall", "{{text:Meaning:English}}", "{{FrontSide}}<hr id=answer>{{Word}}"),
+]
+WORD_CSS = '@import url("https://fonts.example.com/x.css");\n.card { color: navy; }\n.word { background: url("_bg.png"); }'
+BG = b"\x89PNG\r\n\x1a\n" + b"background-bytes"
+DOG = b"\x89PNG\r\n\x1a\n" + b"dog-bytes"
+
+
+def words_collection(path, legacy: bool = False):
+    """A note type of the learner's own (3 fields, one named with ':', 2 templates, a style sheet
+    with an @import and an image), two notes with both cards each, reviews on three."""
+    con = _db(path, SCHEMA_COMMON if legacy else SCHEMA_18)
+    if legacy:
+        model_ = {
+            "name": "Words", "type": 0, "css": WORD_CSS, "flds": [{"name": f, "ord": i} for i, f in enumerate(WORD_FIELDS)],
+            "tmpls": [{"name": n, "qfmt": q, "afmt": a, "ord": i} for i, (n, q, a) in enumerate(WORD_TEMPLATES)],
+        }  # fmt: skip
+        decks = {"1": {"name": "Default", "dyn": 0, "conf": 1}, str(WORDS_DECK): {"name": "Words", "dyn": 0, "conf": 1}}
+        con.execute("INSERT INTO col VALUES (1, ?, 0, 0, 11, 0, 0, 0, '{}', ?, ?, ?, '{}')", (CRT, json.dumps({str(WORDS): model_}), json.dumps(decks), json.dumps({"1": {"name": "Default"}})))
+    else:
+        con.execute("INSERT INTO col VALUES (1, ?, 0, 0, 18, 0, 0, 0, '', '', '', '', '')", (CRT,))
+        con.execute("INSERT INTO notetypes VALUES (?,?,0,0,?)", (WORDS, "Words", pb((2, 0), (3, WORD_CSS), (9, 0))))
+        for i, f in enumerate(WORD_FIELDS):
+            con.execute("INSERT INTO fields VALUES (?,?,?,?)", (WORDS, i, f, b""))
+        for i, (n, q, a) in enumerate(WORD_TEMPLATES):
+            con.execute("INSERT INTO templates VALUES (?,?,?,0,0,?)", (WORDS, i, n, pb((1, q), (2, a))))
+        for did, name in [(1, "Default"), (WORDS_DECK, "Words")]:
+            con.execute("INSERT INTO decks VALUES (?,?,0,0,?,?)", (did, name, b"", pb((1, pb((1, 1))))))
+        con.execute("INSERT INTO deck_config VALUES (1, 'Default', 0, 0, ?)", (pb((37, 0.9)),))
+    _note(con, W["n1"], WORDS, ["Hund", "<b>dog</b>", 'Der Hund bellt. <img src="dog.png">'], "german")
+    _note(con, W["n2"], WORDS, ["Katze", "cat", ""])
+    for i, (key, nid, ord_) in enumerate([("n1.0", "n1", 0), ("n1.1", "n1", 1), ("n2.0", "n2", 0)]):
+        _card(con, WC[key], W[nid], WORDS_DECK, ord_=ord_, type_=2, queue=2, due=TODAY + 3, ivl=4, reps=2)
+        _review(con, NOW - 10 * 86400 + i, WC[key], 3, 0)
+        _review(con, NOW - 6 * 86400 + i, WC[key], 3, 1, ivl=4)
+    _card(con, WC["n2.1"], W["n2"], WORDS_DECK, ord_=1)
+    con.commit()
+    con.close()
+
+
+def words_package(tmp_path, name: str) -> bytes:
+    coll = tmp_path / f"{name}.sqlite"
+    words_collection(coll)
+    z = zstandard.ZstdCompressor()
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("collection.anki21b", z.compress(coll.read_bytes()))
+        zf.writestr("media", z.compress(pb((1, pb((1, "dog.png"))), (1, pb((1, "_bg.png"))))))
+        zf.writestr("0", z.compress(DOG))
+        zf.writestr("1", z.compress(BG))
+    return buf.getvalue()
+
+
+def test_the_note_types_of_a_collection_are_read_with_their_style(tmp_path):
+    for legacy in (False, True):
+        path = tmp_path / f"words-{legacy}.anki2"
+        words_collection(path, legacy=legacy)
+        with anki.Collection(path) as col:
+            nt = col.note_types()[WORDS]
+        assert (nt.fields, nt.tnames, nt.css, nt.generic) == (WORD_FIELDS, ["Recognition", "Recall"], WORD_CSS, True), legacy
+        assert nt.qfmts == [t[1] for t in WORD_TEMPLATES] and nt.afmts == [t[2] for t in WORD_TEMPLATES]
+
+
+def test_field_names_margin_cant_take_are_renamed_with_their_references():
+    assert anki.safe_field_names(["Word", "Meaning:English", "Tags", "a/b", "word", "", '"Q"']) == ["Word", "Meaning English", "Tags field", "a b", "word 2", "Field 6", "Q"]
+    renames = {"meaning:english": "Meaning English", "word": "Word"}
+    template = "{{#Meaning:English}}{{text:Meaning:English}}{{/Meaning:English}} {{ word }} {{FrontSide}} {{Tags}} {{hint:Other}}"
+    assert anki.rename_fields(template, renames) == "{{#Meaning English}}{{text:Meaning English}}{{/Meaning English}} {{Word}} {{FrontSide}} {{Tags}} {{hint:Other}}"
+
+
+def test_a_note_type_of_the_learners_own_comes_over_as_one(client, tmp_path):
+    c, db = client
+    data = words_package(tmp_path, "words")
+    imp = upload(c, data, "words.apkg")
+    report = run_import(c, imp["id"], [WORDS_DECK])
+    assert (report["notes"], report["cards"], report["reviews"], report["note_types"], report["fallback_types"], report["skipped"]) == (2, 4, 6, {"Words": 2}, {}, 0)
+
+    row = db.one("SELECT * FROM note_types WHERE source_ref = ?", [f"anki:notetype:{WORDS}"])
+    nt = notetypes.NoteType.from_row(row)
+    assert nt.name == "Words" and nt.fields == ["Word", "Meaning English", "Example"]
+    assert nt.templates == [
+        {"name": "Recognition", "front": '<div class="word">{{Word}}</div>', "back": "{{FrontSide}}<hr id=answer>{{Meaning English}}{{#Example}}<i>{{Example}}</i>{{/Example}}"},
+        {"name": "Recall", "front": "{{text:Meaning English}}", "back": "{{FrontSide}}<hr id=answer>{{Word}}"},
+    ]
+    assert "@import" not in nt.css and ".card { color: navy; }" in nt.css
+    bg = re.search(r'url\("/api/media/([^"]+)"\)', nt.css)[1]  # copied, under a name the media store serves (not "_bg.png")
+    assert (get_settings().home / "media" / bg).read_bytes() == BG and (get_settings().home / "media" / "dog.png").read_bytes() == DOG
+
+    cards = {k: by_ref(db, cid) for k, cid in WC.items()}
+    assert cards["n1.0"]["group_id"] == cards["n1.1"]["group_id"] != cards["n2.0"]["group_id"]
+    assert [(cards[k]["ord"]) for k in WC] == [0, 1, 0, 1]
+    g = store.group(db, cards["n1.0"]["group_id"])
+    assert (g["kind"], g["note_type_id"], g["source_ref"], g["tags"].split()) == ("custom", nt.id, f"anki:note:{W['n1']}", ["german"])
+    assert json.loads(g["fields"]) == {"Word": "Hund", "Meaning English": "**dog**", "Example": "Der Hund bellt. ![](/api/media/dog.png)"}
+    shown = store.data(cards["n1.1"])
+    assert "dog" in notetypes.strip_marks(shown["question"]) and shown["template"] == "Recall" and notetypes.strip_marks(shown["answer"]).endswith("<hr id=answer>Hund")
+    for k in ("n1.0", "n1.1", "n2.0"):
+        assert db.val("SELECT COUNT(*) FROM card_reviews WHERE card_id = ?", [cards[k]["id"]]) == 2, k
+        before = dict(store.card(db, cards[k]["id"]))
+        assert schedule.rebuild_card(db, cards[k]["id"])
+        assert {x: before[x] for x in SCHEDULE_COLUMNS} == {x: store.card(db, cards[k]["id"])[x] for x in SCHEDULE_COLUMNS}, k
+    assert cards["n2.1"]["stage"] == 0
+
+    # The same file again adds nothing: no second note type, group or card.
+    again = upload(c, data, "words.apkg")
+    assert {d["name"]: d["already"] for d in again["summary"]["decks"]}["Words"] == 4
+    report = run_import(c, again["id"], [WORDS_DECK])
+    assert (report["notes"], report["cards"], report["already"], report["converted"], report["note_types"]) == (0, 0, 4, 0, {})
+    assert db.val("SELECT COUNT(*) FROM note_types") == 1 and db.val("SELECT COUNT(*) FROM card_groups") == 2 and db.val("SELECT COUNT(*) FROM cards") == 4
+
+
+def test_notes_flattened_by_an_earlier_import_move_to_their_note_type(client, tmp_path, monkeypatch):
+    c, db = client
+    data = words_package(tmp_path, "words")
+    # As the import was before note types: self-check cards from the first template, no reverse cards.
+    with monkeypatch.context() as m:
+        m.setattr(anki, "margin_note_type", lambda *a, **k: None)
+        report = run_import(c, upload(c, data, "words.apkg")["id"], [WORDS_DECK])
+    assert (report["notes"], report["cards"], report["skipped"], report["fallback_types"], report["note_types"]) == (2, 2, 2, {"Words": 2}, {})
+    first, second = by_ref(db, WC["n1.0"]), by_ref(db, WC["n2.0"])
+    assert store.group(db, first["group_id"])["kind"] == "self_check" and fields_of(db, first)["front"] == "Hund"
+    # The second note's card was edited here since: it is left as it is.
+    store.update_group(db, second["group_id"], fields={**fields_of(db, second), "back": "a cat (my words)"})
+
+    report = run_import(c, upload(c, data, "words.apkg")["id"], [WORDS_DECK])
+    assert (report["converted"], report["note_types"], report["cards"], report["notes"], report["already"]) == (1, {"Words": 1}, 1, 0, 2)
+    g = store.group(db, first["group_id"])
+    assert g["kind"] == "custom" and g["note_type_id"] is not None and json.loads(g["fields"])["Word"] == "Hund"
+    moved = by_ref(db, WC["n1.0"])
+    assert moved["id"] == first["id"] and moved["ord"] == 0 and store.data(moved)["type"] == "custom"
+    assert db.val("SELECT COUNT(*) FROM card_reviews WHERE card_id = ?", [moved["id"]]) == 2
+    reverse = by_ref(db, WC["n1.1"])  # the reverse card, which had nothing to go to before
+    assert reverse["group_id"] == first["group_id"] and reverse["ord"] == 1 and db.val("SELECT COUNT(*) FROM card_reviews WHERE card_id = ?", [reverse["id"]]) == 2
+    assert store.group(db, second["group_id"])["kind"] == "self_check" and by_ref(db, WC["n2.1"]) is None
+    # And once more: nothing moves or comes twice.
+    report = run_import(c, upload(c, data, "words.apkg")["id"], [WORDS_DECK])
+    assert (report["converted"], report["cards"], report["notes"]) == (0, 0, 0) and db.val("SELECT COUNT(*) FROM cards") == 3

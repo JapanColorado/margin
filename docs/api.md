@@ -275,9 +275,9 @@ time: nothing before it earns XP or counts for the streak again (the practice ca
 | GET | `/cards` | Browser search (Anki syntax, `cards/search.py`), sort, page; 422 for a search that does not parse | `CardListQuery` → `CardListPage` |
 | GET | `/cards/ids` | Every id the search finds, in order (select all) | `CardListQuery` → `{ids}` |
 | GET | `/cards/tags` | All tags | → `string[]` |
-| POST | `/cards` | Create a group (one card per blank or side) | `CardIn` → `{group_id, cards: CardRow[]}` |
+| POST | `/cards` | Create a group (one card per blank or side, or per template of a note type) | `CardIn` → `{group_id, cards: CardRow[]}` |
 | GET | `/cards/{id}` | The editor's view, fields included | → `CardDetail` |
-| PATCH | `/cards/{id}` | Edit; never deletes a reviewed card | `CardPatch` → `CardDetail` |
+| PATCH | `/cards/{id}` | Edit, or change its type or note type; never deletes a reviewed card | `CardPatch` → `CardDetail` |
 | DELETE | `/cards/{id}` | Delete with its reviews | → `{deleted}` |
 | POST | `/cards/bulk` | Suspend, flag, move, delete, forget, set due, tags | `CardBulkBody` → `{changed}` |
 | POST | `/cards/{id}/answer` | Answer an auto-graded card | `CardAnswerBody` → `CardAnswerResult` |
@@ -297,6 +297,47 @@ an attempt on a calculation or choice card a new version may be written in the b
 (`cards/variants.py`, kept only if the Verifier passes it); each practice view carries a
 `version`, which the answer sends back: 409 if it is neither the card nor its waiting version.
 `forget` and `set_due` are logged in `card_reschedules`, so replaying a card keeps them.
+
+## Note types
+
+| Method | Path | Purpose | Types |
+| --- | --- | --- | --- |
+| GET | `/note-types` | Every note type, with how many notes and cards it has | → `{note_types: NoteTypeRow[]}` |
+| POST | `/note-types` | Make one; 422 for a bad name, field or template (`notetypes.clean`) | `NoteTypeDraft` → `NoteTypeRow` |
+| GET | `/note-types/{id}` | One | → `NoteTypeRow` |
+| POST | `/note-types/{id}/check` | What saving an edit would lose; nothing saved | `NoteTypeDraft` → `NoteTypeChange` |
+| PATCH | `/note-types/{id}` | Save an edit and remake its cards; 409 if it loses text or cards without `confirm`; 422 if a note would make no card | `NoteTypeDraft` → `NoteTypeRow` |
+| DELETE | `/note-types/{id}` | Delete one no card uses; 409 otherwise | → `{deleted}` |
+| POST | `/note-types/design` | Claude designs a note type, or restyles `current`; nothing saved; 502 if its reply can't be used after one retry | `NoteTypeDesignBody` → `NoteTypeDesign` |
+| POST | `/note-types/{id}/fill` | Claude splits each card's text into the fields, per card group; 422 for more than `NOTE_FILL_BATCH` (20) groups | `{card_ids}` → `{notes: NoteFill[]}` |
+| POST | `/note-types/{id}/convert` | Move groups into the note type with these fields; all or nothing, 422 naming the first that makes no card | `{notes: [{group_id, fields}]}` → `{converted}` |
+
+A card of a note type has type `custom`: `CardIn` and `CardPatch` carry `note_type_id` (422
+without it for `custom`, 404 for an unknown one), its `fields` are one string per field, and each
+template whose front renders non-empty makes a card, its `ord` the template's index. A `PATCH
+/cards/{id}` to another type or note type keeps the group's card ids, and each card's reviews
+where the new type has its `ord`. `CardRow.note_type_id` names the note type (null for the built-in
+types); its question is the rendered front as plain text, its answer what the back adds after
+`<hr id=answer>`. In Practice a custom card is self-rated: `prompt.question` is the front and
+the revealed `answer.answer` the back, both HTML with each field value between U+E040 and U+E041,
+and `PracticeCard.note_type` is `{id, name, css}` for the page to confine the style sheet to the
+face (null for other cards).
+
+Each field and template of an edit says where it was before (`from_name`, `from_index`; null for a
+new one), so notes keep their text under a renamed field and cards their history under a moved
+template; removed fields and templates' cards go only with `confirm`. A style sheet is stored
+without `@import` and with `url()` only to `/api/media/...` (`notetypes.clean_css`).
+
+`design`, `fill` and `convert` (`cards/notetype_ai.py`, the `maker` role, while the learner
+waits): `design` puts up to 3 sample notes in the prompt (of `note_type_id`, or of `card_ids`'
+groups); for a restyle, `from_name` / `from_index` in the reply refer to `current`, and ones that
+name nothing in it come back null. `fill` asks Claude about every group in one request and
+checks each proposal in code: one whose plain text has a word the card's text did not (case,
+punctuation, markup and math delimiters aside), an image or link it did not, or that makes no
+card comes back with `fields` null and `problem` set; a group already of this note type
+("Already of this note type.") and an image-label card are reported without a call. `convert`
+does no word check (the learner may have edited the fields). A failed call is 502; Claude's usage
+limit, 429.
 
 ## Questions: reports, Make a deck, Anki
 

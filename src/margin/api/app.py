@@ -18,6 +18,7 @@ from ..jobs import JobRunner
 from . import books, configure, graph, learn, memory, offline, onboarding, reader, stage4, study, tests
 from . import anki as anki_api
 from . import cards as cards_api
+from . import note_types as note_types_api
 from . import questions as questions_api
 from . import audio as audio_api
 from . import chat as chat_api
@@ -76,6 +77,7 @@ def create_app() -> FastAPI:
     app.include_router(questions_api.router)  # error reports, drafts by Claude, undoing a rewrite (api/questions.py)
     app.include_router(anki_api.router)  # migrating from Anki (api/anki.py)
     app.include_router(cards_api.router)  # cards, decks, card practice, rewards, media (api/cards.py)
+    app.include_router(note_types_api.router)  # the learner's own note types (api/note_types.py)
     app.include_router(chat_api.router)  # chats, the Reader's highlights, notes (api/chat.py)
     app.include_router(web_api.router)  # web books: Open web page…, Fetch a fresh copy (api/web.py)
     app.include_router(audio_api.router)  # read-aloud: narration, audio, Render on Colab (api/audio.py)

@@ -499,6 +499,7 @@ def unlocked_blocks(d: DB, chapter_id: int) -> list[tuple[str, str]]:
 CARD_LABELS = {
     "fill_in": "fill-in-the-blank", "image_labels": "image labels", "truefalse": "true/false", "choice": "multiple-choice",
     "self_check": "self-check", "both_ways": "self-check", "short_answer": "short answer", "calculation": "calculation",
+    "custom": "flashcard",
 }  # fmt: skip
 NOT_YET = (
     "\nI haven't answered it yet. Don't give the answer away: help me get there myself (a hint, a related idea, "
@@ -551,7 +552,8 @@ def card_version(row, version: str | None, answered: bool) -> dict:
 
 def _card_context(d: DB, card_id: int, answered: bool, version: str | None = None) -> str:
     from .api.cards import answer_view, prompt_view
-    from .cards import store
+    from .cards import model as cmodel
+    from .cards import notetypes, store
 
     row = check_question(d, card_id=card_id)
     last = d.one("SELECT * FROM card_reviews WHERE card_id = ? ORDER BY reviewed_at DESC, id DESC LIMIT 1", [card_id])
@@ -564,7 +566,7 @@ def _card_context(d: DB, card_id: int, answered: bool, version: str | None = Non
     if kind == "image_labels":
         lines.append(f"An image with labels hidden (shape {shown.get('active')} is asked)" + (f", headed: {shown['question']}" if str(shown.get("question") or "").strip() else "") + ".")
     else:
-        lines.append(str(shown.get("question") or ""))
+        lines.append(notetypes.strip_marks(str(shown.get("question") or "")))
     choices = shown.get("choices") or []
     lines += [f"- {c}" for c in choices]  # unlettered: practice shows them in a new order each time
     if shown.get("unit"):
@@ -580,6 +582,8 @@ def _card_context(d: DB, card_id: int, answered: bool, version: str | None = Non
         right = "true" if right else "false"
     elif kind == "image_labels":
         right = "(shown on the image)"
+    elif kind == "custom":  # the back without the front it repeats
+        right = cmodel.answer_text(data)
     lines.append(f"\nAnswer: {right}{(' ' + ans['unit']) if ans.get('unit') else ''}")
     for key, name in (("rubric", "Rubric"), ("explanation", "Explanation")):
         if str(ans.get(key) or "").strip():

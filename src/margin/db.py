@@ -61,6 +61,7 @@ class DB:
         ("books", "renamed", "INTEGER NOT NULL DEFAULT 0"),  # 1: the owner gave it its title (PUT /api/books/{id}/title)
         ("nodes", "marked_read_at", "TEXT"),  # when Mark read counted it as studied (learner/marking.py); NULL: read here, or not read
         ("sealed_tests", "chapter_ids", "TEXT"),  # JSON: the chapters an unseen test of kind span covers (learner/unseen.py)
+        ("card_groups", "note_type_id", "INTEGER REFERENCES note_types(id)"),  # kind 'custom': its note type (cards/notetypes.py)
     ]
 
     def _migrate(self, con: sqlite3.Connection) -> None:

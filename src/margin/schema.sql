@@ -440,6 +440,19 @@ CREATE TABLE IF NOT EXISTS decks (
 
 -- The fields and tags shared by one or more cards (a fill-in-the-blank's blanks, a both-ways
 -- self-check's two sides). A card's type is its group's kind (cards/model.py).
+-- The learner's own kinds of card (cards/notetypes.py): fields, card templates and a style sheet.
+CREATE TABLE IF NOT EXISTS note_types (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  fields TEXT NOT NULL,              -- JSON list of field names, in order (the first is what the browser sorts by)
+  templates TEXT NOT NULL,           -- JSON list of {name, front, back}: one card per template whose front is not empty
+  css TEXT NOT NULL DEFAULT '',      -- the style sheet, confined to the card's face by the page
+  source_ref TEXT,                   -- 'anki:notetype:<id>' for one brought from Anki
+  created_at REAL NOT NULL,
+  updated_at REAL NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS note_types_source ON note_types(source_ref) WHERE source_ref IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS card_groups (
   id INTEGER PRIMARY KEY,
   kind TEXT NOT NULL,                -- cards.model.TYPES
@@ -449,7 +462,8 @@ CREATE TABLE IF NOT EXISTS card_groups (
   search_text TEXT NOT NULL DEFAULT '', -- plain text of every field, for search
   source_ref TEXT,                   -- what an importer made it from, e.g. 'study-reader:group:12'
   created_at REAL NOT NULL,
-  updated_at REAL NOT NULL
+  updated_at REAL NOT NULL,
+  note_type_id INTEGER REFERENCES note_types(id)  -- kind 'custom': its note type
 );
 CREATE UNIQUE INDEX IF NOT EXISTS card_groups_source ON card_groups(source_ref) WHERE source_ref IS NOT NULL;
 

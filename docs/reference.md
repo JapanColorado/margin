@@ -70,7 +70,7 @@ Claude tab of Settings, under `[models]` / `[effort]`, or by `MARGIN_MODEL_<ROLE
 | `solver` | the blind solve; must differ from `smith` (Settings refuses them equal) | Opus 5.5 | medium |
 | `grader` | short free-text answers against a rubric | Haiku 5.5 | low |
 | `varier` | new versions of calculation and choice cards | Sonnet 5.5 | medium |
-| `maker` | Make a deck, Improve with Claude | Sonnet 5.5 | medium |
+| `maker` | Make a deck, Improve with Claude; designing, restyling and filling note types | Sonnet 5.5 | medium |
 | `chat`, `titler` | chats, their titles | Opus 5.5, Haiku 5.5 | medium, low |
 | `narrator` | tables and dense formulas put into words for read-aloud | Haiku 5.5 | low |
 

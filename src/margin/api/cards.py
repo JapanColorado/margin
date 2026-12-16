@@ -23,7 +23,7 @@ from pydantic import BaseModel
 
 from .. import rewards
 from .. import stats as stats_mod
-from ..cards import grading, model, schedule, search, store, variants
+from ..cards import grading, model, notetypes, schedule, search, store, variants
 from ..cards.store import Scope, clock
 from ..config import get_settings
 from ..llm import get_llm
@@ -66,10 +66,10 @@ def card_row(d, row, group=None, decks: dict[int, str] | None = None, now: float
         reported = d.one("SELECT 1 FROM card_reports WHERE card_id = ? AND resolved_at IS NULL", [row["id"]]) is not None
     interval = (row["due"] - row["last_review"]) / 86400 if row["stage"] > 0 and row["last_review"] else None
     return {
-        "id": row["id"], "group_id": row["group_id"], "ord": row["ord"], "type": group["kind"],
+        "id": row["id"], "group_id": row["group_id"], "ord": row["ord"], "type": group["kind"], "note_type_id": group["note_type_id"],
         "deck": {"id": row["deck_id"], "name": decks.get(row["deck_id"], "")},
         "book_id": row["book_id"], "node_id": row["node_id"], "page": row["page"],
-        "question": model.sort_text(group["kind"], json.loads(group["fields"]), math=True), "answer": model.answer_text(data, math=True), "tags": group["tags"].split(),
+        "question": model.plain(data.get("question", ""), math=True)[:300] if group["kind"] == "custom" else model.sort_text(group["kind"], json.loads(group["fields"]), math=True), "answer": model.answer_text(data, math=True), "tags": group["tags"].split(),
         "state": ("new", "learning", "learned", "relearning")[row["stage"]], "due": iso(row["due"]) if row["stage"] else None,
         "interval_days": round(interval, 2) if interval is not None else None,
         "stability": row["stability"], "difficulty": row["difficulty"], "retrievability": schedule.recall(row["stability"], row["last_review"], now, decay),
@@ -148,8 +148,14 @@ def practice_card(d, row, now: float) -> dict:
         "prompt": prompt_view(data), "deck": {"id": row["deck_id"], "name": deck["name"] if deck else ""}, "book_id": row["book_id"], "node_id": row["node_id"],
         "page": row["page"], "new": row["stage"] == 0, "tier": schedule.tier(row, now), "self_rated": data.get("type") in model.SELF_RATED,
         "previews": {str(k): v for k, v in schedule.previews(d, row, now).items()}, "retrievability": schedule.retrievability(d, row, now),
-        "flag": row["flag"], "tags": group["tags"].split(),
+        "flag": row["flag"], "tags": group["tags"].split(), "note_type": _note_type_style(d, group),
     }  # fmt: skip
+
+
+def _note_type_style(d, group) -> dict | None:
+    """A note type's card: its note type's name and style sheet, which the page confines to the face."""
+    nt = store.group_note_type(d, group)
+    return {"id": nt.id, "name": nt.name, "css": nt.css} if nt is not None else None
 
 
 def _graded_version(row, version: str | None) -> dict:
@@ -406,6 +412,7 @@ def card_ids(
 class CardIn(BaseModel):
     type: str
     fields: dict[str, Any]
+    note_type_id: int | None = None  # type "custom": its note type
     deck_id: int | None = None
     deck: str | None = None
     tags: list[str] = []
@@ -421,10 +428,18 @@ def _deck_id(d, deck_id: int | None, name: str | None) -> int:
     return store.ensure_deck(d, name or store.DEFAULT_DECK)
 
 
-def _clean(kind: str, fields: dict) -> tuple[str, dict]:
+def _note_type(d, kind: str, note_type_id: int | None) -> notetypes.NoteType | None:
+    if kind != "custom":
+        return None
+    if note_type_id is None:
+        raise HTTPException(422, "A card of a note type needs note_type_id.")
+    return need(notetypes.get(d, note_type_id), "note type")
+
+
+def _clean(kind: str, fields: dict, nt: notetypes.NoteType | None = None) -> tuple[str, dict]:
     kind = model.kind_name(kind)
     try:
-        return kind, model.clean_fields(kind, fields)
+        return kind, model.clean_fields(kind, fields, nt)
     except model.CardError as e:
         raise HTTPException(422, str(e)) from None
 
@@ -440,11 +455,12 @@ def _links(d, book_id: int | None, node_id: int | None) -> None:
 def create_card(body: CardIn) -> dict:
     """A new card (a fill-in-the-blank or both-ways self-check makes one per blank or side)."""
     d = db()
-    kind, fields = _clean(body.type, body.fields)
+    nt = _note_type(d, model.kind_name(body.type), body.note_type_id)
+    kind, fields = _clean(body.type, body.fields, nt)
     _links(d, body.book_id, body.node_id)
     deck_id = _deck_id(d, body.deck_id, body.deck)
     tags = [t for t in (model.clean_tag(t) for t in body.tags) if t]
-    group_id = store.add_group(d, kind, fields, deck_id, tags=tags, book_id=body.book_id, node_id=body.node_id, page=body.page)
+    group_id = store.add_group(d, kind, fields, deck_id, tags=tags, book_id=body.book_id, node_id=body.node_id, page=body.page, nt=nt)
     return {"group_id": group_id, "cards": [card_row(d, c) for c in store.group_cards(d, group_id)]}
 
 
@@ -457,6 +473,7 @@ def get_card(card_id: int) -> dict:
 class CardPatch(BaseModel):
     type: str | None = None
     fields: dict[str, Any] | None = None
+    note_type_id: int | None = None  # type "custom": its note type (another one changes the card's note type)
     tags: list[str] | None = None
     deck_id: int | None = None
     deck: str | None = None
@@ -479,8 +496,11 @@ def edit_card(card_id: int, body: CardPatch) -> dict:
     sent = body.model_fields_set
     fields = None
     kind = group["kind"]
-    if body.fields is not None or body.type is not None or body.varies is not None:
-        kind, fields = _clean(body.type or group["kind"], body.fields if body.fields is not None else json.loads(group["fields"]))
+    nt = None
+    if body.fields is not None or body.type is not None or body.varies is not None or body.note_type_id is not None:
+        new_kind = model.kind_name(body.type or group["kind"])
+        nt = _note_type(d, new_kind, body.note_type_id if body.note_type_id is not None else group["note_type_id"])
+        kind, fields = _clean(new_kind, body.fields if body.fields is not None else json.loads(group["fields"]), nt)
         if body.varies is not None:
             if kind not in variants.TYPES:
                 raise HTTPException(422, "Only calculation and multiple-choice cards get new versions.")
@@ -488,7 +508,7 @@ def edit_card(card_id: int, body: CardPatch) -> dict:
     tags = [t for t in (model.clean_tag(t) for t in body.tags) if t] if body.tags is not None else None
     if fields is not None or tags is not None:
         try:
-            store.update_group(d, row["group_id"], fields, tags, kind=kind)
+            store.update_group(d, row["group_id"], fields, tags, kind=kind, nt=nt)
         except model.CardError as e:
             raise HTTPException(422, str(e)) from None
     cols: dict[str, Any] = {}
