@@ -240,8 +240,23 @@ const questionsHttp: QuestionsApi = {
   deleteAnkiImport: (id) => del(`/api/anki/imports/${id}`),
 };
 
+type NoteTypesApi = Pick<Api, "noteTypes" | "noteType" | "createNoteType" | "checkNoteTypeEdit" | "editNoteType" | "deleteNoteType" | "designNoteType" | "fillNoteType" | "convertToNoteType">;
+
+const noteTypesHttp: NoteTypesApi = {
+  noteTypes: () => get("/api/note-types"),
+  noteType: (id) => get(`/api/note-types/${id}`),
+  createNoteType: (body) => post("/api/note-types", body),
+  checkNoteTypeEdit: (id, body) => post(`/api/note-types/${id}/check`, body),
+  editNoteType: (id, body) => patch(`/api/note-types/${id}`, body),
+  deleteNoteType: (id) => del(`/api/note-types/${id}`),
+  designNoteType: (body) => post("/api/note-types/design", body),
+  fillNoteType: (id, body) => post(`/api/note-types/${id}/fill`, body),
+  convertToNoteType: (id, body) => post(`/api/note-types/${id}/convert`, body),
+};
+
 export const httpApi: Api = {
   ...cardsHttp,
+  ...noteTypesHttp,
   ...questionsHttp,
   health: () => get("/api/health"),
   usage: () => get("/api/usage"),

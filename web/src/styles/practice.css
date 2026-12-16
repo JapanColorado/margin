@@ -348,8 +348,8 @@
   font-family: var(--font-display);
   letter-spacing: -0.01em;
 }
-/* Lists and tables keep reading left to right, centred as a block. */
-.card-face.is-recall :is(ul, ol, table, pre) {
+/* Lists and tables keep reading left to right, centred as a block (a note type's face has its own style). */
+.card-face.is-recall :is(ul, ol, table, pre):not(.note-face *) {
   text-align: left;
   width: fit-content;
   max-width: 100%;

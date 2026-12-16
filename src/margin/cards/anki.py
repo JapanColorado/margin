@@ -958,6 +958,19 @@ def _own_media(text: str, media: Media, *, css: bool = False) -> str:
     return re.sub(r'(<img\b[^>]*?\bsrc=)(["\'])([^"\']+)\2', lambda m: m[1] + m[2] + (url(m[3]) or m[3]) + m[2], text or "", flags=re.I)
 
 
+_CARD_RULE = re.compile(r"(^|[}\s,])\.card\s*\{([^}]*)\}", re.S)
+_DEFAULT_COLOUR = re.compile(
+    r"(?<![-\w])(color\s*:\s*(black|#000|#000000)|background-color\s*:\s*(white|#fff|#ffffff))\s*(!important\s*)?;?", re.I
+)
+
+
+def without_default_colours(css: str) -> str:
+    """A note type's CSS without the black-on-white Anki writes into every new type's `.card` rule:
+    Margin's face has its own colours, light and dark, and those would leave a white box in the
+    dark scheme. Other colours are the learner's choice and stay."""
+    return _CARD_RULE.sub(lambda m: m[1] + ".card {" + _DEFAULT_COLOUR.sub("", m[2]) + "}", css or "")
+
+
 def margin_note_type(db: DB, nt: NoteType, media: Media, report: Report | None = None) -> notetypes.NoteType | None:
     """The Margin note type an Anki note type not of Anki's stock kinds (NoteType.generic) comes
     over as: its fields (safe_field_names), its templates with their references renamed to match,
@@ -984,7 +997,7 @@ def margin_note_type(db: DB, nt: NoteType, media: Media, report: Report | None =
     ]
     try:
         try:
-            made = notetypes.clean(nt.name, names, templates, _own_media(nt.css, media, css=True))
+            made = notetypes.clean(nt.name, names, templates, _own_media(without_default_colours(nt.css), media, css=True))
         except notetypes.NoteTypeError:
             made = notetypes.clean(nt.name, names, templates, "")
             if report is not None:

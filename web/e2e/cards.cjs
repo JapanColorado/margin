@@ -69,7 +69,7 @@ const BASE = process.env.BASE || "http://127.0.0.1:4173";
   });
 
   check("decks listed with parents first", r.decks.length >= 6 && r.decks.every((d, i) => !d.parent_id || r.decks.slice(0, i).some((p) => p.id === d.parent_id)));
-  check("every card type in the fixtures", r.types.length === 8, r.types.join(","));
+  check("every card type in the fixtures", r.types.length === 9, r.types.join(","));
   check("prompt holds no answer", !r.leaked && r.prompt !== null && !("answer" in r.prompt), JSON.stringify(r.prompt));
   check("right at 95% is Easy", r.answered.verdict === "correct" && r.answered.rating === 4 && r.answered.xp, JSON.stringify(r.answered));
   check("explanation after the attempt", r.answered.explanation.length > 0);

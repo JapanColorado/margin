@@ -1,7 +1,8 @@
 // A card in Practice, drawn as Study Reader draws it (practice.html, quiz.js): self-check and
 // both-ways, fill-in, image labels (recall, Show answer, then Missed / Shaky / Got it / Easy), and
 // choice, true / false, calculation and short answer (a confidence tap, Check, then the rating the
-// answer earned, which a key or a tap changes). Nothing of the answer is on the page before the
+// answer earned, which a key or a tap changes); a card of the learner's own note type is recalled,
+// its back taking the front's place on the face once shown. Nothing of the answer is on the page before the
 // attempt is recorded: the server sends it with the result (offline, offline/api.ts unseals it
 // once the attempt is on the device). Offline a short answer is rated by the learner.
 import { ReactNode, useMemo, useRef, useState } from "react";
@@ -10,6 +11,7 @@ import { RubricMarks } from "../components/answer";
 import { CalculatorButton } from "../components/Calculator";
 import { AnswerInput, ConfidenceTap, ErrorNote } from "../components/controls";
 import { Markdown, mediaUrl } from "../components/Markdown";
+import { NoteFace } from "../components/NoteFace";
 import { SourceModal } from "../components/SourceModal";
 import { CalculatorSiteContext, useButtonBesideAnswer, useCalculatorSite } from "../calc/store";
 import { useKey } from "../lib/hooks";
@@ -377,16 +379,17 @@ export const FLAG_COLORS: Record<number, string> = { 1: "#ff6b6b", 2: "#ffa94d",
 export const FLAG_NAMES: Record<number, string> = { 1: "Red", 2: "Orange", 3: "Green", 4: "Blue", 5: "Pink", 6: "Turquoise", 7: "Purple" };
 
 /** Cards recalled from memory: drawn centred, as a flashcard's face. */
-const RECALL_TYPES = new Set(["self_check", "both_ways", "fill_in", "image_labels"]);
+const RECALL_TYPES = new Set(["self_check", "both_ways", "fill_in", "image_labels", "custom"]);
 /** Cards that may need arithmetic: the only ones offered the calculator's button. */
 const CALC_TYPES = new Set(["calculation", "short_answer"]);
 
-/** The card's face: its deck and page, the question (or a fill-in's revealed side), a recalled
- * card's back once shown, and the calculator's button on cards that may need it. */
+/** The card's face: its deck and page, the question (or a fill-in's or note type's revealed side),
+ * a recalled card's back once shown, and the calculator's button on cards that may need it. */
 function CardPromptBox({ card, revealed, answerText, children }: { card: PracticeCard; revealed: boolean; answerText: unknown; children?: ReactNode }) {
   const p = card.prompt;
   const ref = useRef<HTMLDivElement>(null);
-  const text = p.type === "fill_in" && revealed && typeof answerText === "string" ? answerText : p.question;
+  const custom = p.type === "custom";
+  const text = (p.type === "fill_in" || custom) && revealed && typeof answerText === "string" ? answerText : p.question;
   useCalculatorSite(ref, "full", `${card.id}:${card.version}`, card.book_id);
   const beside = useButtonBesideAnswer(ref);
   return (
@@ -395,7 +398,18 @@ function CardPromptBox({ card, revealed, answerText, children }: { card: Practic
       <CalculatorSiteContext.Provider value={ref}>
         {text && (
           <div className="item-question" data-testid="card-question">
-            <Markdown rich={p.html}>{text}</Markdown>
+            {custom ? (
+              <NoteFace
+                key={revealed ? "back" : "front"}
+                html={text}
+                css={card.note_type?.css ?? ""}
+                scopeKey={card.note_type ? `nt${card.note_type.id}` : undefined}
+                side={revealed ? "back" : "front"}
+                className={card.note_type ? `card${card.note_type.template}` : undefined}
+              />
+            ) : (
+              <Markdown rich={p.html}>{text}</Markdown>
+            )}
           </div>
         )}
         {children}

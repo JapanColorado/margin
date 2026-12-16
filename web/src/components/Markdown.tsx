@@ -139,7 +139,7 @@ const RICH_TAGS = (
   "figure figcaption abbr cite q del ins"
 ).split(" ");
 const RICH_ATTRS = ["className", "style", "title", "align", "valign", "colSpan", "rowSpan", "width", "height", "color", "size", "face", "start", "type", "alt", "open", "dir", "lang"];
-const richSchema = {
+export const richSchema = {
   ...defaultSchema,
   tagNames: RICH_TAGS,
   strip: ["script", "style", "iframe", "object", "embed", "form", "input", "button", "textarea", "select", "template", "svg", "math", "audio", "video", "canvas"],
@@ -147,8 +147,8 @@ const richSchema = {
   attributes: { "*": RICH_ATTRS, a: [...RICH_ATTRS, "href"], img: [...RICH_ATTRS, "src"] },
   protocols: { href: ["http", "https", "mailto"], src: ["http", "https", "data"] },
 };
-const richRemark = [remarkGfm, remarkMath, remarkBreaks];
-const richRehype = [
+export const richRemark = [remarkGfm, remarkMath, remarkBreaks];
+export const richRehype = [
   rehypeRaw,
   [rehypeSanitize, richSchema],
   [rehypeKatex, { throwOnError: false, strict: "ignore", trust: (ctx: { command?: string }) => ctx.command === "\\htmlClass" }],
@@ -160,7 +160,8 @@ export function mediaUrl(src: string): string {
   return "/api/media/" + src.split("/").map(encodeURIComponent).join("/");
 }
 
-function richUrl(url: string, key: string): string {
+/** A card's link or image address as the page uses it (ReactMarkdown's urlTransform for card text). */
+export function richUrl(url: string, key: string): string {
   if (key === "src") {
     if (/^data:image\/(png|jpe?g|gif|webp);/i.test(url)) return url;
     if (!/^[a-z][a-z0-9+.-]*:/i.test(url) && !url.startsWith("/")) return mediaUrl(url);

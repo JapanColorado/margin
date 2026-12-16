@@ -148,7 +148,7 @@ def test_create_list_get_and_cards_in_practice(client):
     shown = card_next({"card": cards[0]["id"]})["card"]
     assert shown["self_rated"] and shown["type"] == "custom" and shown["prompt"]["html"]
     assert "Hastings" in shown["prompt"]["question"] and "1066" not in json.dumps(shown) and "Normans" not in json.dumps(shown)
-    assert shown["note_type"] == {"id": nt["id"], "name": "Event", "css": EVENT["css"]}
+    assert shown["note_type"] == {"id": nt["id"], "name": "Event", "css": EVENT["css"], "template": shown["note_type"]["template"]} and shown["note_type"]["template"] in (1, 2)
     revealed = c.post(f"/api/cards/{cards[0]['id']}/reveal", json={"version": shown["version"]}).json()
     assert "1066" in revealed["answer"]["answer"] and revealed["pending"]
     assert c.post(f"/api/cards/reviews/{revealed['review_id']}/rate", json={"rating": 3}).json()["rating"] == 3

@@ -27,6 +27,7 @@ export const FIELD_SPECS: Record<CardType, Spec[]> = {
   truefalse: [["question", "Statement", 3, "A claim that is true or false"], EXPLAIN],
   calculation: [["question", "Question", 3], ["answer", "Answer", 1, "e.g. 0.25, 3/8 or sqrt(2)/2"], ["unit", "Unit", 1], ["tolerance", "Tolerance", 1, "1% of the answer when empty"], EXPLAIN],
   short_answer: [["question", "Question", 3], ["answer", "Model answer", 3], ["rubric", "Rubric, a point a line", 3], EXPLAIN],
+  custom: [], // a note type's fields are its own (lib/noteTemplate.ts)
 };
 const MARKDOWN = new Set(["front", "back", "extra", "text", "header", "question", "explanation", "rubric", "choices"]);
 

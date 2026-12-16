@@ -1,0 +1,45 @@
+/* A card of the learner's own note type (components/NoteFace.tsx). The box keeps everything the
+   note type's style does inside it; the face (.note-face) is what the style calls .card. These
+   rules weigh no more than one class, and the note type's sheet comes after them, so it wins. */
+.note-face-box {
+  contain: layout paint;
+  isolation: isolate;
+  max-width: 100%;
+}
+.note-face {
+  overflow-wrap: break-word;
+}
+.note-face p {
+  margin: 0 0 0.6em;
+}
+.note-face p:last-child {
+  margin-bottom: 0;
+}
+.note-face img {
+  max-width: 100%;
+  height: auto;
+}
+.note-face table {
+  width: auto;
+  border-collapse: collapse;
+}
+.note-face td,
+.note-face th {
+  border: 1px solid var(--border);
+  padding: 4px 8px;
+}
+.note-face ul,
+.note-face ol {
+  padding-left: 1.4em;
+}
+.note-face hr {
+  border: 0;
+  border-top: 1px dashed var(--border-strong);
+  margin: 16px 0;
+}
+.note-face .katex-display {
+  margin: 0.3em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.5em 0;
+}

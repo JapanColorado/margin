@@ -148,14 +148,15 @@ def practice_card(d, row, now: float) -> dict:
         "prompt": prompt_view(data), "deck": {"id": row["deck_id"], "name": deck["name"] if deck else ""}, "book_id": row["book_id"], "node_id": row["node_id"],
         "page": row["page"], "new": row["stage"] == 0, "tier": schedule.tier(row, now), "self_rated": data.get("type") in model.SELF_RATED,
         "previews": {str(k): v for k, v in schedule.previews(d, row, now).items()}, "retrievability": schedule.retrievability(d, row, now),
-        "flag": row["flag"], "tags": group["tags"].split(), "note_type": _note_type_style(d, group),
+        "flag": row["flag"], "tags": group["tags"].split(), "note_type": _note_type_style(d, group, row["ord"]),
     }  # fmt: skip
 
 
-def _note_type_style(d, group) -> dict | None:
-    """A note type's card: its note type's name and style sheet, which the page confines to the face."""
+def _note_type_style(d, group, ord: int = 0) -> dict | None:
+    """A note type's card: its note type's name and style sheet, which the page confines to the
+    face, and its template's number (1-based: the face gets Anki's class card<n>)."""
     nt = store.group_note_type(d, group)
-    return {"id": nt.id, "name": nt.name, "css": nt.css} if nt is not None else None
+    return {"id": nt.id, "name": nt.name, "css": nt.css, "template": ord + 1} if nt is not None else None
 
 
 def _graded_version(row, version: str | None) -> dict:

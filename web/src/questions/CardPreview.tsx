@@ -1,8 +1,10 @@
 // A card as practice shows it, both sides at once: for the editor's live preview, a draft's
 // proposals and the card a rewrite would replace. `data` is what cards/model.py's card_data makes
-// (cardData.ts on the page).
+// (cardData.ts on the page; lib/noteTemplate.ts's cardData for a note type's card, whose sides are
+// drawn by NoteFace with the note type's style sheet, `css`).
 import { CardShape } from "../api";
 import { Markdown } from "../components/Markdown";
+import { NoteFace } from "../components/NoteFace";
 import { ImageLabels } from "../practice/CardAnswer";
 
 const LETTERS = "ABCDEFGHIJ";
@@ -21,8 +23,21 @@ function answerOf(d: Record<string, unknown>): string {
   return String(d.answer ?? "");
 }
 
-export function CardPreview({ data, compact }: { data: Record<string, unknown>; compact?: boolean }) {
+export function CardPreview({ data, compact, css, scopeKey }: { data: Record<string, unknown>; compact?: boolean; css?: string; scopeKey?: string }) {
   const type = String(data.type);
+  if (type === "custom")
+    return (
+      <div className={`qpreview${compact ? " is-compact" : ""}`} data-testid="card-preview">
+        <div className="qpreview-side">
+          <div className="qpreview-label">Front</div>
+          {data.question ? <NoteFace html={String(data.question)} css={css} scopeKey={scopeKey} side="front" /> : <p className="muted small">Nothing written yet.</p>}
+        </div>
+        <div className="qpreview-side">
+          <div className="qpreview-label">Back</div>
+          {data.answer ? <NoteFace html={String(data.answer)} css={css} scopeKey={scopeKey} side="back" /> : <p className="muted small">–</p>}
+        </div>
+      </div>
+    );
   const rich = Boolean(data.html) || type === "self_check" || type === "fill_in";
   const shapes = (data.shapes as CardShape[] | undefined) ?? [];
   const active = Number(data.active ?? 0);

@@ -6,6 +6,7 @@ import { useEffect } from "react";
 import type { PracticeEntry } from "../api";
 import { ChatIcon } from "./ChatPanel";
 import { newChat, setPlace } from "./store";
+import { stripMarks } from "../lib/noteTemplate";
 
 /** The start of a question, as plain text, for its chip. */
 function label(text: string): string {
@@ -28,7 +29,7 @@ export function usePracticeChat(entry: PracticeEntry | null, answered: boolean, 
       return;
     }
     if (entry.kind === "card") {
-      setPlace({ bookId: entry.card.book_id, question: { card_id: entry.card.id, answered, version: entry.card.version, label: label(entry.card.prompt.question || "This card") } });
+      setPlace({ bookId: entry.card.book_id, question: { card_id: entry.card.id, answered, version: entry.card.version, label: label(stripMarks(entry.card.prompt.question) || "This card") } });
     } else {
       const it = entry.item;
       setPlace({ bookId: entry.book_id ?? it.book_id ?? bookId, question: { item_id: it.item_id, answered, label: label(it.question_md || it.setup_md) } });

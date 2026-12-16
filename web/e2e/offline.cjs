@@ -81,9 +81,11 @@ const tally = (page, cardIds) =>
       type = await page.getAttribute(card, "data-card-type");
       if (offline) check(`${type}: no edit, flag or suspend offline (they need the server)`, (await count('[data-testid="card-flag"]')) === 0 && (await count('[data-testid="card-edit"]')) === 0);
       check(`${type}: nothing of the answer before the attempt`, (await count('[data-testid="card-result"]')) === 0 && (await count('[data-testid="card-back"]')) === 0);
-      if (["self_check", "both_ways", "fill_in", "image_labels"].includes(type)) {
+      if (["self_check", "both_ways", "fill_in", "image_labels", "custom"].includes(type)) {
+        if (type === "custom") check("note type: its front only, before the answer is shown", (await count('[data-testid="note-face"][data-side="front"]')) === 1 && (await count('[data-testid="note-face"][data-side="back"]')) === 0);
         await page.locator('[data-testid="card-reveal"]').click();
         await page.waitForSelector('[data-testid="card-result"]');
+        if (type === "custom") check("note type: the back shown in the front's place", (await count('[data-testid="note-face"][data-side="back"]')) === 1 && (await count('[data-testid="note-face"][data-side="front"]')) === 0);
         if (!seen.has(type)) await shot(`offline-card-${type}`);
         await page.locator('[data-testid="rate-3"]').click();
       } else {
@@ -256,7 +258,7 @@ const tally = (page, cardIds) =>
     const events = (await idb(page, "events")).sort((a, b) => a.seq - b.seq);
     const answers = events.filter((q) => q.event.kind === "item" || q.event.kind === "card");
     const rates = events.filter((q) => q.event.kind === "rate");
-    const selfRated = offlineAnswers.filter((a) => ["self_check", "both_ways", "fill_in", "image_labels", "short_answer"].includes(a.type)).length;
+    const selfRated = offlineAnswers.filter((a) => ["self_check", "both_ways", "fill_in", "image_labels", "custom", "short_answer"].includes(a.type)).length;
     check("one event per answer, each with its id and time, in order", answers.length === offlineAnswers.length && events.every((q, i) => q.event.id && /^\d{4}-\d\d-\d\dT/.test(q.event.ts) && (i === 0 || q.event.ts >= events[i - 1].event.ts)), `${answers.length} answers, ${events.length} events`);
     check("a rating for each card rated by the learner (self-rated, and the short answer)", rates.length === selfRated, `${rates.length} vs ${selfRated}`);
     check("own scores for the written answers", events.filter((q) => q.event.kind === "score").length === offlineAnswers.filter((a) => a.type === "free").length);
