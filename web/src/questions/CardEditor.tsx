@@ -2,13 +2,17 @@
 // maths, images uploaded to the media store, a blank made from the selection, and a live preview of
 // every card the fields make. CardFieldsEditor is the form alone (also used for a draft's cards);
 // CardEditorPanel edits a saved card with its schedule, reports and history; NewCardPanel adds one.
+// A card of a note type (type "custom") has the note type's own fields, each card text, and its
+// preview drawn by the note type's templates and style (lib/noteTemplate.ts).
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, CardDetail, CardFields, CardType } from "../api";
+import { api, CardDetail, CardFields, CardType, NoteType } from "../api";
 import { ErrorNote, Modal, Spinner } from "../components/controls";
 import { errText, fmtDate, fmtDue, plural } from "../lib/format";
 import { FLAG_COLORS, FLAG_NAMES, RATING_LABELS } from "../practice/CardAnswer";
+import { cardData as noteCardData, cardOrds as noteCardOrds, type NoteValues } from "../lib/noteTemplate";
 import { cardsOf, nextBlank, TYPE_LABELS, WRITABLE } from "./cardData";
 import { CardPreview } from "./CardPreview";
+import { typeLabel, useNoteTypes } from "./noteTypes";
 import { ForgetDialog, SetDueDialog } from "./Reschedule";
 import "../styles/questions.css";
 
@@ -31,9 +35,15 @@ export const FIELD_SPECS: Record<CardType, Spec[]> = {
 };
 const MARKDOWN = new Set(["front", "back", "extra", "text", "header", "question", "explanation", "rubric", "choices"]);
 
+/** The form's fields for a type: a note type's are its own, each card text. */
+function specsOf(type: CardType, nt?: NoteType | null): Spec[] {
+  return type === "custom" ? (nt?.fields ?? []).map((f): Spec => [f, f, 2]) : FIELD_SPECS[type];
+}
+
 /** The form's text for some fields. */
-export function draftOf(type: CardType, fields: CardFields): FieldDraft {
+export function draftOf(type: CardType, fields: CardFields, nt?: NoteType | null): FieldDraft {
   const f = fields as unknown as Record<string, unknown>;
+  if (type === "custom") return Object.fromEntries((nt?.fields ?? Object.keys(f)).map((k) => [k, f[k] === undefined || f[k] === null ? "" : String(f[k])]));
   const out: FieldDraft = {};
   for (const [k] of FIELD_SPECS[type]) out[k] = k === "choices" ? ((f.choices as string[] | undefined) ?? []).join("\n") : f[k] === undefined || f[k] === null ? "" : String(f[k]);
   if (type === "choice") out.answer = String(f.answer ?? 0);
@@ -43,7 +53,8 @@ export function draftOf(type: CardType, fields: CardFields): FieldDraft {
 }
 
 /** Fields from the form, keeping what it doesn't show (an image's shapes, a question's html). */
-export function fieldsOf(type: CardType, d: FieldDraft, base: CardFields | null = null): CardFields {
+export function fieldsOf(type: CardType, d: FieldDraft, base: CardFields | null = null, nt?: NoteType | null): CardFields {
+  if (type === "custom") return Object.fromEntries((nt?.fields ?? Object.keys(d)).map((k) => [k, d[k] ?? ""])) as unknown as CardFields;
   const f: Record<string, unknown> = { ...((base as unknown as Record<string, unknown>) ?? {}) };
   for (const [k] of FIELD_SPECS[type]) f[k] = k === "choices" ? (d.choices ?? "").split("\n").map((x) => x.trim()).filter(Boolean) : (d[k] ?? "");
   if (type === "choice") f.answer = Number(d.answer ?? 0);
@@ -66,8 +77,10 @@ function insertAt(el: HTMLTextAreaElement | null, value: string, make: (selected
   return [value.slice(0, start) + piece + value.slice(end), start + piece.length];
 }
 
-function FieldBox({ type, spec, draft, setDraft, testid }: { type: CardType; spec: Spec; draft: FieldDraft; setDraft: (d: FieldDraft) => void; testid?: string }) {
+function FieldBox({ type, spec, draft, setDraft, testid, index }: { type: CardType; spec: Spec; draft: FieldDraft; setDraft: (d: FieldDraft) => void; testid?: string; index: number }) {
   const [k, label, rows, placeholder] = spec;
+  // A note type's field names may hold spaces: the element's id goes by position.
+  const id = type === "custom" ? `qf-nt-${index}` : `qf-${k}`;
   const ref = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
@@ -93,11 +106,11 @@ function FieldBox({ type, spec, draft, setDraft, testid }: { type: CardType; spe
       setUploading(false);
     }
   };
-  const tools = MARKDOWN.has(k) && rows > 1;
+  const tools = (MARKDOWN.has(k) || type === "custom") && rows > 1;
   return (
     <div className="field qfield">
       <div className="qfield-head">
-        <label className="field-label" htmlFor={`qf-${k}`}>
+        <label className="field-label" htmlFor={id}>
           {label}
         </label>
         {tools && (
@@ -126,27 +139,34 @@ function FieldBox({ type, spec, draft, setDraft, testid }: { type: CardType; spe
         )}
       </div>
       {rows > 1 ? (
-        <textarea id={`qf-${k}`} ref={ref} className="input" rows={rows} value={value} placeholder={placeholder} onChange={(e) => setDraft({ ...draft, [k]: e.target.value })} data-field={k} data-testid={testid} />
+        <textarea id={id} ref={ref} className="input" rows={rows} value={value} placeholder={placeholder} onChange={(e) => setDraft({ ...draft, [k]: e.target.value })} data-field={k} data-testid={testid} />
       ) : (
-        <input id={`qf-${k}`} className="input" value={value} placeholder={placeholder} inputMode={k === "tolerance" ? "decimal" : undefined} onChange={(e) => setDraft({ ...draft, [k]: e.target.value })} data-field={k} data-testid={testid} />
+        <input id={id} className="input" value={value} placeholder={placeholder} inputMode={k === "tolerance" ? "decimal" : undefined} onChange={(e) => setDraft({ ...draft, [k]: e.target.value })} data-field={k} data-testid={testid} />
       )}
       {error && <div className="field-error">{error}</div>}
     </div>
   );
 }
 
-/** The fields of one card of a type, with its preview beside or under them. */
-export function CardFieldsEditor({ type, draft, setDraft, base, preview = true }: { type: CardType; draft: FieldDraft; setDraft: (d: FieldDraft) => void; base?: CardFields | null; preview?: boolean }) {
+/** The fields of one card of a type, with its preview beside or under them. A note type's card
+ * needs its note type, `noteType`. */
+export function CardFieldsEditor({ type, draft, setDraft, base, preview = true, noteType }: { type: CardType; draft: FieldDraft; setDraft: (d: FieldDraft) => void; base?: CardFields | null; preview?: boolean; noteType?: NoteType | null }) {
   const choices = (draft.choices ?? "").split("\n").map((x) => x.trim()).filter(Boolean);
-  const fields = useMemo(() => fieldsOf(type, draft, base ?? null), [type, draft, base]);
-  const cards = useMemo(() => cardsOf(type, fields), [type, fields]);
+  const nt = type === "custom" ? (noteType ?? null) : null;
+  const fields = useMemo(() => fieldsOf(type, draft, base ?? null, nt), [type, draft, base, nt]);
+  const cards = useMemo((): Record<string, unknown>[] => {
+    if (type !== "custom") return cardsOf(type, fields);
+    if (!nt) return [];
+    const values = fields as unknown as NoteValues;
+    return noteCardOrds(nt, values).map((o) => noteCardData(nt, values, o));
+  }, [type, fields, nt]);
   const [shown, setShown] = useState(0);
   const at = Math.min(shown, Math.max(cards.length - 1, 0));
   return (
     <div className={`qeditor${preview ? "" : " no-preview"}`}>
       <div className="qeditor-fields stack">
-        {FIELD_SPECS[type].map((spec) => (
-          <FieldBox key={spec[0]} type={type} spec={spec} draft={draft} setDraft={setDraft} />
+        {specsOf(type, nt).map((spec, i) => (
+          <FieldBox key={spec[0]} type={type} spec={spec} draft={draft} setDraft={setDraft} index={i} />
         ))}
         {type === "choice" && (
           <label className="field">
@@ -187,13 +207,13 @@ export function CardFieldsEditor({ type, draft, setDraft, base, preview = true }
               <span className="qeditor-preview-tabs" role="group" aria-label="Which card">
                 {cards.map((_, i) => (
                   <button key={i} type="button" className={`btn btn-small${i === at ? " is-on" : ""}`} aria-pressed={i === at} onClick={() => setShown(i)}>
-                    {type === "both_ways" ? (i === 0 ? "Front to back" : "Back to front") : type === "fill_in" ? `Blank ${i + 1}` : `Card ${i + 1}`}
+                    {type === "both_ways" ? (i === 0 ? "Front to back" : "Back to front") : type === "fill_in" ? `Blank ${i + 1}` : type === "custom" ? String(cards[i].template || `Card ${i + 1}`) : `Card ${i + 1}`}
                   </button>
                 ))}
               </span>
             )}
           </div>
-          {cards.length ? <CardPreview data={cards[at]} /> : <p className="muted small">{type === "fill_in" ? "Select words and press Blank." : "Nothing to show yet."}</p>}
+          {cards.length ? <CardPreview data={cards[at]} css={nt?.css} /> : <p className="muted small">{type === "fill_in" ? "Select words and press Blank." : type === "custom" && nt ? "Every card's front is empty." : "Nothing to show yet."}</p>}
         </div>
       )}
     </div>
@@ -245,6 +265,8 @@ export function CardEditorPanel({ cardId, onChanged, onSaved, onClose, onDeleted
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [dialog, setDialog] = useState<"due" | "forget" | "delete" | null>(null);
+  const noteTypes = useNoteTypes();
+  const nt = card?.type === "custom" ? (noteTypes.find((n) => n.id === card.note_type_id) ?? null) : null;
 
   const load = (c: CardDetail) => {
     setCard(c);
@@ -261,9 +283,9 @@ export function CardEditorPanel({ cardId, onChanged, onSaved, onClose, onDeleted
 
   const changed = useMemo(() => {
     if (!card) return false;
-    const now = JSON.stringify(fieldsOf(card.type, draft, card.fields));
-    return now !== JSON.stringify(fieldsOf(card.type, draftOf(card.type, card.fields), card.fields)) || deck.trim() !== card.deck.name || tags.trim() !== card.tags.join(" ");
-  }, [card, draft, deck, tags]);
+    const now = JSON.stringify(fieldsOf(card.type, draft, card.fields, nt));
+    return now !== JSON.stringify(fieldsOf(card.type, draftOf(card.type, card.fields, nt), card.fields, nt)) || deck.trim() !== card.deck.name || tags.trim() !== card.tags.join(" ");
+  }, [card, draft, deck, tags, nt]);
 
   const act = async (fn: () => Promise<CardDetail>) => {
     setBusy(true);
@@ -282,7 +304,8 @@ export function CardEditorPanel({ cardId, onChanged, onSaved, onClose, onDeleted
   };
   const save = async () => {
     if (!card) return;
-    const c = await act(() => api.editCard(card.id, { fields: fieldsOf(card.type, draft, card.fields), deck: deck.trim() || card.deck.name, tags: tagList(tags) }));
+    const custom = card.type === "custom" && card.note_type_id !== null ? { type: "custom" as const, note_type_id: card.note_type_id } : {};
+    const c = await act(() => api.editCard(card.id, { ...custom, fields: fieldsOf(card.type, draft, card.fields, nt), deck: deck.trim() || card.deck.name, tags: tagList(tags) }));
     if (c) {
       setSaved(true);
       onSaved?.();
@@ -294,7 +317,7 @@ export function CardEditorPanel({ cardId, onChanged, onSaved, onClose, onDeleted
     <div className="qpanel" data-testid="card-editor">
       <div className="qpanel-head">
         <div>
-          <div className="qpanel-title">{TYPE_LABELS[card.type]}</div>
+          <div className="qpanel-title">{typeLabel(card)}</div>
           <div className="muted small">
             {card.state === "new" ? "New" : `Due ${fmtDue(card.due)}`} · {plural(card.reps, "attempt")}
             {card.suspended ? " · suspended" : ""}
@@ -338,7 +361,7 @@ export function CardEditorPanel({ cardId, onChanged, onSaved, onClose, onDeleted
           void save();
         }}
       >
-        <CardFieldsEditor type={card.type} draft={draft} setDraft={(d) => (setDraft(d), setSaved(false))} base={card.fields} />
+        <CardFieldsEditor type={card.type} draft={draft} setDraft={(d) => (setDraft(d), setSaved(false))} base={card.fields} noteType={nt} />
         <PlaceFields deck={deck} setDeck={(s) => (setDeck(s), setSaved(false))} tags={tags} setTags={(s) => (setTags(s), setSaved(false))} decks={decks} />
         {error !== null && <ErrorNote error={error} />}
         <div className="actions qpanel-actions">
@@ -427,18 +450,21 @@ export function CardEditorPanel({ cardId, onChanged, onSaved, onClose, onDeleted
 export function NewCardPanel({ deck: startDeck, onAdded, onClose }: { deck?: string; onAdded: (ids: number[]) => void; onClose?: () => void }) {
   const decks = useDeckNames();
   const [type, setType] = useState<CardType>("self_check");
+  const noteTypes = useNoteTypes();
+  const [ntId, setNtId] = useState<number | null>(null);
+  const nt = type === "custom" ? (noteTypes.find((n) => n.id === ntId) ?? null) : null;
   const [draft, setDraft] = useState<FieldDraft>(() => draftOf("self_check", { front: "", back: "" }));
   const [deck, setDeck] = useState(startDeck ?? "");
   const [tags, setTags] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [added, setAdded] = useState(0);
-  const blank = (t: CardType): FieldDraft => draftOf(t, (t === "choice" ? { question: "", choices: [], answer: 0 } : t === "truefalse" ? { question: "", answer: true } : {}) as unknown as CardFields);
+  const blank = (t: CardType, n: NoteType | null = nt): FieldDraft => draftOf(t, (t === "choice" ? { question: "", choices: [], answer: 0 } : t === "truefalse" ? { question: "", answer: true } : {}) as unknown as CardFields, n);
   const add = async (another: boolean) => {
     setBusy(true);
     setError(null);
     try {
-      const r = await api.createCard({ type, fields: fieldsOf(type, draft), deck: deck.trim() || "Default", tags: tagList(tags) });
+      const r = await api.createCard({ type, fields: fieldsOf(type, draft, null, nt), ...(type === "custom" && ntId !== null ? { note_type_id: ntId } : {}), deck: deck.trim() || "Default", tags: tagList(tags) });
       setAdded((n) => n + r.cards.length);
       onAdded(r.cards.map((c) => c.id));
       if (another) setDraft(blank(type));
@@ -470,11 +496,22 @@ export function NewCardPanel({ deck: startDeck, onAdded, onClose }: { deck?: str
           <span className="field-label">Type</span>
           <select
             className="input"
-            value={type}
+            value={type === "custom" ? `nt:${ntId}` : type}
             onChange={(e) => {
-              const t = e.target.value as CardType;
+              const v = e.target.value;
+              const n = v.startsWith("nt:") ? (noteTypes.find((x) => x.id === Number(v.slice(3))) ?? null) : null;
+              const t: CardType = n ? "custom" : (v as CardType);
               setType(t);
-              setDraft({ ...blank(t), ...Object.fromEntries(Object.entries(draft).filter(([k, v]) => v && FIELD_SPECS[t].some(([f]) => f === k))) });
+              setNtId(n?.id ?? null);
+              // What is written carries over to a field of the same name.
+              const names = specsOf(t, n).map(([f]) => f.toLowerCase());
+              const kept = Object.entries(draft).filter(([k, v]) => v && names.includes(k.toLowerCase()));
+              const fresh = blank(t, n);
+              for (const [k, v] of kept) {
+                const to = Object.keys(fresh).find((f) => f.toLowerCase() === k.toLowerCase());
+                if (to) fresh[to] = v;
+              }
+              setDraft(fresh);
             }}
             data-testid="new-card-type"
           >
@@ -483,9 +520,18 @@ export function NewCardPanel({ deck: startDeck, onAdded, onClose }: { deck?: str
                 {TYPE_LABELS[t]}
               </option>
             ))}
+            {noteTypes.length > 0 && (
+              <optgroup label="Note types">
+                {noteTypes.map((n) => (
+                  <option key={n.id} value={`nt:${n.id}`}>
+                    {n.name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
         </label>
-        <CardFieldsEditor type={type} draft={draft} setDraft={setDraft} />
+        <CardFieldsEditor type={type} draft={draft} setDraft={setDraft} noteType={nt} />
         <PlaceFields deck={deck} setDeck={setDeck} tags={tags} setTags={setTags} decks={decks} />
         {error !== null && <ErrorNote error={error} />}
         <div className="actions qpanel-actions">

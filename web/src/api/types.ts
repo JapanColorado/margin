@@ -2183,6 +2183,11 @@ export interface AnkiReport {
   media_present: number;
   missing_media: string[];
   missing_media_count: number;
+  /** Note types (not Anki's stock ones) kept as note types: notes brought or moved to each. */
+  note_types: Record<string, number>;
+  /** Notes an earlier import brought as self-check cards, now moved to their note type (cards and history kept). */
+  converted: number;
+  /** Note types (not Anki's stock ones) whose notes still came over as self-check cards: notes each. */
   fallback_types: Record<string, number>;
   /** Cards already here, left as they were: imported before, or brought from Anki through Study Reader. */
   already: number;

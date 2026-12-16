@@ -1052,7 +1052,8 @@ function checkFields(type: CardType, f: CardFields, nt?: NoteTypeLike): void {
 
 // ---------------------------------------------------------------- search (a subset of cards/search.py)
 
-const SEARCH_HELP = "deck:, tag:, type:, flag:, is:new / due / learn / review / suspended / reported, prop:ivl / due / reps / lapses, added:, rated:";
+const TYPE_NAMES: Record<string, true> = Object.fromEntries(["self_check", "both_ways", "fill_in", "image_labels", "choice", "truefalse", "calculation", "short_answer", "custom"].map((t) => [t, true]));
+const SEARCH_HELP = "deck:, tag:, type:, note:, flag:, is:new / due / learn / review / suspended / reported, prop:ivl / due / reps / lapses, added:, rated:";
 
 /** The words of a search: quoted phrases kept whole, a leading - negating. */
 function terms(q: string): { neg: boolean; text: string }[] {
@@ -1077,6 +1078,14 @@ function matches(c: MockCard, text: string, t: number): boolean {
   if (rest.length && key === "deck") return glob(arg, r.deck.name) || glob(arg + "::*", r.deck.name);
   if (rest.length && key === "tag") return r.tags.some((x) => glob(arg, x) || glob(arg + "::*", x));
   if (rest.length && key === "type") return r.type === (ALIASES[arg] ?? arg);
+  if (rest.length && key === "note") {
+    // Anki's note: a note type by name; a built-in type's name is that type, as type: is.
+    const t = ALIASES[arg] ?? arg.replace(/[- ]/g, "_");
+    if (t in TYPE_NAMES) return r.type === t;
+    if (!arg) return fail(422, "note: needs a note type's name.");
+    const nt = c.type === "custom" ? noteTypeOf(c.note_type_id) : undefined;
+    return !!nt && glob(arg.replace(/\\(.)/g, "$1"), nt.name);
+  }
   if (rest.length && key === "flag") return c.flag === Number(arg);
   if (rest.length && key === "is") {
     if (arg === "new") return c.stage === 0;

@@ -24,7 +24,7 @@ const DECKS: AnkiDeckSummary[] = [
   { id: 1002, name: "Physics", cards: 3, suspended: 0, already: 0, note_types: ["Basic"] },
   { id: 1003, name: "Physics::Mechanics", cards: 64, suspended: 0, already: 12, note_types: ["Basic", "Physics formulas"] },
   { id: 1004, name: "Spanish", cards: 120, suspended: 4, already: 0, note_types: ["Basic", "Basic (and reversed card)"] },
-  { id: 1005, name: "Spanish::Verbs", cards: 85, suspended: 0, already: 0, note_types: ["Cloze"] },
+  { id: 1005, name: "Spanish::Verbs", cards: 85, suspended: 0, already: 0, note_types: ["Cloze", "Words"] },
 ];
 
 interface MockImport {
@@ -113,6 +113,8 @@ function finishImport(m: MockImport): void {
     media_present: collection ? 0 : 2,
     missing_media: collection ? ["heart-diagram.png", "ventricle 2.jpg", "verb-table.png", "lever.svg"] : ["verb-table.png", "ventricle 2.jpg"],
     missing_media_count: collection ? 25 : 2,
+    note_types: chosen.some((d) => d.id === 1005) ? { Words: 2 } : {},
+    converted: chosen.some((d) => d.id === 1005) ? 1 : 0,
     fallback_types: chosen.some((d) => d.id === 1003) ? { "Physics formulas": 9 } : {},
     already: here - fromStudyReader,
     from_study_reader: fromStudyReader,
@@ -166,6 +168,8 @@ function finishImport(m: MockImport): void {
       media_present: 0,
       missing_media: [],
       missing_media_count: 0,
+      note_types: {},
+      converted: 0,
       fallback_types: {},
       already: 0,
       from_study_reader: 0,

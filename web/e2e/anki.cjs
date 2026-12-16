@@ -3,7 +3,7 @@
 // an upload in pieces (one piece failing once and tried again) left part way and carried on in
 // the same upload when the file is chosen again; the deck list (ticked unless all its cards are
 // here, a deck's subdecks following it, the button counting the new cards) and the options sent
-// to start; the job followed to its report (every kind of line, the folds, the link to Questions
+// to start; the job followed to its report (every kind of line, note types kept, the folds, the link to Questions
 // with a search the cards mock finds); a collection file's hint about images; a file that can't be
 // read; earlier imports opened again (Report) and forgotten (from the import's menu: right-click,
 // or a long press on a phone).
@@ -91,7 +91,9 @@ const { open } = require("./lib.cjs");
     const already = await text('[data-testid="anki-already"]');
     check("what was here already", /12 cards were here already and left as they were \(12 of them came from Anki through Study Reader\)/.test(already), already);
     check("FSRS taken", /Using Anki's FSRS parameters and its desired retention of 90%/.test(await text('[data-testid="anki-fsrs-used"]')));
-    check("a note type read as plain cards", /Physics formulas \(9 notes\)/.test(await text('[data-testid="anki-fallback"]')));
+    check("a note type read as self-check cards", /self-check cards.*Physics formulas \(9 notes\)/.test(await text('[data-testid="anki-fallback"]')));
+    check("a note type kept as one", (await text('[data-testid="anki-note-types"]')) === "Kept as note types: Words (2 notes).", await text('[data-testid="anki-note-types"]'));
+    check("notes of an earlier import moved to their note type", /^1 note from an earlier import now uses its note type/.test(await text('[data-testid="anki-converted"]')));
     check("cards left out", (await text('[data-testid="anki-skipped"]')) === "3 cards couldn't be brought over.");
     await page.click('[data-testid="anki-missing"] summary');
     await page.click('[data-testid="anki-errors"] summary');

@@ -328,6 +328,9 @@ new one), so notes keep their text under a renamed field and cards their history
 template; removed fields and templates' cards go only with `confirm`. A style sheet is stored
 without `@import` and with `url()` only to `/api/media/...` (`notetypes.clean_css`).
 
+In a card search, `note:<name>` (Anki's) finds a note type's cards (`*` and `_` as elsewhere,
+quoted when the name has a space); a built-in type's name after `note:` is still that type.
+
 `design`, `fill` and `convert` (`cards/notetype_ai.py`, the `maker` role, while the learner
 waits): `design` puts up to 3 sample notes in the prompt (of `note_type_id`, or of `card_ids`'
 groups); for a restyle, `from_name` / `from_index` in the reply refer to `current`, and ones that

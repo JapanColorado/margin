@@ -31,6 +31,7 @@ import { ReaderRedirect, TodayPage } from "./pages/Today";
 import { StatsPage } from "./pages/Stats";
 import { QuestionsPage } from "./pages/Questions";
 import { AnkiImportPage } from "./questions/AnkiImport";
+import { NoteTypeEditorPage, NoteTypesPage } from "./questions/NoteTypes";
 import { DraftPage } from "./questions/Drafts";
 import { WelcomePage } from "./pages/Welcome";
 import { ReaderPage } from "./reader/ReaderPage";
@@ -177,6 +178,8 @@ export function App() {
           <Route path="/cards" element={<QuestionsPage />} />
           <Route path="/cards/drafts/:id" element={<DraftPage />} />
           <Route path="/cards/anki" element={<AnkiImportPage />} />
+          <Route path="/cards/note-types" element={<NoteTypesPage />} />
+          <Route path="/cards/note-types/:id" element={<NoteTypeEditorPage />} />
           {/* The card browser's old address (Questions), kept for links and bookmarks. */}
           <Route path="/questions/*" element={<OldCardsRedirect />} />
           <Route path="/reader" element={<ReaderRedirect />} />

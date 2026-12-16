@@ -88,6 +88,9 @@ const SCRIPTS = [
   ["drafts.cjs"],
   // Migrate from Anki: the upload in pieces, picking decks, the report.
   ["anki.cjs"],
+  // Note types: the list, the editor and its preview, Claude's design and restyle, a card of a
+  // note type, Change note type filled by Claude.
+  ["note-types.cjs"],
   // Web books and read-aloud: Open web page…, Fetch a fresh copy, the read-aloud bar with rendered
   // audio and with the device's voice, Render on Colab in every state, Settings → Read aloud.
   ["readaloud.cjs"],
