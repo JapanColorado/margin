@@ -282,8 +282,89 @@
   }
 }
 
-.card-prompt .item-question {
-  font-size: 1.08rem;
+/* The card's face: a raised sheet with a second one peeking out under it, the deck above the
+   question. Recalled cards (self-check, both ways, fill-in, image labels) are centred. */
+.card-face {
+  position: relative;
+  margin: 4px 0 18px;
+  padding: 18px 26px 24px;
+  border: 1px solid var(--face-edge);
+  border-radius: var(--radius-l);
+  background: var(--face);
+  box-shadow: var(--face-shadow);
+}
+.card-face::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: 14px;
+  right: 14px;
+  bottom: -7px;
+  height: 20px;
+  border: 1px solid var(--face-edge);
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: color-mix(in srgb, var(--face) 88%, var(--text));
+  opacity: 0.55;
+}
+.card-question {
+  isolation: isolate;
+}
+.card-face .card-meta {
+  display: flex;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding-bottom: 12px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--face-edge);
+}
+.card-face .card-meta .cite {
+  letter-spacing: inherit;
+  text-transform: none;
+}
+.card-face .item-question {
+  margin-top: 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: 0;
+  font-size: 1.22rem;
+  line-height: 1.5;
+}
+.card-face.is-recall {
+  min-height: 210px;
+  display: flex;
+  flex-direction: column;
+}
+.card-face.is-recall .card-meta {
+  justify-content: center;
+}
+.card-face.is-recall .item-question {
+  margin: auto 0;
+  padding: 22px 0 10px;
+  text-align: center;
+  font-size: 1.45rem;
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
+}
+/* Lists and tables keep reading left to right, centred as a block. */
+.card-face.is-recall :is(ul, ol, table, pre) {
+  text-align: left;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+}
+@media (max-width: 640px) {
+  .card-face {
+    padding: 14px 16px 18px;
+  }
+  .card-face.is-recall {
+    min-height: 170px;
+  }
+  .card-face.is-recall .item-question {
+    font-size: 1.25rem;
+  }
 }
 .prose-card img {
   max-width: 100%;
@@ -309,6 +390,31 @@
   border: 1px solid var(--border);
   font-size: 1.05rem;
 }
+/* A recalled card's back, on the face under a dashed fold. */
+.card-face .card-back {
+  margin: 6px 0 0;
+  padding: 18px 0 4px;
+  border: 0;
+  border-top: 1px dashed var(--border-strong);
+  border-radius: 0;
+  background: none;
+  font-size: 1.12rem;
+  animation: card-back-in 0.18s ease-out;
+}
+.card-face.is-recall .card-back {
+  text-align: center;
+}
+@keyframes card-back-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-face .card-back {
+    animation: none;
+  }
+}
 .card-explain {
   color: var(--text);
 }
@@ -326,17 +432,41 @@
   margin-top: 14px;
   resize: vertical;
 }
-.card-check,
-.card-reveal-row {
+.card-check {
   margin-top: 16px;
   padding-top: 14px;
   border-top: 1px solid var(--border);
 }
 .card-reveal-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   align-items: center;
-  gap: 10px 14px;
+  gap: 6px;
+  margin-top: 8px;
+}
+.card-reveal-row .btn-large {
+  min-width: min(260px, 100%);
+  justify-content: center;
+}
+.card-reveal-row .keys-hint {
+  margin: 0;
+}
+/* The header: the reason, Ask Claude, then Suspend / Flag / Edit / Report quietly on the right. */
+.card-question .item-head {
+  margin-bottom: 8px;
+}
+.card-question .card-actions {
+  margin-left: auto;
+}
+.card-question .card-actions .btn {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 6px 10px;
+}
+.card-question .card-actions .btn:hover:not(:disabled),
+.card-question .card-actions .btn.is-on {
+  color: var(--text);
 }
 .choices-tf {
   grid-template-columns: 1fr 1fr;

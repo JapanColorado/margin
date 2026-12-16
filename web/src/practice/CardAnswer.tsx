@@ -174,14 +174,16 @@ export function CardAnswer({ card, head, onAnswered, onDone, onSkip }: { card: P
   return (
     <div className={`card item-answer card-question${result ? " is-answered" : ""}`} data-testid="card" data-card-type={card.type} data-card-id={card.id}>
       <div className="item-head">
-        <span className="row">
-          {head}
-          <CardMeta card={card} answered={!!result} />
-        </span>
+        <span className="row">{head}</span>
         {!offline && <CardActions card={card} onChanged={onSkip} answered={!!result} />}
       </div>
       <CardPromptBox card={card} revealed={!!result} answerText={shown?.answer}>
         {p.type === "image_labels" && <ImageLabels image={p.image ?? ""} shapes={shown?.shapes ?? p.shapes ?? []} active={p.active ?? 0} showing={!!result} />}
+        {result && (p.type === "self_check" || p.type === "both_ways") && (
+          <div className="card-back" data-testid="card-back">
+            <Markdown rich={p.html}>{String(shown?.answer ?? "")}</Markdown>
+          </div>
+        )}
       </CardPromptBox>
 
       {p.type === "choice" && p.choices && order && (
@@ -287,11 +289,6 @@ export function CardAnswer({ card, head, onAnswered, onDone, onSkip }: { card: P
               {offline ? "Written answers cannot be graded without a connection. Rate it yourself: your rating stands." : "The grader could not mark this answer. Rate it yourself."}
             </p>
           )}
-          {p.type === "self_check" || p.type === "both_ways" ? (
-            <div className="card-back" data-testid="card-back">
-              <Markdown rich={p.html}>{String(shown?.answer ?? "")}</Markdown>
-            </div>
-          ) : null}
           {p.type === "image_labels" && <ImageLabelNames shapes={shown?.shapes ?? []} active={p.active ?? 0} />}
           {p.type === "short_answer" && result.grade && <RubricMarks points={result.grade.points} wrongClaims={result.grade.wrong_claims} feedback={result.grade.feedback_md} />}
           {p.type === "short_answer" && (
@@ -379,7 +376,13 @@ function CardMeta({ card, answered }: { card: PracticeCard; answered: boolean })
 export const FLAG_COLORS: Record<number, string> = { 1: "#ff6b6b", 2: "#ffa94d", 3: "#51cf66", 4: "#4dabf7", 5: "#f783ac", 6: "#22b8cf", 7: "#b197fc" };
 export const FLAG_NAMES: Record<number, string> = { 1: "Red", 2: "Orange", 3: "Green", 4: "Blue", 5: "Pink", 6: "Turquoise", 7: "Purple" };
 
-/** The question (or a fill-in's revealed side), with the calculator offered beside it. */
+/** Cards recalled from memory: drawn centred, as a flashcard's face. */
+const RECALL_TYPES = new Set(["self_check", "both_ways", "fill_in", "image_labels"]);
+/** Cards that may need arithmetic: the only ones offered the calculator's button. */
+const CALC_TYPES = new Set(["calculation", "short_answer"]);
+
+/** The card's face: its deck and page, the question (or a fill-in's revealed side), a recalled
+ * card's back once shown, and the calculator's button on cards that may need it. */
 function CardPromptBox({ card, revealed, answerText, children }: { card: PracticeCard; revealed: boolean; answerText: unknown; children?: ReactNode }) {
   const p = card.prompt;
   const ref = useRef<HTMLDivElement>(null);
@@ -387,7 +390,8 @@ function CardPromptBox({ card, revealed, answerText, children }: { card: Practic
   useCalculatorSite(ref, "full", `${card.id}:${card.version}`, card.book_id);
   const beside = useButtonBesideAnswer(ref);
   return (
-    <div className="item-prompt card-prompt" ref={ref} data-calculator="full">
+    <div className={`item-prompt card-prompt card-face${RECALL_TYPES.has(p.type) ? " is-recall" : ""}`} ref={ref} data-calculator="full">
+      <CardMeta card={card} answered={revealed} />
       <CalculatorSiteContext.Provider value={ref}>
         {text && (
           <div className="item-question" data-testid="card-question">
@@ -396,7 +400,7 @@ function CardPromptBox({ card, revealed, answerText, children }: { card: Practic
         )}
         {children}
       </CalculatorSiteContext.Provider>
-      {!beside && p.type !== "image_labels" && (
+      {!beside && CALC_TYPES.has(p.type) && (
         <div className="calc-open-row">
           <CalculatorButton site={ref} />
         </div>
