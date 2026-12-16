@@ -5,7 +5,7 @@ books (b).
 Terms are ANDed unless joined by OR; parentheses group, and `-` negates a term or group. Bare
 words search the cards' text (`*` any run, `_` one character). `type:` takes a card type
 (model.TYPES; `type:self_check` is only one-sided self-checks, `type:both_ways` the others) or a
-name it had before (TYPE_ALIASES); `node:` a concept's id (or `none` / `any`); see KEYS for the
+name it had before (TYPE_ALIASES); `note:` a note type's name (Anki's), or a type as `type:`; `node:` a concept's id (or `none` / `any`); see KEYS for the
 rest."""
 
 from __future__ import annotations
@@ -23,7 +23,8 @@ FROM = "cards c JOIN card_groups n ON n.id = c.group_id JOIN decks d ON d.id = c
 
 KEYS = ("deck", "tag", "type", "note", "book", "node", "flag", "is", "qid", "gid", "cid", "nid", "added", "edited", "rated", "introduced", "prop", "re")
 # Older names searches may still use: the types' names before (model.KIND_ALIASES), quiz for any
-# card that is answered, `note:` for `type:`, and `cid:`/`nid:` for `qid:` (card ids) and `gid:`
+# card that is answered, `note:` for `type:` (a built-in type's name or an old one; any other
+# `note:` is a note type's name, as in Anki), and `cid:`/`nid:` for `qid:` (card ids) and `gid:`
 # (the ids of groups of sibling cards). Spellings with a hyphen or a space work too (self-check).
 TYPE_ALIASES = {**{old: (new,) for old, new in model.KIND_ALIASES.items()}, "quiz": model.QUESTION_TYPES}
 PROPS = ("ivl", "due", "reps", "lapses", "s", "d", "r")
@@ -210,7 +211,15 @@ class _Parser:
             return f"n.kind = {self.arg(types[0])}"
         return f"n.kind IN ({', '.join(self.arg(t) for t in types)})"
 
-    _note = _type
+    def _note(self, value: str) -> str:
+        """Anki's note: a note type by name (* any run, _ one character); a built-in type's name, or
+        a name it had before, is that type (the older searches' note: for type:)."""
+        key = value.lower().replace("-", "_").replace(" ", "_")
+        if key in TYPE_ALIASES or key in model.TYPES:
+            return self._type(value)
+        if not value:
+            raise SearchError("note: needs a note type's name.")
+        return f"n.note_type_id IN (SELECT id FROM note_types WHERE name LIKE {self.arg(_like(value))} ESCAPE '\\')"
 
     def _book(self, value: str) -> str:
         if value.lower() == "none":

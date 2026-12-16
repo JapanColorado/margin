@@ -1,4 +1,5 @@
-// Mock of the cards API (docs/api.md, "Cards"): a few decks holding cards of all eight types with
+// Mock of the cards API (docs/api.md, "Cards"): a few decks holding cards of all nine types (one a
+// note type's, "Timeline": the note types themselves are kept here, their API is mock_notetypes.ts) with
 // plausible schedules (some new, some learning, learned ones due today and later, one suspended),
 // card practice with derived ratings, reveals and re-rating, a new version after a calculation,
 // rewards and statistics. Scheduling here is a rough stand-in for FSRS: what matters is that the
@@ -26,17 +27,19 @@ import {
   CardType,
   CardVerdict,
   PracticeCard,
+  NoteTemplate,
   QuestionFields,
   RewardEvent,
   Rewards,
 } from "./types";
 import { DAY, delay, fail, parseAnswer } from "./mock";
+import { cardData as noteCardData, cardOrds as noteCardOrds, NoteTypeLike, NoteValues, stripMarks } from "../lib/noteTemplate";
 
 const MIN = 60_000;
 const HOUR = 3_600_000;
-const TYPES: CardType[] = ["self_check", "both_ways", "fill_in", "image_labels", "choice", "truefalse", "calculation", "short_answer"];
+const TYPES: CardType[] = ["self_check", "both_ways", "fill_in", "image_labels", "choice", "truefalse", "calculation", "short_answer", "custom"];
 const ALIASES: Record<string, CardType> = { flashcard: "self_check", reversed: "both_ways", cloze: "fill_in", occlusion: "image_labels", numeric: "calculation", written: "short_answer", free: "short_answer" };
-const SELF_RATED: CardType[] = ["self_check", "both_ways", "fill_in", "image_labels"];
+const SELF_RATED: CardType[] = ["self_check", "both_ways", "fill_in", "image_labels", "custom"];
 const NEW_PER_DAY = 20;
 
 const HEART_SVG =
@@ -54,10 +57,13 @@ interface MockCard {
   group_id: number;
   ord: number;
   type: CardType;
+  /** type "custom": its note type (the template's index is `ord`). */
+  note_type_id: number | null;
   deck_id: number;
   book_id: number | null;
   node_id: number | null;
   page: number | null;
+  /** type "custom": one string per field of its note type. */
   fields: CardFields;
   tags: string[];
   stage: 0 | 1 | 2 | 3;
@@ -79,8 +85,21 @@ interface MockCard {
   rewrite?: { type: CardType; fields: CardFields; tags: string[]; at: number; added: number[] } | null;
 }
 
+/** A note type (cards/notetypes.py's NoteType, with its row's extras). */
+interface MockNoteType {
+  id: number;
+  name: string;
+  fields: string[];
+  templates: NoteTemplate[];
+  css: string;
+  source_ref: string | null;
+  updated: number;
+}
+
 const decks: MockDeck[] = [];
 const cards: MockCard[] = [];
+const noteTypes: MockNoteType[] = [];
+let nextNoteType = 1;
 let nextDeck = 1;
 let nextCard = 1;
 let nextGroup = 1;
@@ -115,7 +134,13 @@ const subtree = (id: number): number[] => {
 
 const FILL_IN = /\{\{c(\d+)::(.*?)(?:::(.*?))?\}\}/g;
 
-function ords(type: CardType, f: CardFields): number[] {
+const noteTypeOf = (id: number | null | undefined): MockNoteType | undefined => (id === null || id === undefined ? undefined : noteTypes.find((n) => n.id === id));
+const NO_NOTE_TYPE: NoteTypeLike = { fields: [], templates: [] };
+const valuesOf = (f: CardFields) => f as unknown as NoteValues;
+
+/** The cards fields make (a note type's: nt, the templates whose front shows something). */
+function ords(type: CardType, f: CardFields, nt?: NoteTypeLike | null): number[] {
+  if (type === "custom") return noteCardOrds(nt ?? NO_NOTE_TYPE, valuesOf(f));
   if (type === "both_ways") return "back" in f && f.back ? [0, 1] : [0];
   if (type === "fill_in") return [...new Set([...("text" in f ? f.text : "").matchAll(FILL_IN)].map((m) => Number(m[1]) - 1))].sort((a, b) => a - b);
   if (type === "image_labels") return [...new Set(("shapes" in f ? f.shapes : []).map((s) => s.ord - 1))].sort((a, b) => a - b);
@@ -130,6 +155,7 @@ function fillInSide(text: string, n: number, revealed: boolean): string {
 
 /** What practice shows of a card as written (cards.model.card_data). */
 function dataOf(c: MockCard): Record<string, unknown> {
+  if (c.type === "custom") return noteCardData(noteTypeOf(c.note_type_id) ?? NO_NOTE_TYPE, valuesOf(c.fields), c.ord);
   const f = c.fields as unknown as Record<string, unknown>;
   if (c.type === "self_check" || c.type === "both_ways") {
     const [q, a] = c.ord === 1 ? [f.back, f.front] : [f.front, f.back];
@@ -187,13 +213,14 @@ const MATH = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|(?<!\\)\$
  * written and comes back as \(…\), as the server's rows give it. */
 const plain = (s: unknown, math = false) => {
   const kept: string[] = [];
-  let text = String(s ?? "").replace(FILL_IN, "$2");
+  let text = stripMarks(String(s ?? "")).replace(FILL_IN, "$2");
   if (math)
     text = text.replace(MATH, (_m, a?: string, b?: string, c?: string, d?: string) => {
       kept.push(String(a ?? b ?? c ?? d).replace(/\s+/g, " ").trim());
       return `\ue000${kept.length - 1}\ue001`;
     });
   text = text
+    .replace(/<br\s*\/?>|<\/(div|p|li|tr|h\d)>/gi, " ")
     .replace(/<[^>]*>/g, "")
     .replace(/(?<![\\\w])(\*\*|__|\*|~~)(?=\S)(.+?)(?<=\S)\1(?!\w)/g, "$2")
     .replace(/\s+/g, " ")
@@ -206,6 +233,14 @@ function answerText(data: Record<string, unknown>): string {
   if (data.type === "truefalse") return data.answer ? "True" : "False";
   if (data.type === "image_labels") return `shape ${data.active}`;
   if (data.type === "fill_in") return [...String(data.answer).matchAll(/<span class="cloze">(.*?)<\/span>/g)].map((m) => plain(m[1], true)).join(" … ");
+  if (data.type === "custom") {
+    // What the back adds: after its answer line, or after the front it repeats.
+    let back = String(data.answer ?? "");
+    const front = String(data.question ?? "");
+    const rule = /<hr\b[^>]*\bid\s*=\s*["']?answer\b[^>]*>/i.exec(back);
+    back = rule ? back.slice(rule.index + rule[0].length) : front && back.startsWith(front) ? back.slice(front.length) : back;
+    return plain(back, true);
+  }
   return plain(data.answer, true);
 }
 
@@ -287,11 +322,12 @@ function row(c: MockCard): CardRow {
     group_id: c.group_id,
     ord: c.ord,
     type: c.type,
+    note_type_id: c.type === "custom" ? c.note_type_id : null,
     deck: { id: c.deck_id, name: deckName(c.deck_id) },
     book_id: c.book_id,
     node_id: c.node_id,
     page: c.page,
-    question: plain(data.question || ("front" in c.fields ? c.fields.front : "") || "(image)", true),
+    question: c.type === "custom" ? plain(data.question, true).slice(0, 300) : plain(data.question || ("front" in c.fields ? c.fields.front : "") || "(image)", true),
     answer: answerText(data),
     tags: [...c.tags],
     state: STATES[c.stage],
@@ -470,15 +506,22 @@ const cardOr404 = (id: number) => cards.find((c) => c.id === id) ?? fail(404, "c
 
 // ---------------------------------------------------------------- fixtures
 
-function add(type: CardType, fields: CardFields, deck: string, opts: Partial<Pick<MockCard, "book_id" | "node_id" | "page" | "tags" | "flag" | "suspended">> & { sched?: (ord: number) => Partial<MockCard>; ageDays?: number } = {}): MockCard[] {
+function add(
+  type: CardType,
+  fields: CardFields,
+  deck: string,
+  opts: Partial<Pick<MockCard, "book_id" | "node_id" | "page" | "tags" | "flag" | "suspended" | "note_type_id">> & { sched?: (ord: number) => Partial<MockCard>; ageDays?: number } = {},
+): MockCard[] {
   const group = nextGroup++;
   const created = now() - (opts.ageDays ?? 20) * DAY;
-  return ords(type, fields).map((ord) => {
+  const noteType = type === "custom" ? (opts.note_type_id ?? null) : null;
+  return ords(type, fields, noteTypeOf(noteType)).map((ord) => {
     const c: MockCard = {
       id: nextCard++,
       group_id: group,
       ord,
       type,
+      note_type_id: noteType,
       deck_id: deckId(deck),
       book_id: opts.book_id ?? null,
       node_id: opts.node_id ?? null,
@@ -503,6 +546,62 @@ function add(type: CardType, fields: CardFields, deck: string, opts: Partial<Pic
     cards.push(c);
     return c;
   });
+}
+
+/** A note's fields as stored (notetypes.py: clean_fields): one string per field of its note type, in order. */
+function cleanNoteFields(nt: NoteTypeLike, fields: CardFields): CardFields {
+  const f = fields as unknown as Record<string, unknown>;
+  const lower = new Map(Object.entries(f).map(([k, v]) => [k.toLowerCase(), v]));
+  return Object.fromEntries(nt.fields.map((n) => [n, String((Object.hasOwn(f, n) ? f[n] : lower.get(n.toLowerCase())) ?? "")])) as unknown as CardFields;
+}
+
+/** A group's cards remade from its new fields (store.py: _remake): a card whose ord the fields
+ * still make is kept and shows them, a new ord gets a card (not one made before and deleted), and
+ * a card whose ord goes is deleted unless it has reviews. ordMap (a note type's edit): a card's old
+ * template index -> its new one; a card whose template is not in it is deleted, reviewed or not.
+ * oldNt: the note type as it was, when it has changed already. */
+function remake(groupId: number, type: CardType, fields: CardFields, noteTypeId: number | null, opts: { ordMap?: Map<number, number>; oldNt?: NoteTypeLike } = {}): void {
+  let group = cards.filter((c) => c.group_id === groupId).sort((a, b) => a.ord - b.ord);
+  if (!group.length) return;
+  const first = group[0];
+  const oldNt = first.type === "custom" ? (opts.oldNt ?? noteTypeOf(first.note_type_id)) : undefined;
+  let before = new Set(ords(first.type, first.fields, oldNt));
+  const drop = (c: MockCard) => cards.splice(cards.indexOf(c), 1);
+  if (opts.ordMap) {
+    const map = opts.ordMap;
+    group.filter((c) => !map.has(c.ord)).forEach(drop);
+    group = group.filter((c) => map.has(c.ord));
+    for (const c of group) c.ord = map.get(c.ord)!;
+    before = new Set([...before].filter((o) => map.has(o)).map((o) => map.get(o)!));
+  }
+  const ntId = type === "custom" ? noteTypeId : null;
+  const want = ords(type, fields, noteTypeOf(ntId));
+  const t = now();
+  for (const c of group) Object.assign(c, { type, fields: structuredClone(fields), note_type_id: ntId, variant: null, updated: t });
+  for (const ord of want) {
+    if (group.some((c) => c.ord === ord) || before.has(ord)) continue;
+    cards.push({
+      ...structuredClone({ ...first, reviews: [], reports: [], rewrite: null }),
+      id: nextCard++,
+      ord,
+      type,
+      note_type_id: ntId,
+      fields: structuredClone(fields),
+      stage: 0,
+      due: t,
+      last_review: null,
+      stability: null,
+      difficulty: null,
+      reps: 0,
+      lapses: 0,
+      suspended: false,
+      flag: 0,
+      created: t,
+      updated: t,
+      variant: null,
+    });
+  }
+  group.filter((c) => !want.includes(c.ord) && !c.reviews.length).forEach(drop);
 }
 
 /** A history of reviews ending in a schedule: learned `stability` days ago... */
@@ -536,6 +635,91 @@ add("self_check", { front: "Which way does the electric field point around a pos
 // Book 3 is Read only: no concepts, but the cards made while reading it count on Today. Added last, so the other decks keep their ids.
 add("self_check", { front: "What is a river's long profile?", back: "The height of its bed drawn from source to mouth: steep near the source, flattening towards the sea." }, "Rivers and the Land", { book_id: 3, page: 13, tags: ["Rivers_and_the_Land::The_Long_Profile"], sched: learned(5, -1) });
 add("self_check", { front: "What is a knickpoint?", back: "A step in a river's long profile, where hard rock crosses it or the sea level has fallen; waterfalls mark them." }, "Rivers and the Land", { book_id: 3, page: 15, tags: ["Rivers_and_the_Land::The_Long_Profile"] });
+
+// A note type of the learner's own (mock_notetypes.ts has its API), two notes of it, and a
+// self-check written the way such notes start out (one front holding every part), for "Change note
+// type". A deck of their own, added last, so the other decks keep their ids.
+const TIMELINE_CSS = `.card {
+  text-align: center;
+  line-height: 1.4;
+}
+.era {
+  display: inline-block;
+  margin-bottom: 14px;
+  padding: 3px 11px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font: 600 0.68rem/1.5 system-ui, sans-serif;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #8c6a3c;
+}
+.event {
+  font-size: 1.45rem;
+  font-weight: 600;
+}
+.date {
+  font-size: 1.35rem;
+  font-weight: 600;
+  color: #9a5418;
+}
+.ask {
+  margin-top: 8px;
+  font-size: 0.95rem;
+  font-style: italic;
+  color: #8b8378;
+}
+hr {
+  width: 40%;
+  margin: 18px auto;
+  border: 0;
+  border-top: 1px solid #e0d3bf;
+}
+.why {
+  max-width: 30em;
+  margin: 10px auto 0;
+  font-size: 1rem;
+  line-height: 1.5;
+  color: #5c5246;
+}
+.night_mode .era {
+  color: #d9b27a;
+}
+.night_mode .date {
+  color: #f0bd7e;
+}
+.night_mode .ask,
+.night_mode .why {
+  color: #b5aa9a;
+}
+.night_mode hr {
+  border-top-color: #4a3f33;
+}`;
+const timeline: MockNoteType = {
+  id: nextNoteType++,
+  name: "Timeline",
+  fields: ["Era", "Event", "Date", "Significance"],
+  templates: [
+    {
+      name: "Event → Date",
+      front: '{{#Event}}{{#Era}}<div class="era">{{Era}}</div>{{/Era}}\n<div class="event">{{Event}}</div>\n<div class="ask">When?</div>{{/Event}}',
+      back: '{{FrontSide}}\n<hr id=answer>\n<div class="date">{{Date}}</div>\n{{#Significance}}<div class="why">{{Significance}}</div>{{/Significance}}',
+    },
+    {
+      name: "Date → Event",
+      front: '{{#Date}}{{#Era}}<div class="era">{{Era}}</div>{{/Era}}\n<div class="date">{{Date}}</div>\n<div class="ask">What happened?</div>{{/Date}}',
+      back: '{{FrontSide}}\n<hr id=answer>\n<div class="event">{{Event}}</div>\n{{#Significance}}<div class="why">{{Significance}}</div>{{/Significance}}',
+    },
+  ],
+  css: TIMELINE_CSS,
+  source_ref: null,
+  updated: now() - 30 * DAY,
+};
+noteTypes.push(timeline);
+const note = (f: Record<string, string>) => f as unknown as CardFields;
+add("custom", note({ Era: "Cosmos and Life", Event: "The Sun forms", Date: "About 4.6 billion years ago", Significance: "A second-generation star: the cloud it formed from held *heavy elements* made by earlier stars." }), "Big History", { note_type_id: timeline.id, sched: (ord) => (ord === 0 ? learned(9, -1) : learned(9, 6))(ord) });
+add("custom", note({ Era: "Cosmos and Life", Event: "The first cells appear", Date: "About 3.8 billion years ago", Significance: "" }), "Big History", { note_type_id: timeline.id, sched: learned(30, 20) });
+add("self_check", { front: "Cosmos and Life<br>First stars ignite<br>When? Why does it matter?", back: "About 13.6 billion years ago<br>Their cores forged the first elements heavier than helium" }, "Big History", { sched: learned(14, 9) });
 
 // ---------------------------------------------------------------- rewards
 
@@ -720,7 +904,14 @@ function practiceCard(c: MockCard, t: number): PracticeCard {
     retrievability: retrievability(c, t),
     flag: c.flag,
     tags: [...c.tags],
+    note_type: noteTypeStyle(c),
   };
+}
+
+/** A note type's card: its note type's name and style sheet (api/cards.py: _note_type_style). */
+function noteTypeStyle(c: MockCard): PracticeCard["note_type"] {
+  const nt = c.type === "custom" ? noteTypeOf(c.note_type_id) : undefined;
+  return nt ? { id: nt.id, name: nt.name, css: nt.css, template: c.ord + 1 } : null;
 }
 
 function versionShown(c: MockCard, version?: string): Record<string, unknown> {
@@ -840,12 +1031,19 @@ function statsOf(scope: CardScope = {}): CardStats {
 
 // ---------------------------------------------------------------- the API
 
+/** A custom card's note type by id: 422 without one, 404 for one that isn't there. */
+function noteTypeFor(id: number | null | undefined): MockNoteType {
+  if (id === null || id === undefined) return fail(422, "A card of a note type needs note_type_id.");
+  return noteTypeOf(id) ?? fail(404, "note type not found");
+}
+
 function cleanType(type: string): CardType {
   const t = (ALIASES[type] ?? type) as CardType;
   return TYPES.includes(t) ? t : fail(422, `There is no card type '${type}'.`);
 }
 
-function checkFields(type: CardType, f: CardFields): void {
+function checkFields(type: CardType, f: CardFields, nt?: NoteTypeLike): void {
+  if (type === "custom" && !ords(type, f, nt).length) fail(422, "These fields make no card: every card's front is empty.");
   if ((type === "self_check" || type === "both_ways") && !plain((f as { front?: string }).front)) fail(422, "The front is empty.");
   if (type === "fill_in" && !ords(type, f).length) fail(422, "A fill-in-the-blank needs a blank: {{c1::text}}.");
   if (type === "image_labels" && !ords(type, f).length) fail(422, "Image labels need an image and at least one shape.");
@@ -854,7 +1052,8 @@ function checkFields(type: CardType, f: CardFields): void {
 
 // ---------------------------------------------------------------- search (a subset of cards/search.py)
 
-const SEARCH_HELP = "deck:, tag:, type:, flag:, is:new / due / learn / review / suspended / reported, prop:ivl / due / reps / lapses, added:, rated:";
+const TYPE_NAMES: Record<string, true> = Object.fromEntries(["self_check", "both_ways", "fill_in", "image_labels", "choice", "truefalse", "calculation", "short_answer", "custom"].map((t) => [t, true]));
+const SEARCH_HELP = "deck:, tag:, type:, note:, flag:, is:new / due / learn / review / suspended / reported, prop:ivl / due / reps / lapses, added:, rated:";
 
 /** The words of a search: quoted phrases kept whole, a leading - negating. */
 function terms(q: string): { neg: boolean; text: string }[] {
@@ -879,6 +1078,14 @@ function matches(c: MockCard, text: string, t: number): boolean {
   if (rest.length && key === "deck") return glob(arg, r.deck.name) || glob(arg + "::*", r.deck.name);
   if (rest.length && key === "tag") return r.tags.some((x) => glob(arg, x) || glob(arg + "::*", x));
   if (rest.length && key === "type") return r.type === (ALIASES[arg] ?? arg);
+  if (rest.length && key === "note") {
+    // Anki's note: a note type by name; a built-in type's name is that type, as type: is.
+    const t = ALIASES[arg] ?? arg.replace(/[- ]/g, "_");
+    if (t in TYPE_NAMES) return r.type === t;
+    if (!arg) return fail(422, "note: needs a note type's name.");
+    const nt = c.type === "custom" ? noteTypeOf(c.note_type_id) : undefined;
+    return !!nt && glob(arg.replace(/\\(.)/g, "$1"), nt.name);
+  }
   if (rest.length && key === "flag") return c.flag === Number(arg);
   if (rest.length && key === "is") {
     if (arg === "new") return c.stage === 0;
@@ -935,7 +1142,8 @@ function search(query: CardListQuery = {}): MockCard[] {
 }
 
 /** For the other card mocks (mock_questions.ts, mock_drafts.ts, mock_anki.ts). */
-export const cardStore = { cards, add, row, detail, deckId, deckName, cardOr404, search, ords, dataOf, now };
+export const cardStore = { cards, add, row, detail, deckId, deckName, cardOr404, search, ords, dataOf, now, plain, noteTypes, noteTypeOf, cleanNoteFields, remake, newNoteTypeId: () => nextNoteType++ };
+export type { MockNoteType };
 export type { MockCard };
 
 // A collection the size of the owner's (?mockmany=1): to see paging stay quick.
@@ -1009,14 +1217,23 @@ export const mockCards: Pick<
   card: (id) => delay(detail(cardOr404(id))),
   createCard: (body) => {
     const type = cleanType(body.type);
-    checkFields(type, body.fields);
-    const made = add(type, body.fields, body.deck_id ? deckName(body.deck_id) || fail(404, "deck not found") : (body.deck ?? "Default"), { book_id: body.book_id ?? null, node_id: body.node_id ?? null, page: body.page ?? null, tags: body.tags ?? [], ageDays: 0 });
+    const nt = type === "custom" ? noteTypeFor(body.note_type_id) : undefined;
+    const fields = nt ? cleanNoteFields(nt, body.fields) : body.fields;
+    checkFields(type, fields, nt);
+    const made = add(type, fields, body.deck_id ? deckName(body.deck_id) || fail(404, "deck not found") : (body.deck ?? "Default"), { book_id: body.book_id ?? null, node_id: body.node_id ?? null, page: body.page ?? null, tags: body.tags ?? [], ageDays: 0, note_type_id: nt?.id ?? null });
     return delay({ group_id: made[0].group_id, cards: made.map(row) });
   },
   editCard: (id, body) => {
     const c = cardOr404(id);
     const group = cards.filter((x) => x.group_id === c.group_id);
-    if (body.fields || body.type || body.varies !== undefined) {
+    if ((body.fields || body.type || body.note_type_id !== undefined) && (body.type ? cleanType(body.type) : c.type) === "custom") {
+      // A note type's card: its group remade (another note type moves it there).
+      const nt = noteTypeFor(body.note_type_id ?? c.note_type_id);
+      if (body.varies !== undefined) fail(422, "Only calculation and multiple-choice cards get new versions.");
+      const fields = cleanNoteFields(nt, body.fields ?? c.fields);
+      checkFields("custom", fields, nt);
+      remake(c.group_id, "custom", fields, nt.id);
+    } else if (body.fields || body.type || body.varies !== undefined) {
       const type = body.type ? cleanType(body.type) : c.type;
       const fields = structuredClone(body.fields ?? c.fields);
       if (body.varies !== undefined) {
@@ -1024,7 +1241,7 @@ export const mockCards: Pick<
         (fields as QuestionFields).varies = body.varies;
       }
       checkFields(type, fields);
-      for (const x of group) Object.assign(x, { type, fields: structuredClone(fields), variant: null, updated: now() });
+      for (const x of group) Object.assign(x, { type, fields: structuredClone(fields), note_type_id: null, variant: null, updated: now() });
     }
     if (body.tags) for (const x of group) x.tags = [...body.tags];
     if (body.deck_id !== undefined || body.deck !== undefined) c.deck_id = body.deck_id ?? deckId(body.deck!);

@@ -12,6 +12,7 @@ export const TYPE_LABELS: Record<CardType, string> = {
   truefalse: "True/false",
   calculation: "Calculation",
   short_answer: "Short answer",
+  custom: "Note type",
 };
 /** Types a new card can be made as here (image labels come from Anki or Study Reader). */
 export const WRITABLE: CardType[] = TYPES.filter((t) => t !== "image_labels");

@@ -10,6 +10,7 @@ const ROWS: [example: string, meaning: string][] = [
   ['"deck:Physics::Lesson 1"', "a name with spaces, in quotes"],
   ["tag:exam", "tagged exam, or a tag under it (exam::final)"],
   ["type:choice", "self_check, both_ways, fill_in, image_labels, choice, truefalse, calculation, short_answer"],
+  ['"note:Word card"', "cards of a note type"],
   ["is:due", "due today; also is:new, is:learn, is:learned, is:suspended, is:reported"],
   ["flag:1", "red; 2 orange, 3 green, 4 blue, 5 pink, 6 turquoise, 7 purple, 0 none"],
   ["added:7", "made in the last 7 days; also edited:7, introduced:7"],

@@ -13,6 +13,9 @@ Types and their fields (text fields are Markdown that may hold inline HTML, with
   above it), extra
 - choice, truefalse, calculation, short_answer: a question the learner answers (question,
   answer, explanation, ...; `validate_question`), with its "type" the card's type
+- custom: a note type of the learner's own (notetypes.py): one value per field of the note type
+  (`card_groups.note_type_id`), one card per template whose front is not empty. The functions
+  that need its templates take it as `nt`.
 The cards of one group share their fields and tags: editing a fill-in-the-blank changes its other
 blanks' cards, and a both-ways self-check's two sides change together.
 
@@ -28,13 +31,15 @@ import json
 import re
 
 from ..util import NumberParseError, parse_number
+from . import notetypes
+from .notetypes import NoteType
 
 # Every card type, in the order they are listed.
-TYPES = ("self_check", "both_ways", "fill_in", "image_labels", "choice", "truefalse", "calculation", "short_answer")
+TYPES = ("self_check", "both_ways", "fill_in", "image_labels", "choice", "truefalse", "calculation", "short_answer", "custom")
 TYPE_LABELS = {
     "self_check": "Self-check", "both_ways": "Self-check (both ways)", "fill_in": "Fill-in-the-blank",
     "image_labels": "Image labels", "choice": "Multiple choice", "truefalse": "True/false",
-    "calculation": "Calculation", "short_answer": "Short answer",
+    "calculation": "Calculation", "short_answer": "Short answer", "custom": "Note type",
 }
 # The names types had before (Study Reader's older versions, Anki-style kinds before that, and
 # "free" for short answers): old name -> type.
@@ -54,7 +59,7 @@ TEXT_FIELDS = {
     "image_labels": ("header", "extra"),
 }
 # Card data types the learner rates on their own after revealing the answer (nothing is graded).
-SELF_RATED = ("self_check", "fill_in", "image_labels")
+SELF_RATED = ("self_check", "fill_in", "image_labels", "custom")
 # Ratings 1-4: FSRS's Again / Hard / Good / Easy.
 RATINGS = {1: "Missed", 2: "Shaky", 3: "Got it", 4: "Easy"}
 VERDICTS = ("correct", "partial", "incorrect")
@@ -86,9 +91,17 @@ class CardError(ValueError):
 
 
 # -- the cards fields make ----------------------------------------------------------------
-def card_ords(kind: str, fields: dict) -> list[int]:
+def _need(nt: NoteType | None) -> NoteType:
+    if nt is None:
+        raise CardError("This card's note type is missing.")
+    return nt
+
+
+def card_ords(kind: str, fields: dict, nt: NoteType | None = None) -> list[int]:
     """Which cards the fields make: 0 for the first, 1 for a both-ways self-check's reverse side,
-    n-1 for blank (or shape) n."""
+    n-1 for blank (or shape) n, a note type's template index."""
+    if kind == "custom":
+        return notetypes.card_ords(_need(nt), fields)
     if kind == "both_ways":
         return [0, 1] if _filled(fields.get("back")) else [0]
     if kind == "fill_in":
@@ -98,10 +111,12 @@ def card_ords(kind: str, fields: dict) -> list[int]:
     return [0]
 
 
-def check(kind: str, fields: dict) -> None:
+def check(kind: str, fields: dict, nt: NoteType | None = None) -> None:
     """Raise CardError if the card can't be saved as it is."""
     if kind not in TYPES:
         raise CardError(f"There is no card type {kind!r}.")
+    if kind == "custom" and not card_ords(kind, fields, nt):
+        raise CardError("These fields make no card: every card's front is empty.")
     if kind in ("self_check", "both_ways") and not _filled(fields.get("front")):
         raise CardError("The front is empty.")
     if kind == "fill_in" and not card_ords(kind, fields):
@@ -114,12 +129,14 @@ def check(kind: str, fields: dict) -> None:
         validate_question(fields)
 
 
-def clean_fields(kind: str, fields: dict) -> dict:
+def clean_fields(kind: str, fields: dict, nt: NoteType | None = None) -> dict:
     """The fields as they are stored: a question's checked and tidied (validate_question), the
     others' text fields as strings. Raises CardError."""
     if kind not in TYPES:
         raise CardError(f"There is no card type {kind!r}.")
-    if kind in QUESTION_TYPES:
+    if kind == "custom":
+        out = notetypes.clean_fields(_need(nt), fields)
+    elif kind in QUESTION_TYPES:
         out = validate_question({**fields, "type": kind})
     else:
         out = dict(fields)
@@ -128,12 +145,14 @@ def clean_fields(kind: str, fields: dict) -> dict:
         if kind == "image_labels":
             out["image"] = str(out.get("image") or "")
             out["shapes"] = list(out.get("shapes") or [])
-    check(kind, out)
+    check(kind, out, nt)
     return out
 
 
-def card_data(kind: str, fields: dict, ord: int) -> dict:
+def card_data(kind: str, fields: dict, ord: int, nt: NoteType | None = None) -> dict:
     """What a card shows in practice. html: its text may hold HTML."""
+    if kind == "custom":
+        return notetypes.card_data(_need(nt), fields, ord)
     if kind in QUESTION_TYPES:
         return {**fields, "type": kind}
     if kind in ("self_check", "both_ways"):
@@ -317,7 +336,7 @@ def plain(text: str, *, math: bool = False) -> str:
     (math stays as written), one line. With math (the browser's rows, which draw formulas), each
     formula is set aside first, so nothing in it is taken for a tag, an escape or a Markdown mark,
     and comes back as \\(…\\) on one line whatever its delimiters were."""
-    text = _sub_fill_ins(text or "", lambda m: m.group(2))
+    text = _sub_fill_ins(notetypes.strip_marks(text or ""), lambda m: m.group(2))
     kept: list[str] = []
     if math:
 
@@ -353,6 +372,8 @@ def text_fields(kind: str, fields: dict) -> list[str]:
             out.append("true" if answer else "false")
         out += [str(fields.get(k) or "") for k in ("explanation", "rubric", "unit")]
         return out
+    if kind == "custom":
+        return [str(v) for v in fields.values()]
     return [str(fields.get(k, "")) for k in TEXT_FIELDS.get(kind, ())]
 
 
@@ -395,6 +416,11 @@ def answer_text(data: dict, *, math: bool = False) -> str:
         return plain(" … ".join(found), math=math)
     if kind == "image_labels":
         return f"shape {data.get('active')}"
+    if kind == "custom":  # what the back adds: after its answer line, or after the front it repeats
+        back, front = str(data.get("answer", "")), str(data.get("question", ""))
+        rule = re.search(r"<hr\b[^>]*\bid\s*=\s*[\"']?answer\b[^>]*>", back, re.I)
+        back = back[rule.end() :] if rule else back[len(front) :] if front and back.startswith(front) else back
+        return plain(back, math=math)
     return plain(str(data.get("answer", "")), math=math)
 
 

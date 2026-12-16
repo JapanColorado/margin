@@ -1,6 +1,6 @@
 // The browser's sidebar (Study Reader's browser.py Sidebar): saved searches, flags, decks (New deck,
 // and each deck's menu, a right-click or a long press: rename or move, a deck inside, delete when
-// empty), tags and types. A click searches for it; Ctrl or Cmd adds it to the search (AND), Shift
+// empty), tags, types and note types. A click searches for it; Ctrl or Cmd adds it to the search (AND), Shift
 // offers it as an alternative (OR).
 import { useState } from "react";
 import { api, CardDeck } from "../api";
@@ -9,6 +9,7 @@ import { ErrorNote, Modal } from "../components/controls";
 import { plural } from "../lib/format";
 import { FLAG_COLORS, FLAG_NAMES } from "../practice/CardAnswer";
 import { TYPE_LABELS, TYPES } from "./cardData";
+import { noteSearch, useNoteTypes } from "./noteTypes";
 
 export const SAVED: [label: string, q: string][] = [
   ["Due", "is:due"],
@@ -79,6 +80,7 @@ function DeckRow({ deck: d, parent, folded, onFold, active, onPick, onDialog }: 
 
 export function Sidebar({ query, onPick, decks, tags, onDecksChanged }: { query: string; onPick: OnPick; decks: CardDeck[]; tags: string[]; onDecksChanged: () => void }) {
   const [dialog, setDialog] = useState<DeckDialog | null>(null);
+  const noteTypes = useNoteTypes();
   const [name, setName] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [folded, setFolded] = useState<Set<number>>(new Set());
@@ -154,6 +156,9 @@ export function Sidebar({ query, onPick, decks, tags, onDecksChanged }: { query:
         <div className="qside-head">Types</div>
         {TYPES.map((t) => (
           <Entry key={t} label={TYPE_LABELS[t]} q={`type:${t}`} active={query.trim() === `type:${t}`} onPick={onPick} />
+        ))}
+        {noteTypes.map((n) => (
+          <Entry key={`nt${n.id}`} label={n.name} q={noteSearch(n.name)} active={query.trim() === noteSearch(n.name)} onPick={onPick} />
         ))}
       </div>
 

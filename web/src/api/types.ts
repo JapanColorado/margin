@@ -1584,7 +1584,7 @@ export interface ReaderAnswerKey {
 // Cards (docs/api.md, "Cards"): Study Reader's questions in decks, scheduled by their own FSRS.
 // ---------------------------------------------------------------------------------------------
 
-export type CardType = "self_check" | "both_ways" | "fill_in" | "image_labels" | "choice" | "truefalse" | "calculation" | "short_answer";
+export type CardType = "self_check" | "both_ways" | "fill_in" | "image_labels" | "choice" | "truefalse" | "calculation" | "short_answer" | "custom";
 export type CardState = "new" | "learning" | "learned" | "relearning";
 /** 1 Missed, 2 Shaky, 3 Got it, 4 Easy (FSRS's Again..Easy). */
 export type CardRating = 1 | 2 | 3 | 4;
@@ -1671,6 +1671,8 @@ export interface CardRow {
   group_id: number;
   ord: number;
   type: CardType;
+  /** type "custom": its note type (the template index is `ord`). */
+  note_type_id: number | null;
   deck: { id: number; name: string };
   book_id: number | null;
   node_id: number | null;
@@ -1749,6 +1751,8 @@ export interface CardListQuery extends CardScope {
 export interface CardIn {
   type: CardType | string;
   fields: CardFields;
+  /** type "custom": its note type; fields are then one string per field name. */
+  note_type_id?: number;
   /** By id, or by name (made if need be); neither: "Default". */
   deck_id?: number;
   deck?: string;
@@ -1761,6 +1765,8 @@ export interface CardIn {
 export interface CardPatch {
   type?: CardType;
   fields?: CardFields;
+  /** type "custom": its note type (another one moves the card's group to it). */
+  note_type_id?: number;
   tags?: string[];
   varies?: boolean;
   deck_id?: number;
@@ -1815,6 +1821,8 @@ export interface PracticeCard {
   retrievability: number | null;
   flag: number;
   tags: string[];
+  /** type "custom": its note type's name and style sheet (confined to the card's face), and its template's number from 1 (the face gets Anki's class card<n>). */
+  note_type: { id: number; name: string; css: string; template: number } | null;
 }
 export interface CardCounts {
   due: number;
@@ -2175,6 +2183,11 @@ export interface AnkiReport {
   media_present: number;
   missing_media: string[];
   missing_media_count: number;
+  /** Note types (not Anki's stock ones) kept as note types: notes brought or moved to each. */
+  note_types: Record<string, number>;
+  /** Notes an earlier import brought as self-check cards, now moved to their note type (cards and history kept). */
+  converted: number;
+  /** Note types (not Anki's stock ones) whose notes still came over as self-check cards: notes each. */
   fallback_types: Record<string, number>;
   /** Cards already here, left as they were: imported before, or brought from Anki through Study Reader. */
   already: number;
@@ -2603,4 +2616,101 @@ export interface Api {
   renderBook(bookId: number): Promise<RenderStatus>;
   /** Stop rendering: the queue is dropped and the GPU released. */
   stopRendering(): Promise<ColabView>;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Note types (docs/api.md, "Note types"): the learner's own kinds of card, as in Anki. A card of
+// type "custom" holds one value per field (card text: Markdown with inline HTML); each template
+// whose front is not empty makes a card. Templates use Anki's language: {{Field}},
+// {{#Field}}…{{/Field}}, {{^Field}}…{{/Field}}, {{FrontSide}}, {{text:Field}}. A card's prompt
+// (question) and answer are the sides rendered, each field value wrapped in U+E040 … U+E041 for
+// the page to render as card text (components/NoteFace.tsx).
+// ---------------------------------------------------------------------------------------------
+
+export interface NoteTemplate {
+  name: string;
+  front: string;
+  back: string;
+}
+export interface NoteType {
+  id: number;
+  name: string;
+  /** In order; the first is what the browser sorts by. */
+  fields: string[];
+  templates: NoteTemplate[];
+  /** Applies only inside the card's face: `.card` is the face, `.night_mode` is set in the dark scheme. */
+  css: string;
+}
+export interface NoteTypeRow extends NoteType {
+  /** Card groups (Anki's notes) of this type, and their cards. */
+  notes: number;
+  cards: number;
+  /** "anki:notetype:<id>" when brought from Anki. */
+  source_ref: string | null;
+  updated_at: number;
+}
+/** A note type to save: each field and template says where it was before (an edit), so notes keep their text and cards their history. */
+export interface NoteTypeDraft {
+  name: string;
+  fields: { name: string; from_name?: string | null }[];
+  templates: (NoteTemplate & { from_index?: number | null })[];
+  css: string;
+  /** An edit: go ahead though it empties fields or deletes cards (what checkNoteTypeEdit reports). */
+  confirm?: boolean;
+}
+/** POST /api/note-types/{id}/check: what saving the edit would lose; `loses` false means save without asking. */
+export interface NoteTypeChange {
+  /** A removed field: how many notes have text in it. */
+  fields_emptied: Record<string, number>;
+  /** Cards of removed templates, and how many of them have reviews (their history goes too). */
+  cards_deleted: number;
+  reviewed_deleted: number;
+  loses: boolean;
+}
+/** POST /api/note-types/design: Claude designs a new note type, or restyles one (`current`). */
+export interface NoteTypeDesignBody {
+  /** What the learner asked for, in words. */
+  request: string;
+  /** Restyling: the editor's note type as it stands (unsaved changes included); from_name / from_index in the reply refer to it. */
+  current?: NoteTypeDraft | null;
+  /** Its saved note type: a few of its notes are shown to Claude as samples. */
+  note_type_id?: number | null;
+  /** Designing for these cards (e.g. before changing their note type): a few are shown as samples. */
+  card_ids?: number[];
+}
+export interface NoteTypeDesign {
+  /** Not saved: create it, or save it over `current` (editNoteType), as the learner decides. */
+  note_type: NoteTypeDraft;
+  /** One line on what Claude did. */
+  summary: string;
+}
+/** POST /api/note-types/{id}/fill: Claude splits each card's text into the note type's fields, moving its words, never writing new ones. */
+export interface NoteFill {
+  group_id: number;
+  /** The group's cards (several for a fill-in or both-ways card). */
+  card_ids: number[];
+  /** Its type now, and its text now as one line. */
+  type: CardType;
+  before: string;
+  /** The proposal, one value per field; null when refused (problem says why). */
+  fields: Record<string, string> | null;
+  problem: string | null;
+}
+/** At most this many notes per fill request; the page sends more in turns. */
+export const NOTE_FILL_BATCH = 20;
+
+export interface Api {
+  noteTypes(): Promise<{ note_types: NoteTypeRow[] }>;
+  noteType(id: number): Promise<NoteTypeRow>;
+  createNoteType(body: NoteTypeDraft): Promise<NoteTypeRow>;
+  /** What saving this edit would lose (nothing is saved). */
+  checkNoteTypeEdit(id: number, body: NoteTypeDraft): Promise<NoteTypeChange>;
+  /** 409 when it would lose text or cards (checkNoteTypeEdit) and confirm is not set. */
+  editNoteType(id: number, body: NoteTypeDraft): Promise<NoteTypeRow>;
+  /** 409 while cards use it. */
+  deleteNoteType(id: number): Promise<{ deleted: number }>;
+  designNoteType(body: NoteTypeDesignBody): Promise<NoteTypeDesign>;
+  fillNoteType(id: number, body: { card_ids: number[] }): Promise<{ notes: NoteFill[] }>;
+  /** Move notes into the note type with these fields (the learner's, after review); schedules and history stay. */
+  convertToNoteType(id: number, body: { notes: { group_id: number; fields: Record<string, string> }[] }): Promise<{ converted: number }>;
 }

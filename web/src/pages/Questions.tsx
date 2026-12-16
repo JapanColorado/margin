@@ -1,7 +1,8 @@
 // Cards (/cards): every card (Study Reader's browser.py). Anki-style search with a sidebar of saved
 // searches, flags, decks, tags and types; a sortable table with the owner's columns, a page of 100
 // at a time; the full editor beside it (or over it on a small screen); bulk actions on a
-// selection; and the ways in: Add card, Make a deck with Claude, Migrate from Anki. On a phone the
+// selection (Change note type among them); and the ways in: Add card, Make a deck with Claude,
+// Migrate from Anki, and the note types' own page. On a phone the
 // table is a list and the sidebar a drawer. A row's menu (right-click, or a long press on a phone)
 // has the actions on its card, or on the selection when the row is in one.
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -13,6 +14,8 @@ import { MathText, mathSource } from "../components/MathText";
 import { plural } from "../lib/format";
 import { FLAG_COLORS, FLAG_NAMES } from "../practice/CardAnswer";
 import { CardEditorPanel, NewCardPanel } from "../questions/CardEditor";
+import { ChangeNoteTypeDialog } from "../questions/ChangeNoteType";
+import { reloadNoteTypes, useNoteTypes } from "../questions/noteTypes";
 import { Column, COLUMNS, ColumnKey, DEFAULT_COLUMNS, loadView, saveView } from "../questions/columns";
 import { ImproveDialog, MakeDeckDialog } from "../questions/MakeDeck";
 import { ForgetDialog, SetDueDialog } from "../questions/Reschedule";
@@ -52,7 +55,7 @@ function DraftsLine({ drafts }: { drafts: DeckDraft[] }) {
   );
 }
 
-type Bulk = "move" | "add_tags" | "remove_tags" | "due" | "forget" | "delete" | "improve";
+type Bulk = "move" | "add_tags" | "remove_tags" | "due" | "forget" | "delete" | "improve" | "note_type";
 
 /**
  * What can be done to some cards: the bulk bar's actions on the selection, and a row's menu (on
@@ -146,6 +149,17 @@ function useCardActions(onDone: (msg: string, ids: number[], deleted: boolean) =
     else if (kind === "due") shown = <SetDueDialog count={n} onClose={close} onSet={(a, b) => run(ids, { action: "set_due", days_from: a, days_to: b }, (c) => `${plural(c, "card")} rescheduled.`)} />;
     else if (kind === "forget") shown = <ForgetDialog count={n} onClose={close} onForget={() => run(ids, { action: "forget" }, (c) => `${plural(c, "card")} made new again.`)} />;
     else if (kind === "improve") shown = <ImproveDialog cardIds={ids} onClose={close} />;
+    else if (kind === "note_type")
+      shown = (
+        <ChangeNoteTypeDialog
+          cardIds={ids}
+          onClose={close}
+          onDone={(msg) => {
+            setDialog(null);
+            onDone(msg, ids, false);
+          }}
+        />
+      );
     else
       shown = (
         <Modal title={`Delete ${plural(n, "card")}`} onClose={close}>
@@ -189,6 +203,7 @@ function cardMenu(actions: CardActions, ids: number[], one: CardRow | null, edit
     learnt && { label: "Set due date…", onSelect: () => ask("due", ids), testid: "card-due" },
     learnt && { label: "Forget…", onSelect: () => ask("forget", ids), testid: "card-forget" },
     { label: "Improve with Claude…", onSelect: () => ask("improve", ids), testid: "card-improve" },
+    { label: "Change note type…", onSelect: () => ask("note_type", ids), testid: "card-note-type" },
     "-",
     { label: "Delete…", danger: true, onSelect: () => ask("delete", ids), testid: "card-delete" },
   ];
@@ -258,6 +273,9 @@ function BulkBar({ ids, total, allSelected, actions, onSelectAll, onClear }: { i
         </button>
         <button type="button" className="btn btn-small" onClick={() => ask("improve", ids)} data-testid="bulk-improve">
           Improve
+        </button>
+        <button type="button" className="btn btn-small" onClick={() => ask("note_type", ids)} data-testid="bulk-note-type">
+          Change note type
         </button>
         <button type="button" className="btn btn-small btn-danger" onClick={() => ask("delete", ids)} data-testid="bulk-delete">
           Delete
@@ -384,6 +402,10 @@ export function QuestionsPage() {
   // Bumped to read the open card again after a row's menu changed it.
   const [rev, setRev] = useState(0);
   const last = useRef<number | null>(null);
+  // The Type column names a note type's cards by it (read afresh here, as an Anki import may have
+  // brought some, and the table redraws when it arrives).
+  useNoteTypes();
+  useEffect(() => void reloadNoteTypes(), []);
   const open = Number(params.get("card")) || null;
 
   const setParam = useCallback(
@@ -557,6 +579,9 @@ export function QuestionsPage() {
           </button>
           <Link className="btn" to="/cards/anki" data-testid="anki-open">
             Migrate from Anki
+          </Link>
+          <Link className="btn" to="/cards/note-types" data-testid="note-types-open">
+            Note types
           </Link>
         </div>
       </div>

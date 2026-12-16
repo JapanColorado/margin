@@ -8,6 +8,7 @@ from contextlib import closing
 import pytest
 
 from margin.cards import schedule, search, store
+from margin.cards.notetypes import NoteType
 
 from .cards_util import add_book
 
@@ -117,6 +118,25 @@ def test_kinds_types_books_flags(deck):
     assert find(db, f"gid:{group}") == ids(questions, "gauss", "gauss1")
 
 
+def test_note_type_by_name(deck):
+    db, questions, _ = deck
+    nt = NoteType(0, "Word card", ["Word", "Meaning"], [{"name": "Card 1", "front": "{{Word}}", "back": "{{Meaning}}"}])
+    nt = NoteType(store.add_note_type(db, nt), nt.name, nt.fields, nt.templates)
+    other = NoteType(0, "Event", ["Event"], [{"name": "Card 1", "front": "{{Event}}", "back": ""}])
+    other = NoteType(store.add_note_type(db, other), other.name, other.fields, other.templates)
+    deck_id = store.ensure_deck(db, "Words")
+    word = store.add_group(db, "custom", {"Word": "perro", "Meaning": "dog"}, deck_id, nt=nt)
+    event = store.add_group(db, "custom", {"Event": "Hastings"}, deck_id, nt=other)
+    words = {q["id"] for q in store.group_cards(db, word)}
+    events = {q["id"] for q in store.group_cards(db, event)}
+    # Anki's note: is a note type's name (any case, * and _ as elsewhere, quoted with a space).
+    assert find(db, '"note:Word card"') == find(db, '"note:word card"') == find(db, "note:word*") == words
+    assert find(db, "note:Event") == events and find(db, "type:custom") == words | events
+    assert find(db, "note:fancy") == set()
+    # A built-in type's name (or an old one) is still that type.
+    assert find(db, "note:cloze") == find(db, "type:fill_in")
+
+
 def test_states_and_due(deck):
     db, questions, _ = deck
     store.update_card(db, questions["coulomb"], stage=2, due=NOW + 3 * DAY, last_review=NOW - 7 * DAY, stability=12.0,
@@ -189,7 +209,7 @@ def test_sorting(deck):
 def test_errors(deck):
     db, _, _ = deck
     for bad in ("(coulomb", "coulomb)", '"open', "foo:bar", "is:buried", "flag:9", "prop:ivl", "prop:x>1",
-                "note:fancy", "type:essay", "added:0", "rated:1:5", "cid:a", "re:(", "()", "coulomb or", "a OR OR b"):
+                "note:", "type:essay", "added:0", "rated:1:5", "cid:a", "re:(", "()", "coulomb or", "a OR OR b"):
         with pytest.raises(search.SearchError):
             search.compile(bad, NOW)
     with pytest.raises(search.SearchError, match="foo"):

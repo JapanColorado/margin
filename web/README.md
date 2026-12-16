@@ -36,16 +36,16 @@ in `Markdown.tsx` and `MathText.tsx` alike.
 
 | Path | What |
 |---|---|
-| `src/api/` | `types.ts` (every shape), `client.ts` (HTTP; `events` reads a chat reply's stream), `index.ts` (the `api` object every screen calls: forwards to the HTTP client, the mock, or offline practice's stand-in, and retries after the token prompt), `auth.ts`, and the mock (`VITE_MOCK=1` only, assembled in `mock_api.ts`): `mock.ts` (books, items, learner model, stand-in grader, jobs), `mock_learn.ts` (Today, Practice's queue, plan, settings, Stats' memory and reading), `mock_reader.ts`, `mock_cards.ts` (`cardSide` merges cards into Practice's queue), `mock_questions.ts`, `mock_drafts.ts`, `mock_anki.ts`, `mock_chat.ts`, `mock_audio.ts` (web books, narration, Colab), `mock_offline.ts`, `mock_starters.ts`, `mock_memory.ts`, `mock_figures.ts`, `mock_stage4.ts` (grading record, token, push) |
-| `src/components/` | Shared pieces: `ItemAnswer` (`answer.tsx`), `FigureView` and `drawing.ts`, `BookFigure`, `GraphCanvas` and `chapterLinks.ts` (the concept map), `ContextMenu`, `help.tsx` (`Term`, `Hint`, `MoreDetails`), `Markdown`, `MathText`, `controls.tsx` (form controls, `AnswerInput`, `BookPassage`), `SourceModal`, `JobCard`, `bookState.ts` (where a book stands, for the Library and the book's page), `BookStanding` (plan line, preparing ahead, `usePrepare`), `MarkRead`, `DeleteBook`, `MorePractice`, `OpenWebPage`, `WebBookControls`, `RenderControls`, `ConfigFields` and `SettingsHead` (Settings), `TokenGate`, `SignInGate`, `PushSetting`, `Calculator`, `CalcImport` |
+| `src/api/` | `types.ts` (every shape), `client.ts` (HTTP; `events` reads a chat reply's stream), `index.ts` (the `api` object every screen calls: forwards to the HTTP client, the mock, or offline practice's stand-in, and retries after the token prompt), `auth.ts`, and the mock (`VITE_MOCK=1` only, assembled in `mock_api.ts`): `mock.ts` (books, items, learner model, stand-in grader, jobs), `mock_learn.ts` (Today, Practice's queue, plan, settings, Stats' memory and reading), `mock_reader.ts`, `mock_cards.ts` (`cardSide` merges cards into Practice's queue; the note types' store), `mock_notetypes.ts` (the note types API), `mock_questions.ts`, `mock_drafts.ts`, `mock_anki.ts`, `mock_chat.ts`, `mock_audio.ts` (web books, narration, Colab), `mock_offline.ts`, `mock_starters.ts`, `mock_memory.ts`, `mock_figures.ts`, `mock_stage4.ts` (grading record, token, push) |
+| `src/components/` | Shared pieces: `ItemAnswer` (`answer.tsx`), `FigureView` and `drawing.ts`, `BookFigure`, `GraphCanvas` and `chapterLinks.ts` (the concept map), `ContextMenu`, `help.tsx` (`Term`, `Hint`, `MoreDetails`), `Markdown`, `NoteFace` (a note type's card side: its HTML kept to the card allowlist, its style sheet confined to the face), `MathText`, `controls.tsx` (form controls, `AnswerInput`, `BookPassage`), `SourceModal`, `JobCard`, `bookState.ts` (where a book stands, for the Library and the book's page), `BookStanding` (plan line, preparing ahead, `usePrepare`), `MarkRead`, `DeleteBook`, `MorePractice`, `OpenWebPage`, `WebBookControls`, `RenderControls`, `ConfigFields` and `SettingsHead` (Settings), `TokenGate`, `SignInGate`, `PushSetting`, `Calculator`, `CalcImport` |
 | `src/reader/` | `UnitView` (one section: blocks and stops), `Question.tsx` (a stop), `ReaderPage`, `engine.ts` (the server's rules for a section and its grading, used by the mock), `readAloud.ts` and `ReadAloud.tsx` |
 | `src/practice/` | `CardAnswer.tsx`, `CardEdit.tsx`, `Picker.tsx`, `scope.ts`, `rewards.tsx` |
-| `src/questions/` | The card browser's pieces: `CardEditor.tsx`, `cardData.ts` (a port of `cards/model.py`), `CardPreview.tsx`, `columns.ts`, `Sidebar.tsx`, `SearchHelp.tsx`, `Reschedule.tsx`, `MakeDeck.tsx`, `Drafts.tsx`, `AnkiImport.tsx` |
+| `src/questions/` | The card browser's pieces: `CardEditor.tsx`, `cardData.ts` (a port of `cards/model.py`), `CardPreview.tsx`, `columns.ts`, `Sidebar.tsx`, `SearchHelp.tsx`, `Reschedule.tsx`, `MakeDeck.tsx`, `Drafts.tsx`, `AnkiImport.tsx`, `NoteTypes.tsx` (the note types' list and editor, its preview and Ask Claude), `noteTypeEdit.ts` (the editor's state: each field's and template's origin, sent as `from_name` / `from_index`), `ChangeNoteType.tsx` (the bulk action), `noteTypes.ts` (the list kept for the page: `useNoteTypes`, `typeLabel`, `noteSearch`) |
 | `src/chat/` | `store.ts` (the panel's state and place), `ChatPanel.tsx`, `NotesPanel.tsx`, `ReaderTools.tsx` (selection popup, highlights, `useFigureAsk`), `PracticeChat.tsx`, `Viz.tsx`, `text.ts` (a selection's text with TeX, finding a quote) |
 | `src/session/` | `common.tsx`: why a question is in Practice, and each activity's colour family |
 | `src/calc/` | The calculator (see below) |
 | `src/offline/` | `idb.ts`, `store.ts`, `api.ts` (the stand-in `Api`), `sync.ts`, `OfflinePanel.tsx` (`OfflineKeep`, `OfflineHome`) |
-| `src/lib/` | `grading.ts` (offline grading, `graphMarked` / `graphCorrect`), `glossary.ts`, `figureRefs.ts`, `tex.ts`, `settings.ts`, `online.ts`, `mode.ts`, `book.ts`, `unknown.ts`, `native.ts` (the Android app's bridge), `theme.ts`, `format.ts`, `hooks.ts` |
+| `src/lib/` | `grading.ts` (offline grading, `graphMarked` / `graphCorrect`), `noteTemplate.ts` (a port of `cards/notetypes.py`'s rendering: Anki's template language), `glossary.ts`, `figureRefs.ts`, `tex.ts`, `settings.ts`, `online.ts`, `mode.ts`, `book.ts`, `unknown.ts`, `native.ts` (the Android app's bridge), `theme.ts`, `format.ts`, `hooks.ts` |
 | `src/pages/` | One file per route; `src/pwa/register.ts` registers the service worker |
 | `src/styles.css`, `src/styles/` | Base stylesheet; one file per group of screens, imported by the pages that use it |
 | `public/` | `manifest.webmanifest`, `sw.js` (plain JS), `icons/`, `viz/` (D3 and Chart.js for chat visualisations) |
@@ -77,6 +77,8 @@ page, map, chapters and placement quiz light Library; an unseen test lights Stat
 | `/cards` | Cards: the card browser (`?q=` search, `?card=` open in the editor) |
 | `/cards/drafts/:id` | A Make a deck / Improve with Claude draft |
 | `/cards/anki` | Migrate from Anki |
+| `/cards/note-types` | Note types: a row each (tap to edit; Edit, Show its cards, Delete in its menu), New note type |
+| `/cards/note-types/:id`, `/cards/note-types/new` | The note type editor: Ask Claude, name, Fields / Cards / Style tabs, a preview of a real note of the type as Practice draws it; Claude's proposal shown before and after, kept or discarded |
 | `/settings`, `/settings/{claude,studying,practice,read-aloud,books,system}` | Settings, seven tabs at one width (`components/SettingsHead.tsx`): General, Claude, Studying, Practice, Read aloud, Books, System |
 | `/help` | About: how it works and the glossary |
 | Redirects | `/chapters/:id/read` → `/chapters/:id`; `/questions/*` → `/cards/*`; `/books/:id/today` → `/today`; `/concepts/:nodeId/practise` → `/practice?node=`; `/system` → `/settings` |
@@ -222,9 +224,13 @@ State lives in memory and is lost on a full page load: follow links rather than 
   each have one; test 2 (book 2) is locked, test 3 an old per-chapter test taken, test 4 one never
   taken (hidden); the offline batch of book
   1 ends with a `place` question. Item 5201 names Figure 5.1.
-- Cards (`mock_cards.ts`): four deck trees with all eight types, new, learning, due, flagged and
+- Cards (`mock_cards.ts`): five deck trees with all nine types (the note type "Timeline", two notes
+  in Big History, one card due; and a self-check holding every part in its front, to convert), new, learning, due, flagged and
   suspended; the FSRS fit needs 400 answers (lowered through `window.__marginMockFsrs`); a
   calculation card gets a new version after any answer. Rewards: level 8, five-day streak.
+- Note types (`mock_notetypes.ts`): Claude is canned. A design takes its fields from the request
+  ("word, reading and meaning, called \"Vocab\""), a restyle adds to the style sheet by its words
+  (blue, larger, serif, left …), a fill splits a card's lines, leaving out those asking a question.
 - Cards: one open report; `?mockmany=1` adds 2,400 cards; the search reads the common Anki terms
   and refuses others with a 422.
 - Drafts: a job of about 2.6 s; a new deck gets six cards, the third failing the Verifier; a
@@ -263,7 +269,7 @@ file another script writes (screenshots are named by screen, view and scheme).
 |---|---|
 | `pages.cjs` | every other screen loads; chapters not open yet on the map; no intro cards |
 | `practice.cjs` | Today's book lines; Practice through reviews, citations, written answers, "I have no idea", cards in the same queue, the summary; practice on what was just read |
-| `practice-cards.cjs` | the overview and picker; every card type and a concept problem; a quick session |
+| `practice-cards.cjs` | the overview and picker; every card type (a note type's in its own style) and a concept problem; a quick session |
 | `today-stats.cjs` | Today's contents and menus, its unseen test line; the bar's Reader; Stats' sections by scope; an unseen test opened from Today |
 | `reader.cjs` | the Reader: stops, held blocks, figures and figure links, finishing; a chapter's sections and concepts; the map's panel |
 | `stage23.cjs` | navigation, the book's page, plan, Stats for a new book, the grading record, settings, preparing from Today |
@@ -280,6 +286,7 @@ file another script writes (screenshots are named by screen, view and scheme).
 | `questions.cjs` | the card browser: search, columns, paging, the editor, menus, bulk actions, decks |
 | `drafts.cjs` | Make a deck and Improve with Claude |
 | `anki.cjs` | Migrate from Anki |
+| `note-types.cjs` | note types: the list, the editor and preview, a rename, a style, a template removed with the confirmation, Claude's restyle and design, a card of a note type, Change note type filled by Claude |
 | `chat.cjs` | chats and notes in the Reader and in Practice |
 | `readaloud.cjs` | web books, Fetch a fresh copy, read aloud (device voice and rendered), Render on Colab |
 | `offline.cjs` | keeping a batch, offline answers of every kind, the sync, nothing doubled |

@@ -11,13 +11,23 @@ and what it holds becomes the summary the learner picks decks from. `start` and 
 'cards_import', `run_job`) bring the picked decks over; the files are then deleted. Anki is never
 written to, and nothing of the file is kept but the report.
 
-Anki's notes become card groups and its cards cards: note types map onto Margin's types by their
-fields (NoteType.kind; a type not Anki's own is read through its first card template, from_template),
-field HTML becomes Markdown (to_markdown), and the images a note shows are
-copied to the media store. Everything is keyed by Anki's ids (`source_ref` 'anki:note:<id>',
-'anki:card:<id>', 'anki:revlog:<id>'), so importing again (the same file, or more decks) adds only
-what is not here yet. Cards that came from Anki through Study Reader's import are recognised by
-their creation time (Study Reader kept Anki's card id / 1000) and text, and left as they are.
+Anki's notes become card groups and its cards cards. Anki's stock note types map onto Margin's
+types by their fields (NoteType.kind: Basic and its variants self-check or both ways, Cloze
+fill-in, Image Occlusion image labels). Any other note type comes over as a Margin note type
+(margin_note_type, notetypes.py): its fields (renamed where Margin can't take Anki's name,
+safe_field_names, and the templates' references with them), its card templates and its style
+sheet; its notes become groups of kind 'custom' and each Anki card the card of its template
+(Anki's ord is the template index, as Margin's). A note type Margin can't take (too many fields or
+templates, say) is flattened to self-check cards read through its first card template
+(from_template, or the fallback). Field HTML becomes Markdown (to_markdown), and the images a note
+or a note type shows are copied to the media store. Everything is keyed by Anki's ids
+(`source_ref` 'anki:note:<id>', 'anki:card:<id>', 'anki:revlog:<id>', 'anki:notetype:<id>'), so
+importing again (the same file, or more decks) adds only what is not here yet. A note type
+brought over before is used as it is here (edits kept; notes matched to its fields by name). A
+note brought over before as a self-check card, when its type is now kept, is moved to the note
+type with its cards and their history, unless it was edited here (_move_to_note_type). Cards that
+came from Anki through Study Reader's import are recognised by their creation time (Study Reader
+kept Anki's card id / 1000) and text, and left as they are.
 
 With the history option, Anki's reviews become card_reviews (source 'import'), its Forget and Set
 due date entries card_reschedules, and each card's schedule is replayed from them, so
@@ -52,7 +62,7 @@ from fsrs import Card, State
 
 from ..config import get_settings, write_config
 from ..db import DB
-from . import model, schedule, store
+from . import model, notetypes, schedule, store
 from .store import clock
 
 log = logging.getLogger(__name__)
@@ -157,6 +167,8 @@ class NoteType:
     is_cloze: bool = False
     stock_kind: int = 0
     afmts: list[str] = field(default_factory=list)  # the answer side of each template, as qfmts
+    tnames: list[str] = field(default_factory=list)  # each template's name, as qfmts
+    css: str = ""  # the note type's style sheet
 
     @property
     def lower(self) -> list[str]:
@@ -175,8 +187,9 @@ class NoteType:
 
     @property
     def generic(self) -> bool:
-        """Not one of Anki's stock types: read through its first card template (from_template), or
-        failing that by the fallback (first field front, the rest back)."""
+        """Not one of Anki's stock types: brought over as a Margin note type (margin_note_type);
+        where that can't be, read through its first card template (from_template), or failing that
+        by the fallback (first field front, the rest back)."""
         return self.kind == "self_check" and "front" not in self.lower
 
 
@@ -727,14 +740,17 @@ class Collection:
         if self.schema == 18:
             for row in self.conn.execute("SELECT id, name, config FROM notetypes"):
                 names = [r[0] for r in self.conn.execute("SELECT name FROM fields WHERE ntid = ? ORDER BY ord", (row["id"],))]
-                qfmts, afmts = [], []
-                for (cfg,) in self.conn.execute("SELECT config FROM templates WHERE ntid = ? ORDER BY ord", (row["id"],)):
-                    for side, number in ((qfmts, 1), (afmts, 2)):
+                qfmts, afmts, tnames = [], [], []
+                for tname, cfg in self.conn.execute("SELECT name, config FROM templates WHERE ntid = ? ORDER BY ord", (row["id"],)):
+                    tnames.append(str(tname or ""))
+                    for side, number in ((qfmts, 1), (afmts, 2)):  # CardTemplate.Config: q_format 1, a_format 2
                         f = _pb_get(cfg, number, b"")
                         side.append(f.decode("utf-8", "replace") if isinstance(f, bytes) else "")
-                cfg = row["config"] or b""
+                cfg = row["config"] or b""  # Notetype.Config: kind 1, css 3, original_stock_kind 9
+                css = _pb_get(cfg, 3, b"")
                 out[row["id"]] = NoteType(
                     row["id"], row["name"], names, qfmts, is_cloze=_pb_get(cfg, 1, 0) == 1, stock_kind=_pb_get(cfg, 9, 0) or 0, afmts=afmts,
+                    tnames=tnames, css=css.decode("utf-8", "replace") if isinstance(css, bytes) else "",
                 )  # fmt: skip
         else:
             for mid, m in self.legacy["models"].items():
@@ -745,6 +761,7 @@ class Collection:
                 qfmts, afmts = [str(t.get("qfmt") or "") for t in tmpls], [str(t.get("afmt") or "") for t in tmpls]
                 out[int(mid)] = NoteType(
                     int(mid), str(m.get("name") or ""), names, qfmts, is_cloze=m.get("type") == 1, stock_kind=int(m.get("originalStockKind") or 0), afmts=afmts,
+                    tnames=[str(t.get("name") or "") for t in tmpls], css=str(m.get("css") or ""),
                 )  # fmt: skip
         self._types = out
         return out
@@ -766,7 +783,9 @@ class Report:
     media_present: int = 0  # images that were here already
     missing_media: list[str] = field(default_factory=list)  # names of images the file didn't hold (at most LIST_CAP)
     missing_media_count: int = 0
-    fallback_types: dict[str, int] = field(default_factory=dict)  # note types read by the fallback (no readable template: first field front, the rest back): notes
+    note_types: dict[str, int] = field(default_factory=dict)  # note types not Anki's stock ones, kept as Margin note types: notes brought or moved to them
+    converted: int = 0  # notes brought over before as self-check cards, now moved to their note type (cards and history kept)
+    fallback_types: dict[str, int] = field(default_factory=dict)  # note types not Anki's stock ones that came over as self-check cards all the same: notes
     already: int = 0  # cards brought over by an earlier import
     from_study_reader: int = 0  # cards that came from Anki through Study Reader's import
     kept_anki_due: int = 0  # learned cards given Anki's due date rather than the replay's
@@ -875,6 +894,128 @@ def rewrite_media(kind: str, fields: dict, media: Media) -> dict:
         else:
             out[k] = v
     return out
+
+
+# ---------------------------------------------------------------- note types brought over
+
+NOTETYPE_REF = "anki:notetype:"
+_FIELD_BAD = re.compile(r'[{}:#^/"]+')  # what Margin's field names can't hold (notetypes.clean)
+_TAG = re.compile(r"\{\{([#^/]?)([^{}]*?)\}\}")
+_FONTS = (".woff", ".woff2", ".ttf", ".otf", ".eot")  # the page drops @font-face: not copied
+
+
+def safe_field_names(names: list[str]) -> list[str]:
+    """Anki's field names as a Margin note type takes them: the characters its templates can't
+    name a field with ({ } : # ^ / and quotes) become spaces, a name the templates use for
+    something else (notetypes.RESERVED: Tags, Deck, ...) gets ' field' after it, and a name
+    used twice a number."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for i, name in enumerate(names):
+        base = " ".join(_FIELD_BAD.sub(" ", str(name or "")).split()) or f"Field {i + 1}"
+        if base.lower() in notetypes.RESERVED:
+            base += " field"
+        new, n = base, 1
+        while new.lower() in seen:
+            n += 1
+            new = f"{base} {n}"
+        seen.add(new.lower())
+        out.append(new)
+    return out
+
+
+def rename_fields(template: str, renames: dict[str, str]) -> str:
+    """A template with its field references ({{F}}, {{filter:F}}, {{#F}}, {{^F}}, {{/F}}) renamed
+    (renames: Anki's name in lower case -> Margin's). A reference is matched whole first, then by
+    what follows each ':' (filters), left to right, so a name holding ':' is still found."""
+
+    def tag(m: re.Match) -> str:
+        sigil, body = m[1], m[2].strip()
+        if body.lower() in renames:
+            return "{{" + sigil + renames[body.lower()] + "}}"
+        for i, ch in enumerate(body):
+            if ch == ":" and (name := body[i + 1 :].strip().lower()) in renames:
+                return "{{" + sigil + body[: i + 1] + renames[name] + "}}"
+        return m[0]
+
+    return _TAG.sub(tag, template or "")
+
+
+def _own_media(text: str, media: Media, *, css: bool = False) -> str:
+    """A template's (or, with css, a style sheet's) own images copied to the media store and named
+    by their URL: <img src=...> in a template, url(...) in a style sheet. A name made from a field
+    ({{...}}) is left as it is, and so are fonts (the page drops @font-face)."""
+
+    def url(ref: str) -> str | None:
+        bare = model.media_name(html.unescape(ref))
+        if bare is None or "{{" in ref or ref.startswith(model.MEDIA_URL) or Path(bare).suffix.lower() in _FONTS:
+            return None
+        new = media.target(bare)
+        return model.media_url(new) if new else None
+
+    if css:
+        return re.sub(r"(url\(\s*)(['\"]?)([^'\")\s]+)\2(\s*\))", lambda m: m[1] + m[2] + (url(m[3]) or m[3]) + m[2] + m[4], text or "", flags=re.I)
+    return re.sub(r'(<img\b[^>]*?\bsrc=)(["\'])([^"\']+)\2', lambda m: m[1] + m[2] + (url(m[3]) or m[3]) + m[2], text or "", flags=re.I)
+
+
+_CARD_RULE = re.compile(r"(^|[}\s,])\.card\s*\{([^}]*)\}", re.S)
+_DEFAULT_COLOUR = re.compile(
+    r"(?<![-\w])(color\s*:\s*(black|#000|#000000)|background-color\s*:\s*(white|#fff|#ffffff))\s*(!important\s*)?;?", re.I
+)
+
+
+def without_default_colours(css: str) -> str:
+    """A note type's CSS without the black-on-white Anki writes into every new type's `.card` rule:
+    Margin's face has its own colours, light and dark, and those would leave a white box in the
+    dark scheme. Other colours are the learner's choice and stay."""
+    return _CARD_RULE.sub(lambda m: m[1] + ".card {" + _DEFAULT_COLOUR.sub("", m[2]) + "}", css or "")
+
+
+def margin_note_type(db: DB, nt: NoteType, media: Media, report: Report | None = None) -> notetypes.NoteType | None:
+    """The Margin note type an Anki note type not of Anki's stock kinds (NoteType.generic) comes
+    over as: its fields (safe_field_names), its templates with their references renamed to match,
+    its style sheet (notetypes.clean drops @import and outside url()s), its own images copied.
+    Made the first time (source_ref 'anki:notetype:<Anki id>'); after that the one here is used as
+    it is, whatever was changed in it since, and notes are matched to its fields by name. None for
+    a stock type, or one Margin can't take (more fields or templates than it allows, a template
+    too long or with an empty front): its notes are then flattened to self-check cards."""
+    if not nt.generic:
+        return None
+    ref = f"{NOTETYPE_REF}{nt.id}"
+    row = db.one("SELECT * FROM note_types WHERE source_ref = ?", [ref])
+    if row is not None:
+        return notetypes.NoteType.from_row(row)
+    names = safe_field_names(nt.fields)
+    renames = {a.lower(): b for a, b in zip(nt.fields, names) if a.lower() not in notetypes.RESERVED}
+    templates = [
+        {
+            "name": nt.tnames[i] if i < len(nt.tnames) else "",
+            "front": _own_media(rename_fields(q, renames), media),
+            "back": _own_media(rename_fields(nt.afmts[i] if i < len(nt.afmts) else "", renames), media),
+        }
+        for i, q in enumerate(nt.qfmts)
+    ]
+    try:
+        try:
+            made = notetypes.clean(nt.name, names, templates, _own_media(without_default_colours(nt.css), media, css=True))
+        except notetypes.NoteTypeError:
+            made = notetypes.clean(nt.name, names, templates, "")
+            if report is not None:
+                report.hints.append(f"The note type {nt.name} came without its style, which is longer than Margin takes.")
+    except notetypes.NoteTypeError as e:
+        log.info("Anki note type %s (%s) is flattened: %s", nt.id, nt.name, e)
+        return None
+    made.id = store.add_note_type(db, made, source_ref=ref)
+    made.source_ref = ref
+    return made
+
+
+def custom_fields(target: notetypes.NoteType, nt: NoteType, values: list[str]) -> dict:
+    """An Anki note's field values (raw HTML) as the fields of its Margin note type, in Markdown,
+    matched by name (safe_field_names); a field of the note type no Anki field matches is empty.
+    Images are still named as in Anki."""
+    texts = {name.lower(): to_markdown(values[i]) if i < len(values) else "" for i, name in enumerate(safe_field_names(nt.fields))}
+    return {f: texts.get(f.lower(), "") for f in target.fields}
 
 
 # ---------------------------------------------------------------- what is here already
@@ -1083,6 +1224,38 @@ def _history(db: DB, con, card_id: int, c, logs: list, crt: int, now: float, rep
     return cols
 
 
+def _move_to_note_type(
+    db: DB, col: Collection, types: dict, cache: dict, nid: int, nt: NoteType, group, target: notetypes.NoteType, media: Media, now: float,
+) -> bool:  # fmt: skip
+    """Move a note brought over before as a self-check card (its type flattened) to its note type,
+    keeping its cards and their history: each card keeps its ord, which is Anki's template index.
+    Only a group still showing what the import made of the note (by its template, or by the
+    fallback), so an edit made here is never overwritten, and only if each of its cards has its
+    template in the note type. True if moved."""
+    conv = _converted(col, types, cache, nid)
+    if conv is None:
+        return False
+    note = col.note(nid)
+    values = note["flds"].split("\x1f")
+    readings = [conv[1], fallback_fields(values)] if conv[0] == "self_check" else [fallback_fields(values)]
+    if json.loads(group["fields"]) not in [rewrite_media("self_check", f, media) for f in readings]:
+        return False
+    fields = rewrite_media("custom", custom_fields(target, nt, values), media)
+    ords = set(model.card_ords("custom", fields, target))
+    cards = db.all("SELECT id, ord FROM cards WHERE group_id = ?", [group["id"]])
+    if not ords or any(c["ord"] not in ords for c in cards):
+        return False
+    with db.tx() as con:
+        con.execute(
+            "UPDATE card_groups SET kind = 'custom', fields = ?, sort_text = ?, search_text = ?, note_type_id = ?, updated_at = ? WHERE id = ?",
+            (model.dumps(fields), model.sort_text("custom", fields), model.search_text("custom", fields), target.id, now, group["id"]),
+        )
+        for c in cards:
+            data = model.dumps(model.card_data("custom", fields, c["ord"], target))
+            con.execute("UPDATE cards SET variant = CASE WHEN data = ? THEN variant ELSE '' END, data = ?, updated_at = ? WHERE id = ?", (data, data, now, c["id"]))
+    return True
+
+
 def migrate(
     db: DB, col: Collection, media: Media, deck_ids, *, history: bool = True, fsrs: bool = False, parent: str = "",
     report: Report | None = None, progress: Callable[[int, int], None] | None = None, now: float | None = None,
@@ -1112,7 +1285,15 @@ def migrate(
     deck_cache: dict[int, int] = {}
     configs: Counter = Counter()
     fallback: Counter = Counter()
+    kept_types: Counter = Counter()
     cache: dict = {}
+    margin_types: dict[int, notetypes.NoteType | None] = {}
+
+    def target_of(nt: NoteType) -> notetypes.NoteType | None:
+        if nt.id not in margin_types:
+            margin_types[nt.id] = margin_note_type(db, nt, media, report)
+        return margin_types[nt.id]
+
     note_ids = list(by_note)
     for done, nid in enumerate(note_ids):
         if progress and done and done % 50 == 0:
@@ -1123,12 +1304,21 @@ def migrate(
                 report.already += 1
             else:
                 todo.append(c)
-        if not todo:
+        if not todo and nid not in known.groups:
             continue
         note = col.note(nid)
         nt = types.get(note["mid"]) if note is not None else None
         if note is None or nt is None:
-            report.error(f"Anki note {nid}: its note type is missing", len(todo))
+            if todo:
+                report.error(f"Anki note {nid}: its note type is missing", len(todo))
+            continue
+        group = store.group(db, known.groups[nid]) if nid in known.groups else None
+        if group is not None and group["kind"] == "self_check" and nt.generic and (target := target_of(nt)) is not None:
+            if _move_to_note_type(db, col, types, cache, nid, nt, group, target, media, now):
+                report.converted += 1
+                kept_types[target.name] += 1
+                group = store.group(db, group["id"])
+        if not todo:
             continue
         conv = _converted(col, types, cache, nid)
         if conv is None:
@@ -1143,21 +1333,29 @@ def migrate(
                 rest.append(c)
         if not (todo := rest):
             continue
-        group = store.group(db, known.groups[nid]) if nid in known.groups else None
+        target = None
         if group is not None:
             kind, fields = model.kind_name(group["kind"]), json.loads(group["fields"])
+            target = store.group_note_type(db, group)
         else:
-            fields = rewrite_media(kind, fields, media)
+            if nt.generic and (target := target_of(nt)) is not None:
+                own = rewrite_media("custom", custom_fields(target, nt, note["flds"].split("\x1f")), media)
+                if model.card_ords("custom", own, target):
+                    kind, fields = "custom", own
+                else:  # no card of the note type shows anything of this note: flattened instead
+                    target = None
+            if target is None:
+                fields = rewrite_media(kind, fields, media)
             try:
-                model.check(kind, fields)
+                model.check(kind, fields, target)
             except model.CardError as e:
                 report.error(f"Anki note {nid} ({nt.name}): {e}", len(todo))
                 continue
-        ords = set(model.card_ords(kind, fields))
+        ords = set(model.card_ords(kind, fields, target))
         with db.tx() as con:
             if group is None:
                 tags = [t for t in (model.clean_tag(t) for t in note["tags"].split()) if t]
-                group_id = store._insert_group(con, kind, fields, model.join_tags(tags), now, source_ref=f"anki:note:{nid}", created_at=nid / 1000)
+                group_id = store._insert_group(con, kind, fields, model.join_tags(tags), now, source_ref=f"anki:note:{nid}", created_at=nid / 1000, nt=target)
                 con.execute("UPDATE card_groups SET updated_at = ? WHERE id = ?", (float(note["mod"]), group_id))
                 known.groups[nid] = group_id
             else:
@@ -1175,7 +1373,7 @@ def migrate(
                     deck_cache[c["home"]] = store._ensure_deck(con, f"{parent}::{name}" if parent else name)
                 created = c["id"] / 1000
                 card_id = store._insert_card(
-                    con, group_id, c["ord"], deck_cache[c["home"]], kind, fields, now, created_at=created,
+                    con, group_id, c["ord"], deck_cache[c["home"]], kind, fields, now, created_at=created, nt=target,
                     source_ref=f"anki:card:{c['id']}", suspended=int(c["queue"] == -1), flag=c["flags"] & 7,
                 )  # fmt: skip
                 taken.add(c["ord"])
@@ -1191,11 +1389,14 @@ def migrate(
         if group is None:
             report.notes += 1
             report.sounds += sum(v.count("[sound:") for v in note["flds"].split("\x1f"))
-            if nt.generic and from_template(nt, note["flds"].split("\x1f")) is None:
+            if target is not None:
+                kept_types[target.name] += 1
+            elif nt.generic:
                 fallback[nt.name] += 1
     if progress:
         progress(len(note_ids), len(note_ids))
     report.fallback_types = dict(fallback)
+    report.note_types = dict(kept_types)
     report.decks = db.val("SELECT COUNT(*) FROM decks", [], 0) - decks_before
     if fsrs and configs:
         _take_parameters(db, col, configs, report)

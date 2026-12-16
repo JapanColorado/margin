@@ -26,6 +26,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
+import contextvars
 import json
 import logging
 import math
@@ -47,6 +49,20 @@ log = logging.getLogger("margin.llm")
 
 
 INTERACTIVE_ROLES = {"grader", "narrator"}  # answered while the learner waits (or listens)
+# Set (by `waiting()`) around a call of another role that the learner is waiting on, e.g. a note
+# type designed with Claude under the maker role: it takes the interactive lane too.
+_WAITING: contextvars.ContextVar[bool] = contextvars.ContextVar("margin_llm_waiting", default=False)
+
+
+@contextlib.contextmanager
+def waiting():
+    """Model calls made inside this block take the interactive lane, whatever their role."""
+    token = _WAITING.set(True)
+    try:
+        yield
+    finally:
+        _WAITING.reset(token)
+
 
 
 class LLMError(RuntimeError):
@@ -150,7 +166,7 @@ class AgentSDKLLM(LLM):
     # ------------------------------------------------------------------ internals
 
     def _lane(self, role: str) -> asyncio.Semaphore:
-        return self._sem_interactive if role in INTERACTIVE_ROLES else self._sem
+        return self._sem_interactive if role in INTERACTIVE_ROLES or _WAITING.get() else self._sem
 
     def _check_budget(self, job_id: int | None) -> None:
         if job_id is None:

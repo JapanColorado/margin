@@ -2,7 +2,7 @@
 // how each sorts, and the owner's choice and sort, remembered in this browser.
 import { CardRow, CardSort } from "../api";
 import { fmtDue, fmtPct } from "../lib/format";
-import { TYPE_LABELS } from "./cardData";
+import { typeLabel } from "./noteTypes";
 
 export type ColumnKey = "question" | "answer" | "deck" | "due" | "interval" | "stability" | "difficulty" | "retrievability" | "reps" | "lapses" | "type" | "tags" | "added" | "modified" | "attempted";
 
@@ -32,7 +32,7 @@ export const COLUMNS: Column[] = [
   { key: "retrievability", label: "Recall chance", sort: "retrievability", text: (r) => (r.retrievability === null ? "" : fmtPct(r.retrievability)), num: true },
   { key: "reps", label: "Attempts", sort: "reps", text: (r) => String(r.reps), num: true },
   { key: "lapses", label: "Forgotten", sort: "lapses", text: (r) => String(r.lapses), num: true },
-  { key: "type", label: "Type", sort: "type", text: (r) => TYPE_LABELS[r.type] ?? r.type },
+  { key: "type", label: "Type", sort: "type", text: typeLabel },
   { key: "tags", label: "Tags", sort: "tags", text: (r) => r.tags.join(" ") },
   { key: "added", label: "Created", sort: "added", text: (r) => day(r.created_at) },
   { key: "modified", label: "Modified", sort: "modified", text: (r) => day(r.updated_at) },

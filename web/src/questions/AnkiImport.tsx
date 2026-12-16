@@ -415,6 +415,7 @@ function DeckChoice({ imp, onStarted, onOther }: { imp: AnkiImport; onStarted: (
 function Report({ report: r }: { report: AnkiReport }) {
   const here = r.already + r.from_study_reader;
   const types = Object.entries(r.fallback_types);
+  const kept = Object.entries(r.note_types ?? {});
   const shownMissing = r.missing_media.slice(0, 10);
   const moreMissing = r.missing_media_count - shownMissing.length;
   const moreErrors = r.error_count - r.errors.length;
@@ -447,9 +448,19 @@ function Report({ report: r }: { report: AnkiReport }) {
           Using Anki&apos;s FSRS parameters{r.retention ? ` and its desired retention of ${Math.round(r.retention * 100)}%` : ""}.
         </p>
       )}
+      {kept.length > 0 && (
+        <p data-testid="anki-note-types">
+          Kept as note types: {kept.map(([name, n]) => `${name} (${plural(n, "note")})`).join(", ")}.
+        </p>
+      )}
+      {r.converted > 0 && (
+        <p data-testid="anki-converted">
+          {plural(r.converted, "note")} from an earlier import now {r.converted === 1 ? "uses its" : "use their"} note type, with {r.converted === 1 ? "its" : "their"} schedule and history.
+        </p>
+      )}
       {types.length > 0 && (
         <p data-testid="anki-fallback">
-          Brought over as plain cards (first field on the front): {types.map(([name, n]) => `${name} (${plural(n, "note")})`).join(", ")}.
+          Brought over as self-check cards (first field on the front): {types.map(([name, n]) => `${name} (${plural(n, "note")})`).join(", ")}.
         </p>
       )}
       {r.sounds > 0 && (

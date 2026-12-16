@@ -1,7 +1,8 @@
 // Practice with cards and concepts in one queue, against the MOCK build (see run.cjs): the overview
 // (counts, the picker with its tabs, Ctrl+click and a long press, the choice remembered), a whole
 // session through every card type and a concept problem (no answer on the page before the attempt,
-// Show answer and the rating row for self-rated cards, the confidence tap and the derived rating
+// Show answer and the rating row for self-rated cards, a note type's card drawn in its own style
+// with its back taking the front's place, the confidence tap and the derived rating
 // for the rest, a short answer's verdict overruled), a card flagged, edited in the full editor, reported and suspended, the
 // summary with its XP, and a quick session of five questions. Screenshots into e2e/shots/. Exits
 // non-zero on a failed check, a layout problem (see lib.cjs) or any browser console error.
@@ -99,6 +100,16 @@ const { open, fillAnswer } = require("./lib.cjs");
 
   const selfRated = async (type, first, again) => {
     check(`${type}: nothing of the answer before Show answer`, (await count('[data-testid="card-back"]')) === 0 && (await count('[data-testid="card-result"]')) === 0);
+    if (type === "custom") {
+      // A note type's card: its front on the face, in the note type's style; the back replaces it.
+      const front = await text('[data-testid="card-question"]');
+      const styled = await page.evaluate(() => {
+        const event = document.querySelector('[data-testid="note-face"][data-side="front"] .event');
+        return event ? getComputedStyle(event).fontWeight : "";
+      });
+      check("note type: its front on the face, styled by the note type", (await count('[data-testid="note-face"][data-side="front"]')) === 1 && /When\?/.test(front) && styled === "600", `${front} / ${styled}`);
+      check("note type: nothing of the back before Show answer", (await count('[data-testid="note-face"][data-side="back"]')) === 0 && !/billion years ago|What happened/.test(front), front);
+    }
     if (first) await shot(`practice-cards-${type}`);
     if (phone) await page.locator('[data-testid="card-reveal"]').click();
     else await page.keyboard.press("Space");
@@ -107,6 +118,10 @@ const { open, fillAnswer } = require("./lib.cjs");
     check(`${type}: Got it suggested`, (await count(".rate.is-suggested.rate-3")) === 1);
     if (type === "image_labels") check("image labels: the label named once shown", (await count(".mask.mine.shown")) >= 1 && (await text('[data-testid="card-back"]')).length > 0);
     if (type === "fill_in") check("fill-in: the blank filled in", (await count('[data-testid="card-question"] .cloze')) >= 1);
+    if (type === "custom") {
+      const back = await text('[data-testid="card-question"]');
+      check("note type: the back in the front's place once shown", (await count('[data-testid="note-face"]')) === 1 && (await count('[data-testid="note-face"][data-side="back"]')) === 1 && /billion years ago/.test(back) && /heavy elements/.test(back), back);
+    }
     if (first) await shot(`practice-cards-${type}-answer`);
     await rateWith(again ? 4 : 3);
   };
@@ -214,7 +229,7 @@ const { open, fillAnswer } = require("./lib.cjs");
           suspended = true;
           continue;
         }
-        if (["self_check", "both_ways", "fill_in", "image_labels"].includes(type)) await selfRated(type, first, done.has(id));
+        if (["self_check", "both_ways", "fill_in", "image_labels", "custom"].includes(type)) await selfRated(type, first, done.has(id));
         else await autoGraded(type, first, done.has(id));
         seen.add(type);
         done.add(id);
@@ -228,7 +243,7 @@ const { open, fillAnswer } = require("./lib.cjs");
       }
       if (answered === before) break;
     }
-    const types = ["self_check", "both_ways", "fill_in", "image_labels", "choice", "truefalse", "calculation", "short_answer", "concept"];
+    const types = ["self_check", "both_ways", "fill_in", "image_labels", "choice", "truefalse", "calculation", "short_answer", "custom", "concept"];
     check("session: every card type and a concept problem met", types.every((x) => seen.has(x)), [...seen].join(","));
     check("session: a card flagged, edited, reported and suspended", flagged && edited && reported && suspended, JSON.stringify({ flagged, edited, reported, suspended, seen: [...seen] }));
     await page.waitForSelector('[data-testid="practice-done"]');
@@ -249,7 +264,7 @@ const { open, fillAnswer } = require("./lib.cjs");
       if (await count(card)) {
         const type = await page.getAttribute(card, "data-card-type");
         const id = await page.getAttribute(card, "data-card-id");
-        if (["self_check", "both_ways", "fill_in", "image_labels"].includes(type)) {
+        if (["self_check", "both_ways", "fill_in", "image_labels", "custom"].includes(type)) {
           await page.locator('[data-testid="card-reveal"]').click();
           await page.waitForSelector('[data-testid="card-result"]');
           await page.locator('[data-testid="rate-3"]').click();

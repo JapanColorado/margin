@@ -200,6 +200,11 @@ export const GLOSSARY = {
     group: "Reading and practice",
     short: "A named group of cards, which can hold smaller decks. Practising a deck includes the decks inside it.",
   },
+  note_type: {
+    name: "note type",
+    group: "Reading and practice",
+    short: "Your own kind of card, as in Anki: named fields, card templates that lay them out on a front and back, and a style sheet. Claude can design or restyle one, and move cards into it; it only shares out each card's own words among the fields, never adding any.",
+  },
   topic: {
     name: "topic",
     group: "Reading and practice",

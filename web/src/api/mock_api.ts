@@ -1,9 +1,9 @@
 // The whole in-memory API (VITE_MOCK=1): books, the map and items from mock.ts; Today, Practice,
-// the plan and settings from mock_learn.ts; the
-// Reader from mock_reader.ts; the grading record, the token and push from mock_stage4.ts; the offline
-// batch and its sync from mock_offline.ts; the starter textbooks and the first-run guide from
-// mock_starters.ts; the memory model's parameters from mock_memory.ts; cards, decks, rewards and card
-// statistics from mock_cards.ts; chats, the Reader's highlights and notes from mock_chat.ts; the
+// the plan and settings from mock_learn.ts; the Reader from mock_reader.ts; the grading record, the
+// token and push from mock_stage4.ts; the offline batch and its sync from mock_offline.ts; the
+// starter textbooks and the first-run guide from mock_starters.ts; the memory model's parameters
+// from mock_memory.ts; cards, decks, rewards and card statistics from mock_cards.ts; note types
+// from mock_notetypes.ts; chats, the Reader's highlights and notes from mock_chat.ts; the
 // Questions page's additions (select-all, error reports, undoing a rewrite) from mock_questions.ts,
 // drafts by Claude from mock_drafts.ts, Anki migrations from mock_anki.ts, and web books and
 // read-aloud from mock_audio.ts.
@@ -17,6 +17,7 @@ import { mockStarters } from "./mock_starters";
 import { mockMemory } from "./mock_memory";
 import { installReading, mockMarking, mockReader } from "./mock_reader";
 import { mockCards } from "./mock_cards";
+import { mockNoteTypes } from "./mock_notetypes";
 import { mockChat } from "./mock_chat";
 import { mockQuestions } from "./mock_questions";
 import { mockDrafts } from "./mock_drafts";
@@ -24,7 +25,7 @@ import { mockAnki } from "./mock_anki";
 import { mockAudio } from "./mock_audio";
 
 installReading();
-const online = { ...mockCore, ...mockLearn, ...mockConfig, ...mockStage4, ...mockStarters, ...mockMemory, ...mockReader, ...mockMarking, ...mockCards, ...mockChat, ...mockQuestions, ...mockDrafts, ...mockAnki, ...mockAudio, ...withPracticeBookkeeping(mockCore) };
+const online = { ...mockCore, ...mockLearn, ...mockConfig, ...mockStage4, ...mockStarters, ...mockMemory, ...mockReader, ...mockMarking, ...mockCards, ...mockNoteTypes, ...mockChat, ...mockQuestions, ...mockDrafts, ...mockAnki, ...mockAudio, ...withPracticeBookkeeping(mockCore) };
 const assembled: Api = { ...online, ...mockOffline(online as unknown as Api) };
 
 // The fixtures signal an error by throwing on the spot. The HTTP client never does that: it
