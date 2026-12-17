@@ -15,7 +15,7 @@ from margin.llm import BudgetExceeded, RateLimited
 from margin.pipeline import graphops
 from margin.pipeline.build import Builder, JobCtx, run_job
 
-from .conftest import build_chapter, make_pdf
+from .conftest import Scripted, build_chapter, make_pdf
 
 
 def test_pdf_structure_from_bookmarks(env, pdf_path):
@@ -283,6 +283,25 @@ async def test_turned_down_placement_questions_are_retried_then_left_alone(env, 
     await run_job(create_job(db, "diagnostic_bank", book_id))
     assert script.calls.count(("smith", "diagnostic")) == 2
     assert db.val("SELECT COUNT(*) FROM items WHERE role = 'diagnostic' AND status = 'verified'") == 0
+
+
+async def test_concepts_asked_of_a_chapter_scale_with_its_length(env, pdf_path, monkeypatch):
+    """The Cartographer is asked for one concept per `words_per_concept` words of a chapter's
+    reading, at least 3: the fixture's chapters are short, so 3 each."""
+    _, db, _ = env
+    asked: list[int] = []
+    real = Scripted.__call__
+
+    def spy(self, role, system, prompt, schema, docs):
+        m = re.search(r"Aim for about (\d+) components", prompt)
+        if role == "cartographer" and m:
+            asked.append(int(m.group(1)))
+        return real(self, role, system, prompt, schema, docs)
+
+    monkeypatch.setattr(Scripted, "__call__", spy)
+    book_id, _ = add_book(pdf_path)
+    await run_job(create_job(db, "graph", book_id, chapter_ids=[]))
+    assert asked == [3, 3]
 
 
 async def test_graph_and_diagnostic_bank(env, pdf_path):

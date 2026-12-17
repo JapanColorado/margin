@@ -34,7 +34,7 @@ import random
 import re
 from typing import Any
 
-from ..config import Settings, get_settings
+from ..config import Settings, concept_target, get_settings
 from ..db import DB, get_db
 from .. import notes
 from ..ingest import pdf as pdf_mod
@@ -190,7 +190,10 @@ class Builder:
             self.ctx.log(f"chapter {ch['title']!r} has no text; skipping")
             self.db.update("chapters", chapter_id, graph_status="error")
             return 0
-        task = prompts.CARTOGRAPHER_TASK.format(target=self.s.target_concepts, edits=graphops.edits_for_prompt(self.db, book["id"]))
+        # As many concepts as the chapter's length calls for (exercises left out: they develop nothing new).
+        prose = self.db.all("SELECT text FROM chunks WHERE chapter_id = ? AND kind != 'exercises'", [chapter_id])
+        target = concept_target(sum(len(r["text"].split()) for r in prose), self.s)
+        task = prompts.CARTOGRAPHER_TASK.format(target=target, edits=graphops.edits_for_prompt(self.db, book["id"]))
         out = await self.llm.structured("cartographer", system, task, prompts.CARTOGRAPHER_SCHEMA, job_id=self.job_id)
 
         kept: dict[str, dict] = {}

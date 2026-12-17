@@ -55,6 +55,14 @@ KOKORO_VOICES = {
     "bf_isabella": "Isabella (UK)", "bm_george": "George (UK)", "bm_fable": "Fable (UK)",
 }  # fmt: skip
 COLAB_GPUS = ("T4", "L4", "G4", "A100")
+MIN_CONCEPTS = 3  # the fewest concepts asked of a chapter, however short (stage0.words_per_concept)
+
+
+def concept_target(words: int, s: "Settings") -> int:
+    """How many concepts to ask of a chapter with this many words of reading: one per
+    `words_per_concept`, at least MIN_CONCEPTS and at most `max_concepts`."""
+    return max(MIN_CONCEPTS, min(s.max_concepts, round(words / max(s.words_per_concept, 1))))
+
 
 DEFAULT_CONFIG_TOML = """\
 # Margin configuration. Delete any line to fall back to the built-in default.
@@ -79,7 +87,8 @@ transcribe = "auto"      # "auto": only pages with math/tables/little text go to
                          # "all": every page; "none": local text extraction only
 
 [stage0]
-target_concepts = 15     # concepts per chapter
+words_per_concept = 1200 # concepts to find in a chapter: one per this many words of its reading (at least 3)
+max_concepts = 30        # and never more than this many
 variants_per_concept = 3
 sealed_fraction = 0.25   # share of end-of-chapter problems held out for the unseen tests
 
@@ -146,7 +155,8 @@ class Settings:
     concurrency: int = 3
     max_job_usd: float = 40.0
     transcribe: str = "auto"
-    target_concepts: int = 15
+    words_per_concept: int = 1200
+    max_concepts: int = 30
     variants_per_concept: int = 3
     sealed_fraction: float = 0.25
     tests_chapters_per_test: int = 5
@@ -219,10 +229,12 @@ def load_settings(home: Path | None = None, raw: dict | None = None) -> Settings
     s.max_job_usd = float(lim.get("max_job_usd", s.max_job_usd))
     s.transcribe = lim.get("transcribe", s.transcribe)
     st0 = raw.get("stage0", {})
-    s.target_concepts = int(st0.get("target_concepts", s.target_concepts))
+    s.words_per_concept = int(st0.get("words_per_concept", s.words_per_concept))
+    s.max_concepts = int(st0.get("max_concepts", s.max_concepts))
     s.variants_per_concept = int(st0.get("variants_per_concept", s.variants_per_concept))
     s.sealed_fraction = float(st0.get("sealed_fraction", s.sealed_fraction))
-    # (An old file's stage0.sealed_delays_days, one test per chapter per delay, is ignored.)
+    # (An old file's stage0.sealed_delays_days, one test per chapter per delay, is ignored, and so is
+    # its stage0.target_concepts, one count for every chapter, now words_per_concept and max_concepts.)
     ts = raw.get("tests", {})
     s.tests_chapters_per_test = int(ts.get("chapters_per_test", s.tests_chapters_per_test))
     s.tests_delay_days = int(ts.get("delay_days", s.tests_delay_days))
@@ -291,6 +303,8 @@ def load_settings(home: Path | None = None, raw: dict | None = None) -> Settings
         raise ValueError("chat.monthly_usd must be 0 or more")
     if s.read_voice not in KOKORO_VOICES or s.read_gpu not in COLAB_GPUS or not 0.5 <= s.read_speed <= 3.0:
         raise ValueError("read_aloud: voice must be one of Kokoro's, gpu one of T4, L4, G4, A100, and speed between 0.5 and 3")
+    if s.words_per_concept < 1 or s.max_concepts < MIN_CONCEPTS:
+        raise ValueError(f"stage0.words_per_concept must be 1 or more, and stage0.max_concepts {MIN_CONCEPTS} or more")
     if s.new_concepts_per_day < 0 or s.max_reviews_per_day < 0:
         raise ValueError("review.new_concepts_per_day and review.max_reviews_per_day must be 0 or more")
     if s.tests_chapters_per_test < 1 or s.tests_delay_days < 0:
@@ -407,7 +421,8 @@ FIELDS: list[Field] = [
     Field("session.minutes", "session_minutes", "int", 10, 240),
     Field("diagnostic.time_budget_min", "diag_time_budget_min", "int", 5, 120),
     Field("diagnostic.max_items", "diag_max_items", "int", 5, 120),
-    Field("stage0.target_concepts", "target_concepts", "int", 4, 40),
+    Field("stage0.words_per_concept", "words_per_concept", "int", 300, 5000),
+    Field("stage0.max_concepts", "max_concepts", "int", MIN_CONCEPTS, 60),
     Field("stage0.variants_per_concept", "variants_per_concept", "int", 1, 6),
     Field("stage0.sealed_fraction", "sealed_fraction", "float", 0, 0.5),
     Field("tests.chapters_per_test", "tests_chapters_per_test", "int", 1, 30),

@@ -65,6 +65,7 @@ def test_edit_keeps_comments_and_takes_effect(client, env):
         {"calibration.levels": [0.9, 0.5, 0.7]},
         {"limits.transcribe": "some"},
         {"tests.chapters_per_test": 0},
+        {"stage0.max_concepts": 2},  # below the floor of 3
         {"models.solver": cfg.DEFAULT_MODELS["smith"]},  # the blind solver must differ from the author
         {"server.port": 1},
         {"models.nobody": "claude-opus-5-5"},
@@ -138,3 +139,12 @@ def test_access_token_set_from_the_page_keeps_this_browser_in(client):
     client.cookies.clear()
     assert client.get("/api/config").status_code == 401
     assert client.put("/api/config", json={"values": {"server.token": None}}, headers={"Authorization": "Bearer s3cret-token"}).json()["token"]["set"] is False
+
+
+def test_concepts_asked_of_a_chapter_follow_its_length():
+    s = cfg.Settings(home=None, words_per_concept=1200, max_concepts=30)
+    assert cfg.concept_target(0, s) == cfg.MIN_CONCEPTS == 3
+    assert cfg.concept_target(1100, s) == 3
+    assert cfg.concept_target(12_000, s) == 10
+    assert cfg.concept_target(24_000, s) == 20
+    assert cfg.concept_target(100_000, s) == 30
