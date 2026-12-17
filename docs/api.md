@@ -118,6 +118,7 @@ waits or the daily goal is met.
 | POST | `/books/{id}/prepare` | Write upcoming material now, outside the daily budget (with `unit_id`, that section and the next) | `{unit_id?}` → `{job_id}` |
 | POST | `/books/{id}/mark-read` | Mark chapters or sections read without reading them here | `MarkReadBody` → `MarkReadReport` |
 | POST | `/books/{id}/mark-unread` | Undo that as far as is safe | `MarkUnreadBody` → `MarkUnreadReport` |
+| POST | `/books/{id}/remap` | Map again: the chapters given (or every mapped one) that nothing has started lose their concepts and all built on them, and a `graph` job (`job_id`) finds new ones and links the book again; started chapters are listed in `kept`; `dry_run` only reports. 409 while a job runs on the book or a placement quiz is under way, 422 for a Read-only book | `RemapBody` → `RemapReport` |
 | POST | `/books/{id}/reset` | Forget the learner's progress on the book or chosen chapters; keeps all material | `BookResetBody` → `BookResetResult` |
 | GET | `/books/{id}/pages/{n}/image` | PNG of PDF page `n` (404 for EPUB or a missing file) | image |
 | GET | `/books/{id}/pages/{n}/place` | Where page `n` is in the Reader (a card's source page) | → `ReaderPlace` |
