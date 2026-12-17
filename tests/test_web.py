@@ -24,6 +24,8 @@ def test_forum_addresses():
     assert t("https://www.lesswrong.com/posts/abc123/some-slug") == ("post", "abc123")
     assert t("https://www.lesswrong.com/s/seq1/p/post9") == ("post", "post9")
     assert t("https://www.lesswrong.com/s/seq1") == ("sequence", "seq1")
+    assert t("https://www.lesswrong.com/sequences/seq1") == ("sequence", "seq1")
+    assert t("https://www.lesswrong.com/sequences/seq1/p/post9") == ("post", "post9")
     assert t("https://www.lesswrong.com/w/bayes-rule?lens=guide") == ("wiki", "bayes-rule")
     assert t("https://www.lesswrong.com/tag/ai") == ("wiki", "ai")
     assert t("https://www.lesswrong.com/") is None

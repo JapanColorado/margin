@@ -103,11 +103,11 @@ def forum_target(url: str) -> tuple[str, str] | None:
     """What a forum address points at: ("post", id), ("post-slug", slug), ("sequence", id),
     ("wiki", slug), or None for pages that are not articles (front page, users, …)."""
     parts = [p for p in urllib.parse.urlsplit(url).path.split("/") if p]
-    if len(parts) >= 4 and parts[0] == "s" and parts[2] == "p":
+    if len(parts) >= 4 and parts[0] in ("s", "sequences") and parts[2] == "p":
         return ("post", parts[3])
     if len(parts) >= 2 and parts[0] == "posts":
         return ("post", parts[1])
-    if len(parts) >= 2 and parts[0] == "s":
+    if len(parts) >= 2 and parts[0] in ("s", "sequences"):
         return ("sequence", parts[1])
     if len(parts) >= 2 and parts[0] in ("w", "tag", "tags", "topics", "wiki"):
         return ("wiki", parts[1])
