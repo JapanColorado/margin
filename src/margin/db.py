@@ -62,6 +62,7 @@ class DB:
         ("nodes", "marked_read_at", "TEXT"),  # when Mark read counted it as studied (learner/marking.py); NULL: read here, or not read
         ("sealed_tests", "chapter_ids", "TEXT"),  # JSON: the chapters an unseen test of kind span covers (learner/unseen.py)
         ("card_groups", "note_type_id", "INTEGER REFERENCES note_types(id)"),  # kind 'custom': its note type (cards/notetypes.py)
+        ("nodes", "practice_declined", "TEXT"),  # why no practice is written for it (pipeline/build.py::build_concept); NULL: practised
     ]
 
     def _migrate(self, con: sqlite3.Connection) -> None:

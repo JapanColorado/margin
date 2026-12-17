@@ -66,9 +66,12 @@ to test with a single question. Kinds:
 - representation: a way of showing structure (e.g. "probability tree diagrams")
 - condition: when a method applies or fails (e.g. "the Multiplication Rule requires independence")
 
-Aim for about {target} components; fewer if the chapter is thin, and never pad. Prefer what the \
-chapter actually develops over what it mentions in passing. Order them as the chapter introduces \
-them.
+Aim for about {target} components; fewer if the chapter is thin, and never pad. Take only what \
+the chapter itself develops: leave out what it mentions in passing, and what it only promises for \
+later chapters. A chapter that only introduces, motivates, previews or sums up (an introduction \
+to a sequence or a book, an overview of what is to come, a closing recap) and develops nothing a \
+learner could be asked to use has no components: return an empty `nodes` list. Order them as the \
+chapter introduces them.
 
 For each component give: a stable kebab-case `key`; a short `name`; a `description` of one or \
 two sentences saying what a learner who has it can do; and one or two `citations`.
@@ -355,7 +358,15 @@ Component: {name} ({kind})
 What it means to have it: {description}
 Other components in this chapter (for context; do not test them here): {others}
 
-Your output has two top-level fields: `variants` and `misconception`.
+Your output has three top-level fields: `declined`, `variants` and `misconception`.
+
+### `declined`: whether this component can be practised at all
+Problems are written to practise what the chapter teaches, never just so that there are some. If \
+this component gives nothing honest to practise (the passage mentions or previews it without \
+developing it, or the only question about it would be whether the learner remembers a sentence), \
+set `declined` to one sentence saying why, `variants` to an empty list and `misconception` to \
+null. A problem invented around the component, in a setting the chapter's idea does not need, is \
+worse than none. Otherwise set `declined` to null and write the variants.
 
 ### `variants`: exactly {n_variants} practice problems
 The learner has just read the book's passage on this component. Each problem tests THIS \
@@ -381,6 +392,7 @@ If there is no single tempting wrong line of reasoning, set `misconception` to n
 
 CONCEPT_SCHEMA = _obj(
     {
+        "declined": NSTR,
         "variants": _arr(PROBLEM_SCHEMA),
         "misconception": {"anyOf": [_obj({"variant": INT, "wrong_py": STR, "why_md": STR}), {"type": "null"}]},
     }
@@ -395,8 +407,9 @@ Here is what you wrote (JSON):
 Verifier report:
 {report}
 
-Return the complete material again in the same format (`variants` and `misconception`), with \
-the rejected parts fixed. Leave parts that passed exactly as they are. If the report says an \
+Return the complete material again in the same format (`declined`, `variants` and \
+`misconception`), with the rejected parts fixed. If you now find that no honest problem tests \
+this component, decline it as the task above describes instead. Leave parts that passed exactly as they are. If the report says an \
 independent solver reached a different answer, first decide which is right: if your answer is \
 wrong, fix the code; if the wording allowed the other reading, tighten the wording so only one \
 reading remains.
@@ -744,8 +757,9 @@ is folded away, not deleted.
 - `asides`: the numbers of blocks worth having but off the main line (footnotes, margin notes, \
 boxed applications). They are shown folded.
 
-- `stops`: between {min_stops} and {max_stops} stops, spread through the section, none of them \
-inside a worked example. Each has:
+- `stops`: {n_stops}, spread through the section, none of them inside a worked example. Place a \
+stop only where there is something worth asking: where the blocks read so far establish an idea \
+the learner can use. A section that only introduces, motivates or previews needs none. Each has:
   - `kind`:
     - "recall": a question on what the blocks read so far have established. It asks the learner \
 to use the idea (apply the definition or the rule to a small case, tell it apart from what it \

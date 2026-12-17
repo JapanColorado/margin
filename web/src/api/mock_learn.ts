@@ -672,7 +672,7 @@ const config: ConfigView = {
     "diagnostic.time_budget_min": f(30, "int", 5, 120),
     "diagnostic.max_items": f(40, "int", 5, 120),
     "stage0.words_per_concept": f(1200, "int", 300, 5000),
-    "stage0.max_concepts": f(30, "int", 3, 60),
+    "stage0.max_concepts": f(30, "int", 1, 60),
     "stage0.variants_per_concept": f(3, "int", 1, 6),
     "stage0.sealed_fraction": f(0.25, "float", 0, 0.5),
     "tests.chapters_per_test": f(5, "int", 1, 30),

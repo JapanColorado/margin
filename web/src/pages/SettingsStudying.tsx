@@ -17,7 +17,7 @@ const PLACEMENT: FieldSpec[] = [
 ];
 
 const MATERIAL: FieldSpec[] = [
-  { key: "stage0.words_per_concept", label: "Words of reading per concept", unit: "words", hint: "A chapter gets at least 3." },
+  { key: "stage0.words_per_concept", label: "Words of reading per concept", unit: "words", hint: "About one concept per this many words. A chapter that only introduces gets none." },
   { key: "stage0.max_concepts", label: "Most concepts in a chapter", unit: "concepts" },
   { key: "stage0.variants_per_concept", label: "Problems written for each concept", unit: "problems" },
   { key: "stage0.sealed_fraction", label: "Share of problems kept for unseen tests", as: "pct" },

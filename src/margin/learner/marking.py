@@ -226,7 +226,7 @@ def mark_read(db: DB, book_id: int, chapter_ids: list[int] | None = None, unit_i
     marks = _marks(sorted(concepts))
     new = [r["id"] for r in db.all(f"SELECT id FROM nodes WHERE id IN ({marks}) AND studied_at IS NULL", sorted(concepts))] if concepts else []
     no_practice = [
-        r["id"] for r in db.all(f"SELECT n.id FROM nodes n WHERE n.id IN ({marks}) AND NOT EXISTS (SELECT 1 FROM items i WHERE i.node_id = n.id AND i.role = 'variant')", sorted(concepts))
+        r["id"] for r in db.all(f"SELECT n.id FROM nodes n WHERE n.id IN ({marks}) AND n.practice_declined IS NULL AND NOT EXISTS (SELECT 1 FROM items i WHERE i.node_id = n.id AND i.role = 'variant')", sorted(concepts))
     ] if concepts else []  # fmt: skip
     unmapped = [c for c in to_prepare if ahead.nodes_to_extract(db, c)] if study else []
     report: dict[str, Any] = {

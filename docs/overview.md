@@ -39,7 +39,7 @@ The engine underneath, seen only on the concept map and as a chapter's summary:
 
 | Object | What it is |
 | --- | --- |
-| **Concept** | One idea, method or definition. Belongs to a chapter and is anchored to the section that introduces it. Has prerequisites (arrows on the map), a pool of verified problems, and the learner's state for it: how well it is known (mastery) and how well it is remembered (an FSRS memory schedule). |
+| **Concept** | One idea, method or definition. Belongs to a chapter and is anchored to the section that introduces it. Has prerequisites (arrows on the map), a pool of verified problems, and the learner's state for it: how well it is known (mastery) and how well it is remembered (an FSRS memory schedule). Only what a chapter develops: one that only introduces, previews or sums up has none, and a concept with nothing honest to practise gets no problems (questions are never written just to have some; the same goes for stops). |
 | **Concept map** | The concepts and their prerequisite arrows. It orders the chapters, credits prerequisites when a later concept is practised, and lets reading skip a section whose concepts are all known already. |
 
 Words: the screens use the names in this table and in `web/src/lib/glossary.ts` (known / shaky /

@@ -322,7 +322,8 @@ def candidates(
 
 def stock_needs(db: DB, book_id: int, when: datetime | None = None) -> dict[str, list[int]]:
     """Concepts already met whose stock of unseen problems is running low while they come due
-    soon: {"review": [...]}. What the next sections need is learner/ahead.py's."""
+    soon: {"review": [...]}, never one whose practice the author declined. What the next sections
+    need is learner/ahead.py's."""
     when = when or _now()
     s = get_settings()
     g = load_graph(db, book_id)
@@ -332,7 +333,7 @@ def stock_needs(db: DB, book_id: int, when: datetime | None = None) -> dict[str,
     review: list[int] = []
     for nid in g.order:
         st = states[nid]
-        if nid in g.excluded or (st.stability is None and g.nodes[nid]["studied_at"] is None):
+        if nid in g.excluded or g.nodes[nid]["practice_declined"] or (st.stability is None and g.nodes[nid]["studied_at"] is None):
             continue
         n_unseen = sum(len(v) for v in stock.get(nid, {}).values())
         if n_unseen < s.review_stock and (st.due_at is None or st.due_at <= soon or not st.learned):

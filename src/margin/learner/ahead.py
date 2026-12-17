@@ -403,14 +403,14 @@ def targets(db: DB, book_id: int, start: int | None = None) -> Targets:
 
 def pools_missing(db: DB, unit_ids: list[int]) -> list[int]:
     """Concepts introduced in these units that have never had practice written (no variant at all,
-    verified or not: a concept whose problems were all turned down is not tried again here).
-    Units of plain chapters have none to write."""
+    verified or not: a concept whose problems were all turned down is not tried again here, nor
+    one whose practice the author declined). Units of plain chapters have none to write."""
     if not unit_ids:
         return []
     marks = ",".join("?" * len(unit_ids))
     rows = db.all(
         f"""SELECT a.node_id, u.book_id, u.chapter_id FROM reader_anchors a JOIN nodes n ON n.id = a.node_id JOIN reader_units u ON u.id = a.unit_id
-            WHERE a.unit_id IN ({marks}) AND n.status = 'active'
+            WHERE a.unit_id IN ({marks}) AND n.status = 'active' AND n.practice_declined IS NULL
               AND NOT EXISTS (SELECT 1 FROM items i WHERE i.node_id = n.id AND i.role = 'variant')
             ORDER BY u.chapter_id, u.ord, a.after_block, n.ord""",
         unit_ids,
@@ -422,11 +422,11 @@ def pools_missing(db: DB, unit_ids: list[int]) -> list[int]:
 def met_without_pool(db: DB, book_id: int) -> list[int]:
     """Concepts already read (or otherwise studied) whose practice has never been written: a
     section read before its questions were, or a chapter of a book switched from Read only to
-    Study. Plain chapters left out."""
+    Study. Plain chapters left out, and concepts whose practice the author declined."""
     plain = plain_chapters(db, book_id)
     rows = db.all(
         """SELECT n.id, n.chapter_id FROM nodes n JOIN chapters c ON c.id = n.chapter_id
-           WHERE n.book_id = ? AND n.status = 'active' AND n.studied_at IS NOT NULL
+           WHERE n.book_id = ? AND n.status = 'active' AND n.studied_at IS NOT NULL AND n.practice_declined IS NULL
              AND NOT EXISTS (SELECT 1 FROM items i WHERE i.node_id = n.id AND i.role = 'variant')
            ORDER BY c.ord, n.ord, n.id""",
         [book_id],

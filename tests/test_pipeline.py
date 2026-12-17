@@ -287,7 +287,8 @@ async def test_turned_down_placement_questions_are_retried_then_left_alone(env, 
 
 async def test_concepts_asked_of_a_chapter_scale_with_its_length(env, pdf_path, monkeypatch):
     """The Cartographer is asked for one concept per `words_per_concept` words of a chapter's
-    reading, at least 3: the fixture's chapters are short, so 3 each."""
+    reading, aiming at 1 at least (never padded to a fixed count): the fixture's chapters are
+    short, so 1 each."""
     _, db, _ = env
     asked: list[int] = []
     real = Scripted.__call__
@@ -301,7 +302,109 @@ async def test_concepts_asked_of_a_chapter_scale_with_its_length(env, pdf_path, 
     monkeypatch.setattr(Scripted, "__call__", spy)
     book_id, _ = add_book(pdf_path)
     await run_job(create_job(db, "graph", book_id, chapter_ids=[]))
-    assert asked == [3, 3]
+    assert asked == [1, 1]
+
+
+async def test_a_chapter_that_develops_nothing_gets_no_concepts_and_no_questions(env, pdf_path, monkeypatch):
+    """An introduction the Cartographer finds no concepts in is mapped (not tried again), and
+    nothing is written for it: no practice pool, and its sections need no stop."""
+    from margin.learner import ahead
+
+    _, db, script = env
+    real = Scripted.__call__
+
+    def intro(self, role, system, prompt, schema, docs):
+        if role == "cartographer" and "Extract the knowledge components" in prompt and "Counting Outcomes" in system:
+            assert "has no components: return an empty `nodes` list" in prompt
+            self.calls.append((role, "extract"))
+            return {"nodes": [], "edges": []}
+        return real(self, role, system, prompt, schema, docs)
+
+    monkeypatch.setattr(Scripted, "__call__", intro)
+    book_id, _ = add_book(pdf_path)
+    await run_job(create_job(db, "graph", book_id, chapter_ids=[]))
+    ch1 = db.one("SELECT * FROM chapters WHERE book_id = ? AND number = 1", [book_id])
+    assert ch1["graph_status"] == "ready" and not db.val("SELECT COUNT(*) FROM nodes WHERE chapter_id = ?", [ch1["id"]])
+    assert not ahead.nodes_to_extract(db, ch1["id"])
+    b = Builder(JobCtx(db, None), db)
+    assert await b.prepare_chapter_text(ch1["id"])
+    units = [r["id"] for r in db.all("SELECT id FROM reader_units WHERE chapter_id = ?", [ch1["id"]])]
+    assert ahead.pools_needed(db, book_id, units) == []
+    assert script.calls.count(("cartographer", "extract")) == 2, "one per chapter, not asked again"
+
+
+async def test_the_author_may_decline_to_practise_a_concept(env, pdf_path, monkeypatch):
+    """A concept the chapter only previews: the concept task declines it, the reason is kept,
+    and nothing more is written for it (no pool, review stock or placement question), while the
+    chapter's other concepts are built as before."""
+    from margin.learner import ahead, scheduler
+    from margin.pipeline.build import placement_need
+
+    _, db, script = env
+    script.break_first_concept = False
+    real = Scripted.__call__
+    why = "The chapter only previews this; it is developed later."
+
+    def decline(self, role, system, prompt, schema, docs):
+        if role == "smith" and "Build the practice material" in prompt and "Component: Idea 0 " in prompt:
+            assert "`declined`" in prompt
+            self.calls.append((role, "declined"))
+            return {"declined": why, "variants": [], "misconception": None}
+        return real(self, role, system, prompt, schema, docs)
+
+    monkeypatch.setattr(Scripted, "__call__", decline)
+    book_id, _ = add_book(pdf_path)
+    ch2 = db.one("SELECT id FROM chapters WHERE book_id = ? AND number = 2", [book_id])["id"]
+    await build_chapter(db, ch2)
+    nodes = db.all("SELECT * FROM nodes WHERE chapter_id = ? AND status = 'active' ORDER BY ord", [ch2])
+    gone, kept = nodes[0], nodes[1:]
+    assert gone["name"].startswith("Idea 0") and gone["practice_declined"] == why
+    # Only model-written practice is declined: the book's own exercises on it stay practice, and
+    # the stops on it stay with the reading.
+    assert not db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND source != 'textbook_exercise' AND role != 'reader'", [gone["id"]]), "no problem, placement or unseen-test question"
+    assert kept and all(db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'variant' AND status = 'verified'", [n["id"]]) for n in kept)
+    assert placement_need(db, gone["id"], 2) is None
+
+    # Read: still not a pool to write, nor review stock to keep.
+    db.run("UPDATE nodes SET studied_at = '2026-12-01T00:00:00+00:00' WHERE chapter_id = ?", [ch2])
+    units = [r["id"] for r in db.all("SELECT id FROM reader_units WHERE chapter_id = ?", [ch2])]
+    assert gone["id"] not in ahead.pools_needed(db, book_id, units)
+    assert gone["id"] not in scheduler.stock_needs(db, book_id)["review"]
+    b = Builder(JobCtx(db, None), db)
+    _ch, _b, system, chunk_text = b.chapter_context(ch2)
+    n_calls = len(script.calls)
+    assert await b.build_concept(gone["id"], system, chunk_text) == {"skipped": True}
+    assert await b.build_review_stock(ch2, [gone["id"]]) == {"variants": 0, "free": 0}
+    assert len(script.calls) == n_calls, "no model call for a declined concept"
+
+
+async def test_a_concept_declined_on_repair_is_declined_only_when_nothing_passed(env, pdf_path, monkeypatch):
+    """When every first-draft problem is rejected and the repair round declines, the concept is
+    declined; when some passed, those are kept and the decline is ignored."""
+    from .conftest import BAD, GOOD_A
+
+    _, db, script = env
+    script.break_first_concept = False
+    real = Scripted.__call__
+    first: dict[str, list] = {"Idea 0": [BAD], "Idea 1": [GOOD_A, BAD]}
+
+    def smith(self, role, system, prompt, schema, docs):
+        if role == "smith" and "Build the practice material" in prompt:
+            name = next((k for k in first if f"Component: {k} " in prompt), None)
+            if name is not None:
+                if "The verifier rejected" in prompt:
+                    return {"declined": "Nothing honest to ask.", "variants": [], "misconception": None}
+                return {"declined": None, "variants": first[name], "misconception": None}
+        return real(self, role, system, prompt, schema, docs)
+
+    monkeypatch.setattr(Scripted, "__call__", smith)
+    book_id, _ = add_book(pdf_path)
+    ch2 = db.one("SELECT id FROM chapters WHERE book_id = ? AND number = 2", [book_id])["id"]
+    await build_chapter(db, ch2)
+    n0, n1 = db.all("SELECT * FROM nodes WHERE chapter_id = ? AND status = 'active' ORDER BY ord LIMIT 2", [ch2])
+    assert n0["practice_declined"] == "Nothing honest to ask."
+    assert n1["practice_declined"] is None
+    assert db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'variant' AND status = 'verified'", [n1["id"]]) == 1
 
 
 async def test_graph_and_diagnostic_bank(env, pdf_path):

@@ -41,6 +41,11 @@ at all:
   chapter's first section, exercises included); not whether two sections ahead keeps up with real
   reading, or how often concepts land in the units they are anchored to.
 - **The concept task with a real model**: how often the tempting wrong answer survives its check.
+- **Declining with a real model** (17 December 2026): how often the Cartographer returns no
+  concepts for an introduction, the concept task declines a concept (`nodes.practice_declined`)
+  and the Reader leaves a short section without stops, and whether it declines too readily. A
+  declined concept stays on the map as not seen yet unless a stop on it is answered: nothing in
+  Practice can show it known, and the map does not say why it has no problems.
 - **Formula cards, card new versions (`varier`) and misprint notes with a real model**: how well the
   author picks formulas, how often versions pass, how many misprints the transcriber flags wrongly.
 - **Web books and read-aloud at scale.** Sites other than the forums (readability); a long book

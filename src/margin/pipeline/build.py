@@ -249,12 +249,15 @@ class Builder:
 
     async def build_concept(self, node_id: int, system: str, chunk_text: dict[int, str]) -> dict:
         """Practice variants for one concept, with the tempting wrong answer a learner who has not
-        taken the concept in would give on one of them."""
+        taken the concept in would give on one of them. The author may decline instead, when the
+        chapter gives nothing honest to practise on the concept (it only mentions or previews it):
+        the reason is kept in `nodes.practice_declined`, and nothing more is written for it
+        (no pool, review stock, More practice or placement question)."""
         node = self.db.one("SELECT * FROM nodes WHERE id = ?", [node_id])
         # Built once: a concept whose problems were all rejected is not tried again (the repair
         # round already had its say). A concept built with a prediction scenario and no variants
         # has no problems that are served, so it is built.
-        if self.db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'variant'", [node_id], 0) > 0:
+        if node["practice_declined"] or self.db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'variant'", [node_id], 0) > 0:
             return {"skipped": True}
         others = [n["name"] for n in self.active_nodes(node["chapter_id"]) if n["id"] != node_id]
         task = prompts.CONCEPT_TASK.format(
@@ -267,6 +270,8 @@ class Builder:
             problem_fields=prompts.PROBLEM_FIELDS,
         )
         mat = await self.llm.structured("smith", system, task, prompts.CONCEPT_SCHEMA, job_id=self.job_id)
+        if why := _declined(mat):
+            return self._decline(node, why)
         figs = self.figures(node["chapter_id"])
         res = await self._verify_material(mat, system, chunk_text, figs)
         repaired = False
@@ -275,13 +280,23 @@ class Builder:
             fix_task = task + "\n\n---\n\n" + prompts.REPAIR_TASK.format(name=node["name"], original=json.dumps(mat, ensure_ascii=False), report=report)
             try:
                 mat2 = await self.llm.structured("smith", system, fix_task, prompts.CONCEPT_SCHEMA, job_id=self.job_id)
-                res2 = await self._verify_material(mat2, system, chunk_text, figs)
-                if res2["n_ok"] >= res["n_ok"]:
-                    mat, res, repaired = mat2, res2, True
+                if why := _declined(mat2):
+                    # Declining on reflection wins only over material none of which passed.
+                    if res["n_ok"] == 0:
+                        return self._decline(node, why)
+                else:
+                    res2 = await self._verify_material(mat2, system, chunk_text, figs)
+                    if res2["n_ok"] >= res["n_ok"]:
+                        mat, res, repaired = mat2, res2, True
             except Exception as e:  # a failed repair must not lose the parts that passed
                 self.ctx.log(f"{node['name']}: repair attempt failed ({type(e).__name__}: {e})")
         self._store_material(node, mat, res, repaired)
         return {"variants_ok": sum(1 for r, _ in res["variants"] if r.ok), "misconception": res["misconception"] is not None, "repaired": repaired}
+
+    def _decline(self, node, why: str) -> dict:
+        self.db.update("nodes", node["id"], practice_declined=why)
+        self.ctx.log(f"{node['name']}: no practice written ({why})")
+        return {"declined": True}
 
     async def _verify_material(self, mat: dict, system: str | None = None, chunk_text: dict[int, str] | None = None, figs: bookfig.BookFigures | None = None) -> dict:
         variants = [dict(v) for v in mat.get("variants") or []]
@@ -343,9 +358,10 @@ class Builder:
 
     async def build_sealed(self, chapter_id: int, system: str) -> None:
         """The chapter's unseen-test material: a share of its end-of-chapter exercises held out
-        and far-transfer items written for its concepts, verified and sealed. No test is written
-        here: one test spans several chapters read (learner/unseen.py::write_due). Idempotent: a
-        chapter whose material is written is left alone."""
+        and far-transfer items written for its concepts (not those whose practice was declined),
+        verified and sealed. No test is written here: one test spans several chapters read
+        (learner/unseen.py::write_due). Idempotent: a chapter whose material is written is left
+        alone."""
         from ..learner import unseen
 
         if unseen.material_built(self.db, chapter_id):
@@ -412,8 +428,9 @@ class Builder:
             self.ctx.tick(len(group))
 
         ex_groups = [held[i : i + 4] for i in range(0, len(held), 4)]
-        node_groups = [nodes[i : i + 5] for i in range(0, len(nodes), 5)]
-        self.ctx.stage(f"sealed test: {ch['title']}", len(held) + len(nodes))
+        tested = [n for n in nodes if not n["practice_declined"]]  # nothing honest to ask of a declined one (build_concept)
+        node_groups = [tested[i : i + 5] for i in range(0, len(tested), 5)]
+        self.ctx.stage(f"sealed test: {ch['title']}", len(held) + len(tested))
         await asyncio.gather(*(convert(g) for g in ex_groups), *(transfer(g) for g in node_groups))
 
         self.db.kv_set(unseen.built_key(chapter_id), True)
@@ -438,7 +455,7 @@ class Builder:
         surface the learner has seen. `salt` makes a top-up asked for again (More practice) a new
         call rather than the cached reply."""
         ch, _book, system, chunk_text = self.chapter_context(chapter_id)
-        nodes = [n for n in self.active_nodes(chapter_id) if n["id"] in set(node_ids)]
+        nodes = [n for n in self.active_nodes(chapter_id) if n["id"] in set(node_ids) and not n["practice_declined"]]
         if not nodes or not chunk_text:
             return {"variants": 0, "free": 0}
         by_key = {n["key"]: n for n in nodes}
@@ -629,7 +646,7 @@ class Builder:
         for cid, ids in self._by_chapter(node_ids).items():
             await self.prepare_text([cid])
             _ch, _b, system, chunk_text = self.chapter_context(cid)
-            fresh = [n for n in ids if not self.db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'variant'", [n], 0)]
+            fresh = [n for n in ids if not self.db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'variant'", [n], 0) and not _practice_declined(self.db, n)]
 
             async def one(nid: int, system=system, chunk_text=chunk_text) -> None:
                 try:
@@ -1050,11 +1067,24 @@ def placement_need(db: DB, node_id: int, per_node: int) -> int | None:
     """None when this concept needs no (more) placement items; otherwise how many earlier
     attempts were turned down. A concept needs items while it has no verified one, up to
     2 * per_node turned-down items: after that a rerun leaves it alone, so a concept the
-    author cannot write a checkable question for does not cost model calls on every run."""
+    author cannot write a checkable question for does not cost model calls on every run. A
+    concept whose practice the author declined (build_concept) needs none either."""
+    if _practice_declined(db, node_id):
+        return None
     if db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'diagnostic' AND status = 'verified'", [node_id], 0):
         return None
     rejected = db.val("SELECT COUNT(*) FROM items WHERE node_id = ? AND role = 'diagnostic' AND status = 'rejected'", [node_id], 0)
     return None if rejected >= 2 * per_node else rejected
+
+
+def _practice_declined(db: DB, node_id: int) -> bool:
+    return bool(db.val("SELECT practice_declined FROM nodes WHERE id = ?", [node_id]))
+
+
+def _declined(mat: dict) -> str | None:
+    """The author's reason for writing no practice on a concept, when it gave one and no variants."""
+    why = mat.get("declined")
+    return why.strip() if isinstance(why, str) and why.strip() and not mat.get("variants") else None
 
 
 def _exercise_base(label: str) -> str:

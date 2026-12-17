@@ -583,8 +583,17 @@ def render_blocks(blocks: list[dict]) -> str:
     return "\n\n".join(f"[[block {b['i']} | {b['type']}]]\n{('#' * b['level'] + ' ') if b['type'] == 'heading' else ''}{b['md']}" for b in blocks if b.get("role") != "described")
 
 
-def stop_budget(n_words: int) -> tuple[int, int]:
-    return max(1, min(4, n_words // 600)), max(2, min(8, n_words // 280))
+def stop_budget(n_words: int, n_concepts: int = 1) -> tuple[int, int]:
+    """The fewest and the most stops asked of a section. None are required of a short section
+    (under 600 words) or of one that introduces no concept: a stop is placed where there is
+    something worth asking, never only so that the section has one."""
+    lo = min(4, n_words // 600) if n_concepts else 0
+    return lo, max(2, min(8, n_words // 280))
+
+
+def stops_wanted(lo: int, hi: int) -> str:
+    """The READER_TASK's count of stops, in words."""
+    return f"between {lo} and {hi} stops" if lo else f"at most {hi} stops"
 
 
 def clean_layout(out: dict, blocks: list[dict], protected: set[int]) -> tuple[set[int], set[int], list[dict], list[dict], list[str]]:
@@ -671,13 +680,12 @@ async def layout_unit(b, unit_id: int, system: str, chunk_text: dict[int, str]) 
     blocks = jload(u["blocks"], [])
     anchored = b.db.all("SELECT n.*, a.after_block FROM reader_anchors a JOIN nodes n ON n.id = a.node_id WHERE a.unit_id = ? AND n.status = 'active' ORDER BY a.after_block, n.ord", [unit_id])
     by_key = {n["key"]: n for n in anchored}
-    lo, hi = stop_budget(u["n_words"] or 0)
+    lo, hi = stop_budget(u["n_words"] or 0, len(anchored))
     task = prompts.READER_TASK.format(
         title=u["title"],
         blocks=render_blocks(blocks),
         concepts="\n".join(f"- {n['key']}: {n['name']} ({n['kind']}). {n['description']}" for n in anchored) or "none",
-        min_stops=lo,
-        max_stops=hi,
+        n_stops=stops_wanted(lo, hi),
         max_reveal=MAX_REVEAL,
         reader_rules=prompts.READER_PROBLEM_RULES,
         code_rules=prompts.CODE_RULES,

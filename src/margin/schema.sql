@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS nodes (
   study_seconds REAL NOT NULL DEFAULT 0,
   misconception TEXT,                -- JSON {why_md, value, item_id}: the tempting wrong answer, on one of its variants
   marked_read_at TEXT,               -- when Mark read counted it as studied (learner/marking.py); NULL: read here, or not read
+  practice_declined TEXT,            -- why the problem writer found nothing honest to practise on it (Builder.build_concept); NULL: practised
   UNIQUE (chapter_id, key)
 );
 CREATE INDEX IF NOT EXISTS nodes_book ON nodes(book_id, status);

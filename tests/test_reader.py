@@ -46,6 +46,15 @@ def test_layout_rules():
     assert cut == set()
 
 
+def test_stops_are_not_required_where_there_is_nothing_to_ask():
+    assert reader.stop_budget(400) == (0, 2), "a short section, such as an introduction"
+    assert reader.stop_budget(700) == (1, 2)
+    assert reader.stop_budget(1300) == (2, 4)
+    assert reader.stop_budget(1300, n_concepts=0) == (0, 4), "a section that introduces no concept"
+    assert reader.stops_wanted(0, 2) == "at most 2 stops"
+    assert reader.stops_wanted(2, 4) == "between 2 and 4 stops"
+
+
 def _unit(db, ch):
     return db.one("SELECT * FROM reader_units WHERE chapter_id = ? ORDER BY ord LIMIT 1", [ch])
 
