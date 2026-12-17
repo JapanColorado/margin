@@ -243,7 +243,10 @@ const TAP = () => {
     check("page: the figure in its own place as well", (await count('[data-testid="reader-figure"]')) === 1 && (await count('[data-testid="reader-figure-ahead"]')) === 0);
     await page.locator('[data-testid="reader-end"] button:has-text("Next")').click();
     await page.waitForSelector('[data-testid="reader-next"]');
-    check("page: the last section has no next", /End of the chapter/.test(await text('[data-testid="reader-next"]')) && (await count('[data-testid="reader-next"] a.btn-primary')) === 0);
+    const end = await text('[data-testid="reader-next"]');
+    const onward = '[data-testid="reader-next"] a.btn-primary';
+    check("page: the last section leads on to the next chapter", /End of the chapter/.test(end) && (await count(onward)) === 1 && /Next chapter/.test(await text(onward)), end);
+    check("page: naming the chapter Continue reading opens", /^Next: \S/.test(await text('[data-testid="reader-next-chapter"]')) && /^\/(read|chapters)\/\d+$/.test(await page.getAttribute(onward, "href")), await text('[data-testid="reader-next-chapter"]'));
     check("page: Next is gone once used", (await count('[data-testid="reader-end"]')) === 0);
     await shot("reader-10-last");
   });

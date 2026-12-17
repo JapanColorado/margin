@@ -1,6 +1,7 @@
 // /read/:unitId — one sitting of the book read outside a daily session. Next, at its end, marks it
 // read (and its concepts studied) and opens the chapter's next section; after the chapter's last
-// section it says so, with the chapter's sections and More practice on what that one introduced.
+// section it says so, with the chapter Continue reading opens next (unit.next_chapter), the
+// chapter's sections and More practice on what that one introduced.
 // A section whose questions are being written is read as plain text, with an offer to
 // show them once they are ready (nothing is replaced while it is being read).
 import { useEffect, useState } from "react";
@@ -90,10 +91,23 @@ function ReaderUnitScreen({ unitId }: { unitId: number }) {
       {finished && (
         <div className="reader-next" data-testid="reader-next" role="status">
           <h2>{unit.next_unit_id !== null ? "Marked as read" : "End of the chapter"}</h2>
+          {unit.next_unit_id === null && unit.next_chapter && (
+            <p className="muted" data-testid="reader-next-chapter">
+              Next: {unit.next_chapter.title}
+            </p>
+          )}
           <div className="actions">
             {unit.next_unit_id !== null && (
               <Link className="btn btn-primary btn-large" to={`/read/${unit.next_unit_id}`}>
                 Next section
+              </Link>
+            )}
+            {unit.next_unit_id === null && unit.next_chapter && (
+              <Link
+                className="btn btn-primary btn-large"
+                to={unit.next_chapter.unit_id !== null ? `/read/${unit.next_chapter.unit_id}` : `/chapters/${unit.next_chapter.chapter_id}`}
+              >
+                Next chapter
               </Link>
             )}
             <Link className="btn" to={`/chapters/${unit.chapter_id}`}>

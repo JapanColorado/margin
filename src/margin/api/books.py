@@ -133,6 +133,33 @@ def reset_book(book_id: int, body: ResetBody | None = None) -> dict:
         raise HTTPException(e.status, str(e)) from None
 
 
+class RemapBody(BaseModel):
+    chapter_ids: list[int] | None = None  # None: every mapped chapter of the book
+    dry_run: bool = False
+
+
+@router.post("/books/{book_id}/remap")
+async def remap_book(book_id: int, request: Request, body: RemapBody | None = None) -> dict:
+    """Map again: the chapters given (or all) that nothing has started lose their concepts and
+    everything built on them, and a graph job (`job_id`) finds their concepts afresh and links the
+    book again (pipeline/remap.py). Started chapters keep theirs (`kept`). `dry_run` only reports."""
+    from ..pipeline.remap import RemapError, remap
+
+    body = body or RemapBody()
+    d = db()
+    try:
+        rep = remap(d, book_id, body.chapter_ids, body.dry_run)
+    except RemapError as e:
+        raise HTTPException(e.status, str(e)) from None
+    placement = rep.pop("placement_chapter_ids")
+    rep["job_id"] = None
+    if not body.dry_run and rep["chapters"]:
+        ids = [c["id"] for c in rep["chapters"]]
+        rep["job_id"] = create_job(d, "graph", book_id, chapter_ids=ids, placement_chapter_ids=placement, remap=True)
+        runner(request).start(rep["job_id"])
+    return rep
+
+
 class MarkReadBody(BaseModel):
     chapter_ids: list[int] | None = None  # whole chapters
     unit_ids: list[int] | None = None  # or these sections (exactly one of the two)

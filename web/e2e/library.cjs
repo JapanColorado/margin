@@ -156,6 +156,28 @@ const { open } = require("./lib.cjs");
     await shot("library-06-study-book");
   });
 
+  await step("book page: Map again", async () => {
+    // Chapters nothing has started are mapped afresh; started ones keep their concepts (dry run first).
+    const ids = await page.$$eval('[data-testid="book-chapters"] tr[data-chapter-id]', (rows) => rows.map((r) => r.getAttribute("data-chapter-id")));
+    let offered = null;
+    for (const id of ids) {
+      if ((await t.menuLabels(`[data-testid="book-chapters"] tr[data-chapter-id="${id}"]`)).includes("Map again")) {
+        offered = id;
+        break;
+      }
+    }
+    check("an untouched chapter's menu offers Map again", offered !== null && offered !== "1");
+    await page.click('[data-testid="map-build"]');
+    await page.waitForSelector('[data-testid="remap-summary"]');
+    const said = await text('[data-testid="remap-summary"]');
+    check("Map the book again: what it would do, first", /mapped again: their \d+ concepts? and the questions written for them are replaced/.test(said) && /you have started keep/.test(said), said);
+    await shot("library-07-map-again");
+    await page.click('[data-testid="remap-confirm"]');
+    await page.waitForSelector('[data-testid="remap-dialog"]', { state: "detached" });
+    await page.waitForSelector('[data-testid="book-jobs"] .job', { timeout: 8000 });
+    check("then a mapping job", (await count('[data-testid="book-jobs"] .job')) >= 1);
+  });
+
   await step("book page: a Read-only book", async () => {
     await go("/books/3");
     await page.waitForSelector('[data-testid="book-page"][data-book-id="3"]');

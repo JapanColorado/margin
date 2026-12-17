@@ -129,6 +129,25 @@ async def test_nothing_is_shown_before_an_answer(graph_book):
     assert client.post(f"/api/reader/items/{other['id']}/answer", json={"text": "1"}).status_code == 404
 
 
+def test_the_last_section_of_a_chapter_leads_on_to_the_next(graph_book):
+    """Once a chapter's last section is read, its view names the chapter Continue reading opens
+    next; no other section does, and the last one only once it is read."""
+    from margin.learner import ahead
+
+    client, db, book_id, ch1, ch2, _script = graph_book
+    units = [r["id"] for r in db.all("SELECT id FROM reader_units WHERE chapter_id = ? ORDER BY ord", [ch2])]
+    assert units
+    assert all(client.get(f"/api/reader/units/{u}").json()["next_chapter"] is None for u in units), "not before it is read"
+    for u in units[:-1]:
+        assert client.post(f"/api/reader/units/{u}/done", json={"seconds": 60}).json()["next_chapter"] is None
+    done = client.post(f"/api/reader/units/{units[-1]}/done", json={"seconds": 60}).json()
+    nu, ch = ahead.next_place(db, book_id)
+    assert ch == ch1 != ch2, "chapter 1 is still unread"
+    assert done["next_unit_id"] is None
+    assert done["next_chapter"] == {"chapter_id": ch1, "title": db.val("SELECT title FROM chapters WHERE id = ?", [ch1]), "unit_id": nu["id"] if nu else None}
+    assert client.get(f"/api/reader/units/{units[-1]}").json()["next_chapter"] == done["next_chapter"], "and when opened again"
+
+
 def test_continue_reading_opens_the_next_unit_then_practice_follows(graph_book):
     client, db, book_id, _ch1, ch2, _script = graph_book
     book = next(b for b in client.get("/api/today").json()["books"] if b["book_id"] == book_id)

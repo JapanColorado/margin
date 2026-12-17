@@ -335,6 +335,7 @@ export const httpApi: Api = {
   resetBook: (bookId, body) => post(`/api/books/${bookId}/reset`, body),
   markRead: (bookId, body) => post(`/api/books/${bookId}/mark-read`, body),
   markUnread: (bookId, body) => post(`/api/books/${bookId}/mark-unread`, body),
+  remap: (bookId, body) => post(`/api/books/${bookId}/remap`, body),
 
   memory: (bookId) => get(`/api/stats/memory${q({ book_id: bookId })}`),
   readingStats: (bookId) => get(`/api/stats/reading${q({ book_id: bookId })}`),

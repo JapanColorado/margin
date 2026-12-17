@@ -118,6 +118,7 @@ function unit(
         concepts,
         prev_unit_id: null,
         next_unit_id: null,
+        next_chapter: null,
       },
       blocks,
       stops,
@@ -485,7 +486,17 @@ function view(u: MockUnit): ReaderUnit {
     est_minutes: Math.round((u.full.base.n_words / 180 + stopLoad) * 10) / 10,
     prev_unit_id: i > 0 ? siblings[i - 1].full.base.id : null,
     next_unit_id: i + 1 < siblings.length ? siblings[i + 1].full.base.id : null,
+    next_chapter: i + 1 < siblings.length || u.read_at === null ? null : nextChapter(u),
   };
+}
+
+/** After a chapter's last section is read: the chapter Continue reading opens next (api/reader.py::next_chapter). */
+function nextChapter(u: MockUnit): ReaderUnit["next_chapter"] {
+  const b = books.find((x) => x.id === u.full.base.book_id);
+  if (!b) return null;
+  const [nu, ch] = nextPlace(b);
+  if (ch === null || ch === u.full.base.chapter_id) return null;
+  return { chapter_id: ch, title: b.chapters.find((c) => c.id === ch)?.title ?? "", unit_id: nu ? nu.full.base.id : null };
 }
 
 /** The sitting that introduces a concept (the first not read yet, else the first): for Today's choices and its stock. */
@@ -835,7 +846,7 @@ export const mockReader: ReaderApi = {
       job_id: null,
       after: refsOf(book, waitsFor(standing(book), chapterId)),
       units: list.map((u) => {
-        const { blocks: _b, stops: _s, concepts, book_id: _k, book_title: _bt, chapter_title: _c, paged: _p, plain: _pl, writing: _w, more_job_id: _m, prev_unit_id: _pr, next_unit_id: _n, ...summary } = view(u);
+        const { blocks: _b, stops: _s, concepts, book_id: _k, book_title: _bt, chapter_title: _c, paged: _p, plain: _pl, writing: _w, more_job_id: _m, prev_unit_id: _pr, next_unit_id: _n, next_chapter: _nc, ...summary } = view(u);
         return { ...summary, node_ids: concepts.map((c) => c.node_id), passed_over: u.known && u.read_at === null };
       }),
     };

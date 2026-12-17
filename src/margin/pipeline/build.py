@@ -194,7 +194,9 @@ class Builder:
         prose = self.db.all("SELECT text FROM chunks WHERE chapter_id = ? AND kind != 'exercises'", [chapter_id])
         target = concept_target(sum(len(r["text"].split()) for r in prose), self.s)
         task = prompts.CARTOGRAPHER_TASK.format(target=target, edits=graphops.edits_for_prompt(self.db, book["id"]))
-        out = await self.llm.structured("cartographer", system, task, prompts.CARTOGRAPHER_SCHEMA, job_id=self.job_id)
+        # A chapter mapped again (pipeline/remap.py) is asked afresh, not answered from the cache.
+        redone = int(self.db.kv_get(f"remap:{chapter_id}", 0) or 0)
+        out = await self.llm.structured("cartographer", system, task, prompts.CARTOGRAPHER_SCHEMA, job_id=self.job_id, salt=f"remap{redone}" if redone else "")
 
         kept: dict[str, dict] = {}
         dropped = 0
@@ -811,10 +813,12 @@ class Builder:
         """Chapters worth mapping: everything except front and back matter."""
         return graph_chapters(self.db, book_id)
 
-    async def run_graph_job(self, book_id: int, chapter_ids: list[int] | None, link_only: bool = False) -> None:
+    async def run_graph_job(self, book_id: int, chapter_ids: list[int] | None, link_only: bool = False, placement_ids: list[int] | None = None) -> None:
         """Map chapters (the whole book by default): their text, their concepts, then the links
         between chapters (link_chapters). `link_only`: no text and no concepts, only the links
-        still missing (`margin build links`)."""
+        still missing (`margin build links`). `placement_ids`: chapters mapped again
+        (pipeline/remap.py) whose placement items went with their old concepts, written again
+        for the new ones where the placement quiz may still cover them."""
         if link_only:
             await self.link_chapters(book_id)
             return
@@ -836,6 +840,11 @@ class Builder:
 
             await asyncio.gather(*(ext(c) for c in ids))
             await self.link_chapters(book_id)
+            if placement_ids:
+                from ..diagnostic import scope
+
+                eligible = set(scope.eligible_chapter_ids(self.db, book_id))
+                await self.build_placement_items([c for c in placement_ids if c in eligible])
         except BaseException:
             for cid in ids:
                 if self.db.val("SELECT graph_status FROM chapters WHERE id = ?", [cid]) == "building":
@@ -1161,7 +1170,7 @@ async def run_job(job_id: int, db: DB | None = None, llm: LLM | None = None, set
     params = jload(job["params"], {})
     b = Builder(JobCtx(db, job_id), db, llm, settings)
     if job["kind"] == "graph":
-        await b.run_graph_job(job["book_id"], params.get("chapter_ids") or None, bool(params.get("link_only")))
+        await b.run_graph_job(job["book_id"], params.get("chapter_ids") or None, bool(params.get("link_only")), params.get("placement_chapter_ids") or None)
     elif job["kind"] == "diagnostic_bank":
         await b.run_diagnostic_bank_job(job["book_id"])
     elif job["kind"] == "structure":

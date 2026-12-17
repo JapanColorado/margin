@@ -1348,6 +1348,30 @@ export const mockCore = {
     jobs.unshift(job);
     return delay({ job_id: job.id });
   },
+  remap: (bookId, body) => {
+    // Map again (pipeline/remap.py): mapped chapters nothing has started are cleared and mapped afresh.
+    const book = books.find((b) => b.id === bookId) ?? fail(404, "Book not found");
+    if (book.mode === "read") fail(422, "A Read-only book has no concept map.");
+    if (jobs.some((j) => j.book_id === bookId && (j.status === "queued" || j.status === "running" || j.status === "paused")))
+      fail(409, "Something is being prepared for this book. Try again when it is done.");
+    const ref = (c: ChapterSummary) => ({ id: c.id, number: c.number, title: c.title });
+    const wanted = body.chapter_ids ? new Set(body.chapter_ids) : null;
+    const mapped = book.chapters.filter((c) => !isMatter(c) && nodesOf(bookId, c.id).length > 0 && (!wanted || wanted.has(c.id)));
+    const started = (c: ChapterSummary) =>
+      (c.reading?.n_read ?? 0) > 0 || !!c.study.completed_at || c.study.total_seconds > 0 || nodesOf(bookId, c.id).some((n) => n.studied_at !== null);
+    const redo = mapped.filter((c) => !started(c));
+    const first = Math.min(...redo.map((c) => book.chapters.indexOf(c)));
+    const report = {
+      chapters: redo.map(ref),
+      kept: mapped.filter(started).map(ref),
+      concepts: redo.reduce((k, c) => k + nodesOf(bookId, c.id).length, 0),
+      relinked: book.chapters.filter((c, i) => i > first && !redo.includes(c) && nodesOf(bookId, c.id).length > 0).length,
+      job_id: null as number | null,
+    };
+    if (body.dry_run || !redo.length) return delay(report);
+    const job = startJob("graph", bookId, { chapterIds: redo.map((c) => c.id), stages: ["extracting knowledge components", "linking chapters"] });
+    return delay({ ...report, job_id: job.id });
+  },
   jobs: () => {
     tickJobs();
     return delay(jobs.map(publicJob), 60);

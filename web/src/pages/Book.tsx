@@ -21,6 +21,7 @@ import { Badge, ErrorNote, Spinner } from "../components/controls";
 import { Term } from "../components/help";
 import { isActive, JobCard } from "../components/JobCard";
 import { chapterList, doneText, MarkReport, useMarkDialog } from "../components/MarkRead";
+import { useMapAgain } from "../components/MapAgain";
 import { MenuItem, useContextMenu } from "../components/ContextMenu";
 import { useDeleteBook } from "../components/DeleteBook";
 import { RenderControls } from "../components/RenderControls";
@@ -590,7 +591,11 @@ function StudyRow({
   // Every chapter opens: one not prepared yet is prepared as reading reaches it.
   const to = `/chapters/${c.id}`;
   const mark = useChapterMark(ctx, c, onMarked);
-  const menu = useContextMenu(() => [{ label: "Open", onSelect: () => navigate(to) }, "-", mark.item], { title: chapterLabel(c) });
+  // Map again: offered on a mapped chapter that looks untouched (the server checks the rest).
+  const remap = useMapAgain({ bookId: ctx.book.id, chapterIds: [c.id], title: `Map ${chapterLabel(c)} again?`, onDone: ctx.reload });
+  const untouched = c.graph.n_nodes > 0 && !c.reading?.n_read && !c.study.completed_at && c.study.total_seconds === 0 && c.placement?.status !== "taken";
+  const remapItem: MenuItem = untouched && ctx.s.active.length === 0 ? { label: "Map again", onSelect: remap.ask, testid: "chapter-remap" } : null;
+  const menu = useContextMenu(() => [{ label: "Open", onSelect: () => navigate(to) }, "-", mark.item, remapItem], { title: chapterLabel(c) });
   return (
     <tr data-chapter-id={c.id} data-chapter-state={state} {...menu}>
       <td className="stack-head">
@@ -604,6 +609,7 @@ function StudyRow({
           {mark.marking}
         </div>
         {mark.dialog}
+        {remap.dialog}
       </td>
     </tr>
   );
@@ -612,7 +618,8 @@ function StudyRow({
 // ---------- the concept map ----------
 
 function MapSection({ ctx }: { ctx: BookCtx }) {
-  const { book: b, s, busy, build } = ctx;
+  const { book: b, s, busy, build, reload } = ctx;
+  const remap = useMapAgain({ bookId: b.id, chapterIds: null, title: "Map the book again?", onDone: reload });
   if (b.mode !== "study") return null;
   const drawing = s.building("graph");
   // A book whose next step is mapping has that button in its header already.
@@ -637,12 +644,13 @@ function MapSection({ ctx }: { ctx: BookCtx }) {
         </p>
         <span className="book-control-actions">
           {offer && (
-            <button className="btn btn-small" disabled={busy} onClick={() => void build({ kind: "graph" })} data-testid="map-build">
+            <button className="btn btn-small" disabled={busy} onClick={s.mapped ? remap.ask : () => void build({ kind: "graph" })} data-testid="map-build">
               {s.mapped ? "Map the book again" : s.partlyMapped ? "Map the rest of the book" : b.graph.status === "error" ? "Try mapping again" : "Map its concepts"}
             </button>
           )}
         </span>
       </div>
+      {remap.dialog}
     </BookSection>
   );
 }

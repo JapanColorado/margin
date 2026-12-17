@@ -171,7 +171,7 @@ mirrored in `web/src/components/chapterLinks.ts`). Every edit is logged in `grap
 | GET | `/reader/units/{id}/excerpt` | The section's blocks alone, to read beside a citation; records nothing; 403 for a Study section not reached | → `ReaderExcerpt` |
 | GET | `/reader/units/{id}/figures/{block}` | The book's own drawing for a figure block with `image: true` (a web book's image as fetched, served with a sandboxing CSP) | image |
 | POST | `/reader/items/{item_id}/answer` | Answer a stop; returns the unit again (held blocks now shown) | `ReaderAnswerBody` → `ReaderAnswerResponse` |
-| POST | `/reader/units/{id}/done` | Finish a section: read, its concepts studied, time credited; may start a prepare job | `{seconds}` → `ReaderUnit` |
+| POST | `/reader/units/{id}/done` | Finish a section: read, its concepts studied, time credited; may start a prepare job. A chapter's last section, once read, has `next_chapter`: the chapter Continue reading opens next | `{seconds}` → `ReaderUnit` |
 | POST | `/reader/units/{id}/more` | More practice on every concept the section introduces; 409 for Read only or none | → `MoreStarted` |
 | GET | `/reader/units/{id}/marks` | Chat passages and notes to highlight | → `UnitMarks` |
 | GET | `/reader/units/{id}/narration` | Read-aloud sentences and audio (see Read aloud) | → `UnitNarration` |

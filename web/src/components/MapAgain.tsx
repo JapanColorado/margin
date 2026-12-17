@@ -1,0 +1,84 @@
+// Map again (POST /api/books/{id}/remap): the book's "Map the book again" and a chapter's menu.
+// Like Mark read, it first asks the server what it would do (a dry run), says it in a line or two,
+// and does it on confirmation. Chapters already started keep their concepts.
+import { useState } from "react";
+import { createPortal } from "react-dom";
+import { api, RemapReport } from "../api";
+import { errText, plural } from "../lib/format";
+import { ErrorNote, Modal, Spinner } from "./controls";
+import { chapterList } from "./MarkRead";
+
+const one = (n: number, a: string, b: string) => (n === 1 ? a : b);
+
+function lines(r: RemapReport, single: boolean): string[] {
+  if (!r.chapters.length) return [single ? "It has been started, so it keeps its concepts." : "Every mapped chapter has been started, so each keeps its concepts."];
+  const n = r.chapters.length;
+  const out = [
+    `${chapterList(r.chapters)} ${one(n, "is", "are")} mapped again: ${one(n, "its", "their")} ${plural(r.concepts, "concept")} and the questions written for them are replaced.`,
+  ];
+  const after = [r.kept.length ? `${plural(r.kept.length, "chapter")} you have started ${one(r.kept.length, "keeps its", "keep theirs")}` : "", r.relinked ? `${plural(r.relinked, "later chapter")} ${one(r.relinked, "is", "are")} linked again` : ""].filter(Boolean);
+  if (after.length) out.push(`${after.join("; ")}.`);
+  return out;
+}
+
+/** Map again for these chapters (null: the whole book), behind its confirmation. Render `dialog`. */
+export function useMapAgain({ bookId, chapterIds, title, onDone }: { bookId: number; chapterIds: number[] | null; title: string; onDone: (r: RemapReport) => void }) {
+  const [open, setOpen] = useState(false);
+  const [dry, setDry] = useState<RemapReport | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const ask = async () => {
+    setOpen(true);
+    setDry(null);
+    setError(null);
+    try {
+      setDry(await api.remap(bookId, { chapter_ids: chapterIds, dry_run: true }));
+    } catch (e) {
+      setError(errText(e));
+    }
+  };
+  const confirm = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const done = await api.remap(bookId, { chapter_ids: chapterIds });
+      setOpen(false);
+      onDone(done);
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const close = () => !busy && setOpen(false);
+  const idle = dry !== null && dry.chapters.length === 0;
+
+  const dialog = open
+    ? createPortal(
+        <Modal title={title} onClose={close}>
+          <div data-testid="remap-dialog">
+            {error && <ErrorNote error={error} />}
+            {!dry && !error && <Spinner label="Working out what it changes…" />}
+            {dry && (
+              <div className="mark-summary" data-testid="remap-summary">
+                {lines(dry, chapterIds?.length === 1).map((l, i) => (
+                  <p key={i}>{l}</p>
+                ))}
+              </div>
+            )}
+            <div className="actions actions-end">
+              <button className="btn" onClick={close} disabled={busy}>
+                Cancel
+              </button>
+              <button className="btn btn-primary" onClick={() => void confirm()} disabled={busy || !dry || idle} data-testid="remap-confirm">
+                Map again
+              </button>
+            </div>
+          </div>
+        </Modal>,
+        document.body,
+      )
+    : null;
+  return { ask: () => void ask(), dialog };
+}

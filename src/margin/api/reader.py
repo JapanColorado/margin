@@ -214,7 +214,21 @@ def unit_view(d, unit_id: int) -> dict:
         "concepts": concepts,
         "prev_unit_id": prev["id"] if prev else None,
         "next_unit_id": nxt["id"] if nxt else None,
+        "next_chapter": None if nxt or u["read_at"] is None else next_chapter(d, u),
     }
+
+
+def next_chapter(d, u) -> dict | None:
+    """Where reading goes on after a chapter's last section, once it is read: the chapter Continue
+    reading opens (learner/ahead.py::next_place, by the concept map, so not always the next in
+    the book), with its section to open (None: its text is not cut into sections yet). None when
+    that is still this chapter (a section of it passed by) or everything is read."""
+    from ..learner import ahead
+
+    nu, ch = ahead.next_place(d, u["book_id"])
+    if ch is None or ch == u["chapter_id"]:
+        return None
+    return {"chapter_id": ch, "title": d.val("SELECT title FROM chapters WHERE id = ?", [ch]), "unit_id": nu["id"] if nu is not None else None}
 
 
 # ---------------------------------------------------------------------- routes

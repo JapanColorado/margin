@@ -982,6 +982,26 @@ export interface MarkReadReport {
   prepare_job_id: number | null;
 }
 
+/** POST /api/books/{id}/remap: Map again, for these chapters or (none given) every mapped one. */
+export interface RemapBody {
+  chapter_ids?: number[] | null;
+  dry_run?: boolean;
+}
+
+/** What Map again does (or, for a dry run, would do). */
+export interface RemapReport {
+  /** Chapters nothing has started: their concepts, and the questions written for them, are replaced. */
+  chapters: ChapterRef[];
+  /** Mapped chapters already started: they keep theirs. */
+  kept: ChapterRef[];
+  /** Concepts the cleared chapters had. */
+  concepts: number;
+  /** Later chapters linked again. */
+  relinked: number;
+  /** The graph job mapping them (null for a dry run, or when there was nothing to redo). */
+  job_id: number | null;
+}
+
 /** POST /api/books/{id}/mark-unread: whole chapters, or sections (exactly one of the two). */
 export interface MarkUnreadBody {
   chapter_ids?: number[] | null;
@@ -1321,6 +1341,7 @@ export interface Api {
   /** Mark read without reading here (a dry run says what it would do), and its undo. */
   markRead(bookId: number, body: MarkReadBody): Promise<MarkReadReport>;
   markUnread(bookId: number, body: MarkUnreadBody): Promise<MarkUnreadReport>;
+  remap(bookId: number, body: RemapBody): Promise<RemapReport>;
 
   // Measures
   /** One book's, or every Study book's together. */
@@ -1547,6 +1568,12 @@ export interface ReaderUnit extends ReaderUnitSummary {
   concepts: { node_id: number; name: string; after_block: number }[];
   prev_unit_id: number | null;
   next_unit_id: number | null;
+  /**
+   * A chapter's last section, once read: the chapter Continue reading opens next (by the concept
+   * map, so not always the next in the book), with the section to open (null: not cut into
+   * sections yet, so open the chapter). Null elsewhere, or when everything is read.
+   */
+  next_chapter: { chapter_id: number; title: string; unit_id: number | null } | null;
 }
 
 export interface ReaderAnswerBody {

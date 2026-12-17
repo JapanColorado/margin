@@ -92,7 +92,8 @@ On a phone the six are a bottom tab bar.
   shaky / not seen yet). Then its sections in order (read or not, time, questions), Start or
   Continue reading, Practise this chapter, Mark read.
 - **Reader** (a section). The text with its stops; chat, notes and read-aloud; Next goes on to the
-  next section. The breadcrumb is Library / Book / Chapter.
+  next section, and after a chapter's last one offers Next chapter (where Continue reading goes).
+  The breadcrumb is Library / Book / Chapter.
 - **Concept map** (from the book). Chapter tiles first, then one chapter's concepts. A concept
   offers Read its section and Practise it.
 - **Practice**. The overview (counts, Start practice, 5 questions or 5 minutes, the picker over
