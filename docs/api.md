@@ -170,7 +170,7 @@ mirrored in `web/src/components/chapterLinks.ts`). Every edit is logged in `grap
 | GET | `/chapters/{id}/reader` | A chapter's sections; cuts them on first use (no model); with no text yet, starts a prepare job (`job_id`) | → `ReaderContents` |
 | GET | `/reader/units/{id}` | A section with its blocks and stops (and its book's and chapter's titles, for the breadcrumb); records it as the reading position and may start a prepare job | → `ReaderUnit` |
 | GET | `/reader/units/{id}/excerpt` | The section's blocks alone, to read beside a citation; records nothing; 403 for a Study section not reached | → `ReaderExcerpt` |
-| GET | `/reader/units/{id}/figures/{block}` | The book's own drawing for a figure block with `image: true` (a web book's image as fetched, served with a sandboxing CSP) | image |
+| GET | `/reader/units/{id}/figures/{block}` | The book's own drawing for a figure block with `image: true` (a web book's image as fetched, served with a sandboxing CSP). A PDF's is `no-cache` with an ETag of its crop: asked every time, a 304 while the crop is unchanged | image |
 | POST | `/reader/items/{item_id}/answer` | Answer a stop; returns the unit again (held blocks now shown) | `ReaderAnswerBody` → `ReaderAnswerResponse` |
 | POST | `/reader/units/{id}/done` | Finish a section: read, its concepts studied, time credited; may start a prepare job. A chapter's last section, once read, has `next_chapter`: the chapter Continue reading opens next | `{seconds}` → `ReaderUnit` |
 | POST | `/reader/units/{id}/more` | More practice on every concept the section introduces; 409 for Read only or none | → `MoreStarted` |

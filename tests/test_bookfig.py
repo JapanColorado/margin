@@ -148,7 +148,16 @@ def test_item_view_shows_the_figure_and_finds_it_again(figbook):
     with TestClient(create_app()) as client:
         v = view_item(item)
         assert v["book_figures"] == [{"unit_id": ub, "block": 1, "label": "Figure 2.2"}]
-        assert client.get(f"/api/reader/units/{ub}/figures/1").content[:4] == b"\x89PNG"
+        r = client.get(f"/api/reader/units/{ub}/figures/1")
+        assert r.content[:4] == b"\x89PNG" and r.headers["cache-control"] == "no-cache"
+        # Asked again: unchanged costs a 304; placed again (a new crop) sends the new picture.
+        assert client.get(f"/api/reader/units/{ub}/figures/1", headers={"If-None-Match": r.headers["etag"]}).status_code == 304
+        blocks = jload(db.val("SELECT blocks FROM reader_units WHERE id = ?", [ub]), [])
+        fig = next(b for b in blocks if b["i"] == 1)
+        fig["figure"]["clip"] = [c + 1 for c in fig["figure"]["clip"]]
+        db.run("UPDATE reader_units SET blocks = ? WHERE id = ?", [jdump(blocks), ub])
+        again = client.get(f"/api/reader/units/{ub}/figures/1", headers={"If-None-Match": r.headers["etag"]})
+        assert again.status_code == 200 and again.headers["etag"] != r.headers["etag"]
         # The units were written again since: found by its label.
         db.run("UPDATE items SET payload = json_set(payload, '$.book_figures[0].unit_id', 99999) WHERE id = ?", [item])
         assert view_item(item)["book_figures"] == [{"unit_id": ub, "block": 1, "label": "Figure 2.2"}]

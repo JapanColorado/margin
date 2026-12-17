@@ -311,8 +311,10 @@ async def get_excerpt(unit_id: int) -> dict:
 
 
 @router.get("/reader/units/{unit_id}/figures/{block}")
-def unit_figure(unit_id: int, block: int) -> Response:
-    """The book's own drawing for a figure block, cut from its page."""
+def unit_figure(unit_id: int, block: int, request: Request) -> Response:
+    """The book's own drawing for a figure block, cut from its page. Its address stays the same
+    when the figure is placed again (`reader.mark_described_in_units`), so the browser is told to
+    ask every time, with an ETag of the place cut: a crop unchanged costs a 304 and no rendering."""
     d = db()
     u = need(d.one("SELECT u.blocks, b.source_path, b.format FROM reader_units u JOIN books b ON b.id = u.book_id WHERE u.id = ?", [unit_id]), "unit")
     b = next((x for x in jload(u["blocks"], []) if x["i"] == block and x.get("figure")), None)
@@ -322,11 +324,17 @@ def unit_figure(unit_id: int, block: int) -> Response:
         raise HTTPException(404, "no figure there")
     if not Path(u["source_path"]).exists():
         raise HTTPException(404, "this book's file is not in the library (re-import the starter, or `margin add` the file)")
+    import hashlib
+
+    tag = '"' + hashlib.sha256(jdump([u["source_path"], b["figure"]["page"], b["figure"]["clip"]]).encode()).hexdigest()[:20] + '"'
+    headers = {"Cache-Control": "no-cache", "ETag": tag}
+    if tag in request.headers.get("if-none-match", ""):
+        return Response(status_code=304, headers=headers)
     try:
         png = reader.render_clip_png(u["source_path"], b["figure"]["page"], b["figure"]["clip"])
     except IndexError:
         raise HTTPException(404, "no such page") from None
-    return Response(png, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
+    return Response(png, media_type="image/png", headers=headers)
 
 
 WEB_IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp", "svg": "image/svg+xml", "avif": "image/avif"}
