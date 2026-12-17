@@ -232,6 +232,37 @@ def test_a_caption_is_told_from_a_paragraph_that_begins_with_the_label(tmp_path)
     assert clip is not None and clip[1] > 250 and clip[3] >= 460
 
 
+def test_a_figure_placed_by_the_older_rule_is_placed_again(graph_book, tmp_path):
+    """The page as a printed web reader lays it out: the last figure's caption box carried over at
+    the top, a paragraph naming the next figure, then that figure's drawing over its label. The
+    older rule took the paragraph for the caption and kept the box above it; the chapter's units
+    are placed again once."""
+    import pymupdf
+
+    _client, db, book_id, _ch1, ch2, _script = graph_book
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.draw_rect(pymupdf.Rect(92, 32, 520, 283), color=(0.8, 0.8, 0.8), fill=(0.9, 0.9, 0.9))
+    page.insert_textbox(pymupdf.Rect(103, 73, 493, 153), "Real GDP per Person in the U.S. Economy Real GDP measures the total income.", fontsize=10)
+    page.insert_textbox(pymupdf.Rect(90, 301, 518, 414), "Figure 1-2 shows the U.S. inflation rate. You can see that inflation varies over time.", fontsize=10)
+    page.draw_rect(pymupdf.Rect(92, 440, 520, 677))
+    page.insert_text((103, 700), "FIGURE 1-2", fontsize=10)
+    path = tmp_path / "printed.pdf"
+    doc.save(str(path))
+    db.run("UPDATE books SET source_path = ?, format = 'pdf' WHERE id = ?", [str(path), book_id])
+    u = _unit(db, ch2)
+    blocks = jload(u["blocks"], [])
+    stale = [83.7, 25.5, 525.8, 420.1]
+    blocks.append({"type": "figure", "md": "[Figure 1-2: U.S. inflation rate.]", "page": 1, "label": "Figure 1-2", "figure": {"page": 1, "clip": stale}, "i": len(blocks)})
+    db.run("UPDATE reader_units SET blocks = ? WHERE id = ?", [jdump(blocks), u["id"]])
+    db.kv_set(f"reader:described:{ch2}", 2)  # the migration as it was before: it ran, and kept the box
+
+    reader.mark_described_in_units(db, ch2)
+    clip = jload(db.val("SELECT blocks FROM reader_units WHERE id = ?", [u["id"]]), [])[-1]["figure"]["clip"]
+    assert clip[1] > 420 and clip[3] >= 677  # the drawing and its label, not the paragraph and the box above
+    assert db.kv_get(f"reader:described:{ch2}") == 3
+
+
 def test_a_figure_printed_past_the_section_is_shown_where_the_text_names_it(graph_book):
     client, db, _book_id, _ch1, ch2, _script = graph_book
     u = _unit(db, ch2)

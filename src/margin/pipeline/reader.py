@@ -323,10 +323,12 @@ def mark_described(doc, blocks: list[dict]) -> int:
 
 def mark_described_in_units(db, chapter_id: int) -> None:
     """Units written before figure descriptions were hidden, or before a caption could be told
-    from a paragraph that begins with the figure's label: find the drawings missed and mark the
-    descriptions once, in place (block numbers never move)."""
+    from a paragraph that begins with the figure's label: locate every figure again (one placed
+    by the older rule may hold the paragraph and the drawing beside it instead of its own: the
+    next figure's caption box carried over from the page before), and mark the descriptions,
+    once, in place (block numbers never move). A figure not found now keeps the place it had."""
     key = f"reader:described:{chapter_id}"
-    if db.kv_get(key) == 2:
+    if db.kv_get(key) == 3:
         return
     book = db.one("SELECT b.* FROM books b JOIN chapters c ON c.book_id = b.id WHERE c.id = ?", [chapter_id])
     if book["format"] != "pdf" or not Path(book["source_path"]).exists():
@@ -334,10 +336,14 @@ def mark_described_in_units(db, chapter_id: int) -> None:
     with pdf_mod.open_pdf(book["source_path"]) as doc:
         for u in db.all("SELECT id, blocks FROM reader_units WHERE chapter_id = ?", [chapter_id]):
             blocks = jload(u["blocks"], [])
-            found = sum(_attach(doc, b) for b in blocks if b["type"] == "figure" and "figure" not in b and b.get("page"))
-            if mark_described(doc, blocks) or found:
+            moved = 0
+            for b in blocks:
+                if b["type"] == "figure" and b.get("page"):
+                    was = b.get("figure")
+                    moved += _attach(doc, b) and b["figure"] != was
+            if mark_described(doc, blocks) or moved:
                 db.run("UPDATE reader_units SET blocks = ? WHERE id = ?", [jdump(blocks), u["id"]])
-    db.kv_set(key, 2)
+    db.kv_set(key, 3)
 
 
 def figures_ahead(db, unit, blocks: list[dict], hidden: set[int]) -> list[dict]:
