@@ -124,10 +124,13 @@ On a phone the six are a bottom tab bar.
 - **After a few days away.** Today shows at most the review cap plus the allowance; the overdue
   rest is spread over the next days, the least remembered first.
 - **Map again.** Book → Map the book again (or a chapter's menu → Map again) → a line on what is
-  replaced → confirm. Chapters nothing has started (no section opened or marked read, no answer,
-  no placement) get new concepts, found by the current settings, and everything written for the
-  old ones goes; the sections keep their text, notes and audio. Started chapters keep theirs.
-  Later chapters are linked again.
+  replaced → confirm. Chapters nothing has started (nothing that Reset progress would remove: no
+  section read or marked read, no answer, no placement, no unseen test taken) get new concepts,
+  found by the current settings, and everything written for the old ones goes; the sections keep
+  their text, notes and audio. Started chapters keep theirs. Later chapters are linked again.
+  **Map all** in that dialog, behind a second confirmation, maps the started chapters too: their
+  progress is reset first (as Reset progress does), then the sections that were read are marked
+  read again, so their new concepts wait for a placement quiz.
 - **Unseen test.** After about five more chapters are read, and a week after the last of them,
   Today shows "Unseen test ready". Its score shows on Stats; it never changes what Practice serves.
 - **Your own note type.** Cards → Note types → New, describe it to Claude ("era and event on the

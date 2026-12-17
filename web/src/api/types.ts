@@ -986,14 +986,20 @@ export interface MarkReadReport {
 export interface RemapBody {
   chapter_ids?: number[] | null;
   dry_run?: boolean;
+  /** Map all: started chapters too, their progress reset first and what was read marked read again. */
+  force?: boolean;
 }
 
 /** What Map again does (or, for a dry run, would do). */
 export interface RemapReport {
   /** Chapters nothing has started: their concepts, and the questions written for them, are replaced. */
   chapters: ChapterRef[];
-  /** Mapped chapters already started: they keep theirs. */
+  /** Mapped chapters already started: they keep theirs (none with `force`). */
   kept: ChapterRef[];
+  /** With `force`: the started chapters among `chapters`, whose progress is reset first. */
+  forced: ChapterRef[];
+  /** With `force`: what Reset progress removes from them (as POST /books/{id}/reset counts it). */
+  progress: { concepts?: number; answers?: number; sessions?: number; unseen_tests?: number; placement?: number; readings?: number };
   /** Concepts the cleared chapters had. */
   concepts: number;
   /** Later chapters linked again. */

@@ -172,6 +172,15 @@ const { open } = require("./lib.cjs");
     const said = await text('[data-testid="remap-summary"]');
     check("Map the book again: what it would do, first", /mapped again: their \d+ concepts? and the questions written for them are replaced/.test(said) && /you have started keep/.test(said), said);
     await shot("library-07-map-again");
+    // Map all: a second confirmation on top, saying what the started chapters lose.
+    await page.click('[data-testid="remap-all"]');
+    await page.waitForSelector('[data-testid="remap-all-summary"]');
+    const all = await text('[data-testid="remap-all-summary"]');
+    check("Map all: what started chapters lose, and their reading marked again", /you have started lose their progress/.test(all) && /marked read again/.test(all), all);
+    await shot("library-08-map-all");
+    await page.keyboard.press("Escape");
+    await page.waitForSelector('[data-testid="remap-all-dialog"]', { state: "detached" });
+    check("Escape closes only the one on top", (await count('[data-testid="remap-dialog"]')) === 1);
     await page.click('[data-testid="remap-confirm"]');
     await page.waitForSelector('[data-testid="remap-dialog"]', { state: "detached" });
     await page.waitForSelector('[data-testid="book-jobs"] .job', { timeout: 8000 });

@@ -3,10 +3,11 @@ again, or a chapter's menu → Map again).
 
 Mapping is idempotent (`Builder.extract_nodes` leaves a chapter that has concepts alone), so a
 mapped chapter is redone only by clearing it first. Only a chapter nothing has started may be
-cleared (`started_chapter_ids`): any section opened, read or marked read, study time, an answer to
-one of its items, a concept's state or evidence, a card linked to a concept, a placement quiz
-that placed it, an unseen test over it. A started chapter keeps its concepts and everything built
-on them.
+cleared (`started_chapter_ids`): any section read or marked read, study time, an answer to one of
+its items, a concept's state or evidence, a card linked to a concept, a placement quiz that placed
+it, an unseen test of it taken. That is what Reset progress would remove, and linked cards: a
+section only opened (the reading position) or an unseen test not taken holds no progress. A
+started chapter keeps its concepts and everything built on them.
 
 Clearing a chapter (`remap`, one transaction; a dry run is the same transaction rolled back):
 
@@ -27,6 +28,15 @@ Clearing a chapter (`remap`, one transaction; a dry run is the same transaction 
 The graph job then maps the cleared chapters (the Cartographer asked afresh: kv `remap:{chapter}`
 salts its call, which would otherwise come back from the cache unchanged) and links the book, and
 writes placement items again for the cleared chapters that had them.
+
+Map all (`force`) clears started chapters too. Their progress goes first, in the same transaction,
+exactly as Reset progress takes it (learner/reset.py: memory and mastery, answers, sessions,
+placement and unseen-test results, read marks, study time); an unseen test not taken that held
+one of the deleted items goes (a new one is written when due), and a taken one keeps its result
+and the items that are left. Cards linked to their concepts stay, unlinked. What was read is noted
+first (`remark`): once the new concepts are found, the graph job marks those sections read again
+(a chapter read through, or complete, whole), as Mark read does, so the new concepts wait for a
+placement quiz instead of the chapters being read again; then the prepare job writes their practice.
 """
 
 from __future__ import annotations
@@ -57,7 +67,7 @@ def started_chapter_ids(db: DB, book_id: int) -> set[int]:
     out: set[int] = set()
     for sql in (
         "SELECT id FROM chapters WHERE book_id = ? AND (study_completed_at IS NOT NULL OR study_seconds > 0)",
-        "SELECT DISTINCT chapter_id FROM reader_units WHERE book_id = ? AND (read_at IS NOT NULL OR opened_at IS NOT NULL OR read_seconds > 0)",
+        "SELECT DISTINCT chapter_id FROM reader_units WHERE book_id = ? AND (read_at IS NOT NULL OR read_seconds > 0)",
         "SELECT DISTINCT chapter_id FROM nodes WHERE book_id = ? AND (studied_at IS NOT NULL OR marked_read_at IS NOT NULL OR p_mastery IS NOT NULL OR study_seconds > 0)",
         "SELECT DISTINCT n.chapter_id FROM learner_state s JOIN nodes n ON n.id = s.node_id WHERE n.book_id = ?",
         "SELECT DISTINCT n.chapter_id FROM learner_events e JOIN nodes n ON n.id = e.node_id WHERE n.book_id = ?",
@@ -67,7 +77,7 @@ def started_chapter_ids(db: DB, book_id: int) -> set[int]:
         "SELECT DISTINCT n.chapter_id FROM attempts a JOIN items i ON i.id = a.item_id JOIN nodes n ON n.id = i.node_id WHERE i.book_id = ?",
     ):
         out |= {r[0] for r in db.all(sql, [book_id])}
-    for t in db.all("SELECT chapter_id, chapter_ids FROM sealed_tests WHERE book_id = ?", [book_id]):
+    for t in db.all("SELECT chapter_id, chapter_ids FROM sealed_tests WHERE book_id = ? AND taken_at IS NOT NULL", [book_id]):
         if t["chapter_id"] is not None:
             out.add(t["chapter_id"])
         out |= {int(c) for c in jload(t["chapter_ids"], []) or []}
@@ -134,12 +144,13 @@ def _give_back(con: sqlite3.Connection, cleared: set[int], node_ids: list[int]) 
     return n
 
 
-def remap(db: DB, book_id: int, chapter_ids: list[int] | None = None, dry_run: bool = False) -> dict:
-    """Clear the chapters given (None: every mapped one) that nothing has started, for the graph job
-    to map again (module docstring). Returns {chapters: cleared, kept: mapped but started,
-    concepts: how many the cleared chapters had, relinked: later chapters to be linked again,
-    placement_chapter_ids: cleared chapters that had placement items}. RemapError when it may not
-    run now."""
+def remap(db: DB, book_id: int, chapter_ids: list[int] | None = None, dry_run: bool = False, force: bool = False) -> dict:
+    """Clear the chapters given (None: every mapped one) that nothing has started (with `force`,
+    started ones too), for the graph job to map again (module docstring). Returns {chapters:
+    cleared, kept: mapped but started and left alone, forced: started ones cleared, progress: what
+    Reset progress removed from those, concepts: how many the cleared chapters had, relinked: later
+    chapters to be linked again, placement_chapter_ids: cleared chapters that had placement items,
+    remark: {chapters, units} to mark read again}. RemapError when it may not run now."""
     book = db.one("SELECT * FROM books WHERE id = ?", [book_id])
     if book is None:
         raise RemapError("No such book.", 404)
@@ -157,14 +168,32 @@ def remap(db: DB, book_id: int, chapter_ids: list[int] | None = None, dry_run: b
         wanted = set(chapter_ids)
         mapped = [c for c in mapped if c["id"] in wanted]
     started = started_chapter_ids(db, book_id)
-    redo = [c for c in mapped if c["id"] not in started]
-    kept = [c for c in mapped if c["id"] in started]
+    redo = mapped if force else [c for c in mapped if c["id"] not in started]
+    kept = [] if force else [c for c in mapped if c["id"] in started]
+    forced = [c["id"] for c in redo if c["id"] in started]
     cleared = {c["id"] for c in redo}
+    rebuild: set[int] = set()
 
     def work(con: sqlite3.Connection) -> dict:
-        report: dict[str, Any] = {"chapters": [_ref(c) for c in redo], "kept": [_ref(c) for c in kept], "concepts": 0, "relinked": 0, "placement_chapter_ids": []}
+        report: dict[str, Any] = {
+            "chapters": [_ref(c) for c in redo], "kept": [_ref(c) for c in kept], "forced": [_ref(c) for c in redo if c["id"] in started],
+            "progress": {}, "concepts": 0, "relinked": 0, "placement_chapter_ids": [], "remark": {"chapters": [], "units": []},
+        }  # fmt: skip
         if not redo:
             return report
+        if forced:
+            for cid in forced:
+                units = con.execute("SELECT id, read_at FROM reader_units WHERE chapter_id = ? ORDER BY ord", [cid]).fetchall()
+                read = [u["id"] for u in units if u["read_at"] is not None]
+                complete = con.execute("SELECT study_completed_at FROM chapters WHERE id = ?", [cid]).fetchone()[0] is not None
+                if units and (complete or len(read) == len(units)):
+                    report["remark"]["chapters"].append(cid)
+                else:
+                    report["remark"]["units"] += read
+            from ..learner.reset import _reset
+
+            report["progress"], again = _reset(con, book_id, forced)
+            rebuild.update(again)
         marks = _marks(cleared)
         args = list(cleared)
         node_ids = [r[0] for r in con.execute(f"SELECT id FROM nodes WHERE chapter_id IN ({marks})", args).fetchall()]
@@ -173,6 +202,15 @@ def remap(db: DB, book_id: int, chapter_ids: list[int] | None = None, dry_run: b
             r[0] for r in con.execute(f"SELECT DISTINCT chapter_id FROM items WHERE chapter_id IN ({marks}) AND role IN ('diagnostic', 'sealed_check') ORDER BY chapter_id", args).fetchall()
         ]
         _give_back(con, cleared, node_ids)
+        gone = {r[0] for r in con.execute(f"SELECT id FROM items WHERE chapter_id IN ({marks})", args).fetchall()}
+        for t in con.execute("SELECT id, item_ids, taken_at FROM sealed_tests WHERE book_id = ?", [book_id]).fetchall():
+            ids = [int(i) for i in jload(t["item_ids"], []) or []]
+            if not set(ids) & gone:
+                continue
+            if t["taken_at"] is None:
+                con.execute("DELETE FROM sealed_tests WHERE id = ?", [t["id"]])
+            else:
+                con.execute("UPDATE sealed_tests SET item_ids = ? WHERE id = ?", [jdump([i for i in ids if i not in gone]), t["id"]])
         con.execute(f"DELETE FROM items WHERE chapter_id IN ({marks})", args)
         for u in con.execute(f"SELECT id, blocks FROM reader_units WHERE chapter_id IN ({marks})", args).fetchall():
             con.execute("DELETE FROM reader_stops WHERE unit_id = ?", [u["id"]])
@@ -190,4 +228,16 @@ def remap(db: DB, book_id: int, chapter_ids: list[int] | None = None, dry_run: b
             _kv_set(con, f"remap:{cid}", int(_kv_get(con, f"remap:{cid}", 0) or 0) + 1)
         return report
 
-    return in_transaction(db, work, dry_run)
+    report = in_transaction(db, work, dry_run)
+    if forced and not dry_run:
+        # As Reset progress does after its transaction: placement models cached in memory go, and
+        # concepts of other chapters that lost evidence are replayed.
+        from ..diagnostic import service as diag
+        from ..learner import model as lm
+
+        for r in db.all("SELECT id FROM diagnostic_runs WHERE book_id = ?", [book_id]):
+            diag._models.pop(r["id"], None)
+        for nid in sorted(rebuild):
+            if db.val("SELECT COUNT(*) FROM nodes WHERE id = ?", [nid], 0):
+                lm.rebuild_node(db, nid)
+    return report

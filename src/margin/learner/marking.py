@@ -297,6 +297,13 @@ def mark_whole(db: DB, book_id: int, chapter_ids: list[int]) -> int:
     return sum(1 for u in units if u["read_at"] is None)
 
 
+def mark_units(db: DB, book_id: int, unit_ids: list[int]) -> None:
+    """Mark these sections read, as `mark_read` does for sections (Map all marks again what was
+    read before its chapters were mapped afresh: pipeline/remap.py)."""
+    if unit_ids:
+        _apply(db, book_id, [], unit_ids, not ahead.read_only(db, book_id))
+
+
 # ---------------------------------------------------------------------- mark unread
 
 

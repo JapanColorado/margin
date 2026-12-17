@@ -63,7 +63,7 @@ def test_map_again_redoes_unstarted_chapters_only(graph_book):
     assert db.val("SELECT graph_status FROM chapters WHERE id = ?", [ch2]) == "ready"
 
     # Nothing left to redo once both are started.
-    db.run("UPDATE reader_units SET opened_at = ? WHERE chapter_id = ?", [now_iso(), ch2])
+    db.run("UPDATE reader_units SET read_at = ? WHERE chapter_id = ?", [now_iso(), ch2])
     again = client.post(f"/api/books/{book_id}/remap", json={}).json()
     assert again["chapters"] == [] and {c["id"] for c in again["kept"]} == {ch1, ch2} and again["job_id"] is None
 
@@ -75,7 +75,11 @@ def test_what_counts_as_started(graph_book):
     sid = db.insert("sessions", kind="ambient", book_id=book_id, started_at=now_iso())
     db.insert("attempts", session_id=sid, item_id=item["id"], phase="answer", ts=now_iso())
     assert started_chapter_ids(db, book_id) == {ch2}
-    db.insert("sealed_tests", kind="span", book_id=book_id, chapter_ids=f"[{ch1}]", label="t", item_ids="[]")
+    # A section only opened, or an unseen test not taken, holds no progress.
+    db.run("UPDATE reader_units SET opened_at = ? WHERE chapter_id = ?", [now_iso(), ch1])
+    test = db.insert("sealed_tests", kind="span", book_id=book_id, chapter_ids=f"[{ch1}]", label="t", item_ids="[]")
+    assert started_chapter_ids(db, book_id) == {ch2}
+    db.update("sealed_tests", test, taken_at=now_iso())
     assert started_chapter_ids(db, book_id) == {ch1, ch2}
 
 
@@ -123,3 +127,37 @@ def test_map_again_is_refused_while_the_book_is_busy(graph_book):
     else:
         raise AssertionError("a Read-only book has no map to redo")
     assert client.post(f"/api/books/{book_id}/remap", json={"chapter_ids": [ch1], "dry_run": True}).status_code == 200
+
+
+def test_map_all_resets_started_chapters_and_marks_read_again(graph_book, monkeypatch):
+    client, db, book_id, _ch1, ch2, _ = graph_book
+    from margin.api import learn
+    from margin.learner.marking import mark_read
+
+    prepared: list[int] = []
+    monkeypatch.setattr(learn, "start_prepare", lambda _runner, _d, bid, **_kw: prepared.append(bid))
+
+    # Chapter 2 read through (marked read) and one of its problems answered.
+    mark_read(db, book_id, [ch2])
+    item = db.one("SELECT id FROM items WHERE chapter_id = ? AND role = 'variant' LIMIT 1", [ch2])
+    sid = db.insert("sessions", kind="ambient", book_id=book_id, started_at=now_iso())
+    db.insert("attempts", session_id=sid, item_id=item["id"], phase="answer", ts=now_iso())
+    old = {r["id"] for r in db.all("SELECT id FROM nodes WHERE chapter_id = ?", [ch2])}
+    n_units = db.val("SELECT COUNT(*) FROM reader_units WHERE chapter_id = ?", [ch2], 0)
+    assert n_units and ch2 in started_chapter_ids(db, book_id)
+    assert [c["id"] for c in client.post(f"/api/books/{book_id}/remap", json={"dry_run": True}).json()["kept"]] == [ch2]
+
+    dry = client.post(f"/api/books/{book_id}/remap", json={"dry_run": True, "force": True}).json()
+    assert [c["id"] for c in dry["forced"]] == [ch2] and dry["kept"] == [] and dry["progress"]["answers"] == 1
+    assert db.val("SELECT COUNT(*) FROM attempts", [], 0) == 1, "a dry run changes nothing"
+
+    rep = client.post(f"/api/books/{book_id}/remap", json={"force": True}).json()
+    assert ch2 in [c["id"] for c in rep["chapters"]]
+    assert _wait(client, rep["job_id"])["status"] == "done"
+    new = db.all("SELECT * FROM nodes WHERE chapter_id = ? AND status = 'active'", [ch2])
+    assert new and not {n["id"] for n in new} & old
+    assert db.val("SELECT COUNT(*) FROM attempts", [], 0) == 0 and db.val("SELECT COUNT(*) FROM sessions WHERE id = ?", [sid], 0) == 0
+    assert db.val("SELECT COUNT(*) FROM reader_units WHERE chapter_id = ? AND read_at IS NOT NULL", [ch2], 0) == n_units, "read again"
+    assert all(n["studied_at"] and n["marked_read_at"] for n in new), "the new concepts wait for a placement quiz, as after Mark read"
+    assert db.val("SELECT study_completed_at FROM chapters WHERE id = ?", [ch2]) is not None
+    assert prepared == [book_id], "the prepare job follows, to write their practice"

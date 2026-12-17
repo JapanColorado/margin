@@ -813,12 +813,16 @@ class Builder:
         """Chapters worth mapping: everything except front and back matter."""
         return graph_chapters(self.db, book_id)
 
-    async def run_graph_job(self, book_id: int, chapter_ids: list[int] | None, link_only: bool = False, placement_ids: list[int] | None = None) -> None:
+    async def run_graph_job(
+        self, book_id: int, chapter_ids: list[int] | None, link_only: bool = False, placement_ids: list[int] | None = None, remark: dict | None = None
+    ) -> None:
         """Map chapters (the whole book by default): their text, their concepts, then the links
         between chapters (link_chapters). `link_only`: no text and no concepts, only the links
         still missing (`margin build links`). `placement_ids`: chapters mapped again
         (pipeline/remap.py) whose placement items went with their old concepts, written again
-        for the new ones where the placement quiz may still cover them."""
+        for the new ones where the placement quiz may still cover them. `remark` ({chapters,
+        units}): what Map all found read, marked read again once the new concepts are anchored
+        (the prepare job, started when this one is done, writes their practice: jobs.py)."""
         if link_only:
             await self.link_chapters(book_id)
             return
@@ -845,6 +849,17 @@ class Builder:
 
                 eligible = set(scope.eligible_chapter_ids(self.db, book_id))
                 await self.build_placement_items([c for c in placement_ids if c in eligible])
+            if remark and (remark.get("chapters") or remark.get("units")):
+                from ..learner import marking
+
+                units = [int(u) for u in remark.get("units") or []]
+                marks = ",".join("?" * len(units)) or "NULL"
+                touched = {*(remark.get("chapters") or []), *(r[0] for r in self.db.all(f"SELECT DISTINCT chapter_id FROM reader_units WHERE id IN ({marks})", units))}
+                for cid in touched:
+                    reader.ensure_units(self.db, cid)  # the new concepts anchored to their sections
+                marking.mark_whole(self.db, book_id, list(remark.get("chapters") or []))
+                marking.mark_units(self.db, book_id, units)
+                self.ctx.log(f"marked read again: {len(remark.get('chapters') or [])} chapter(s), {len(units)} section(s)")
         except BaseException:
             for cid in ids:
                 if self.db.val("SELECT graph_status FROM chapters WHERE id = ?", [cid]) == "building":
@@ -1170,7 +1185,7 @@ async def run_job(job_id: int, db: DB | None = None, llm: LLM | None = None, set
     params = jload(job["params"], {})
     b = Builder(JobCtx(db, job_id), db, llm, settings)
     if job["kind"] == "graph":
-        await b.run_graph_job(job["book_id"], params.get("chapter_ids") or None, bool(params.get("link_only")), params.get("placement_chapter_ids") or None)
+        await b.run_graph_job(job["book_id"], params.get("chapter_ids") or None, bool(params.get("link_only")), params.get("placement_chapter_ids") or None, params.get("remark"))
     elif job["kind"] == "diagnostic_bank":
         await b.run_diagnostic_bank_job(job["book_id"])
     elif job["kind"] == "structure":

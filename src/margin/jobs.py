@@ -120,10 +120,12 @@ class JobRunner:
             self._set(job_id, status="error", error=f"{type(e).__name__}: {e}\n{tail}")
 
     def _then(self, job_id: int) -> None:
-        """What follows a finished job: chapters marked read (kind `mark_read`) get their practice
-        written by the prepare job, as a section finished in the Reader does (learner/marking.py)."""
-        row = self.db.one("SELECT kind, book_id FROM jobs WHERE id = ?", [job_id])
-        if row is None or row["kind"] != "mark_read":
+        """What follows a finished job: chapters marked read (kind `mark_read`, or a Map all's graph
+        job marking read again what was read: pipeline/remap.py) get their practice written by the
+        prepare job, as a section finished in the Reader does (learner/marking.py)."""
+        row = self.db.one("SELECT kind, book_id, params FROM jobs WHERE id = ?", [job_id])
+        remark = (jload(row["params"], {}) or {}).get("remark") if row is not None else None
+        if row is None or not (row["kind"] == "mark_read" or (row["kind"] == "graph" and remark and (remark.get("chapters") or remark.get("units")))):
             return
         try:
             from .api.learn import start_prepare

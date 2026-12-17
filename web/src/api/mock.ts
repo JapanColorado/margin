@@ -1359,11 +1359,20 @@ export const mockCore = {
     const mapped = book.chapters.filter((c) => !isMatter(c) && nodesOf(bookId, c.id).length > 0 && (!wanted || wanted.has(c.id)));
     const started = (c: ChapterSummary) =>
       (c.reading?.n_read ?? 0) > 0 || !!c.study.completed_at || c.study.total_seconds > 0 || nodesOf(bookId, c.id).some((n) => n.studied_at !== null);
-    const redo = mapped.filter((c) => !started(c));
+    const redo = body.force ? mapped : mapped.filter((c) => !started(c));
+    const forced = redo.filter(started);
     const first = Math.min(...redo.map((c) => book.chapters.indexOf(c)));
     const report = {
       chapters: redo.map(ref),
-      kept: mapped.filter(started).map(ref),
+      kept: body.force ? [] : mapped.filter(started).map(ref),
+      forced: forced.map(ref),
+      progress: body.force
+        ? {
+            concepts: forced.reduce((k, c) => k + nodesOf(bookId, c.id).filter((n) => n.studied_at !== null).length, 0),
+            answers: forced.length * 6,
+            readings: forced.reduce((k, c) => k + (c.reading?.n_read ?? 0), 0),
+          }
+        : {},
       concepts: redo.reduce((k, c) => k + nodesOf(bookId, c.id).length, 0),
       relinked: book.chapters.filter((c, i) => i > first && !redo.includes(c) && nodesOf(bookId, c.id).length > 0).length,
       job_id: null as number | null,
