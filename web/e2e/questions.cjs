@@ -60,7 +60,11 @@ const { open } = require("./lib.cjs");
     } else {
       check("the usual columns", (await page.locator('[data-testid="card-table"] thead th').allTextContents()).map((s) => s.replace(/[▾▴]/g, "").trim()).join("|") === "|Question|Answer|Deck|Due|Interval|Recall chance|Created", (await page.locator('[data-testid="card-table"] thead th').allTextContents()).join("|"));
       check("newest first", (await page.getAttribute('th[aria-sort]', "aria-sort")) === "descending" && /Created/.test(await text("th[aria-sort]")));
-      check("the sidebar's decks", (await count('[data-testid^="side-deck-"]')) >= 6);
+      const shownDecks = await count('[data-testid^="side-deck-"]');
+      check("the sidebar's decks, those inside folded", shownDecks >= 6 && (await count('.qside-fold[aria-expanded="true"]')) === 0 && (await count('.qside-fold[aria-expanded="false"]')) >= 4, String(shownDecks));
+      await page.locator('.qside-fold[aria-label="Show the decks in Physics"]').click();
+      check("a deck unfolded shows the decks in it", (await count('[data-testid^="side-deck-"]')) > shownDecks);
+      await page.locator('.qside-fold[aria-label="Hide the decks in Physics"]').click();
     }
     // Coulomb's law: a formula in the question of its reverse side and in the answer of its front.
     const formulas = await page.locator(`${rows} .math-inline .katex`).count();

@@ -437,6 +437,8 @@ export function QuestionsPage() {
     return () => window.clearTimeout(t);
   }, [typed, query, setQuery]);
 
+  // Every deck with decks inside starts folded (the sidebar's own docstring).
+  const unfolded = useState<Set<string>>(() => new Set());
   const refreshSide = useCallback(() => {
     api.decks().then(setDecks, () => undefined);
     api.cardTags().then(setTags, () => undefined);
@@ -561,7 +563,7 @@ export function QuestionsPage() {
       }}
     />
   ) : null;
-  const side = <Sidebar query={query} onPick={pick} decks={decks} tags={tags} onDecksChanged={() => (refreshSide(), setTick((t) => t + 1))} />;
+  const side = <Sidebar query={query} onPick={pick} decks={decks} tags={tags} onDecksChanged={() => (refreshSide(), setTick((t) => t + 1))} unfolded={unfolded} />;
   const dueText = COLUMNS.find((c) => c.key === "due")!.text;
 
   return (

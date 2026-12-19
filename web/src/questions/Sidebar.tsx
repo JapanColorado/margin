@@ -1,8 +1,9 @@
-// The browser's sidebar (Study Reader's browser.py Sidebar): saved searches, flags, decks (New deck,
-// and each deck's menu, a right-click or a long press: rename or move, a deck inside, delete when
+// The browser's sidebar (Study Reader's browser.py Sidebar): saved searches, flags, decks (each
+// deck with decks inside starts folded, except around the deck searched for or one just made or
+// moved; New deck, and each deck's menu, a right-click or a long press: rename or move, a deck inside, delete when
 // empty), tags, types and note types. A click searches for it; Ctrl or Cmd adds it to the search (AND), Shift
 // offers it as an alternative (OR).
-import { useState } from "react";
+import { Dispatch, SetStateAction, useState } from "react";
 import { api, CardDeck } from "../api";
 import { useContextMenu } from "../components/ContextMenu";
 import { ErrorNote, Modal } from "../components/controls";
@@ -78,23 +79,33 @@ function DeckRow({ deck: d, parent, folded, onFold, active, onPick, onDialog }: 
   );
 }
 
-export function Sidebar({ query, onPick, decks, tags, onDecksChanged }: { query: string; onPick: OnPick; decks: CardDeck[]; tags: string[]; onDecksChanged: () => void }) {
+/** The decks a deck sits in, outermost first: "A::B::C" → ["A", "A::B"]. */
+const ancestors = (name: string) => name.split("::").slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join("::"));
+
+/** The sidebar's unfolded decks, by name; held by the page, so a phone's sidebar, a dialog closed and opened again, keeps them. */
+export type Unfolded = [Set<string>, Dispatch<SetStateAction<Set<string>>>];
+
+export function Sidebar({ query, onPick, decks, tags, onDecksChanged, unfolded: [unfolded, setUnfolded] }: { query: string; onPick: OnPick; decks: CardDeck[]; tags: string[]; onDecksChanged: () => void; unfolded: Unfolded }) {
   const [dialog, setDialog] = useState<DeckDialog | null>(null);
   const noteTypes = useNoteTypes();
   const [name, setName] = useState("");
   const [error, setError] = useState<unknown>(null);
-  const [folded, setFolded] = useState<Set<number>>(new Set());
   const [allTags, setAllTags] = useState(false);
-  const hidden = (d: CardDeck) => decks.some((p) => folded.has(p.id) && d.name.startsWith(p.name + "::"));
+  const searched = decks.find((d) => query.trim() === term("deck", d.name))?.name ?? "";
+  const isOpen = (n: string) => unfolded.has(n) || ancestors(searched).includes(n);
+  const hidden = (d: CardDeck) => ancestors(d.name).some((n) => !isOpen(n));
+  const reveal = (n: string) => setUnfolded((u) => new Set([...u, ...ancestors(n.trim())]));
+  const toggle = (n: string) => setUnfolded((u) => (u.has(n) ? new Set([...u].filter((x) => x !== n)) : new Set([...u, n])));
   const open = (d: DeckDialog) => {
     setError(null);
     setName(d.kind === "rename" ? d.deck.name : d.kind === "new" && d.parent ? `${d.parent}::` : "");
     setDialog(d);
   };
-  const run = async (fn: () => Promise<unknown>) => {
+  const run = async (fn: () => Promise<unknown>, show?: string) => {
     setError(null);
     try {
       await fn();
+      if (show) reveal(show);
       setDialog(null);
       onDecksChanged();
     } catch (e) {
@@ -131,8 +142,8 @@ export function Sidebar({ query, onPick, decks, tags, onDecksChanged }: { query:
             key={d.id}
             deck={d}
             parent={decks.some((x) => x.parent_id === d.id)}
-            folded={folded.has(d.id)}
-            onFold={() => setFolded((f) => new Set(f.has(d.id) ? [...f].filter((x) => x !== d.id) : [...f, d.id]))}
+            folded={!isOpen(d.name)}
+            onFold={() => toggle(d.name)}
             active={query.trim() === term("deck", d.name)}
             onPick={onPick}
             onDialog={open}
@@ -164,7 +175,7 @@ export function Sidebar({ query, onPick, decks, tags, onDecksChanged }: { query:
 
       {dialog?.kind === "new" && (
         <Modal title={dialog.parent ? `New deck in ${dialog.parent}` : "New deck"} onClose={() => setDialog(null)}>
-          <form className="stack" onSubmit={(e) => (e.preventDefault(), void run(() => api.createDeck(name)))}>
+          <form className="stack" onSubmit={(e) => (e.preventDefault(), void run(() => api.createDeck(name), name))}>
             <label className="field">
               <span>Name</span>
               <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Parent::Child nests it" autoFocus data-testid="deck-name" />
@@ -183,7 +194,7 @@ export function Sidebar({ query, onPick, decks, tags, onDecksChanged }: { query:
       )}
       {dialog?.kind === "rename" && (
         <Modal title={`Rename or move ${dialog.deck.short}`} onClose={() => setDialog(null)}>
-          <form className="stack" onSubmit={(e) => (e.preventDefault(), void run(() => api.renameDeck(dialog.deck.id, name)))}>
+          <form className="stack" onSubmit={(e) => (e.preventDefault(), void run(() => api.renameDeck(dialog.deck.id, name), name))}>
             <label className="field">
               <span>Full name (Parent::Child)</span>
               <input className="input" value={name} onChange={(e) => setName(e.target.value)} autoFocus data-testid="deck-name" />
