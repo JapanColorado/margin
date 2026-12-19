@@ -63,7 +63,7 @@ page, map, chapters and placement quiz light Library; an unseen test lights Stat
 | `/` | Library: one row per book, last read first, one main button; Add book (upload, web page, starter). A first visit goes to `/welcome` |
 | `/welcome` | Setup guide: health checks, a book, a plan, start |
 | `/today` | Today: counts, Start practice, Continue reading, a line per book, the decks, offline keep |
-| `/practice` | Practice: the overview and picker without a query; one question at a time with `?deck=`, `?book=`, `?chapter=`, `?tag=`, `?node=` (repeatable, a union), or `?all=1`; `&quick=questions` or `&quick=time` |
+| `/practice` | Practice: the overview and picker without a query; one question at a time with `?deck=`, `?book=`, `?chapter=`, `?tag=`, `?node=` (repeatable, a union), or `?all=1`; `&quick=time` for a five-minute session |
 | `/practice/offline` | The same Practice view on the stored batch |
 | `/reader` | Redirects to the next section to read |
 | `/read/:unitId` | One section in the Reader |

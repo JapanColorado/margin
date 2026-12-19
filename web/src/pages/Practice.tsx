@@ -28,8 +28,7 @@ import "../styles/learn.css";
 import "../styles/session.css";
 import "../styles/practice.css";
 
-/** A quick session (Study Reader's): this many questions, or this long. */
-export const QUICK_QUESTIONS = 5;
+/** A quick session: as many questions as fit in this long. */
 export const QUICK_MINUTES = 5;
 
 /** The old "Practise this concept" address. */
@@ -41,13 +40,12 @@ export function PracticePage() {
   const [q] = useSearchParams();
   const from = (useLocation().state as { back?: string } | null)?.back;
   const scope = scopeFromQuery(q);
-  const quick = q.get("quick");
   if (!scope && !q.has("all")) return <PracticeOverview />;
   return (
     <PracticeView
       key={q.toString()}
       scope={scope ?? {}}
-      quick={quick === "questions" || quick === "time" ? quick : null}
+      quick={q.get("quick") === "time"}
       backTo={from === "/practice" ? "/practice" : "/today"}
       backLabel={from === "/practice" ? "Practice" : "Today"}
     />
@@ -55,9 +53,9 @@ export function PracticePage() {
 }
 
 /** A session's address. */
-export function practiceUrl(scope: PracticeScope, quick?: "questions" | "time"): string {
+export function practiceUrl(scope: PracticeScope, quick = false): string {
   const q = isEmpty(scope) ? "all=1" : scopeQuery(scope);
-  return `/practice?${q}${quick ? `&quick=${quick}` : ""}`;
+  return `/practice?${q}${quick ? "&quick=time" : ""}`;
 }
 
 /** Everything waiting in a scope, both sides. */
@@ -90,7 +88,7 @@ function PracticeOverview() {
   }, [online]);
   const c = counts.data;
   const total = c ? waitingTotal(c) : 0;
-  const go = (quick?: "questions" | "time") => navigate(practiceUrl(scope, quick), { state: { back: "/practice" } });
+  const go = (quick = false) => navigate(practiceUrl(scope, quick), { state: { back: "/practice" } });
   useKey(
     (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey || !c || !(total || c.extra)) return;
@@ -99,7 +97,7 @@ function PracticeOverview() {
         go();
       } else if (e.key === "5" && total) {
         e.preventDefault();
-        go("questions");
+        go(true);
       }
     },
     [total, c?.extra, scopeKey(scope)],
@@ -145,14 +143,11 @@ function PracticeOverview() {
                   <button className="btn btn-primary btn-large" onClick={() => go()} data-testid="practice-start">
                     {c.answered_today ? "Keep going" : "Start practice"}
                   </button>
-                  <button className="btn" onClick={() => go("questions")} title={`A short session: ${QUICK_QUESTIONS} questions`} data-testid="practice-quick">
-                    {QUICK_QUESTIONS} questions
-                  </button>
-                  <button className="btn" onClick={() => go("time")} title={`A short session: as many questions as fit in ${QUICK_MINUTES} minutes`} data-testid="practice-minutes">
+                  <button className="btn" onClick={() => go(true)} title={`A short session: as many questions as fit in ${QUICK_MINUTES} minutes`} data-testid="practice-quick">
                     {QUICK_MINUTES} minutes
                   </button>
                 </div>
-                <p className="muted small keys-hint">Space to start, 5 for {QUICK_QUESTIONS} questions</p>
+                <p className="muted small keys-hint">Space to start, 5 for {QUICK_MINUTES} minutes</p>
               </>
             ) : (
               <div className="hero-done" data-testid="practice-caught-up">
@@ -216,12 +211,12 @@ interface Tally {
 /** The session itself; the offline page passes its book's scope with the offline api installed. */
 export function PracticeView({
   scope,
-  quick = null,
+  quick = false,
   backTo = "/today",
   backLabel = "Today",
 }: {
   scope: PracticeScope;
-  quick?: "questions" | "time" | null;
+  quick?: boolean;
   backTo?: string;
   backLabel?: string;
 }) {
@@ -238,7 +233,7 @@ export function PracticeView({
   const { celebrate, view: celebrations } = useCelebrations();
   const key = scopeKey(scope);
   const [now, setNow] = useState(Date.now());
-  const deadline = quick === "time" ? started.current + QUICK_MINUTES * 60_000 : null;
+  const deadline = quick ? started.current + QUICK_MINUTES * 60_000 : null;
   useEffect(() => {
     if (deadline === null || ended) return;
     const t = window.setInterval(() => setNow(Date.now()), 1000);
@@ -298,9 +293,8 @@ export function PracticeView({
   };
 
   const moveOn = (passed: boolean) => {
-    const answered = tally.answered + 1;
     setTally((t) => ({ ...t, answered: t.answered + 1, passed: t.passed + (passed ? 1 : 0) }));
-    if ((quick === "questions" && answered >= QUICK_QUESTIONS) || (deadline !== null && Date.now() >= deadline)) stop("quick");
+    if (deadline !== null && Date.now() >= deadline) stop("quick");
     else load();
   };
 
@@ -316,7 +310,7 @@ export function PracticeView({
     if (caughtUp && !told.current) {
       told.current = true;
       setEndedAt(Date.now());
-      void earned({ caught_up: true, quick: quick !== null });
+      void earned({ caught_up: true, quick });
     }
   }, [caughtUp, earned, quick]);
 
@@ -359,9 +353,9 @@ export function PracticeView({
           {quick && (
             <span className="session-quick" data-testid="session-quick">
               <span className="quick-track" aria-hidden="true">
-                <i style={{ width: `${quick === "questions" ? (100 * tally.answered) / QUICK_QUESTIONS : left !== null ? 100 * (1 - left / (QUICK_MINUTES * 60)) : 0}%` }} />
+                <i style={{ width: `${left !== null ? 100 * (1 - left / (QUICK_MINUTES * 60)) : 0}%` }} />
               </span>
-              <span>{quick === "questions" ? `${tally.answered} of ${QUICK_QUESTIONS}` : left ? `${fmtClock(left)} left` : "Time is up: finish this question"}</span>
+              <span>{left ? `${fmtClock(left)} left` : "Time is up: finish this question"}</span>
             </span>
           )}
           {player?.enabled && player.combo >= 3 && (

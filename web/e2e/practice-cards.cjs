@@ -4,7 +4,7 @@
 // Show answer and the rating row for self-rated cards, a note type's card drawn in its own style
 // with its back taking the front's place, the confidence tap and the derived rating
 // for the rest, a short answer's verdict overruled), a card flagged, edited in the full editor, reported and suspended, the
-// summary with its XP, and a quick session of five questions. Screenshots into e2e/shots/. Exits
+// summary with its XP, and a five-minute session cut short by the clock. Screenshots into e2e/shots/. Exits
 // non-zero on a failed check, a layout problem (see lib.cjs) or any browser console error.
 //
 //   VIEW=phone|desktop  SCHEME=light|dark
@@ -253,13 +253,17 @@ const { open, fillAnswer } = require("./lib.cjs");
   });
 
   // ---------------------------------------------------------------- a quick session
-  await step("quick: five questions, then the summary", async () => {
+  await step("quick: five minutes on the clock, then the summary", async () => {
+    // The page's clock is the test's from here, so five minutes pass at once.
+    await page.clock.install();
     await page.goto(BASE + "/practice"); // the mock starts afresh
     await page.waitForSelector('[data-testid="practice-quick"]');
-    await page.locator('[data-testid="practice-quick"]').click();
+    check("quick: one quick button", /^5 minutes$/.test((await text('[data-testid="practice-quick"]')).trim()), await text('[data-testid="practice-quick"]'));
+    check("quick: its key told", /5 for 5 minutes/.test(await text(".keys-hint")), await text(".keys-hint"));
+    await page.keyboard.press("5");
     await page.waitForSelector('[data-testid="session-quick"]');
-    check("quick: progress shown", /0 of 5/.test(await text('[data-testid="session-quick"]')), await text('[data-testid="session-quick"]'));
-    for (let i = 0; i < 5; i++) {
+    check("quick: the time left shown", /^[45]:\d\d left$/.test((await text('[data-testid="session-quick"]')).trim()), await text('[data-testid="session-quick"]'));
+    const answerOne = async () => {
       await page.waitForSelector(`${card}, .item-answer`);
       if (await count(card)) {
         const type = await page.getAttribute(card, "data-card-type");
@@ -282,9 +286,14 @@ const { open, fillAnswer } = require("./lib.cjs");
         await concept();
         await moved(was);
       }
-    }
+    };
+    await answerOne();
+    check("quick: still going before the time is up", !(await count('[data-testid="practice-summary"]')));
+    await page.clock.fastForward("05:01");
+    await page.waitForFunction(() => /Time is up/.test(document.querySelector('[data-testid="session-quick"]')?.textContent ?? ""));
+    await answerOne(); // the question on screen is finished
     await page.waitForSelector('[data-testid="practice-summary"]');
-    check("quick: done after five", /Quick session done/.test(await text('[data-testid="practice-summary"]')) && (await text('[data-testid="summary-answered"]')) === "5");
+    check("quick: done when the time is up", /Quick session done/.test(await text('[data-testid="practice-summary"]')) && (await text('[data-testid="summary-answered"]')) === "2");
     await shot("practice-cards-quick");
     await page.locator('[data-testid="practice-summary"] a:has-text("Back to Practice")').click();
     await page.waitForSelector('[data-testid="practice-hero"]');

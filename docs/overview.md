@@ -96,7 +96,7 @@ On a phone the six are a bottom tab bar.
   The breadcrumb is Library / Book / Chapter.
 - **Concept map** (from the book). Chapter tiles first, then one chapter's concepts. A concept
   offers Read its section and Practise it.
-- **Practice**. The overview (counts, Start practice, 5 questions or 5 minutes, the picker over
+- **Practice**. The overview (counts, Start practice, 5 minutes, the picker over
   decks and books → chapters → topics), then one question at a time, ending in a short summary.
   Also offline, from a batch kept on the device.
 - **Cards**. The card browser (search, edit, bulk actions), Make a deck / Improve with Claude,

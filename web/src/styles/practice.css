@@ -48,17 +48,14 @@
 .hero-done p {
   margin: 10px 0;
 }
-/* Practice's three buttons on a phone: Start practice across, the two quick ones under it */
+/* Practice's two buttons on a phone: Start practice takes the room the quick one leaves */
 @media (max-width: 640px) {
   .practice .practice-hero .hero-actions {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr auto;
   }
   .practice .practice-hero .hero-actions .btn {
     justify-content: center;
-  }
-  .practice .practice-hero .hero-actions .btn-primary {
-    grid-column: 1 / -1;
   }
 }
 .keys-hint {

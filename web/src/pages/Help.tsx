@@ -42,7 +42,7 @@ const SCREENS: { to: string; name: string; text: string }[] = [
   { to: "/today", name: "Today", text: "Continue reading or start practice; what waits from your books and decks, your streak and daily goal." },
   { to: "/", name: "Library", text: "Your books, the last one read first. Add a book here; open one for its page: chapters, concept map, placement quiz, plan, mode and read-aloud audio. A chapter's page has its summary (its concepts and where you stand) and its sections." },
   { to: "/reader", name: "Reader", text: "The next section of the book you were reading, with questions between its paragraphs, notes, chats and read aloud." },
-  { to: "/practice", name: "Practice", text: "One question at a time, concept problems and cards together, from everything or from the decks, books, chapters or topics you pick. A quick session is five questions or five minutes." },
+  { to: "/practice", name: "Practice", text: "One question at a time, concept problems and cards together, from everything or from the decks, books, chapters or topics you pick. A quick session is five minutes." },
   { to: "/cards", name: "Cards", text: "Your cards and decks: browse and search them, add cards, make a deck or improve one with Claude, migrate from Anki, and make note types of your own." },
   { to: "/stats", name: "Stats", text: "For everything, a deck or a book: what you answer and what comes due, how much you remember, what you have read, how well you judge your own answers, unseen test scores and rewards." },
   { to: "/settings", name: "Settings", text: "The cog in the top bar. General: theme, notifications, the daily reminder, time zone and the setup guide." },
