@@ -680,7 +680,7 @@ class Builder:
         if not read_only and (tid := unseen.write_due(self.db, book_id)) is not None:
             self.ctx.log(f"unseen test {tid} written: " + self.db.val("SELECT label FROM sealed_tests WHERE id = ?", [tid], ""))
 
-    async def run_prepare_job(self, book_id: int, force: bool = False, start: int | None = None, chapter_ids: list[int] | None = None) -> None:
+    async def run_prepare_job(self, book_id: int, force: bool = False, start: int | None = None, chapter_ids: list[int] | None = None, n: int | None = None) -> None:
         """Write what the reading needs next (learner/ahead.py): the next units' chapter text and
         concepts, their layout and stops, their concepts' practice pools; each chapter's once-only
         material when a unit of it has been opened; fresh review material for concepts coming due;
@@ -688,11 +688,13 @@ class Builder:
         (pipeline/formulas.py). A Read-only book's chapters get their text and units and nothing
         else.
         `start`: a unit to prepare with the one after it (Prepare now on Today's next section);
-        `chapter_ids`: chapters whose text is wanted now (their contents were opened)."""
+        `chapter_ids`: chapters whose text is wanted now (their contents were opened); `n`: how
+        many units ahead of the reading position (more than `prepare.ahead_units`: sections kept
+        for offline reading)."""
         from ..learner import ahead, stock
 
         read_only = ahead.read_only(self.db, book_id)
-        need = stock.needs(self.db, book_id, start=start)
+        need = stock.needs(self.db, book_id, start=start, n=n)
         text = list(dict.fromkeys([*(chapter_ids or []), *need["text"]]))
         self.ctx.log("needed: " + ", ".join(f"{k} {len(v)}" for k, v in {**need, "text": text}.items()))
 
@@ -707,7 +709,7 @@ class Builder:
         # them, before their sections are laid out (a merge moves a concept's practice).
         await self.link_chapters(book_id, force)
         if text:
-            need = stock.needs(self.db, book_id, start=start)  # their units are known now
+            need = stock.needs(self.db, book_id, start=start, n=n)  # their units are known now
         if not any(need[k] for k in ("units", "pools", "chapter", "review", "formulas")):
             self._write_unseen_test(book_id, read_only)
             return
@@ -725,7 +727,7 @@ class Builder:
 
         # 3. Their concepts' practice pools (anchors may have come with step 1), then those of
         # concepts already read without one.
-        pools = ahead.pools_needed(self.db, book_id, ahead.study_units(self.db, book_id, ahead.targets(self.db, book_id, start).units))
+        pools = ahead.pools_needed(self.db, book_id, ahead.study_units(self.db, book_id, ahead.targets(self.db, book_id, start, n).units))
         if pools:
             await self.build_pools(pools, force)
 
@@ -1197,11 +1199,15 @@ async def run_job(job_id: int, db: DB | None = None, llm: LLM | None = None, set
         # failing comes back from the cache).
         from ..learner import ahead
 
+        # Walking far ahead (`n`, sections kept for offline reading) crosses a chapter not yet cut
+        # into units at most once a round, so it may take more rounds.
         seen = None
-        for _ in range(4):
+        rounds = 0
+        while rounds < max(4, int(jload(db.val("SELECT params FROM jobs WHERE id = ?", [job_id]), {}).get("n") or 0)):
+            rounds += 1
             p = jload(db.val("SELECT params FROM jobs WHERE id = ?", [job_id]), {})
-            await b.run_prepare_job(job["book_id"], bool(p.get("force")), p.get("start"), p.get("chapter_ids") or None)
-            left = ahead.needs(db, job["book_id"], p.get("start"))
+            await b.run_prepare_job(job["book_id"], bool(p.get("force")), p.get("start"), p.get("chapter_ids") or None, p.get("n"))
+            left = ahead.needs(db, job["book_id"], p.get("start"), p.get("n"))
             if not any(left.values()) or jdump(left) == seen:
                 break
             seen = jdump(left)

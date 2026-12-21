@@ -107,10 +107,15 @@ def get(d: DB, note_id: int) -> dict | None:
     return note_view(r) if r else None
 
 
-def create(d: DB, book_id: int, unit_id: int | None, quote: str, context_before: str = "", context_after: str = "", page: int | None = None, body: str = "") -> int:
+def create(
+    d: DB, book_id: int, unit_id: int | None, quote: str, context_before: str = "", context_after: str = "", page: int | None = None, body: str = "",
+    source_ref: str | None = None, when: str | None = None,
+) -> int:  # fmt: skip
+    """A note on a passage. `source_ref` and `when`: one written on the device without a
+    connection (api/offline_read.py), kept by the device's id for it, at the time it was written."""
     a = anchors.place(d, book_id, quote, context_before, context_after, page, unit_id=unit_id) or anchors.unplaced(quote, context_before, context_after, page)
-    now = now_iso()
-    return d.insert("notes", book_id=book_id, body=body, **a.columns(), created_at=now, updated_at=now)
+    now = when or now_iso()
+    return d.insert("notes", book_id=book_id, body=body, **a.columns(), created_at=now, updated_at=now, **({"source_ref": source_ref} if source_ref else {}))
 
 
 def to_markdown(title: str, placed: list[dict], unplaced: list[dict]) -> str:

@@ -36,7 +36,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from .. import rewards
@@ -140,7 +140,7 @@ def offline_batch(
 
 class OfflineEvent(BaseModel):
     id: str = Field(min_length=1, max_length=80)
-    kind: Literal["item", "card", "rate", "score"]
+    kind: Literal["item", "card", "rate", "score", "read", "open", "done", "note_new", "note_edit", "note_delete"]
     ts: str
     # item: an answer to a concept problem
     item_id: int | None = None
@@ -158,9 +158,21 @@ class OfflineEvent(BaseModel):
     verdict: Literal["correct", "partial", "incorrect"] | None = None
     rating: int | None = None
     duration_ms: int = 0
-    # rate / score: a change to an earlier event (by its id)
+    # rate / score: a change to an earlier event (by its id); note_edit / note_delete: the note_new
+    # event that wrote the note, when it has no server id yet
     of: str | None = None
     score: float | None = None
+    # read (an answer to a stop: item_id, text, choice_index, graph, confidence, latency_ms,
+    # unknown as for `item`), open, done, and notes (api/offline_read.py)
+    unit_id: int | None = None
+    seconds: float | None = None
+    book_id: int | None = None
+    note_id: int | None = None
+    body: str | None = None
+    quote: str | None = None
+    context_before: str | None = None
+    context_after: str | None = None
+    page: int | None = None
 
 
 class SyncBody(BaseModel):
@@ -189,9 +201,12 @@ def _applied(d, event_id: str) -> dict | None:
     row = d.one("SELECT result FROM offline_events WHERE id = ?", [event_id])
     if row is not None:
         return json.loads(row["result"])
-    a = d.one("SELECT id FROM attempts WHERE client_id = ?", [event_id])
+    a = d.one("SELECT id, context FROM attempts WHERE client_id = ?", [event_id])
     if a is not None:
-        return {"id": event_id, "kind": "item", "ok": True, "attempt_id": a["id"]}
+        return {"id": event_id, "kind": "read" if a["context"] == "read" else "item", "ok": True, "attempt_id": a["id"]}
+    n = d.one("SELECT id FROM notes WHERE source_ref = ?", [f"offline:{event_id}"])
+    if n is not None:
+        return {"id": event_id, "kind": "note_new", "ok": True, "note_id": n["id"]}
     r = d.one("SELECT id, card_id FROM card_reviews WHERE source_ref = ?", [f"offline:{event_id}"])
     if r is not None:
         return {"id": event_id, "kind": "card", "ok": True, "review_id": r["id"], "card_id": r["card_id"]}
@@ -216,6 +231,18 @@ def _event_ts(r) -> datetime:
     return t if t.tzinfo is not None else t.replace(tzinfo=timezone.utc)
 
 
+def _find_late(d, last_event: int, late: dict[int, set[int]]) -> None:
+    """Evidence recorded after `last_event` that is older than something already in a concept's
+    history (this one's, or a prerequisite credited by it): that concept is replayed in time order
+    once the sync is done."""
+    for e in d.all("SELECT id, node_id, ts FROM learner_events WHERE id > ?", [last_event]):
+        later = d.all("SELECT ts FROM learner_events WHERE node_id = ? AND id <= ?", [e["node_id"], last_event])
+        if any(_event_ts(x) > _event_ts(e) for x in later):
+            late.setdefault(e["node_id"], set()).add(e["id"])
+        elif e["node_id"] in late:
+            late[e["node_id"]].add(e["id"])
+
+
 async def _item(d, ev: OfflineEvent, when: datetime, late: dict[int, set[int]]) -> dict:
     from . import study
 
@@ -238,14 +265,7 @@ async def _item(d, ev: OfflineEvent, when: datetime, late: dict[int, set[int]]) 
     except HTTPException as e:
         raise Refused(str(e.detail)) from None
     study.add_study_time(d, row["node_id"], body.latency_ms / 1000 + 8)
-    # Evidence older than something already in a concept's history (this one's, or a prerequisite
-    # credited by it): that concept is replayed in time order once the sync is done.
-    for e in d.all("SELECT id, node_id, ts FROM learner_events WHERE id > ?", [last_event]):
-        later = d.all("SELECT ts FROM learner_events WHERE node_id = ? AND id <= ?", [e["node_id"], last_event])
-        if any(_event_ts(x) > _event_ts(e) for x in later):
-            late.setdefault(e["node_id"], set()).add(e["id"])
-        elif e["node_id"] in late:
-            late[e["node_id"]].add(e["id"])
+    _find_late(d, last_event, late)
     return {
         "item_id": row["id"], "attempt_id": r["attempt_id"], "correct": r.get("correct"), "score": r.get("score"), "points": r.get("points"),
         "feedback_md": r.get("feedback_md"), "pending": bool(r.get("pending")),
@@ -343,7 +363,7 @@ def _score(d, ev: OfflineEvent, target: dict) -> dict:
 
 
 @router.post("/practice/offline-sync")
-async def offline_sync(body: SyncBody, background: BackgroundTasks) -> dict:
+async def offline_sync(body: SyncBody, background: BackgroundTasks, request: Request) -> dict:
     """Replay what was answered on the device without a connection, in the order given, each
     event at its own time and once only (see the module's docstring). {"events": [one result per
     event, in order: {id, kind, ok, duplicate, error?, ...}], "rewards": [reward events earned]}."""
@@ -352,9 +372,12 @@ async def offline_sync(body: SyncBody, background: BackgroundTasks) -> dict:
     d = db()
     rewards.load(d)  # so the synced answers are counted as earned, not taken in quietly
     first_reward = rewards.last_event_id(d)
+    from . import offline_read
+
     rated_later = {e.of for e in body.events if e.kind == "rate" and e.of}
     late: dict[int, set[int]] = {}
     results = []
+    read_books: set[int] = set()  # books read on the device: what the next sections need is looked at once, after
     for ev in body.events:
         before = _applied(d, ev.id)
         if before is not None:
@@ -367,6 +390,16 @@ async def offline_sync(body: SyncBody, background: BackgroundTasks) -> dict:
                 res.update(await _item(d, ev, when, late))
             elif ev.kind == "card":
                 res.update(await _card(d, ev, when, rated_later, background))
+            elif ev.kind == "read":
+                last_event = d.val("SELECT MAX(id) FROM learner_events", default=0)
+                res.update(offline_read.apply_read(d, ev, when, lambda book_id: _offline_session(d, book_id, when)))
+                _find_late(d, last_event, late)
+            elif ev.kind == "open":
+                res.update(offline_read.apply_open(d, ev, when))
+            elif ev.kind == "done":
+                res.update(offline_read.apply_done(d, ev, when))
+            elif ev.kind.startswith("note_"):
+                res.update(offline_read.apply_note(d, ev, when, _applied(d, ev.of) if ev.of else None))
             else:
                 target = _applied(d, ev.of or "")
                 if target is None or not target.get("ok"):
@@ -380,10 +413,19 @@ async def offline_sync(body: SyncBody, background: BackgroundTasks) -> dict:
             [ev.id, ev.kind, ev.ts, res.get("attempt_id"), res.get("review_id"), jdump(res), now_iso()],
         )
         results.append({**res, "duplicate": False})
-        if ev.kind in ("item", "card") and res["ok"]:
+        if res["ok"] and res.get("book_id") is not None and ev.kind in ("read", "open", "done"):
+            read_books.add(res["book_id"])
+        if ev.kind in ("item", "card", "read") and res["ok"]:
             # Counted now, as a live answer is (before a rating changed after it): the same XP as online.
             rewards.catch_up(d)
     for node_id, refresh in late.items():
         lm.rebuild_node(d, node_id, refresh=refresh)
     rewards.catch_up(d)
+    for book_id in read_books:
+        try:
+            from .learn import maybe_prepare
+
+            maybe_prepare(request, d, book_id)
+        except Exception as e:  # noqa: BLE001 - never fail a sync over background work
+            log.warning("could not start the prepare job: %s", e)
     return {"events": results, "rewards": rewards.events_since(d, first_reward)}

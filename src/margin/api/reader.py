@@ -141,7 +141,10 @@ def figure_refs(d, u, blocks: list[dict], hidden: set[int]) -> list[dict]:
     return out
 
 
-def unit_view(d, unit_id: int) -> dict:
+def unit_view(d, unit_id: int, reveal: frozenset[int] | set[int] = frozenset()) -> dict:
+    """A unit as the learner may see it now. `reveal`: predict stops whose held blocks are shown as
+    if answered (their results still absent): the offline batch seals each stop's view that way
+    (api/offline_read.py); never used for a page."""
     from ..learner import ahead
     from .learn import more_job
 
@@ -174,7 +177,7 @@ def unit_view(d, unit_id: int) -> dict:
             stops.append({"id": s["id"], "kind": "ladder", "after_block": s["after_block"], "reveal_to": None, "node_id": s["node_id"], "from_block": p.get("from_block"), "rungs": rungs})
             continue
         item, result = _question(d, s["item_id"])
-        if s["reveal_to"] is not None and result is None:
+        if s["reveal_to"] is not None and result is None and s["id"] not in reveal:
             for i in range(s["after_block"] + 1, s["reveal_to"] + 1):
                 hidden[i] = s["id"]
         stops.append({"id": s["id"], "kind": s["kind"], "after_block": s["after_block"], "reveal_to": s["reveal_to"], "node_id": s["node_id"], "item": item, "result": result})
@@ -364,13 +367,17 @@ class ReaderAnswer(BaseModel):
     unknown: bool = False  # "I have no idea": counts as an answer, wrong, and says nothing about a mistake
 
 
-def commit_reader_answer(d, row, body: ReaderAnswer, *, when=None) -> dict:
-    """Grade and record one answer to a reader question. Shared with the offline sync."""
-    from .study import ambient_session
+def commit_reader_answer(d, row, body: ReaderAnswer, *, when=None, client_id: str | None = None) -> dict:
+    """Grade and record one answer to a reader question. Shared with the offline sync
+    (api/offline_read.py), which replays answers given on the device at their own times (`when`;
+    a question is a repeat only if it was answered before then) under the device's id for them
+    (`client_id`)."""
+    from .study import _at, ambient_session
 
     ts = when.isoformat(timespec="seconds") if when else now_iso()
     session_id = body.session_id if body.session_id is not None else ambient_session(d, row["book_id"])
-    repeat = _last_attempt(d, row["id"]) is not None
+    earlier = [r["ts"] for r in d.all("SELECT ts FROM attempts WHERE item_id = ? AND phase = 'answer'", [row["id"]])]
+    repeat = bool(earlier) if when is None else any(_at(t) < when for t in earlier)
     if body.unknown:
         g: dict[str, Any] = {"correct": False, "value": None, "choice_index": None}
         conf: int | None = 1
@@ -383,7 +390,7 @@ def commit_reader_answer(d, row, body: ReaderAnswer, *, when=None) -> dict:
         "attempts",
         session_id=session_id, item_id=row["id"], phase="answer", response=jdump(body.graph) if row["kind"] == "graph" and not body.unknown else body.text, value=g["value"],
         choice_index=g["choice_index"], exact=row["exact"], correct=int(g["correct"]), confidence=conf, latency_ms=body.latency_ms, context="read",
-        grade=jdump({"unknown": True}) if body.unknown else None, ts=ts,
+        grade=jdump({"unknown": True}) if body.unknown else None, ts=ts, **({"client_id": client_id} if client_id else {}),
     )
     learner = lm.record(
         d, row["node_id"], source="read", correct=bool(g["correct"]), item=row, attempt_id=aid, session_id=session_id,

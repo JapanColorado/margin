@@ -72,9 +72,14 @@ def plain_chapters(db: DB, book_id: int) -> set[int]:
 # ---------------------------------------------------------------------- the reading position
 
 
-def open_unit(db: DB, unit_id: int) -> None:
-    """The unit has been opened in the Reader: it is now the book's reading position."""
-    db.run("UPDATE reader_units SET opened_at = ? WHERE id = ?", [now_iso(), unit_id])
+def open_unit(db: DB, unit_id: int, when: str | None = None) -> None:
+    """The unit has been opened in the Reader: it is now the book's reading position. `when`: an
+    opening on the device without a connection, synced later (api/offline_read.py), which never
+    moves the time back, so an old opening does not move the position back either."""
+    if when is None:
+        db.run("UPDATE reader_units SET opened_at = ? WHERE id = ?", [now_iso(), unit_id])
+    else:
+        db.run("UPDATE reader_units SET opened_at = ? WHERE id = ? AND (opened_at IS NULL OR opened_at < ?)", [when, unit_id, when])
 
 
 def position(db: DB, book_id: int) -> Any | None:
@@ -364,13 +369,14 @@ def _walk(db: DB, book_id: int, after: Any | None, n: int, plain: bool, out: Tar
             return
 
 
-def targets(db: DB, book_id: int, start: int | None = None) -> Targets:
+def targets(db: DB, book_id: int, start: int | None = None, n: int | None = None) -> Targets:
     """What should be ready for reading soon: the unit being read (the one opened last) if it is
     unread, and the `prepare.ahead_units` units after it in the order of reading; with `start`
     (the unit Today offers next, or the one Prepare now was pressed on), that unit and the one
     after it too. With nothing opened and no `start`, reading starts where "Continue reading"
-    would open, and that unit and the n after it are wanted."""
-    n = max(1, get_settings().prepare_ahead_units)
+    would open, and that unit and the n after it are wanted. `n`: walk further than
+    `prepare.ahead_units` (keeping sections for offline reading, api/offline_read.py)."""
+    n = max(1, get_settings().prepare_ahead_units, n or 0)
     plain = read_only(db, book_id)
     out = Targets()
     pos = position(db, book_id)
@@ -498,11 +504,11 @@ def study_units(db: DB, book_id: int, unit_ids: list[int]) -> list[int]:
     return [u for u in unit_ids if of.get(u) not in plain]
 
 
-def needs(db: DB, book_id: int, start: int | None = None) -> dict[str, list[int]]:
+def needs(db: DB, book_id: int, start: int | None = None, n: int | None = None) -> dict[str, list[int]]:
     """What the prepare job should write ahead of the reading: {"text": chapter ids, "units": unit
     ids to lay out (or whose faded sequence to replace), "pools": node ids, "chapter": chapter
     ids}. Plain chapters (all of a Read-only book's) only ever need text."""
-    t = targets(db, book_id, start)
+    t = targets(db, book_id, start, n)
     units = study_units(db, book_id, t.units)
     plain = plain_chapters(db, book_id)
     marks = ",".join("?" * len(units)) or "NULL"
@@ -517,5 +523,5 @@ def needs(db: DB, book_id: int, start: int | None = None) -> dict[str, list[int]
     return {"text": t.text, "units": [u for u in units if u not in laid or u in swap], "pools": pools_needed(db, book_id, units), "chapter": chapters}
 
 
-def anything_needed(db: DB, book_id: int, start: int | None = None) -> bool:
-    return any(needs(db, book_id, start).values())
+def anything_needed(db: DB, book_id: int, start: int | None = None, n: int | None = None) -> bool:
+    return any(needs(db, book_id, start, n).values())

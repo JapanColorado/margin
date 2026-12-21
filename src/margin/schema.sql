@@ -375,7 +375,7 @@ CREATE TABLE IF NOT EXISTS push_log (
 -- what the sync answered, so that an event sent again is applied once.
 CREATE TABLE IF NOT EXISTS offline_events (
   id TEXT PRIMARY KEY,
-  kind TEXT NOT NULL,                -- item | card | rate | score
+  kind TEXT NOT NULL,                -- item | card | rate | score | read | open | done | note_new | note_edit | note_delete
   ts TEXT NOT NULL,                  -- when it happened on the device
   attempt_id INTEGER,                -- the attempt an answer to a concept problem made
   review_id INTEGER,                 -- the card review it made or changed

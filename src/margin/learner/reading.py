@@ -7,6 +7,7 @@ order of reading the concept map gives).
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from ..db import DB
@@ -49,15 +50,16 @@ def new_nodes_of(db: DB, unit_id: int, g, states: dict[int, lm.State_]) -> list[
     return [r["node_id"] for r in rows if r["node_id"] in states and r["node_id"] not in g.excluded and not states[r["node_id"]].learned and g.nodes[r["node_id"]]["studied_at"] is None]
 
 
-def mark_read(db: DB, unit_id: int, seconds: float = 0.0) -> None:
+def mark_read(db: DB, unit_id: int, seconds: float = 0.0, when: datetime | None = None) -> None:
     """The learner has read a unit: its concepts count as studied (practice and reviews follow),
     and the time goes to them, or to the chapter when the unit introduces none. The chapter's last
-    unread unit marks its reading complete (marking.complete_if_read)."""
+    unread unit marks its reading complete (marking.complete_if_read). `when`: read on the device
+    without a connection, synced later (api/offline_read.py); the stamps are its time."""
     u = db.one("SELECT * FROM reader_units WHERE id = ?", [unit_id])
     if u is None:
         return
     secs = max(0.0, min(float(seconds or 0.0), 4 * 3600))
-    now = now_iso()
+    now = when.isoformat(timespec="seconds") if when else now_iso()
     db.run("UPDATE reader_units SET read_at = COALESCE(read_at, ?), read_seconds = read_seconds + ? WHERE id = ?", [now, secs, unit_id])
     nodes = [r["node_id"] for r in db.all("SELECT a.node_id FROM reader_anchors a JOIN nodes n ON n.id = a.node_id WHERE a.unit_id = ? AND n.status = 'active'", [unit_id])]
     for nid in nodes:
@@ -67,4 +69,4 @@ def mark_read(db: DB, unit_id: int, seconds: float = 0.0) -> None:
     from .marking import complete_if_read
 
     with db.tx() as con:
-        complete_if_read(con, [u["chapter_id"]])
+        complete_if_read(con, [u["chapter_id"]], when)

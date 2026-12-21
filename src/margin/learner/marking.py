@@ -192,7 +192,7 @@ def _all_read(db_or_con, chapter_id: int, also: set[int] | None = None) -> bool:
     return bool(rows) and all(r["read_at"] is not None or r["id"] in also for r in rows)
 
 
-def complete_if_read(con: sqlite3.Connection, chapter_ids: list[int]) -> list[int]:
+def complete_if_read(con: sqlite3.Connection, chapter_ids: list[int], when: datetime | None = None) -> list[int]:
     """A Study book's chapter whose every unit is read has its reading marked complete
     (`complete_chapters`): reading its last section in the Reader, or marking it read, does what
     "Mark reading complete" did. Not in a Read-only book. Returns those stamped."""
@@ -201,7 +201,7 @@ def complete_if_read(con: sqlite3.Connection, chapter_ids: list[int]) -> list[in
         row = con.execute("SELECT b.mode, c.study_completed_at FROM chapters c JOIN books b ON b.id = c.book_id WHERE c.id = ?", [cid]).fetchone()
         if row is None or row["mode"] == "read" or row["study_completed_at"] is not None or not _all_read(con, cid):
             continue
-        done += complete_chapters(con, [cid])
+        done += complete_chapters(con, [cid], when)
     return done
 
 

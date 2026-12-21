@@ -101,6 +101,10 @@ async def test_targets_follow_the_unit_being_read(graph_book, env):
     assert ahead.targets(db, book_id).units == order[2:3]
     # Prepare now on another section (Today's next): that one and the one after it come too.
     assert set(order[-2:]) <= set(ahead.targets(db, book_id, start=order[-2]).units)
+    # Kept for offline reading: further than prepare.ahead_units, on into the next chapter.
+    far = ahead.targets(db, book_id, n=3).units
+    assert far[:1] == order[2:3] and len(far) > len(ahead.targets(db, book_id).units)
+    assert len({db.val("SELECT chapter_id FROM reader_units WHERE id = ?", [u]) for u in far}) == 2
 
 
 async def test_prepare_job_writes_the_next_units_and_their_pools(graph_book, env):

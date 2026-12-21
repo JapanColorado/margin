@@ -171,29 +171,35 @@ def active_prepare_job(d, book_id: int) -> int | None:
 
 
 def maybe_prepare(
-    request: Request, d, book_id: int, force: bool = False, start: int | None = None, chapter_ids: list[int] | None = None, ahead_only: bool = False
-) -> int | None:
+    request: Request, d, book_id: int, force: bool = False, start: int | None = None, chapter_ids: list[int] | None = None, ahead_only: bool = False,
+    n: int | None = None,
+) -> int | None:  # fmt: skip
     """Start the background job that writes upcoming material, if any is needed and today's
     budget for it is not spent. Returns the job id (also when one is already running, which then
     takes `start` too). `start`: a unit to prepare with the one after it; `chapter_ids`: chapters
     whose text is wanted now; `ahead_only`: look only at what the next sections need (cheap
-    enough for opening a unit), not at review stock."""
-    return start_prepare(request.app.state.runner, d, book_id, force=force, start=start, chapter_ids=chapter_ids, ahead_only=ahead_only)
+    enough for opening a unit), not at review stock; `n`: how many units ahead to have ready
+    (sections kept for offline reading)."""
+    return start_prepare(request.app.state.runner, d, book_id, force=force, start=start, chapter_ids=chapter_ids, ahead_only=ahead_only, n=n)
 
 
 def start_prepare(
-    runner, d, book_id: int, force: bool = False, start: int | None = None, chapter_ids: list[int] | None = None, ahead_only: bool = False
-) -> int | None:
+    runner, d, book_id: int, force: bool = False, start: int | None = None, chapter_ids: list[int] | None = None, ahead_only: bool = False,
+    n: int | None = None,
+) -> int | None:  # fmt: skip
     """`maybe_prepare` on a job runner (jobs.JobRunner): also what a `mark_read` job does when it
-    is done."""
+    is done. `n`: how many units ahead of the reading position to have ready (sections kept for
+    offline reading, api/offline_read.py), when more than `prepare.ahead_units`."""
     s = get_settings()
     within_budget = force or prepare_spend_today(d) < s.prepare_max_usd_per_day
     row = d.one("SELECT id, status, resume_at FROM jobs WHERE book_id = ? AND kind = 'prepare' AND status IN ('queued', 'running', 'paused') ORDER BY id DESC LIMIT 1", [book_id])
     if row is not None:
-        if start is not None or force or chapter_ids:
+        if start is not None or force or chapter_ids or n:
             from ..pipeline.build import set_job_params
 
             extra: dict = {}
+            if n:
+                extra["n"] = max(n, int(jload(d.val("SELECT params FROM jobs WHERE id = ?", [row["id"]]), {}).get("n") or 0))
             if start is not None:
                 extra["start"] = start
             if force:
@@ -216,10 +222,12 @@ def start_prepare(
     from ..learner import ahead, stock
 
     if not chapter_ids:
-        needed = any(ahead.needs(d, book_id, start).values()) if ahead_only else stock.anything_needed(d, book_id, start=start)
+        needed = any(ahead.needs(d, book_id, start, n).values()) if ahead_only else stock.anything_needed(d, book_id, start=start, n=n)
         if not needed:
             return None
-    job_id = create_job(d, "prepare", book_id, force=force, **({"start": start} if start is not None else {}), **({"chapter_ids": chapter_ids} if chapter_ids else {}))
+    job_id = create_job(
+        d, "prepare", book_id, force=force, **({"start": start} if start is not None else {}), **({"chapter_ids": chapter_ids} if chapter_ids else {}), **({"n": n} if n else {}),
+    )  # fmt: skip
     runner.start(job_id)
     return job_id
 
