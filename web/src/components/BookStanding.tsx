@@ -9,6 +9,7 @@ import { Link } from "react-router-dom";
 import { api, TodayBook } from "../api";
 import { errText, fmtDay, fmtUsd, plural } from "../lib/format";
 import { useAsync, useInterval } from "../lib/hooks";
+import { useOfflineMode } from "../lib/mode";
 import { isActive, JobCard } from "./JobCard";
 import { PlanForecastLine } from "./summary";
 import "../styles/today.css";
@@ -22,9 +23,12 @@ export const stillToWrite = (b: TodayBook) => b.stock.review_needed + b.stock.un
 /**
  * The book's prepare job: watched while it runs (`watch` false leaves it alone), with `onSettled`
  * once it stops, since more is ready then; `prepare` is Prepare now. `running` is true from the
- * moment a job is known until it has stopped.
+ * moment a job is known until it has stopped. Offline (a page as last seen) nothing is watched,
+ * and `busy` stays true, so Prepare now is off.
  */
-export function usePrepare(b: TodayBook, onSettled: () => void, watch = true) {
+export function usePrepare(b: TodayBook, onSettled: () => void, watchIt = true) {
+  const offline = useOfflineMode();
+  const watch = watchIt && !offline;
   const [jobId, setJobId] = useState<number | null>(b.stock.job_id);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,7 +58,7 @@ export function usePrepare(b: TodayBook, onSettled: () => void, watch = true) {
       setBusy(false);
     }
   };
-  return { job: job.data ?? null, reloadJob: job.reload, running, busy, error, note, prepare };
+  return { job: job.data ?? null, reloadJob: job.reload, running, busy: busy || offline, offline, error, note, prepare };
 }
 
 /** The plan: its finish date and pace, with Edit plan (Set a plan while it is the default). */

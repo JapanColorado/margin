@@ -6,11 +6,13 @@
 import { useState } from "react";
 import { api, Book, RefetchReport } from "../api";
 import { errText, plural } from "../lib/format";
+import { useOfflineMode } from "../lib/mode";
 import { webHost as host } from "./bookState";
 import { ErrorNote, Modal } from "./controls";
 import "../styles/readaloud.css";
 
 export function WebBookControls({ book, onChanged }: { book: Book; onChanged: (book: Book) => void }) {
+  const offline = useOfflineMode();
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +45,7 @@ export function WebBookControls({ book, onChanged }: { book: Book; onChanged: (b
           {host(book.source_url)}
         </a>
       </p>
-      <button className="btn btn-small" onClick={() => setAsking(true)} data-testid="refetch">
+      <button className="btn btn-small" disabled={offline} onClick={() => setAsking(true)} data-testid="refetch">
         Fetch a fresh copy
       </button>
       {asking && (
@@ -64,7 +66,7 @@ export function WebBookControls({ book, onChanged }: { book: Book; onChanged: (b
               </button>
             ) : (
               <>
-                <button className="btn btn-primary" disabled={busy} onClick={() => void go()} data-testid="refetch-confirm">
+                <button className="btn btn-primary" disabled={busy || offline} onClick={() => void go()} data-testid="refetch-confirm">
                   {busy ? "Fetching the page…" : "Fetch a fresh copy"}
                 </button>
                 <button className="btn" disabled={busy} onClick={close}>

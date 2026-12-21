@@ -41,6 +41,10 @@
 .library-add {
   margin-bottom: 18px;
 }
+/* "Offline: as of …" under a page's heading (components/LastSeen.tsx). */
+.offline-line {
+  margin: 4px 0 12px;
+}
 .library-books {
   margin-top: 16px;
 }

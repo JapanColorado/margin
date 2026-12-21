@@ -224,8 +224,9 @@ const tally = (page, cardIds) =>
     check("Practice says the server cannot be reached and offers the questions kept", /cannot be reached/.test(await text('[data-testid="offline-home"]')) && (await text('[data-testid="offline-start"]')) === "Start practice", await text('[data-testid="offline-home"]'));
     await shot("offline-2-practice");
     await page.goto(BASE + "/today");
-    await page.waitForSelector('[data-testid="offline-home"]');
-    check("Today, opened offline from the cache, offers them too", (await count('[data-testid="offline-start"]')) === 1 && (await count('[data-testid="today-books"]')) === 0);
+    // Today was seen online, so it shows that copy (offline-browse.cjs), under the questions kept.
+    await page.waitForSelector('[data-testid="offline-as-of"]');
+    check("Today, opened offline from the cache, offers them too, over the page as last seen", (await count('[data-testid="offline-start"]')) === 1 && (await count('[data-testid="today-books"]')) === 1);
     await page.click('[data-testid="offline-start"]');
     await page.waitForURL(/\/practice\/offline$/);
     await page.waitForSelector('[data-testid="offline-banner"]');

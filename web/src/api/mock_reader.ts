@@ -740,6 +740,65 @@ function applyRead(b: Book, whole: ChapterSummary[], list: MockUnit[], complete:
   if (list.length) b.last_read_at = now;
 }
 
+/** What a stop's seal holds (api/offline_read.py), before it is encoded. */
+export interface MockSeal {
+  key: ReaderAnswerKey;
+  blocks: ReaderTextBlock[];
+  figure_refs?: ReaderUnit["figure_refs"];
+  figures_ahead?: ReaderUnit["figures_ahead"];
+}
+
+/**
+ * The next n sections of a book to keep for offline reading (api/offline_read.py::offline_batch):
+ * from where Continue reading goes, on through the chapter and into the next ones in book order,
+ * stopping at the first Study section whose stops are not written (6.3) or a chapter not cut.
+ * Each as the Reader shows it now, with its stops' seals (held blocks and keys) not yet encoded.
+ */
+export function keptForOffline(bookId: number, n: number): { view: ReaderUnit; seals: Record<string, MockSeal> }[] {
+  const b = books.find((x) => x.id === bookId) ?? fail(404, "book not found");
+  const [first] = nextPlace(b);
+  if (!first) return [];
+  const ids = b.chapters.filter((c) => !c.matter).map((c) => c.id);
+  const list: MockUnit[] = [];
+  for (const ch of ids.slice(ids.indexOf(first.full.base.chapter_id))) {
+    if (!cut(ch)) break;
+    const units: MockUnit[] = chapterUnits(ch);
+    const from: number = ch === first.full.base.chapter_id ? units.indexOf(first) : 0;
+    let stop = false;
+    for (const u of units.slice(from) as MockUnit[]) {
+      if (finished(u) && u !== first) continue;
+      if (!isReadOnly(bookId) && u.full.base.status !== "ready") {
+        stop = true;
+        break;
+      }
+      list.push(u);
+      if (list.length >= n) break;
+    }
+    if (stop || list.length >= n) break;
+  }
+  return list.map((u) => {
+    const v = view(u);
+    const seals: Record<string, MockSeal> = {};
+    if (!v.plain) {
+      const sim = new Map(results);
+      for (const s of u.full.stops) {
+        if (s.kind === "ladder" || results.has(s.item.item_id)) continue;
+        const seal: MockSeal = { key: keys[s.item.item_id], blocks: [] };
+        if (s.reveal_to !== null) {
+          // Answered in order: this stop's view has every earlier prediction answered too.
+          sim.set(s.item.item_id, { attempt_id: 0, correct: false, unknown: true, value: null, choice_index: null, exact: null, correct_index: null, solution_md: "", note_md: null });
+          const after = viewOf(u.full as FullUnit, sim, chapterUnits(u.full.base.chapter_id).map((x) => x.full as FullUnit));
+          seal.blocks = u.full.blocks.filter((x) => x.i > s.after_block && x.i <= (s.reveal_to as number));
+          seal.figure_refs = after.figure_refs;
+          seal.figures_ahead = after.figures_ahead;
+        }
+        seals[String(s.item.item_id)] = seal;
+      }
+    }
+    return { view: { ...v, writing: false, more_job_id: null, next_chapter: null }, seals };
+  });
+}
+
 type MarkApi = Pick<Api, "markRead" | "markUnread">;
 
 export const mockMarking: MarkApi = {

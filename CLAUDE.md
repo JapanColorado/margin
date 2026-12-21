@@ -214,6 +214,9 @@ client, the in-memory mock (`VITE_MOCK=1`), or offline practice's stand-in (`off
   before showing anything of its answer; `offline/sync.ts` sends the events to
   `POST /api/practice/offline-sync`. A change to how a card or item is graded online must be made
   offline too. Graph items: `grading.py::graph_correct` and `lib/grading.ts::graphCorrect`.
+  Offline reading (`offline/reading.ts`, `offline/readerApi.ts`) grades the Reader's stops with
+  `reader/engine.ts` and syncs them through `api/reader.py::commit_reader_answer`, as the Reader
+  does online; `api/offline_read.py::kept_unit` must hold back what `unit_view` holds back.
 - **One answer grammar, two engines.** A typed numeric answer is read with the calculator's
   language: `util.parse_number` / `api/common.py::grade` call `margin.calc` (`src/margin/calc/`,
   SymPy for exact derivatives); `lib/grading.ts` calls the TypeScript port in `web/src/calc/`. The

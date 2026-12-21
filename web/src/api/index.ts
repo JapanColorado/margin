@@ -1,6 +1,7 @@
 import { needSignIn, needToken, setAuthCall, SignedOutError } from "./auth";
 import { httpApi } from "./client";
-import { Api, ApiError } from "./types";
+import { getView, putView, staleSince, VIEWED } from "../offline/views";
+import { Api, ApiError, ReaderAnswerResponse, ReaderUnit } from "./types";
 
 // `VITE_MOCK=1` swaps the HTTP client for in-memory fixtures (see mock_api.ts and the mock*.ts
 // files it assembles). The mock modules are only loaded in that case, so they never ship in a
@@ -43,6 +44,7 @@ const PLAIN = new Set(["pageImageUrl", "readerFigureUrl", "auth", "authState"]);
 function wrap(target: Record<string, unknown>, prop: string): unknown {
   const fn = target[prop];
   if (typeof fn !== "function" || PLAIN.has(prop)) return fn;
+  const viewed = VIEWED.has(prop);
   return (...args: unknown[]) => {
     const call = (): Promise<unknown> => {
       try {
@@ -54,10 +56,28 @@ function wrap(target: Record<string, unknown>, prop: string): unknown {
     // 401: the server has an access token configured and this client does not hold it. Ask for
     // it once (every request that hits a 401 meanwhile waits on the same prompt), then retry.
     // A Cloudflare Access login that has expired: say so over the whole screen (SignInGate).
-    return call().catch((e) => {
+    // A page kept as last seen (offline/views.ts): stored as it arrives, given back (marked
+    // stale) when the server cannot be reached at all; never in place of a sign-in.
+    const out = call().catch((e) => {
       if (e instanceof ApiError && e.status === 401) return needToken().then(call);
       if (e instanceof SignedOutError) needSignIn();
+      else if (viewed && e instanceof ApiError && e.status === 0) {
+        return getView(prop, args).then(
+          (v) => {
+            if (v === undefined) throw e;
+            return v;
+          },
+          () => {
+            throw e;
+          },
+        );
+      }
       throw e;
+    });
+    if (!viewed) return out;
+    return out.then((v) => {
+      if (staleSince(v) === null) void putView(prop, args, v).catch(() => undefined);
+      return v;
     });
   };
 }
@@ -68,6 +88,18 @@ const ANSWERS: Record<string, string> = { answer: "item", answerCard: "card", re
 let answeredOnline: ((key: string) => void) | null = null;
 export function onAnsweredOnline(fn: (key: string) => void): void {
   answeredOnline = fn;
+}
+
+// The Reader online, for the sections kept for offline reading (offline/reading.ts): one opened,
+// answered or finished here since it was kept takes the server's view, so it is not asked again there.
+const READER: Record<string, (r: unknown) => ReaderUnit> = {
+  readerUnit: (r) => r as ReaderUnit,
+  readerAnswer: (r) => (r as ReaderAnswerResponse).unit,
+  readerDone: (r) => r as ReaderUnit,
+};
+let readOnline: ((unit: ReaderUnit) => void) | null = null;
+export function onReadOnline(fn: (unit: ReaderUnit) => void): void {
+  readOnline = fn;
 }
 
 // A stable object whose methods always forward to the active implementation.
@@ -81,10 +113,12 @@ export const api: Api = new Proxy({} as Api, {
     }
     const fn = wrap(impl as unknown as Record<string, unknown>, prop);
     const side = ANSWERS[prop];
-    if (!side || typeof fn !== "function") return fn;
+    const read = READER[prop];
+    if ((!side && !read) || typeof fn !== "function") return fn;
     return (...args: unknown[]) =>
       (fn as (...a: unknown[]) => Promise<unknown>)(...args).then((r) => {
-        answeredOnline?.(`${side}:${args[0]}`);
+        if (side) answeredOnline?.(`${side}:${args[0]}`);
+        if (read && r) readOnline?.(read(r));
         return r;
       });
   },

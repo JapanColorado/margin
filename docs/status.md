@@ -81,7 +81,12 @@ at all:
 - **Offline.** Answers travel encoded, not encrypted, so "no answer before an attempt" is the app's
   rule there, not the server's. The device does not schedule: each kept question is asked once,
   and intervals shown are from when the batch was made. A question answered on another device is
-  asked again. Edit, flag, suspend and Report need the server. Nothing can be read offline.
+  asked again. Edit, flag, suspend and Report need the server. Offline reading keeps the next
+  sections of a book (Keep on the book's page); a prediction's held-back passage is on the device
+  encoded, like practice's answers. Notes changed both offline and elsewhere: the later write
+  wins, by the device's clock. Pages browsed offline are as last seen online, marked with when.
+  Chats and read-aloud need the server. Not yet checked on the phone (the Android app in airplane
+  mode).
 - **The calculator.** Derivatives are simplified by Margin's rules, so the two engines may write one
   differently (same value). History is per browser. MathLive is about 800 kB (220 kB compressed),
   loaded lazily. `arithmetic` items lose Σ and Π too. `\Delta t` is Δ·t; `ab^2` is (ab)².

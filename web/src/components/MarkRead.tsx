@@ -6,6 +6,7 @@ import { ReactNode, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, ChapterRef, MarkReadBody, MarkReadReport, MarkUnreadBody, MarkUnreadReport } from "../api";
 import { errText, fmtMinutes, plural } from "../lib/format";
+import { useOfflineMode } from "../lib/mode";
 import { ErrorNote, Modal, Spinner } from "./controls";
 
 export type MarkRequest = { kind: "read"; body: Omit<MarkReadBody, "dry_run"> } | { kind: "unread"; body: Omit<MarkUnreadBody, "dry_run"> };
@@ -82,12 +83,14 @@ const run = (bookId: number, request: MarkRequest, dryRun: boolean): Promise<Mar
  * Render `dialog`. The book's page asks from a chapter's right-click menu.
  */
 export function useMarkDialog({ bookId, request, title, onDone }: { bookId: number; request: MarkRequest; title: string; onDone: (m: MarkReport) => void }) {
+  const offline = useOfflineMode();
   const [open, setOpen] = useState(false);
   const [dry, setDry] = useState<MarkReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const ask = async () => {
+    if (offline) return;
     setOpen(true);
     setDry(null);
     setError(null);
@@ -136,7 +139,7 @@ export function useMarkDialog({ bookId, request, title, onDone }: { bookId: numb
                 <button className="btn" onClick={close} disabled={busy}>
                   Cancel
                 </button>
-                <button className="btn btn-primary" onClick={() => void confirm()} disabled={busy || !dry || idle} data-testid="mark-confirm">
+                <button className="btn btn-primary" onClick={() => void confirm()} disabled={busy || !dry || idle || offline} data-testid="mark-confirm">
                   {request.kind === "read" ? "Mark read" : "Mark unread"}
                 </button>
               </div>

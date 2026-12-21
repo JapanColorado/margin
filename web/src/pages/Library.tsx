@@ -5,7 +5,8 @@
 // book is. Its right-click menu (a long press on a phone) has Open, reading, the map
 // and Delete. Adding a book is a button at the top that opens the drop zone and the starters (the
 // drop zone itself while the library is empty). Jobs that belong to no book, and recent
-// failures, are listed above the books.
+// failures, are listed above the books. Without the server it shows the books as last seen
+// (components/LastSeen.tsx), with nothing that changes them.
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, Book, BuildRequest, Job } from "../api";
@@ -17,9 +18,11 @@ import { BookUpload } from "../components/BookUpload";
 import { OpenWebPage } from "../components/OpenWebPage";
 import { Badge, ErrorNote, Modal, Spinner } from "../components/controls";
 import { isActive, JobCard } from "../components/JobCard";
+import { OfflineLine, useLastSeen, useOpenable } from "../components/LastSeen";
 import { StarterShelf } from "../components/StarterShelf";
 import { errText } from "../lib/format";
 import { useAsync, useInterval } from "../lib/hooks";
+import { OfflineMode } from "../lib/mode";
 import "../styles/library.css";
 
 export function LibraryPage() {
@@ -30,10 +33,12 @@ export function LibraryPage() {
   const [imported, setImported] = useState<string[]>([]);
   const active = (jobs.data ?? []).filter(isActive);
   const anyActive = active.length > 0;
+  const { offline, since } = useLastSeen(() => (books.reload(), jobs.reload(), starters.reload()), books);
+  const openable = useOpenable(offline);
 
   // Poll quickly while anything is in flight, slowly otherwise (a build may have been started
-  // from the CLI); refresh the books when a job settles.
-  useInterval(() => jobs.reload(), anyActive ? 2000 : 10_000);
+  // from the CLI); refresh the books when a job settles. Not while offline.
+  useInterval(() => jobs.reload(), anyActive ? 2000 : 10_000, !offline);
   const prevActive = useRef(0);
   useEffect(() => {
     if (prevActive.current > 0 && active.length < prevActive.current) books.reload();
@@ -71,15 +76,16 @@ export function LibraryPage() {
   const list = [...(books.data ?? [])].sort(byRecentlyRead);
 
   return (
-    <>
+    <OfflineMode.Provider value={offline}>
       <div className="page-head library-head">
         <h1>Library</h1>
         {!empty && books.data && (
-          <button className="btn" onClick={() => setAdding((x) => !x)} aria-expanded={adding} data-testid="add-book">
+          <button className="btn" disabled={offline && !adding} onClick={() => setAdding((x) => !x)} aria-expanded={adding} data-testid="add-book">
             {adding ? "Close" : "Add book"}
           </button>
         )}
       </div>
+      {offline && books.data && <OfflineLine since={since} />}
 
       {(empty || adding) && (
         <div className="library-add" data-testid="library-add">
@@ -123,17 +129,17 @@ export function LibraryPage() {
       <section className="section library-books">
         {books.loading && !books.data ? (
           <Spinner />
-        ) : books.error ? (
+        ) : books.error && !(offline && books.data) ? (
           <ErrorNote error={books.error} onRetry={books.reload} />
         ) : empty ? null : (
           <ul className="book-list" data-testid="book-list">
             {list.map((b, i) => (
-              <BookRow key={b.id} book={b} jobs={jobs.data ?? []} first={i === 0} onChanged={refresh} />
+              <BookRow key={b.id} book={b} jobs={jobs.data ?? []} first={i === 0} offline={offline} openable={openable} onChanged={refresh} />
             ))}
           </ul>
         )}
       </section>
-    </>
+    </OfflineMode.Provider>
   );
 }
 
@@ -143,7 +149,21 @@ export function LibraryPage() {
  * list stays calm). The title's link covers the row, so a tap anywhere but the button opens the
  * book's page; the row's menu has the rest.
  */
-function BookRow({ book: b, jobs, first, onChanged }: { book: Book; jobs: Job[]; first: boolean; onChanged: () => void }) {
+function BookRow({
+  book: b,
+  jobs,
+  first,
+  offline,
+  openable,
+  onChanged,
+}: {
+  book: Book;
+  jobs: Job[];
+  first: boolean;
+  offline: boolean;
+  openable: (to: string | null) => boolean;
+  onChanged: () => void;
+}) {
   const s = bookState(b, jobs);
   const btn = first ? "btn btn-small btn-primary" : "btn btn-small";
   const job = jobWord(s.active);
@@ -162,6 +182,17 @@ function BookRow({ book: b, jobs, first, onChanged }: { book: Book; jobs: Job[];
     }
   };
   const reading = readingLink(b);
+  // Offline, a section not kept on this device cannot open: its button stays, turned off.
+  const readingBtn = (label: string) =>
+    reading && openable(reading) ? (
+      <Link className={btn} to={reading}>
+        {label}
+      </Link>
+    ) : (
+      <button className={btn} disabled>
+        {label}
+      </button>
+    );
   const navigate = useNavigate();
   const del = useDeleteBook(b, onChanged);
   let kind: string;
@@ -171,25 +202,20 @@ function BookRow({ book: b, jobs, first, onChanged }: { book: Book; jobs: Job[];
       kind = "find";
       if (!s.building("structure"))
         action = (
-          <button className={btn} disabled={busy} onClick={() => void build({ kind: "structure" })}>
+          <button className={btn} disabled={busy || offline} onClick={() => void build({ kind: "structure" })}>
             Find its chapters
           </button>
         );
     } else {
       kind = "read";
-      if (reading)
-        action = (
-          <Link className={btn} to={reading}>
-            {s.started ? "Continue reading" : "Open"}
-          </Link>
-        );
+      if (reading) action = readingBtn(s.started ? "Continue reading" : "Open");
     }
   } else {
     const next = s.next;
     kind = next.kind;
     if (next.kind === "map")
       action = (
-        <button className={btn} disabled={busy} onClick={() => void build({ kind: "graph" })}>
+        <button className={btn} disabled={busy || offline} onClick={() => void build({ kind: "graph" })}>
           {b.graph.status === "error" ? "Try mapping again" : "Map its concepts"}
         </button>
       );
@@ -199,20 +225,15 @@ function BookRow({ book: b, jobs, first, onChanged }: { book: Book; jobs: Job[];
           Take the placement quiz
         </Link>
       );
-    else if (next.kind === "study" && reading)
-      action = (
-        <Link className={btn} to={reading}>
-          {s.started ? "Continue reading" : "Start reading"}
-        </Link>
-      );
+    else if (next.kind === "study" && reading) action = readingBtn(s.started ? "Continue reading" : "Start reading");
   }
   const menu = useContextMenu(
     () => [
       { label: "Open", onSelect: () => navigate(`/books/${b.id}`) },
-      reading && b.chapters.length > 0 && { label: s.started ? "Continue reading" : "Start reading", onSelect: () => navigate(reading) },
+      reading && openable(reading) && b.chapters.length > 0 && { label: s.started ? "Continue reading" : "Start reading", onSelect: () => navigate(reading) },
       b.mode === "study" && b.graph.n_nodes > 0 && { label: "Concept map", onSelect: () => navigate(`/books/${b.id}/graph`) },
       "-",
-      { label: "Delete…", danger: true, onSelect: del.ask, testid: "book-delete" },
+      !offline && { label: "Delete…", danger: true, onSelect: del.ask, testid: "book-delete" },
     ],
     { title: b.title },
   );

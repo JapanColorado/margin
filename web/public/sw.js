@@ -10,10 +10,12 @@
  *     cached copy is never stale.
  *   - /api/media/* (card images) and /api/reader/units/<id>/figures/<block> (the book's figures,
  *     shown with a question that names one): network first; when the network fails, the copy the
- *     page kept in the cache "margin-media" when it kept questions for offline practice
- *     (offline/OfflinePanel.tsx). That cache is the page's: a new VERSION does not drop it.
- *   - The rest of /api/*: never touched and never cached. Offline practice keeps its questions and
- *     answers in IndexedDB, through the page, not here.
+ *     page kept in the cache "margin-media" when it kept questions for offline practice or
+ *     sections for offline reading (offline/media.ts). That cache is the page's: a new VERSION
+ *     does not drop it.
+ *   - The rest of /api/*: never touched and never cached. Offline practice and reading keep their
+ *     questions, sections, answers and the pages as last seen in IndexedDB, through the page, not
+ *     here.
  *   - /cdn-cgi/*: never touched. Behind Cloudflare Access these are its login's own steps.
  *   - Push: shows a notification with fixed text built from {kind, n} alone (the daily reminder:
  *     "12 questions are waiting"). A push message carries no content, and none is put on the
@@ -31,7 +33,7 @@
 const VERSION = "v10";
 const CACHE = "margin-" + VERSION;
 const SHELL = "/index.html";
-const MEDIA = "margin-media"; // the page's (offline/OfflinePanel.tsx: MEDIA_CACHE)
+const MEDIA = "margin-media"; // the page's (offline/media.ts: MEDIA_CACHE)
 
 const isAsset = (path) => path.startsWith("/assets/") || path.startsWith("/icons/") || path === "/manifest.webmanifest";
 

@@ -8,6 +8,7 @@ import { Link } from "react-router-dom";
 import { api, ColabView, RenderStatus } from "../api";
 import { errText, plural } from "../lib/format";
 import { useAsync, useInterval } from "../lib/hooks";
+import { useOfflineMode } from "../lib/mode";
 import { ErrorNote, Meter } from "./controls";
 import { Term } from "./help";
 import "../styles/readaloud.css";
@@ -24,6 +25,7 @@ export function cannotRender(c: ColabView | undefined): { state: "no_cli" | "nee
 }
 
 export function RenderControls({ bookId }: { bookId: number }) {
+  const offline = useOfflineMode();
   const status = useAsync(() => api.renderStatus(bookId), [bookId]);
   const colab = useAsync(() => api.colabStatus(), [bookId]);
   const [busy, setBusy] = useState(false);
@@ -36,7 +38,7 @@ export function RenderControls({ bookId }: { bookId: number }) {
       colab.reload();
     },
     1500,
-    active,
+    active && !offline,
   );
   const blocked = cannotRender(colab.data);
   const start = async () => {
@@ -63,7 +65,7 @@ export function RenderControls({ bookId }: { bookId: number }) {
       setBusy(false);
     }
   };
-  if (!st) return status.error ? <ErrorNote error={status.error} onRetry={status.reload} /> : null;
+  if (!st) return status.error && !offline ? <ErrorNote error={status.error} onRetry={status.reload} /> : null;
   const all = st.units > 0 && st.units_with_audio >= st.units;
   const state = blocked && !active ? blocked.state : st.state;
   return (
@@ -107,13 +109,13 @@ export function RenderControls({ bookId }: { bookId: number }) {
       </div>
       <div className="render-actions">
         {active ? (
-          <button className="btn btn-small" disabled={busy} onClick={() => void stop()} data-testid="render-stop">
+          <button className="btn btn-small" disabled={busy || offline} onClick={() => void stop()} data-testid="render-stop">
             Stop rendering
           </button>
         ) : (
           !all &&
           !blocked && (
-            <button className="btn btn-small" disabled={busy} onClick={() => void start()} data-testid="render-start">
+            <button className="btn btn-small" disabled={busy || offline} onClick={() => void start()} data-testid="render-start">
               {state === "failed" || state === "stopped" ? "Render again" : "Render on Colab"}
             </button>
           )

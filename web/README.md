@@ -44,7 +44,7 @@ in `Markdown.tsx` and `MathText.tsx` alike.
 | `src/chat/` | `store.ts` (the panel's state and place), `ChatPanel.tsx`, `NotesPanel.tsx`, `ReaderTools.tsx` (selection popup, highlights, `useFigureAsk`), `PracticeChat.tsx`, `Viz.tsx`, `text.ts` (a selection's text with TeX, finding a quote) |
 | `src/session/` | `common.tsx`: why a question is in Practice, and each activity's colour family |
 | `src/calc/` | The calculator (see below) |
-| `src/offline/` | `idb.ts`, `store.ts`, `api.ts` (the stand-in `Api`), `sync.ts`, `OfflinePanel.tsx` (`OfflineKeep`, `OfflineHome`) |
+| `src/offline/` | `idb.ts`, `store.ts`, `api.ts` (offline practice's stand-in `Api`), `sync.ts`, `OfflinePanel.tsx` (`OfflineKeep`, `OfflineHome`), `media.ts` (the `margin-media` cache), `reading.ts` (kept sections), `readerApi.ts` (the Reader's stand-in), `KeepReading.tsx`, `views.ts` (pages as last seen) |
 | `src/lib/` | `grading.ts` (offline grading, `graphMarked` / `graphCorrect`), `noteTemplate.ts` (a port of `cards/notetypes.py`'s rendering: Anki's template language), `glossary.ts`, `figureRefs.ts`, `tex.ts`, `settings.ts`, `online.ts`, `mode.ts`, `book.ts`, `unknown.ts`, `native.ts` (the Android app's bridge), `theme.ts`, `format.ts`, `hooks.ts` |
 | `src/pages/` | One file per route; `src/pwa/register.ts` registers the service worker |
 | `src/styles.css`, `src/styles/` | Base stylesheet; one file per group of screens, imported by the pages that use it |
@@ -134,7 +134,8 @@ shown as reading.
 - **Next** calls `readerDone` (section read, concepts studied) and opens the next section.
   `status: "text"` means stops not yet written; while `writing`, the page polls and offers "Show
   them" instead of replacing the text. A Read-only book's sections (`plain`) have no stops.
-- Reading needs a connection; offline there is only practice.
+- Offline, a section kept on the device opens in the same Reader (see "Offline reading" below);
+  one not kept says so.
 - **Read aloud** (`reader/readAloud.ts`): one `<audio>` outside React; rendered audio carries each
   sentence's and word's times (`api.unitNarration`), else the device's voice (`speechSynthesis`,
   or the Android app's `tts.*` bridge messages). Sentence and word are highlighted with the CSS
@@ -290,6 +291,8 @@ file another script writes (screenshots are named by screen, view and scheme).
 | `chat.cjs` | chats and notes in the Reader and in Practice |
 | `readaloud.cjs` | web books, Fetch a fresh copy, read aloud (device voice and rendered), Render on Colab |
 | `offline.cjs` | keeping a batch, offline answers of every kind, the sync, nothing doubled |
+| `offline-reading.cjs` | keeping a book's next sections, reading them offline (a prediction sealed until answered, a reload, notes written and edited, Next), the sync once back online |
+| `offline-browse.cjs` | Library, a book, a chapter and Today offline as last seen: read-only, only kept sections open, Today under the offline doors, a reload offline, back online |
 
 Faked because a headless browser can't do them: the push subscription and delivery (driven through
 the DevTools protocol) and "offline" (the browser's offline mode). `pwa.cjs` launches the full
@@ -325,7 +328,8 @@ build with `?sw=1`):
 - navigations: network first, the answer kept as the shell, served when the network fails;
 - `/assets/*`, `/icons/*`, the manifest: cache first (content-hashed names);
 - `/api/media/*` and `/api/reader/units/<id>/figures/<block>`: network first, else the copy kept in
-  the cache `margin-media` with an offline batch (that cache survives a new `VERSION`);
+  the cache `margin-media` with an offline batch or kept sections (that cache survives a new
+  `VERSION`);
 - the rest of `/api/*`: never touched;
 - nothing precached by name: on install and every online start it reads the shell and caches what
   it refers to, transitively (scripts, lazy chunks, fonts), so one online visit lets Practice open
@@ -366,6 +370,26 @@ a connection Today and Practice show `OfflineHome`.
 on leaving offline practice and on "Sync now", never while offline practice is on screen, one at a
 time (Web Locks). Events the server answered for (applied, `duplicate`, or refused for good) are
 deleted; others wait. The device does not schedule: each kept question is asked once offline.
+
+### Offline reading
+
+`KeepReading` (`offline/KeepReading.tsx`, the book page's "Offline reading" section) syncs what
+waits, starts `api.prepareOffline(book, n)` (the stops of the next n sections, outside the daily
+budget) and follows its job, then stores `api.readerOfflineBatch(book, n)` in IndexedDB (store
+`reading`, one record per book) with its figures in `margin-media`, and fetches the book's and
+the kept chapters' pages so they are stored as last seen. Without a connection `OfflineHome` has a
+Continue reading row per kept book (`KeptReadingRows`).
+
+`/read/:id` with the server unreachable: `ReaderPage` checks the section is kept and installs the
+stand-in from `offline/readerApi.ts`. The device holds each section as the server showed it, the
+stops' seals and the answers given here, and derives what the page shows (`reading.ts::viewOf`):
+an answered stop's seal is decoded, graded by `reader/engine.ts`, and a prediction's held-back
+blocks merged in. Every answer, opening, finished section and note change is an event (`read`,
+`open`, `done`, `note_new`, `note_edit`, `note_delete`) written with the change in one
+transaction, before answering. Chats and read-aloud are hidden; the notes panel shows only notes.
+After a sync with reading in it, the books read are downloaded again from where the reading now is
+(`reading.ts::refreshKept`). An answer given online to a kept section updates the kept copy
+(`onReadOnline`).
 
 ## Rules the UI relies on the server for
 

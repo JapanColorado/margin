@@ -6,6 +6,7 @@
 import { useState } from "react";
 import { api, Book, BookMode } from "../api";
 import { errText } from "../lib/format";
+import { useOfflineMode } from "../lib/mode";
 import { Badge, ErrorNote, Modal } from "./controls";
 import "../styles/library.css";
 
@@ -22,6 +23,7 @@ export function ModeBadge({ mode }: { mode: BookMode }) {
 
 /** Switch a book between Study and Read only, after saying what changes. */
 export function ModeSwitch({ book, onChanged }: { book: Book; onChanged: (book: Book, jobId: number | null) => void }) {
+  const offline = useOfflineMode();
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,7 +43,7 @@ export function ModeSwitch({ book, onChanged }: { book: Book; onChanged: (book: 
   };
   return (
     <>
-      <button className="btn btn-small" onClick={() => setAsking(true)} data-testid="mode-switch">
+      <button className="btn btn-small" disabled={offline} onClick={() => setAsking(true)} data-testid="mode-switch">
         {to === "study" ? "Switch to Study" : "Switch to Read only"}
       </button>
       {asking && (
@@ -59,7 +61,7 @@ export function ModeSwitch({ book, onChanged }: { book: Book; onChanged: (book: 
           )}
           {error && <ErrorNote error={error} />}
           <div className="actions">
-            <button className="btn btn-primary" disabled={busy} onClick={() => void go()} data-testid="mode-confirm">
+            <button className="btn btn-primary" disabled={busy || offline} onClick={() => void go()} data-testid="mode-confirm">
               {to === "study" ? "Switch to Study" : "Switch to Read only"}
             </button>
             <button className="btn" onClick={() => setAsking(false)}>

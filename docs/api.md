@@ -116,6 +116,7 @@ waits or the daily goal is met.
 | PUT | `/books/{id}/mode` | Study or Read only; to Study starts a prepare job | `{mode}` → `{book, job_id}` |
 | POST | `/books/{id}/build` | Start a build job: `structure` (find chapters), `graph`, `diagnostic_bank` (placement questions); other kinds 400 | `BuildRequest` → `{job_id}` |
 | POST | `/books/{id}/prepare` | Write upcoming material now, outside the daily budget (with `unit_id`, that section and the next) | `{unit_id?}` → `{job_id}` |
+| POST | `/books/{id}/prepare-offline` | Write the stops of the next `n` sections (1-40, default 5) in reading order, outside the daily budget, to keep them for offline reading; a job already running takes the larger `n` | `{n}` → `{job_id}` |
 | POST | `/books/{id}/mark-read` | Mark chapters or sections read without reading them here | `MarkReadBody` → `MarkReadReport` |
 | POST | `/books/{id}/mark-unread` | Undo that as far as is safe | `MarkUnreadBody` → `MarkUnreadReport` |
 | POST | `/books/{id}/remap` | Map again: the chapters given (or every mapped one) that nothing has started lose their concepts and all built on them, and a `graph` job (`job_id`) finds new ones and links the book again; started chapters are listed in `kept`, unless `force` (Map all): their progress is reset first (`forced`, `progress`, counted as `/reset` counts) and what was read is marked read again once the new concepts are found; `dry_run` only reports. 409 while a job runs on the book or a placement quiz is under way, 422 for a Read-only book | `RemapBody` → `RemapReport` |
@@ -172,6 +173,7 @@ mirrored in `web/src/components/chapterLinks.ts`). Every edit is logged in `grap
 | GET | `/reader/units/{id}/excerpt` | The section's blocks alone, to read beside a citation; records nothing; 403 for a Study section not reached | → `ReaderExcerpt` |
 | GET | `/reader/units/{id}/figures/{block}` | The book's own drawing for a figure block with `image: true` (a web book's image as fetched, served with a sandboxing CSP). A PDF's is `no-cache` with an ETag of its crop: asked every time, a 304 while the crop is unchanged | image |
 | POST | `/reader/items/{item_id}/answer` | Answer a stop; returns the unit again (held blocks now shown) | `ReaderAnswerBody` → `ReaderAnswerResponse` |
+| GET | `/reader/offline-batch` | The next `n` sections of `book` (1-40) in reading order as the Reader shows them, each unanswered stop sealed; stops at the first section whose stops are not written yet; records nothing | `book`, `n` → `OfflineReading` |
 | POST | `/reader/units/{id}/done` | Finish a section: read, its concepts studied, time credited; may start a prepare job. A chapter's last section, once read, has `next_chapter`: the chapter Continue reading opens next | `{seconds}` → `ReaderUnit` |
 | POST | `/reader/units/{id}/more` | More practice on every concept the section introduces; 409 for Read only or none | → `MoreStarted` |
 | GET | `/reader/units/{id}/marks` | Chat passages and notes to highlight | → `UnitMarks` |
@@ -223,6 +225,20 @@ put in its place and the state replayed (`rebuild_node`, `rebuild_card`). An eve
 is gone is `ok: false` and counted as applied. Written answers are graded at sync; the learner's
 own `score` stands only if the grader still cannot mark it. Rewards are counted at the attempts'
 own times.
+
+**Offline reading** (`api/offline_read.py`). Each kept section is the `ReaderUnit` as it reads
+now; each unanswered stop has a seal in `sealed` (base64 JSON: its answer key, and for a
+prediction the blocks it holds back and the section's figures once they are shown), decoded on the
+device only after the answer is recorded there. `after` names the next kept section (for Next);
+`marks` are its highlights, `notes` the book's notes, `media` the figure URLs to keep. The same
+sync takes the Reader's events: `read` (an answer to a stop, through `commit_reader_answer` at its
+own time, with its `client_id`), `open` (the reading position, never moved back by an older
+event), `done` (a section finished, `seconds` credited once), `note_new` (stored with `source_ref`
+`offline:<event id>`, so a resend makes no second note), `note_edit` and `note_delete` (by
+`note_id`, or `of`, the id of the `note_new` event in the same sync; the last write wins: an edit
+older than the note's `updated_at` comes back `superseded`; a note already deleted counts as
+deleted). After a sync with reading events the books read are prepared ahead as after reading
+online.
 
 ## Tests and placement
 

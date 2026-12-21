@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api, Starter, StarterBuilt, StarterImport } from "../api";
 import { plural } from "../lib/format";
+import { useOfflineMode } from "../lib/mode";
 import { Badge, ErrorNote, Spinner } from "./controls";
 import "../styles/welcome.css";
 
@@ -63,6 +64,7 @@ export function StarterShelf({
 }
 
 function StarterCard({ starter: s, onImported, chosenBookId, onChoose }: { starter: Starter; onImported?: (res: StarterImport, starter: Starter) => void; chosenBookId: number | null; onChoose?: (bookId: number) => void }) {
+  const offline = useOfflineMode();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [result, setResult] = useState<StarterImport | null>(null);
@@ -140,7 +142,7 @@ function StarterCard({ starter: s, onImported, chosenBookId, onChoose }: { start
       <div className="actions">
         {bookId === null ? (
           <>
-            <button className="btn btn-primary" disabled={busy} onClick={() => void run()}>
+            <button className="btn btn-primary" disabled={busy || offline} onClick={() => void run()}>
               {busy ? "Importing…" : "Import"}
             </button>
             {!busy && <span className="muted small">{fmtMb(s.download_mb)} download</span>}
@@ -157,7 +159,7 @@ function StarterCard({ starter: s, onImported, chosenBookId, onChoose }: { start
               </Link>
             )}
             {missing && (
-              <button className="btn" disabled={busy} onClick={() => void run()}>
+              <button className="btn" disabled={busy || offline} onClick={() => void run()}>
                 {busy ? "Trying again…" : "Try the download again"}
               </button>
             )}

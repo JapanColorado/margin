@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { api, type ReaderTextBlock, type ReaderUnit, type UnitMarks } from "../api";
 import { useContextMenu, useFinePointer } from "../components/ContextMenu";
+import { useOfflineMode } from "../lib/mode";
 import { ChatIcon, showBlock } from "./ChatPanel";
 import { addToChat, hasCurrentChat, newChat, openChat, openNotes, openPanel, setPlace, useChatState, writeNote, type DraftPassage } from "./store";
 import { blockOf, findQuote, sourceText } from "./text";
@@ -23,9 +24,10 @@ const short = (s: string, n = 60) => {
 
 /** Everything that works on the Reader's text itself; it also tells the chat panel which book and unit are on screen. */
 export function ReaderTools({ unit }: { unit: ReaderUnit }) {
+  const offline = useOfflineMode();
   useEffect(() => {
-    setPlace({ bookId: unit.book_id, unitId: unit.id });
-  }, [unit.book_id, unit.id]);
+    setPlace({ bookId: unit.book_id, unitId: unit.id, ...(offline ? { offline: true } : {}) });
+  }, [unit.book_id, unit.id, offline]);
   useEffect(() => () => setPlace(null), []);
   return (
     <>
@@ -35,8 +37,16 @@ export function ReaderTools({ unit }: { unit: ReaderUnit }) {
   );
 }
 
-/** Ask Claude, the chats, the notes: buttons for the row under the section's title. */
+/** Ask Claude, the chats, the notes: buttons for the row under the section's title (offline: the notes only). */
 export function ReaderChatButtons() {
+  const offline = useOfflineMode();
+  if (offline) {
+    return (
+      <button type="button" className="btn btn-small btn-ghost" onClick={() => openNotes()} data-testid="reader-notes">
+        Notes
+      </button>
+    );
+  }
   return (
     <>
       <button type="button" className="btn btn-small btn-ghost chat-open-btn" onClick={() => newChat()} data-testid="reader-ask">
@@ -56,6 +66,8 @@ export function ReaderChatButtons() {
 
 interface Picked {
   passage: DraftPassage & { quote: string; context_before: string; context_after: string };
+  /** The first and last block the selection is in. */
+  blocks: [number, number];
   rect: DOMRect;
 }
 
@@ -81,12 +93,14 @@ function picked(unit: ReaderUnit): Picked | null {
   const page = block && block.type !== "hidden" && unit.paged ? block.page : null;
   return {
     passage: { kind: "text", unit_id: unit.id, quote, context_before: sourceText(before).slice(-CONTEXT), context_after: sourceText(after).slice(0, CONTEXT), page, label: short(quote) },
+    blocks: [Number(first.dataset.i), Number(last.dataset.i)],
     rect: range.getBoundingClientRect(),
   };
 }
 
 function Selection({ unit }: { unit: ReaderUnit }) {
   const s = useChatState();
+  const offline = useOfflineMode();
   const [sel, setSel] = useState<Picked | null>(null);
   const timer = useRef(0);
   useEffect(() => {
@@ -115,18 +129,20 @@ function Selection({ unit }: { unit: ReaderUnit }) {
   const style = { top: Math.max(8, below ? rect.bottom + 10 : rect.top - 52), left: Math.min(Math.max(8, rect.left + rect.width / 2 - 160), Math.max(8, document.documentElement.clientWidth - 328)) };
   return (
     <div className="sel-pop" style={style} role="toolbar" aria-label="The selected passage" data-testid="selection-popup" onMouseDown={(e) => e.preventDefault()}>
-      <button
-        type="button"
-        className="btn btn-small"
-        onClick={() => {
-          newChat({ passages: [passage] });
-          done();
-        }}
-        data-testid="sel-ask"
-      >
-        Ask in new chat
-      </button>
-      {hasCurrentChat(s) && (
+      {!offline && (
+        <button
+          type="button"
+          className="btn btn-small"
+          onClick={() => {
+            newChat({ passages: [passage] });
+            done();
+          }}
+          data-testid="sel-ask"
+        >
+          Ask in new chat
+        </button>
+      )}
+      {!offline && hasCurrentChat(s) && (
         <button
           type="button"
           className="btn btn-small"
@@ -143,7 +159,7 @@ function Selection({ unit }: { unit: ReaderUnit }) {
         type="button"
         className="btn btn-small"
         onClick={() => {
-          writeNote({ unit_id: unit.id, quote: passage.quote, context_before: passage.context_before, context_after: passage.context_after, page: passage.page ?? null });
+          writeNote({ unit_id: unit.id, quote: passage.quote, context_before: passage.context_before, context_after: passage.context_after, page: passage.page ?? null, start_block: sel.blocks[0], end_block: sel.blocks[1] });
           done();
         }}
         data-testid="sel-note"
@@ -167,6 +183,8 @@ const HIGHLIGHTS = typeof CSS !== "undefined" && "highlights" in CSS && typeof H
 
 function Highlights({ unit }: { unit: ReaderUnit }) {
   const { marks: version } = useChatState();
+  // Offline a chat cannot be opened: its passages are still shown, but tapping one does nothing.
+  const offline = useOfflineMode();
   const [data, setData] = useState<UnitMarks | null>(null);
   const placed = useRef<Mark[]>([]);
   const [menu, setMenu] = useState<{ x: number; y: number; marks: Mark[] } | null>(null);
@@ -249,6 +267,7 @@ function Highlights({ unit }: { unit: ReaderUnit }) {
       const at = pointAt(e.clientX, e.clientY);
       if (!at) return;
       const hits = placed.current.filter((m) => {
+        if (offline && m.kind === "chat") return false;
         try {
           return m.range.isPointInRange(at[0], at[1]);
         } catch {
@@ -261,7 +280,7 @@ function Highlights({ unit }: { unit: ReaderUnit }) {
     };
     document.addEventListener("click", onClick);
     return () => document.removeEventListener("click", onClick);
-  }, [unit.id]);
+  }, [unit.id, offline]);
 
   if (!menu) return null;
   return (
@@ -316,7 +335,7 @@ function pointAt(x: number, y: number): [Node, number] | null {
 export function useFigureAsk(unitId: number, block: ReaderTextBlock, { ask, described }: { ask: boolean; described: boolean }) {
   const s = useChatState();
   const fine = useFinePointer();
-  const on = ask && !!s.place;
+  const on = ask && !!s.place && !s.place.offline;
   const passage = (): DraftPassage => ({ kind: "figure", unit_id: unitId, block: block.i, label: block.label ?? "Figure", image_url: block.image ? api.readerFigureUrl(unitId, block.i) : null });
   const menu = useContextMenu(
     () =>

@@ -9,12 +9,14 @@ import { ErrorNote, Spinner } from "../components/controls";
 import { errText, fmtDate, fmtPct, plural } from "../lib/format";
 import { useAsync } from "../lib/hooks";
 import { scopeKey, tidy } from "../practice/scope";
+import { KeptReadingRows } from "./KeepReading";
+import { dropMedia, keepMedia } from "./media";
+import { keptMedia } from "./reading";
 import { getBatch, leftIn, onChanged, queued, removeBatch, saveBatch, StoredBatch } from "./store";
 import { lastReport, syncNow, SyncReport } from "./sync";
 import "../styles/offline.css";
 
-/** Where the images of kept questions are kept: cards' and the book's figures (public/sw.js answers from it offline). */
-export const MEDIA_CACHE = "margin-media";
+export { MEDIA_CACHE } from "./media";
 const BATCH_MIN = 20;
 const BATCH_MAX = 300;
 
@@ -41,7 +43,7 @@ export function useHeld(): { held: Held | null; error: string | null } {
   const read = useCallback(async () => {
     try {
       const [batch, events] = await Promise.all([getBatch(), queued()]);
-      setHeld({ batch: batch ?? null, waiting: events.length, answers: events.filter((q) => q.event.kind === "item" || q.event.kind === "card").length });
+      setHeld({ batch: batch ?? null, waiting: events.length, answers: events.filter((q) => q.event.kind === "item" || q.event.kind === "card" || q.event.kind === "read").length });
       setError(null);
     } catch (e) {
       setHeld({ batch: null, waiting: 0, answers: 0 });
@@ -53,23 +55,6 @@ export function useHeld(): { held: Held | null; error: string | null } {
     return onChanged(() => void read());
   }, [read]);
   return { held, error };
-}
-
-/** Keep the batch's images (cards', the book's figures), for offline use. Best effort: a missing image shows as missing. */
-async function keepMedia(urls: string[]): Promise<void> {
-  if (!urls.length || typeof caches === "undefined") return;
-  const cache = await caches.open(MEDIA_CACHE);
-  await Promise.all(
-    urls.map(async (u) => {
-      try {
-        if (await cache.match(u)) return;
-        const r = await fetch(u, { credentials: "same-origin" });
-        if (r.ok) await cache.put(u, r);
-      } catch {
-        /* the image will be missing offline */
-      }
-    }),
-  );
 }
 
 /** "40 questions kept on this device · Dec 3, 10:12 · 28 left". */
@@ -131,8 +116,10 @@ export function OfflineKeep({ scope, counts, onSynced, compact }: { scope: Pract
     act("download", async () => {
       const got = await serverApi.offlineBatch(tidy(scope));
       if (got.batch.length === 0) throw new Error("Nothing is waiting in what you picked, so nothing was kept.");
+      const had = b?.batch.media ?? [];
       await saveBatch(got);
       await keepMedia(got.media);
+      await dropMedia(had, [...got.media, ...(await keptMedia())]);
     });
   const sync = () =>
     act("sync", async () => {
@@ -168,7 +155,14 @@ export function OfflineKeep({ scope, counts, onSynced, compact }: { scope: Pract
           </span>
         ) : null}
         {b && (
-          <button className="btn btn-ghost btn-small" disabled={busy !== null} onClick={() => void act("remove", removeBatch)} data-testid="offline-remove">
+          <button className="btn btn-ghost btn-small" disabled={busy !== null} onClick={() =>
+              void act("remove", async () => {
+                await removeBatch();
+                await dropMedia(b.batch.media ?? [], await keptMedia());
+              })
+            }
+            data-testid="offline-remove"
+          >
             Remove
           </button>
         )}
@@ -233,10 +227,6 @@ export const OFFLINE = "This device is offline.";
 
 /** Today or Practice without the server: the questions kept on this device. */
 export function OfflineHome({ title, error, onRetry }: { title: string; error: unknown; onRetry: () => void }) {
-  const { held, error: storeError } = useHeld();
-  if (!held) return <Spinner />;
-  const b = held.batch;
-  const left = b ? leftIn(b).length : 0;
   return (
     <div className="page-narrow offline-home" style={{ margin: "0 auto" }} data-testid="offline-home">
       <div className="page-head">
@@ -250,6 +240,20 @@ export function OfflineHome({ title, error, onRetry }: { title: string; error: u
           </button>
         </div>
       </div>
+      <OfflineDoors />
+    </div>
+  );
+}
+
+/** What works without the server: the questions and sections kept on this device, and the answers
+ * waiting to sync. OfflineHome's body; Today shows it above its page as last seen. */
+export function OfflineDoors() {
+  const { held, error: storeError } = useHeld();
+  if (!held) return <Spinner />;
+  const b = held.batch;
+  const left = b ? leftIn(b).length : 0;
+  return (
+    <>
       {b && left > 0 ? (
         <div className="card door" data-part="apply" data-testid="offline-kept">
           <h2>Offline practice</h2>
@@ -268,12 +272,13 @@ export function OfflineHome({ title, error, onRetry }: { title: string; error: u
           </p>
         </div>
       )}
+      <KeptReadingRows />
       {held.answers > 0 && (
         <div className="note note-info" data-testid="offline-waiting">
           <span>{plural(held.answers, "offline answer")} to sync once the server can be reached</span>
         </div>
       )}
       {storeError && <ErrorNote error={storeError} />}
-    </div>
+    </>
   );
 }

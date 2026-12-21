@@ -4,25 +4,115 @@
 // chapter's sections and More practice on what that one introduced.
 // A section whose questions are being written is read as plain text, with an offer to
 // show them once they are ready (nothing is replaced while it is being read).
-import { useEffect, useState } from "react";
+//
+// Without the server (the device offline, or the server unreachable), a section kept for offline
+// reading is read the same way: OfflineReader answers the page's calls from the device
+// (offline/readerApi.ts) for as long as the Reader stays on screen, going from kept section to
+// kept section; chats, read-aloud and More practice are left out.
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ErrorNote, Spinner } from "../components/controls";
 import { MorePractice } from "../components/MorePractice";
 import { useAsync, useInterval } from "../lib/hooks";
-import { api, type ReaderUnit } from "../api";
+import { OfflineMode, useOfflineMode } from "../lib/mode";
+import { unreachable } from "../lib/online";
+import { forgetSettings } from "../lib/settings";
+import { api, setApiOverride, type ReaderUnit } from "../api";
+import { SignedOutError } from "../api/auth";
 import { ReaderChatButtons, ReaderTools } from "../chat/ReaderTools";
+import { createOfflineReaderApi, isKeptUnit } from "../offline/readerApi";
+import { pauseSync, syncNow } from "../offline/sync";
 import { UnitView } from "./UnitView";
 import { ReadAloud, ReadAloudButton } from "./ReadAloud";
+import "../styles/offline.css";
 
 export function ReaderPage() {
   const unitId = Number(useParams().unitId);
+  // "check": the server cannot be reached; is this section kept on the device? Once the page reads
+  // from the device it stays so until the Reader is left.
+  const [mode, setMode] = useState<"server" | "check" | "offline">(() => (navigator.onLine === false ? "check" : "server"));
+  const toOffline = useCallback(() => setMode("offline"), []);
+  const toServer = useCallback(() => setMode("server"), []);
+  const toCheck = useCallback(() => setMode("check"), []);
+  if (mode === "offline") return <OfflineReader unitId={unitId} />;
+  if (mode === "check") return <KeptCheck unitId={unitId} onKept={toOffline} onRetry={toServer} />;
   // A new unit is a new page: nothing carries over from the last one.
-  return <ReaderUnitScreen key={unitId} unitId={unitId} />;
+  return <ReaderUnitScreen key={unitId} unitId={unitId} onUnreachable={toCheck} />;
 }
 
-function ReaderUnitScreen({ unitId }: { unitId: number }) {
+/** Without the server: read from the device if this section is kept there, else say it is not. */
+function KeptCheck({ unitId, onKept, onRetry }: { unitId: number; onKept: () => void; onRetry: () => void }) {
+  const [kept, setKept] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    void isKeptUnit(unitId).then((k) => {
+      if (!live) return;
+      if (k) onKept();
+      else setKept(false);
+    });
+    return () => {
+      live = false;
+    };
+  }, [unitId, onKept]);
+  if (kept === null) return <Spinner label="Opening the section kept on this device…" />;
+  return (
+    <div className="page-narrow" style={{ margin: "0 auto" }}>
+      <div className="empty" data-testid="reader-not-kept">
+        The server cannot be reached, and this section is not kept on this device.
+        <div className="actions" style={{ justifyContent: "center" }}>
+          <button className="btn" onClick={onRetry}>
+            Try again
+          </button>
+          <Link className="btn" to="/today">
+            Today
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The Reader on the sections kept on this device. No sync runs while it is on screen; leaving it syncs, if the server can be reached. */
+function OfflineReader({ unitId }: { unitId: number }) {
+  const [ready, setReady] = useState(false);
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return; // StrictMode runs effects twice; one api only
+    started.current = true;
+    void Promise.resolve().then(() => {
+      setApiOverride(createOfflineReaderApi());
+      forgetSettings();
+      setReady(true);
+    });
+  }, []);
+  useEffect(() => {
+    const resume = pauseSync();
+    return () => {
+      setApiOverride(null);
+      forgetSettings();
+      resume();
+      if (navigator.onLine !== false) syncNow().catch(() => undefined);
+    };
+  }, []);
+  if (!ready) return <Spinner label="Opening the section kept on this device…" />;
+  return (
+    <OfflineMode.Provider value={true}>
+      <div className="offline-banner" data-testid="offline-reader-banner">
+        <b>Reading offline.</b> Your answers and notes are synced when the server can be reached.
+      </div>
+      <ReaderUnitScreen key={unitId} unitId={unitId} />
+    </OfflineMode.Provider>
+  );
+}
+
+function ReaderUnitScreen({ unitId, onUnreachable }: { unitId: number; onUnreachable?: () => void }) {
   const loaded = useAsync(() => api.readerUnit(unitId), [unitId]);
+  const offline = useOfflineMode();
   const navigate = useNavigate();
+  const lost = loaded.error && unreachable(loaded.error) && !(loaded.error instanceof SignedOutError);
+  useEffect(() => {
+    if (lost && !loaded.data) onUnreachable?.();
+  }, [lost, loaded.data, onUnreachable]);
   const [unit, setUnit] = useState<ReaderUnit | null>(null);
   const [finished, setFinished] = useState(false);
   // Its questions became ready while it was open: offered, not forced on the page.
@@ -65,7 +155,7 @@ function ReaderUnitScreen({ unitId }: { unitId: number }) {
         </div>
       )}
       <ReaderTools unit={unit} />
-      <ReadAloud unit={unit} />
+      {!offline && <ReadAloud unit={unit} />}
       <UnitView
         unit={unit}
         onUnit={setUnit}
@@ -73,7 +163,7 @@ function ReaderUnitScreen({ unitId }: { unitId: number }) {
         tools={
           <div className="reader-tools" data-testid="reader-tools">
             <ReaderChatButtons />
-            <ReadAloudButton unit={unit} />
+            {!offline && <ReadAloudButton unit={unit} />}
           </div>
         }
         finished={finished}
@@ -90,7 +180,12 @@ function ReaderUnitScreen({ unitId }: { unitId: number }) {
       />
       {finished && (
         <div className="reader-next" data-testid="reader-next" role="status">
-          <h2>{unit.next_unit_id !== null ? "Marked as read" : "End of the chapter"}</h2>
+          <h2>{unit.next_unit_id !== null || (offline && !unit.next_chapter) ? "Marked as read" : "End of the chapter"}</h2>
+          {offline && unit.next_unit_id === null && !unit.next_chapter && (
+            <p className="muted" data-testid="reader-kept-end">
+              No more sections are kept on this device.
+            </p>
+          )}
           {unit.next_unit_id === null && unit.next_chapter && (
             <p className="muted" data-testid="reader-next-chapter">
               Next: {unit.next_chapter.title}
@@ -114,7 +209,7 @@ function ReaderUnitScreen({ unitId }: { unitId: number }) {
               The chapter
             </Link>
           </div>
-          {!unit.plain && unit.concepts.length > 0 && <MorePractice start={() => api.moreForUnit(unit.id)} jobId={unit.more_job_id} nodeIds={unit.concepts.map((c) => c.node_id)} />}
+          {!offline && !unit.plain && unit.concepts.length > 0 && <MorePractice start={() => api.moreForUnit(unit.id)} jobId={unit.more_job_id} nodeIds={unit.concepts.map((c) => c.node_id)} />}
         </div>
       )}
     </div>

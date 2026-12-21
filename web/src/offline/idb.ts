@@ -1,12 +1,14 @@
-// A tiny promise wrapper over IndexedDB: just what offline practice needs, no dependency.
-// "batch" holds the questions kept for offline practice (one record); "events" holds what was
-// done without a connection until it is synced. Each store is keyed by a property of its record.
-// Version 1 (a batch per book, runs of answers) is dropped on upgrade.
+// A tiny promise wrapper over IndexedDB: just what offline use needs, no dependency.
+// "batch" holds the questions kept for offline practice (one record); "reading" the sections kept
+// for offline reading (one record per book, offline/reading.ts); "views" the pages as last seen
+// online (offline/views.ts); "events" what was done without a connection until it is synced.
+// Each store is keyed by a property of its record. Version 1 (a batch per book, runs of answers)
+// is dropped on upgrade; version 3 added "reading" and "views".
 
 const NAME = "margin-offline";
-const VERSION = 2;
-export type StoreName = "batch" | "events";
-const KEYS: Record<StoreName, string> = { batch: "key", events: "id" };
+const VERSION = 3;
+export type StoreName = "batch" | "events" | "reading" | "views";
+const KEYS: Record<StoreName, string> = { batch: "key", events: "id", reading: "book_id", views: "key" };
 
 let opening: Promise<IDBDatabase> | null = null;
 
@@ -14,7 +16,7 @@ function db(): Promise<IDBDatabase> {
   if (opening) return opening;
   opening = new Promise<IDBDatabase>((resolve, reject) => {
     if (typeof indexedDB === "undefined") {
-      reject(new Error("This browser has no IndexedDB, so practice cannot be kept on the device."));
+      reject(new Error("This browser has no IndexedDB, so nothing can be kept on the device."));
       return;
     }
     const req = indexedDB.open(NAME, VERSION);

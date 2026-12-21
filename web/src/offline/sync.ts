@@ -8,6 +8,7 @@
 // the connection comes back, when offline practice is left, and on "Sync now"; never while
 // offline practice is on screen. One at a time per device (Web Locks, where the browser has them).
 import { ApiError, OfflineEventResult, RewardEvent, serverApi } from "../api";
+import { refreshKept } from "./reading";
 import { changed, dropEvents, queued, QueuedEvent } from "./store";
 
 const CHUNK = 400;
@@ -70,6 +71,7 @@ async function send(): Promise<SyncReport | null> {
   const report: SyncReport = { at: new Date().toISOString(), answers: 0, duplicates: 0, graded: 0, right: 0, xp: 0, rows: [], failed: [] };
   const byId = new Map<string, QueuedEvent>(waiting.map((q) => [q.id, q]));
   const rows = new Map<string, SyncRow>(); // written answers to concept problems, by their event id
+  const read = new Set<number>(); // books read or noted on here
   for (let i = 0; i < waiting.length; i += CHUNK) {
     const chunk = waiting.slice(i, i + CHUNK);
     const res = await serverApi.offlineSync(chunk.map((q) => q.event));
@@ -80,26 +82,48 @@ async function send(): Promise<SyncReport | null> {
     }
     report.xp += res.rewards.reduce((n: number, e: RewardEvent) => n + (e.kind === "xp" ? e.xp : 0), 0);
     await dropEvents(answered);
+    for (const r of res.events) {
+      const ev = byId.get(r.id)?.event;
+      if (r.ok && !r.duplicate && ev && READING.has(ev.kind)) read.add(r.book_id ?? (ev.kind === "note_new" ? ev.book_id : -1));
+    }
   }
   report.rows = [...rows.values()];
   last = report;
   changed();
+  // The books read here: their kept sections again, from where the reading now is.
+  if (!(await queued()).length) for (const b of read) if (b > 0) await refreshKept(b).catch(() => undefined);
   return report;
 }
 
+const READING = new Set(["read", "open", "done", "note_new", "note_edit", "note_delete"]);
+
 function tally(report: SyncReport, r: OfflineEventResult, q: QueuedEvent | undefined, rows: Map<string, SyncRow>) {
   const ev = q?.event;
-  if (r.kind === "item" || r.kind === "card") {
+  if (r.kind === "item" || r.kind === "card" || r.kind === "read") {
     report.answers++;
     if (r.duplicate) report.duplicates++;
   }
   if (!r.ok) {
-    const what = ev?.kind === "item" ? `question ${ev.item_id}` : ev?.kind === "card" ? `card ${ev.card_id}` : "a change to an answer";
+    const what =
+      ev?.kind === "item" || ev?.kind === "read"
+        ? `question ${ev.item_id}`
+        : ev?.kind === "card"
+          ? `card ${ev.card_id}`
+          : ev?.kind === "open" || ev?.kind === "done"
+            ? `section ${ev.unit_id}`
+            : ev?.kind.startsWith("note_")
+              ? "a note"
+              : "a change to an answer";
     report.failed.push(`${what}: ${r.error ?? "refused"}`);
     return;
   }
   if (r.duplicate) return;
-  if (r.kind === "item") {
+  if (r.kind === "read") {
+    if (typeof r.correct === "boolean") {
+      report.graded++;
+      if (r.correct) report.right++;
+    }
+  } else if (r.kind === "item") {
     if (typeof r.correct === "boolean") {
       report.graded++;
       if (r.correct) report.right++;

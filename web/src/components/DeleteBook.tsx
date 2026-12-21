@@ -3,10 +3,12 @@
 import { useState } from "react";
 import { api, Book } from "../api";
 import { errText } from "../lib/format";
+import { useOfflineMode } from "../lib/mode";
 import { ErrorNote, Modal } from "./controls";
 
 /** `ask()` opens the confirmation; render `dialog`. `onDeleted` runs once the book is gone. */
 export function useDeleteBook(b: Pick<Book, "id" | "title" | "mode">, onDeleted: () => void) {
+  const offline = useOfflineMode();
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +37,7 @@ export function useDeleteBook(b: Pick<Book, "id" | "title" | "mode">, onDeleted:
         <button className="btn" onClick={() => setAsking(false)}>
           Keep it
         </button>
-        <button className="btn btn-danger" disabled={busy} onClick={() => void remove()} data-testid="delete-confirm">
+        <button className="btn btn-danger" disabled={busy || offline} onClick={() => void remove()} data-testid="delete-confirm">
           Delete book
         </button>
       </div>

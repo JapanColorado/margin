@@ -353,6 +353,8 @@ export const httpApi: Api = {
   auth: (token) => post("/api/auth", { token }),
   offlineBatch: (scope) => get(`/api/practice/offline-batch${cardQuery(practiceQuery(scope))}`),
   offlineSync: (events) => post("/api/practice/offline-sync", { events }),
+  prepareOffline: (bookId, n) => post(`/api/books/${bookId}/prepare-offline`, { n }),
+  readerOfflineBatch: (bookId, n) => get(`/api/reader/offline-batch?book=${bookId}&n=${n}`),
 
 
   chats: (query = {}) => get(`/api/chats${q(query)}`),

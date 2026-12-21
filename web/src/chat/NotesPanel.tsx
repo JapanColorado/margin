@@ -15,7 +15,7 @@ import { copyText, showBlock } from "./ChatPanel";
 import { marksChanged, noteDone, type NoteDraft, useChatState } from "./store";
 
 export function NotesPanel({ bookId, unitId, focus, draft }: { bookId: number; unitId: number | null; focus: number | null; draft: NoteDraft | null }) {
-  const { marks } = useChatState();
+  const { marks, place } = useChatState();
   const [data, setData] = useState<BookNotes | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [exporting, setExporting] = useState(false);
@@ -62,9 +62,11 @@ export function NotesPanel({ bookId, unitId, focus, draft }: { bookId: number; u
     <div className="chat-body notes-panel" data-testid="notes-panel">
       <div className="notes-head">
         <h2 className="chat-title">Notes{data ? ` on ${data.title}` : ""}</h2>
-        <button type="button" className="btn btn-small" onClick={() => void download()} disabled={exporting || !data || (!data.notes.length && !data.unplaced.length)} data-testid="notes-export">
-          Export as Markdown
-        </button>
+        {!place?.offline && (
+          <button type="button" className="btn btn-small" onClick={() => void download()} disabled={exporting || !data || (!data.notes.length && !data.unplaced.length)} data-testid="notes-export">
+            Export as Markdown
+          </button>
+        )}
       </div>
       {draft && <NewNote draft={draft} />}
       {error ? (
@@ -160,6 +162,7 @@ function NoteItem({ n, unitId, focused, onChanged }: { n: Note; unitId: number |
     try {
       await api.patchNote(n.id, { body });
       setEditing(false);
+      marksChanged();
       onChanged();
     } catch (e) {
       setError(e);

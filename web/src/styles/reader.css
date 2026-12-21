@@ -345,6 +345,15 @@
 .reader-contents .is-passed .reader-entry-title {
   color: var(--muted);
 }
+/* Offline, a section not kept on this device: listed, but it does not open. */
+.reader-entry.is-off,
+.reader-entry.is-off:hover {
+  background: transparent;
+  border-style: dashed;
+}
+.reader-entry.is-off .reader-entry-title {
+  color: var(--muted);
+}
 /* A section (Mark read or unread is in its menu). */
 .reader-contents-item > .reader-entry {
   /* Title and facts on the left, the read badge on the right. */

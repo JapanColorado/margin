@@ -48,7 +48,8 @@ export function newEventId(): string {
   const rnd = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID().slice(0, 8) : Math.random().toString(36).slice(2, 10);
   return `${Date.now().toString(36)}-${(counter++).toString(36)}-${rnd}`;
 }
-const nextSeq = () => Date.now() * 1000 + (counter++ % 1000);
+/** The order events happened in on this device (offline/reading.ts records with it too). */
+export const nextSeq = () => Date.now() * 1000 + (counter++ % 1000);
 
 const isBatch = (b: StoredBatch | undefined): b is StoredBatch => !!b && Array.isArray(b.batch?.batch) && Array.isArray(b.answered);
 

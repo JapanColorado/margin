@@ -1146,7 +1146,16 @@ export interface OfflineBatch {
 export type OfflineBatchEntry = (PracticeItemEntry & { book_id: number; sealed: string }) | (PracticeCardEntry & { sealed: string });
 
 /** One thing done on the device without a connection, as POST /api/practice/offline-sync takes it. */
-export type OfflineEvent = OfflineItemEvent | OfflineCardEvent | OfflineRateEvent | OfflineScoreEvent;
+export type OfflineEvent =
+  | OfflineItemEvent
+  | OfflineCardEvent
+  | OfflineRateEvent
+  | OfflineScoreEvent
+  | OfflineReadEvent
+  | OfflineOpenEvent
+  | OfflineDoneEvent
+  | OfflineNoteNewEvent
+  | OfflineNoteChangeEvent;
 interface OfflineEventBase {
   /** Made on the device; the sync applies each id once. */
   id: string;
@@ -1190,6 +1199,47 @@ export interface OfflineScoreEvent extends OfflineEventBase {
   score: number;
 }
 
+/** An answer to a stop of a section kept for offline reading. */
+export interface OfflineReadEvent extends OfflineEventBase {
+  kind: "read";
+  item_id: number;
+  text?: string;
+  choice_index?: number;
+  graph?: GraphAnswer;
+  confidence?: Confidence;
+  latency_ms?: number;
+  unknown?: boolean;
+}
+/** A kept section opened: the reading position (an old opening never moves it back). */
+export interface OfflineOpenEvent extends OfflineEventBase {
+  kind: "open";
+  unit_id: number;
+}
+/** A kept section finished (Next), with the active seconds spent on it. */
+export interface OfflineDoneEvent extends OfflineEventBase {
+  kind: "done";
+  unit_id: number;
+  seconds: number;
+}
+/** A note written on a kept section. */
+export interface OfflineNoteNewEvent extends OfflineEventBase {
+  kind: "note_new";
+  unit_id: number;
+  book_id: number;
+  quote: string;
+  context_before?: string;
+  context_after?: string;
+  page?: number | null;
+  body: string;
+}
+/** A note changed or deleted: by its server id, or (`of`) the note_new event that wrote it. The last write wins. */
+export interface OfflineNoteChangeEvent extends OfflineEventBase {
+  kind: "note_edit" | "note_delete";
+  note_id?: number;
+  of?: string;
+  body?: string;
+}
+
 /** What the sync made of one event, in the order sent. */
 export interface OfflineEventResult {
   id: string;
@@ -1214,6 +1264,13 @@ export interface OfflineEventResult {
   /** score: the learner's own score, and whether it stands (the grader could not be reached). */
   self_score?: number;
   self_graded?: boolean;
+  /** open, done: the section; read, open, done: its book. */
+  unit_id?: number;
+  book_id?: number;
+  /** note_*: the note's id on the server. */
+  note_id?: number;
+  /** note_edit: changed later elsewhere, so that change stands. */
+  superseded?: boolean;
 }
 
 /** POST /api/practice/offline-sync */
@@ -1221,6 +1278,42 @@ export interface OfflineSyncResult {
   events: OfflineEventResult[];
   /** What the synced answers earned, at the times they were given. */
   rewards: RewardEvent[];
+}
+
+/** GET /api/reader/offline-batch: the next sections of a book, kept for reading without the server. */
+export interface OfflineReading {
+  book_id: number;
+  book_title: string;
+  generated_at: string;
+  /** Sections asked for, and kept: fewer when one has no stops written yet (the list stops there). */
+  asked: number;
+  kept: number;
+  /** In the order of reading. */
+  units: OfflineReadingUnit[];
+  /** The book's notes, as GET /books/{id}/notes gives them. */
+  notes: BookNotes;
+  /** The pictures to keep: figures of these sections and those they show from elsewhere. */
+  media: string[];
+  calibration_levels: [number, number, number];
+}
+export interface OfflineReadingUnit {
+  /** The section as the Reader shows it now (held blocks `hidden`). */
+  view: ReaderUnit;
+  /**
+   * By item id, for every stop not answered yet: base64(JSON) of `OfflineStopSeal`. Decode one only
+   * after the answer is recorded on the device.
+   */
+  sealed: Record<string, string>;
+  /** The next kept section in the order of reading (perhaps in another chapter); null for the last. */
+  after: { unit_id: number; chapter_id: number; chapter_title: string } | null;
+  marks: UnitMarks;
+}
+/** What a stop's seal holds: its key, and for a prediction the blocks it holds back and the figures the section offers once they are shown. */
+export interface OfflineStopSeal {
+  key: ReaderAnswerKey;
+  blocks: ReaderTextBlock[];
+  figure_refs?: ReaderFigureRef[];
+  figures_ahead?: ReaderFigureAhead[];
 }
 
 /** `GET /api/push/due`: for a client that polls instead of receiving Web Push (the Android app). */
@@ -1369,6 +1462,10 @@ export interface Api {
   /** Practice's questions in a scope, a day's worth, to answer offline. */
   offlineBatch(scope: PracticeScope): Promise<OfflineBatch>;
   offlineSync(events: OfflineEvent[]): Promise<OfflineSyncResult>;
+  /** Have the next n sections' stops written now, to keep them for offline reading (outside the daily budget). */
+  prepareOffline(bookId: number, n: number): Promise<{ job_id: number | null }>;
+  /** The next n sections, to keep for offline reading. Records nothing. */
+  readerOfflineBatch(bookId: number, n: number): Promise<OfflineReading>;
 
   // Starter textbooks and the first-run guide
   starters(): Promise<Starter[]>;
@@ -2498,6 +2595,9 @@ export interface NoteCreate {
   context_after?: string;
   page?: number | null;
   body?: string;
+  /** The blocks the selection starts and ends in. The server places a note by its quote and ignores these; offline, the note is highlighted by them until it is synced. */
+  start_block?: number | null;
+  end_block?: number | null;
 }
 
 // The chats part of the Api (declaration merging).

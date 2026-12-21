@@ -57,6 +57,10 @@ const SCRIPTS = [
   ["stage23.cjs"],
   ["pwa.cjs"],
   ["offline.cjs"],
+  // Library, a book, a chapter and Today as last seen, offline: read-only, the kept sections only.
+  ["offline-browse.cjs"],
+  // Offline reading: a book's next sections kept, read from the device (a prediction sealed until answered, notes), synced once.
+  ["offline-reading.cjs"],
   // The calculator, opened from a sealed test.
   ["calculator.cjs"],
   // The setup guide and the starter textbooks.

@@ -93,7 +93,10 @@ On a phone the six are a bottom tab bar.
   Continue reading, Practise this chapter, Mark read.
 - **Reader** (a section). The text with its stops; chat, notes and read-aloud; Next goes on to the
   next section, and after a chapter's last one offers Next chapter (where Continue reading goes).
-  The breadcrumb is Library / Book / Chapter.
+  The breadcrumb is Library / Book / Chapter. Also offline, for the next sections of a book kept on
+  the device (Keep on the book's page: their stops are written first, outside the daily budget):
+  stops graded on the device, notes written, edited and deleted, all synced later; no chats or
+  read-aloud. Library, Book, Chapter and Today open offline as last seen online.
 - **Concept map** (from the book). Chapter tiles first, then one chapter's concepts. A concept
   offers Read its section and Practise it.
 - **Practice**. The overview (counts, Start practice, 5 minutes, the picker over
@@ -149,7 +152,9 @@ Enforced by the server and asserted in tests:
 - **The book teaches.** Model-written prose is never shown as teaching text; Claude writes only
   questions, feedback and chats.
 - **No answer before an attempt.** No value, explanation or solution before the attempt is
-  recorded (403). A predict stop's held-back blocks stay out of the page until answered.
+  recorded (403). A predict stop's held-back blocks stay out of the page until answered. Offline
+  (practice and reading) the answers and held-back blocks are on the device encoded, decoded only
+  once the attempt is recorded there: the app's rule, not the server's.
 - **Unseen tests are measurement only.** Served only inside the test, never with solutions, never
   fed back into teaching or scheduling.
 - **Reviews are fresh.** A review is a new verified problem until the stock runs out.

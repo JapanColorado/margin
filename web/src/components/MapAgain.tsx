@@ -7,6 +7,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { api, RemapReport } from "../api";
 import { errText, plural } from "../lib/format";
+import { useOfflineMode } from "../lib/mode";
 import { ErrorNote, Modal, Spinner } from "./controls";
 import { chapterList } from "./MarkRead";
 
@@ -43,12 +44,14 @@ function allLines(r: RemapReport): string[] {
 
 /** Map again for these chapters (null: the whole book), behind its confirmation. Render `dialog`. */
 export function useMapAgain({ bookId, chapterIds, title, onDone }: { bookId: number; chapterIds: number[] | null; title: string; onDone: (r: RemapReport) => void }) {
+  const offline = useOfflineMode();
   const [open, setOpen] = useState(false);
   const [dry, setDry] = useState<RemapReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const ask = async () => {
+    if (offline) return;
     setOpen(true);
     setDry(null);
     setError(null);
@@ -125,7 +128,7 @@ export function useMapAgain({ bookId, chapterIds, title, onDone }: { bookId: num
                   Map all
                 </button>
               )}
-              <button className="btn btn-primary" onClick={() => void confirm()} disabled={busy || !dry || idle} data-testid="remap-confirm">
+              <button className="btn btn-primary" onClick={() => void confirm()} disabled={busy || !dry || idle || offline} data-testid="remap-confirm">
                 Map again
               </button>
             </div>
@@ -151,7 +154,7 @@ export function useMapAgain({ bookId, chapterIds, title, onDone }: { bookId: num
               <button className="btn" onClick={closeAll} disabled={busy}>
                 Cancel
               </button>
-              <button className="btn btn-danger" onClick={() => void confirmAll()} disabled={busy || !all || all.chapters.length === 0} data-testid="remap-all-confirm">
+              <button className="btn btn-danger" onClick={() => void confirmAll()} disabled={busy || !all || all.chapters.length === 0 || offline} data-testid="remap-all-confirm">
                 Map all
               </button>
             </div>

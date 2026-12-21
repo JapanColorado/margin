@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api, BuildStatus, ChapterSummary, Job } from "../api";
 import { errText, fmtDate, fmtUntil, fmtUsd, plural } from "../lib/format";
 import { useNow } from "../lib/hooks";
+import { useOfflineMode } from "../lib/mode";
 import { useContextMenu } from "./ContextMenu";
 import { Badge, Meter } from "./controls";
 import "../styles/library.css";
@@ -81,6 +82,8 @@ export function BuildBadge({ status }: { status: BuildStatus }) {
  * failure, or a pause with no time to resume at).
  */
 export function JobCard({ job, bookTitle, chapters, onChanged }: { job: Job; bookTitle?: string; chapters?: ChapterSummary[]; onChanged?: () => void }) {
+  // Offline (a page as last seen): the job is shown as it was, with nothing to do to it.
+  const offline = useOfflineMode();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showLog, setShowLog] = useState(false);
@@ -123,8 +126,8 @@ export function JobCard({ job, bookTitle, chapters, onChanged }: { job: Job; boo
   const hasLog = job.log_tail.length > 0;
   const menu = useContextMenu(
     () => [
-      isActive(job) && { label: "Stop", disabled: busy, onSelect: () => void act(() => api.cancelJob(job.id)), testid: "job-stop" },
-      resumable && { label: "Resume", disabled: busy, onSelect: () => void act(() => api.resumeJob(job.id)), testid: "job-resume" },
+      !offline && isActive(job) && { label: "Stop", disabled: busy, onSelect: () => void act(() => api.cancelJob(job.id)), testid: "job-stop" },
+      !offline && resumable && { label: "Resume", disabled: busy, onSelect: () => void act(() => api.resumeJob(job.id)), testid: "job-resume" },
       hasLog && "-",
       hasLog && { label: showLog ? "Hide the log" : "Show the log", onSelect: () => setShowLog((x) => !x), testid: "job-log-toggle" },
     ],
@@ -139,7 +142,7 @@ export function JobCard({ job, bookTitle, chapters, onChanged }: { job: Job; boo
         </div>
         {(job.status === "error" || (job.status === "paused" && !job.resume_at)) && (
           <div className="row job-actions">
-            <button className="btn btn-small" disabled={busy} onClick={() => act(() => api.resumeJob(job.id))} data-testid="job-resume-button">
+            <button className="btn btn-small" disabled={busy || offline} onClick={() => act(() => api.resumeJob(job.id))} data-testid="job-resume-button">
               Resume
             </button>
           </div>

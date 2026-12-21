@@ -2,6 +2,7 @@
 import { ReactNode, useRef, useState } from "react";
 import { api, Book } from "../api";
 import { errText } from "../lib/format";
+import { useOfflineMode } from "../lib/mode";
 
 export function BookUpload({
   onUploaded,
@@ -17,6 +18,7 @@ export function BookUpload({
   /** Another way to add a book, shown beside the file button. */
   extra?: ReactNode;
 }) {
+  const offline = useOfflineMode();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
@@ -24,7 +26,7 @@ export function BookUpload({
   const [note, setNote] = useState<string | null>(null);
 
   const upload = async (file: File | undefined) => {
-    if (!file) return;
+    if (!file || offline) return;
     if (!/\.(pdf|epub)$/i.test(file.name)) {
       setError("Only PDF and EPUB files are supported.");
       return;
@@ -75,7 +77,7 @@ export function BookUpload({
       <div className="dropzone-actions">
         {extra}
         <input ref={input} type="file" accept=".pdf,.epub,application/pdf,application/epub+zip" hidden aria-label="Choose a PDF or EPUB file" onChange={(e) => void upload(e.target.files?.[0])} />
-        <button className={primary ? "btn btn-primary" : "btn"} disabled={busy} onClick={() => input.current?.click()}>
+        <button className={primary ? "btn btn-primary" : "btn"} disabled={busy || offline} onClick={() => input.current?.click()}>
           {busy ? "Uploading…" : "Choose file"}
         </button>
       </div>

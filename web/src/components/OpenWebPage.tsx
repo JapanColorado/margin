@@ -6,9 +6,11 @@ import { FormEvent, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { errText } from "../lib/format";
+import { useOfflineMode } from "../lib/mode";
 import { Modal } from "./controls";
 
 export function OpenWebPage({ onOpened }: { onOpened?: () => void }) {
+  const offline = useOfflineMode();
   const [asking, setAsking] = useState(false);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
@@ -32,7 +34,7 @@ export function OpenWebPage({ onOpened }: { onOpened?: () => void }) {
   };
   return (
     <>
-      <button className="btn" onClick={() => setAsking(true)} data-testid="open-web-page">
+      <button className="btn" disabled={offline} onClick={() => setAsking(true)} data-testid="open-web-page">
         Open web page…
       </button>
       {asking && (

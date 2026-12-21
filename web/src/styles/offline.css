@@ -67,3 +67,23 @@
 .offline-home .card h2 {
   margin-top: 0;
 }
+
+/* Offline reading: a row per kept book on the page shown without the server. */
+.offline-reading-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.offline-reading-row:first-of-type {
+  border-top: none;
+}
+.offline-reading-row p {
+  margin: 4px 0 0;
+}
+.offline-keep-n {
+  width: auto;
+}

@@ -5,21 +5,27 @@
 // long press on a phone, has Open, Continue reading, Prepare now, Practise and the map; an unseen
 // test ready to take is named on it);
 // the decks, each with its ▶ (and a menu: Practise, Show its cards); and offline practice once, for
-// the scope Practice's picker remembers (offline/OfflinePanel.tsx). Without a connection: the questions kept for it. A book's plan and
+// the scope Practice's picker remembers (offline/OfflinePanel.tsx). Without a connection: the page
+// as last seen (components/LastSeen.tsx), read-only, under what is kept on this device for practice
+// and reading (offline/OfflinePanel.tsx's OfflineDoors); or, never seen here, only that. A book's plan and
 // preparing ahead are on its own page (pages/Book.tsx, with components/BookStanding.tsx); the coming
 // week, the practice calendar and unseen test results on Stats; the placement quiz is reached from
 // the book. A missed day is planned around; a streak freeze covers one by itself.
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { api, PracticeScopes, TodayBook, TodayRead, TodayView } from "../api";
 import { blockedOnPreparing, usePrepare } from "../components/BookStanding";
 import { useContextMenu } from "../components/ContextMenu";
 import { ErrorNote, Spinner } from "../components/controls";
+import { OfflineLine, useLastSeen, useOpenable } from "../components/LastSeen";
 import { lastBook, rememberBook } from "../lib/book";
 import { fmtDay, plural } from "../lib/format";
 import { useAsync } from "../lib/hooks";
-import { unreachable, useOnline } from "../lib/online";
-import { OFFLINE, OfflineHome, OfflineKeep } from "../offline/OfflinePanel";
+import { OfflineMode } from "../lib/mode";
+import { useKept } from "../offline/KeepReading";
+import { OFFLINE, OfflineDoors, OfflineHome, OfflineKeep } from "../offline/OfflinePanel";
+import { nextKept } from "../offline/reading";
+import { staleSince } from "../offline/views";
 import { isEmpty, rememberedScope } from "../practice/scope";
 import { practiceUrl, waitingTotal } from "./Practice";
 import { PlayerBar } from "../practice/rewards";
@@ -29,45 +35,43 @@ import "../styles/practice.css";
 
 export function TodayPage() {
   const today = useAsync(() => api.today(), []);
-  // Back online: ask the server again (and the offline panel gives way to the real page).
-  const online = useOnline();
-  const wasOnline = useRef(online);
-  useEffect(() => {
-    if (online && !wasOnline.current) today.reload();
-    wasOnline.current = online;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [online]);
-
   const rewards = useAsync(() => api.rewards().catch(() => null), []);
   const scopes = useAsync(() => api.practiceScopes().catch(() => null), []);
+  // Back online: ask the server again (and the offline page gives way to the real one).
+  const { offline, since } = useLastSeen(() => (today.reload(), rewards.reload(), scopes.reload()), today);
+  const openable = useOpenable(offline);
   if (today.loading && !today.data) return <Spinner />;
-  // No connection, or no answer from the server: what is stored on the device is what there is.
-  if (!online || (today.error && unreachable(today.error))) return <OfflineHome title="Today" error={today.error ?? OFFLINE} onRetry={today.reload} />;
-  if (today.error || !today.data) return <ErrorNote error={today.error ?? "Not found"} onRetry={today.reload} />;
+  // No connection, or no answer from the server, and the page never seen here: what is kept on
+  // the device is what there is.
+  if (offline && !today.data) return <OfflineHome title="Today" error={today.error ?? OFFLINE} onRetry={today.reload} />;
+  if ((today.error && !offline) || !today.data) return <ErrorNote error={today.error ?? "Not found"} onRetry={today.reload} />;
   const t = today.data;
 
   return (
-    <div className="page-narrow today" style={{ margin: "0 auto" }}>
-      <div className="page-head">
-        <div>
-          <h1>Today</h1>
-          <p className="muted">{fmtDay(t.day)}</p>
-        </div>
-      </div>
-      <TodayPractice t={t} />
-      {rewards.data?.enabled && <PlayerBar r={rewards.data} compact />}
-      {t.books.length > 0 ? (
-        <BookList books={t.books} onChanged={today.reload} />
-      ) : (
-        !scopes.data?.decks.length && (
-          <div className="empty" data-testid="today-empty">
-            Nothing to read yet. Add a book in the <Link to="/">Library</Link>.
+    <OfflineMode.Provider value={offline}>
+      <div className="page-narrow today" style={{ margin: "0 auto" }} data-offline={offline ? "1" : undefined}>
+        <div className="page-head">
+          <div>
+            <h1>Today</h1>
+            <p className="muted">{fmtDay(t.day)}</p>
+            {offline && <OfflineLine since={since} />}
           </div>
-        )
-      )}
-      {scopes.data && scopes.data.decks.length > 0 && <DeckList scopes={scopes.data} />}
-      <TodayOffline t={t} onSynced={() => (today.reload(), rewards.reload())} />
-    </div>
+        </div>
+        {offline ? <OfflineDoors /> : <TodayPractice t={t} />}
+        {rewards.data?.enabled && <PlayerBar r={rewards.data} compact />}
+        {t.books.length > 0 ? (
+          <BookList books={t.books} openable={openable} onChanged={today.reload} />
+        ) : (
+          !scopes.data?.decks.length && (
+            <div className="empty" data-testid="today-empty">
+              Nothing to read yet. Add a book in the <Link to="/">Library</Link>.
+            </div>
+          )
+        )}
+        {scopes.data && scopes.data.decks.length > 0 && <DeckList scopes={scopes.data} />}
+        {!offline && <TodayOffline t={t} onSynced={() => (today.reload(), rewards.reload())} />}
+      </div>
+    </OfflineMode.Provider>
   );
 }
 
@@ -107,14 +111,14 @@ function TodayPractice({ t }: { t: TodayView }) {
 }
 
 /** The books in progress, one line each, most recently used first. */
-function BookList({ books, onChanged }: { books: TodayBook[]; onChanged: () => void }) {
+function BookList({ books, openable, onChanged }: { books: TodayBook[]; openable: (to: string) => boolean; onChanged: () => void }) {
   return (
     <div className="card card-flat book-list" data-testid="today-books">
       <div className="today-line-head">
         <h3>Books</h3>
       </div>
       {books.map((b) => (
-        <BookRow key={b.book_id} book={b} onChanged={onChanged} />
+        <BookRow key={b.book_id} book={b} openable={openable} onChanged={onChanged} />
       ))}
     </div>
   );
@@ -125,7 +129,7 @@ function BookList({ books, onChanged }: { books: TodayBook[]; onChanged: () => v
  * none (being prepared, Prepare now, all read, nothing ready), and what waits in Practice for it.
  * Then an unseen test ready to take. Its menu: Open, Continue reading, Prepare now, Practise and the concept map.
  */
-function BookRow({ book: b, onChanged }: { book: TodayBook; onChanged: () => void }) {
+function BookRow({ book: b, openable, onChanged }: { book: TodayBook; openable: (to: string) => boolean; onChanged: () => void }) {
   const p = b.practice;
   const due = p.due + p.cards_due + p.practice + p.prove;
   const plain = b.mode === "read";
@@ -139,11 +143,14 @@ function BookRow({ book: b, onChanged }: { book: TodayBook; onChanged: () => voi
     remember();
     navigate(to);
   };
-  const canPrepare = !b.read && !plain && !prep.running && blocked;
+  const canPrepare = !b.read && !plain && !prep.running && blocked && !prep.offline;
+  // Offline, the next section opens only if it is kept on this device.
+  const readTo = b.read ? `/read/${b.read.unit_id}` : null;
+  const canRead = !!readTo && openable(readTo);
   const menu = useContextMenu(
     () => [
       { label: "Open", onSelect: go(`/books/${b.book_id}`) },
-      b.read && { label: "Continue reading", onSelect: go(`/read/${b.read.unit_id}`) },
+      readTo && canRead && { label: "Continue reading", onSelect: go(readTo) },
       canPrepare && { label: "Prepare now", onSelect: () => void prep.prepare(), disabled: prep.busy },
       { label: "Practise", onSelect: go(practiceUrl({ books: [b.book_id] })), testid: "book-practise" },
       "-",
@@ -160,9 +167,13 @@ function BookRow({ book: b, onChanged }: { book: TodayBook; onChanged: () => voi
         {b.read ? (
           <>
             <span className="muted">Next: </span>
-            <Link to={`/read/${b.read.unit_id}`} onClick={remember} data-testid="book-read">
-              {sectionName(b.read)}
-            </Link>
+            {canRead ? (
+              <Link to={`/read/${b.read.unit_id}`} onClick={remember} data-testid="book-read">
+                {sectionName(b.read)}
+              </Link>
+            ) : (
+              <span data-testid="book-read-off">{sectionName(b.read)}</span>
+            )}
             {plain && (
               <span className="muted small" data-testid="book-read-only">
                 {" "}
@@ -318,10 +329,19 @@ function DeckRow({ deck: d, depth, has, open, onToggle }: { deck: Deck; depth: n
 /** Opens the next section to read: in the book last worked in, else the first book with one. */
 export function ReaderRedirect() {
   const today = useAsync(() => api.today(), []);
+  const kept = useKept();
   if (today.loading && !today.data) return <Spinner />;
-  if (today.error) return <ErrorNote error={today.error} onRetry={today.reload} />;
-  const books = today.data?.books ?? [];
   const last = lastBook();
+  // Without the server: the next section kept on this device (the reading position as last seen
+  // may be behind what was read here since).
+  if (today.error || staleSince(today.data) !== null || !navigator.onLine) {
+    if (!kept) return <Spinner />;
+    const mine = kept.find((r) => r.book_id === last && nextKept(r)) ?? kept.find((r) => nextKept(r));
+    const unit = mine && nextKept(mine);
+    if (unit) return <Navigate replace to={`/read/${unit.view.id}`} />;
+  }
+  if (today.error && !today.data) return <ErrorNote error={today.error} onRetry={today.reload} />;
+  const books = today.data?.books ?? [];
   const next = books.find((b) => b.read && b.book_id === last) ?? books.find((b) => b.read);
   if (next?.read) return <Navigate replace to={`/read/${next.read.unit_id}`} />;
   return (

@@ -27,6 +27,8 @@ export interface ChatPlace {
   unitId?: number | null;
   /** Practice: the question on screen. */
   question?: PlaceQuestion | null;
+  /** The Reader on a section kept for offline reading: no chats, only notes. */
+  offline?: boolean;
 }
 
 /** A passage waiting in the composer, with what the chip shows. */
@@ -39,6 +41,9 @@ export interface NoteDraft {
   context_before: string;
   context_after: string;
   page: number | null;
+  /** The blocks the passage starts and ends in: offline, the note is highlighted by them until the server places it. */
+  start_block?: number | null;
+  end_block?: number | null;
 }
 
 export type ChatView = "chat" | "list" | "notes";

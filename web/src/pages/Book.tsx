@@ -7,7 +7,8 @@
 // chapters. A Study chapter that comes after one not read yet on the map says so ("After
 // Chapter 5") in place of Open; it can still be opened from its title. Then, for either: a web
 // book's page (Fetch a fresh copy) and Read aloud (Render on Colab).
-// Delete this book ends both. The concept map itself is /books/:id/graph.
+// Delete this book ends both. The concept map itself is /books/:id/graph. Without the server the
+// page is the book as last seen (components/LastSeen.tsx), with nothing that changes it and no Read aloud.
 //
 // A section is a component that takes the page's `BookCtx` and renders a <BookSection> (or
 // nothing); adding one is a line in BookPage's list.
@@ -20,6 +21,7 @@ import { bookState, BookState, chapterLabel, chapterState, ChapterState, reading
 import { Badge, ErrorNote, Spinner } from "../components/controls";
 import { Term } from "../components/help";
 import { isActive, JobCard } from "../components/JobCard";
+import { OfflineLine, useLastSeen, useOpenable } from "../components/LastSeen";
 import { chapterList, doneText, MarkReport, useMarkDialog } from "../components/MarkRead";
 import { useMapAgain } from "../components/MapAgain";
 import { MenuItem, useContextMenu } from "../components/ContextMenu";
@@ -29,6 +31,8 @@ import { WebBookControls } from "../components/WebBookControls";
 import { rememberBook } from "../lib/book";
 import { errText, fmtMinutes, plural } from "../lib/format";
 import { useAsync, useInterval } from "../lib/hooks";
+import { OfflineMode } from "../lib/mode";
+import { KeepReading } from "../offline/KeepReading";
 import "../styles/library.css";
 
 /** What every section of the page is given. */
@@ -40,8 +44,12 @@ export interface BookCtx {
   /** Today has not answered yet (the first time): until it has, a Study book's preparing is not shown
    *  among the jobs, since Today's entry shows it once here and it would flash up and go. */
   todayPending: boolean;
-  /** A build is being asked for. */
+  /** A build is being asked for, or the page is offline: buttons that change the book are off. */
   busy: boolean;
+  /** Without the server: the book as last seen, read-only. */
+  offline: boolean;
+  /** Whether a link opens (offline, a section only if it is kept on this device). */
+  openable: (to: string | null) => boolean;
   build: (body: BuildRequest) => Promise<void>;
   /** Read the book, its jobs and its entry on Today again. */
   reload: () => void;
@@ -61,10 +69,12 @@ export function BookPage() {
     jobs.reload();
     today.reload();
   };
+  const { offline, since } = useLastSeen(reload, book);
+  const openable = useOpenable(offline);
   // Poll quickly while one of the book's jobs is in flight, slowly otherwise (one may be started
   // from the CLI or by reading); read the book again when one settles or starts.
   const active = (jobs.data ?? []).filter((j) => j.book_id === bookId && isActive(j)).length;
-  useInterval(() => jobs.reload(), active > 0 ? 2000 : 10_000);
+  useInterval(() => jobs.reload(), active > 0 ? 2000 : 10_000, !offline);
   const prevActive = useRef(0);
   useEffect(() => {
     if (active !== prevActive.current) {
@@ -90,28 +100,32 @@ export function BookPage() {
   };
 
   if (book.loading && !book.data) return <Spinner label="Loading the book…" />;
-  if (book.error || !book.data) return <ErrorNote error={book.error ?? "Book not found"} onRetry={book.reload} />;
+  if ((book.error && !(offline && book.data)) || !book.data) return <ErrorNote error={book.error ?? "Book not found"} onRetry={book.reload} />;
   const b = book.data;
   const entry = b.mode === "study" ? (today.data?.books.find((x) => x.book_id === b.id) ?? null) : null;
   const todayPending = b.mode === "study" && today.data === undefined && today.loading;
-  const ctx: BookCtx = { book: b, s: bookState(b, jobs.data ?? []), today: entry, todayPending, busy, build, reload };
+  const ctx: BookCtx = { book: b, s: bookState(b, jobs.data ?? []), today: entry, todayPending, busy: busy || offline, offline, openable, build, reload };
 
   return (
-    <div className="book-page" data-testid="book-page" data-book-id={b.id} data-mode={b.mode}>
-      <BookHead ctx={ctx} />
-      {error && <ErrorNote error={error} />}
-      {/* The sections, top to bottom: each takes `ctx` and shows itself only when it applies. */}
-      <SetupSection ctx={ctx} />
-      <JobsSection ctx={ctx} />
-      <ChaptersSection ctx={ctx} />
-      <MapSection ctx={ctx} />
-      <PlacementSection ctx={ctx} />
-      <PlanSection ctx={ctx} />
-      <PreparingSection ctx={ctx} />
-      <WebPageSection ctx={ctx} />
-      <ReadAloudSection ctx={ctx} />
-      <DeleteSection ctx={ctx} />
-    </div>
+    <OfflineMode.Provider value={offline}>
+      <div className="book-page" data-testid="book-page" data-book-id={b.id} data-mode={b.mode} data-offline={offline ? "1" : undefined}>
+        <BookHead ctx={ctx} />
+        {offline && <OfflineLine since={since} />}
+        {error && <ErrorNote error={error} />}
+        {/* The sections, top to bottom: each takes `ctx` and shows itself only when it applies. */}
+        <SetupSection ctx={ctx} />
+        <JobsSection ctx={ctx} />
+        <ChaptersSection ctx={ctx} />
+        <MapSection ctx={ctx} />
+        <PlacementSection ctx={ctx} />
+        <PlanSection ctx={ctx} />
+        <PreparingSection ctx={ctx} />
+        <OfflineReadingSection ctx={ctx} />
+        <WebPageSection ctx={ctx} />
+        <ReadAloudSection ctx={ctx} />
+        <DeleteSection ctx={ctx} />
+      </div>
+    </OfflineMode.Provider>
   );
 }
 
@@ -131,17 +145,18 @@ export function BookSection({ title, testid, aside, children }: { title: ReactNo
 // ---------- the header ----------
 
 /** The title: a double-click (or Rename in its menu, a long press on a phone) turns it into an inline form (Enter saves, Escape cancels). */
-function BookTitle({ book: b, onRenamed }: { book: Book; onRenamed: () => void }) {
+function BookTitle({ book: b, offline, onRenamed }: { book: Book; offline: boolean; onRenamed: () => void }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(b.title);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const start = () => {
+    if (offline) return;
     setValue(b.title);
     setError(null);
     setEditing(true);
   };
-  const menu = useContextMenu([{ label: "Rename", onSelect: start, testid: "book-rename" }], { title: b.title });
+  const menu = useContextMenu(() => [!offline && { label: "Rename", onSelect: start, testid: "book-rename" }], { title: b.title });
   const save = async () => {
     if (value.trim() === b.title) {
       setEditing(false);
@@ -162,7 +177,7 @@ function BookTitle({ book: b, onRenamed }: { book: Book; onRenamed: () => void }
   if (!editing)
     return (
       <div className="book-title-line">
-        <h1 {...menu} onDoubleClick={start} title="Double-click to rename" data-testid="book-title">
+        <h1 {...menu} onDoubleClick={start} title={offline ? undefined : "Double-click to rename"} data-testid="book-title">
           {b.title}
         </h1>
       </div>
@@ -210,7 +225,7 @@ function BookHead({ ctx }: { ctx: BookCtx }) {
       </div>
       <div className="book-head">
         <div className="book-head-main">
-          <BookTitle book={b} onRenamed={ctx.reload} />
+          <BookTitle book={b} offline={ctx.offline} onRenamed={ctx.reload} />
           <p className="muted book-meta" data-testid="book-meta">
             {b.author ? `${b.author} · ` : ""}
             {b.format === "web" && b.source_url ? (
@@ -247,14 +262,21 @@ function BookHead({ ctx }: { ctx: BookCtx }) {
 function MainActions({ ctx }: { ctx: BookCtx }) {
   const { book: b, s, busy, build } = ctx;
   const reading = readingLink(b);
+  // Offline, a section not kept on this device cannot open: the button stays, turned off.
+  const continueBtn = (cls: string, label: string) =>
+    reading && ctx.openable(reading) ? (
+      <Link className={cls} to={reading} data-testid="book-continue">
+        {label}
+      </Link>
+    ) : (
+      <button className={cls} disabled data-testid="book-continue">
+        {label}
+      </button>
+    );
   if (b.mode === "read") {
     return (
       <div className="book-head-actions" data-testid="book-next" data-next="read">
-        {b.chapters.length > 0 && reading && (
-          <Link className="btn btn-primary" to={reading} data-testid="book-continue">
-            {s.started ? "Continue reading" : "Open"}
-          </Link>
-        )}
+        {b.chapters.length > 0 && reading && continueBtn("btn btn-primary", s.started ? "Continue reading" : "Open")}
       </div>
     );
   }
@@ -270,18 +292,10 @@ function MainActions({ ctx }: { ctx: BookCtx }) {
           <Link className="btn btn-primary" to={`/books/${b.id}/diagnostic`}>
             Take the placement quiz
           </Link>
-          {reading && (
-            <Link className="btn" to={reading} data-testid="book-continue">
-              {s.started ? "Continue reading" : "Start reading"}
-            </Link>
-          )}
+          {reading && continueBtn("btn", s.started ? "Continue reading" : "Start reading")}
         </>
       ) : next.kind === "study" ? (
-        reading && (
-          <Link className="btn btn-primary" to={reading} data-testid="book-continue">
-            {s.started ? "Continue reading" : "Start reading"}
-          </Link>
-        )
+        reading && continueBtn("btn btn-primary", s.started ? "Continue reading" : "Start reading")
       ) : null}
       {b.graph.n_nodes > 0 && (
         <Link className="btn" to={`/books/${b.id}/graph`} data-testid="book-open-map">
@@ -378,6 +392,7 @@ function useChapterMark(ctx: BookCtx, c: ChapterSummary, onDone: (m: MarkReport)
     title: undo ? `Mark ${name} unread?` : `Mark ${name} read?`,
     onDone,
   });
+  if (ctx.offline) return { item: null, marking: null, dialog };
   if (s.active.some((j) => j.kind === "mark_read" && j.chapter_ids.includes(c.id)))
     return {
       item: null,
@@ -594,7 +609,7 @@ function StudyRow({
   // Map again: offered on a mapped chapter that looks untouched (the server checks the rest).
   const remap = useMapAgain({ bookId: ctx.book.id, chapterIds: [c.id], title: `Map ${chapterLabel(c)} again?`, onDone: ctx.reload });
   const untouched = c.graph.n_nodes > 0 && !c.reading?.n_read && !c.study.completed_at && c.study.total_seconds === 0 && c.placement?.status !== "taken";
-  const remapItem: MenuItem = untouched && ctx.s.active.length === 0 ? { label: "Map again", onSelect: remap.ask, testid: "chapter-remap" } : null;
+  const remapItem: MenuItem = untouched && ctx.s.active.length === 0 && !ctx.offline ? { label: "Map again", onSelect: remap.ask, testid: "chapter-remap" } : null;
   const menu = useContextMenu(() => [{ label: "Open", onSelect: () => navigate(to) }, "-", mark.item, remapItem], { title: chapterLabel(c) });
   return (
     <tr data-chapter-id={c.id} data-chapter-state={state} {...menu}>
@@ -745,8 +760,18 @@ function WebPageSection({ ctx }: { ctx: BookCtx }) {
 }
 
 /** Read aloud: Render on Colab, its progress and Stop rendering, or what blocks it. */
-function ReadAloudSection({ ctx }: { ctx: BookCtx }) {
+/** Keep the next sections for reading without a connection (offline/KeepReading.tsx). */
+function OfflineReadingSection({ ctx }: { ctx: BookCtx }) {
   if (ctx.book.chapters.length === 0) return null;
+  return (
+    <BookSection title="Offline reading" testid="book-offline-reading">
+      <KeepReading bookId={ctx.book.id} />
+    </BookSection>
+  );
+}
+
+function ReadAloudSection({ ctx }: { ctx: BookCtx }) {
+  if (ctx.book.chapters.length === 0 || ctx.offline) return null;
   return (
     <BookSection title="Read aloud" testid="book-read-aloud">
       <RenderControls bookId={ctx.book.id} />
@@ -762,7 +787,7 @@ function DeleteSection({ ctx }: { ctx: BookCtx }) {
   const del = useDeleteBook(b, () => navigate("/", { replace: true }));
   return (
     <div className="book-delete" data-testid="book-delete">
-      <button className="btn btn-ghost btn-small btn-danger" onClick={del.ask}>
+      <button className="btn btn-ghost btn-small btn-danger" disabled={ctx.offline} onClick={del.ask}>
         Delete this book
       </button>
       {del.dialog}

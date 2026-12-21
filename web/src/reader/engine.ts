@@ -1,9 +1,10 @@
 // The Reader's rules without a server: how a unit reads given the answers so far (what a predict
 // stop holds back, which step of a faded problem is asked, which are locked), and how one answer
 // is graded. The server does this in api/reader.py; this is a port of it, used by the mock
-// (api/mock_reader.ts).
+// (api/mock_reader.ts) and by offline reading (offline/reading.ts grades with
+// `gradeReaderAnswer`, after `checkReaderAnswer` has refused what the server would refuse).
 import type { GraphAnswer, ItemView } from "../api";
-import { graphCorrect, isCorrect, parseAnswer } from "../lib/grading";
+import { graphCorrect, graphMarked, isCorrect, parseAnswer } from "../lib/grading";
 import type { ReaderAnswerBody, ReaderAnswerKey, ReaderResult, ReaderStop, ReaderTextBlock, ReaderUnit } from "../api";
 
 // ---------- a unit with nothing held back ----------
@@ -147,6 +148,27 @@ export function askable(view: ReaderUnit, itemId: number): boolean {
 
 /** An answer that cannot be read: the server's 422. */
 export class ReaderAnswerError extends Error {}
+
+/**
+ * Refuse, before anything is recorded, an answer the server would refuse (its 422s): no option
+ * chosen, a number that cannot be read, a graph with nothing marked. Needs no key.
+ */
+export function checkReaderAnswer(item: ItemView, body: ReaderAnswerBody): void {
+  if (body.unknown) return;
+  if (item.kind === "choice") {
+    if (body.choice_index === undefined || body.choice_index === null) throw new ReaderAnswerError("Choose an option.");
+  } else if (item.kind === "graph") {
+    if (!item.graph || !graphMarked(item.graph, body.graph as GraphAnswer | undefined)) throw new ReaderAnswerError("Mark your answer on the graph.");
+  } else if (item.kind === "numeric") {
+    try {
+      parseAnswer(body.text ?? "", item.answer?.kind);
+    } catch (e) {
+      throw new ReaderAnswerError(e instanceof Error ? e.message : String(e));
+    }
+  } else {
+    throw new ReaderAnswerError("A written answer cannot be graded here.");
+  }
+}
 
 /**
  * Grade one answer against its key: the server's `commit_reader_answer` and `result_view`.

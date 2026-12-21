@@ -33,8 +33,8 @@ export function ChatDock() {
     <aside className="chat-dock" aria-label="Chats with Claude" data-testid="chat-panel" data-view={s.view}>
       <header className="chat-dock-head">
         <div className="chat-tabs" role="tablist" aria-label="Show">
-          <Tab view="chat" current={s.view} label="Chat" />
-          <Tab view="list" current={s.view} label="All chats" />
+          {!s.place.offline && <Tab view="chat" current={s.view} label="Chat" />}
+          {!s.place.offline && <Tab view="list" current={s.view} label="All chats" />}
           {s.place.bookId !== null && <Tab view="notes" current={s.view} label="Notes" />}
         </div>
         <button type="button" className="chat-icon" onClick={closePanel} aria-label="Close the panel" title="Close (Esc)" data-testid="chat-close">
@@ -43,9 +43,9 @@ export function ChatDock() {
           </svg>
         </button>
       </header>
-      {s.view === "list" ? (
+      {s.view === "list" && !s.place.offline ? (
         <ChatList place={s.place} />
-      ) : s.view === "notes" && s.place.bookId !== null ? (
+      ) : (s.view === "notes" || s.place.offline) && s.place.bookId !== null ? (
         <NotesPanel bookId={s.place.bookId} unitId={s.place.unitId ?? null} focus={s.focusNote} draft={s.noteDraft} />
       ) : (
         <ChatView key={s.showing} place={s.place} chatId={s.chatId} throwaway={s.throwaway} />
