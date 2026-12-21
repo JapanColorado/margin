@@ -41,7 +41,7 @@ async def test_the_prepare_job_writes_a_card_for_each_concept_read_with_a_key_fo
     assert stock.needs(db, book_id)["formulas"] == ids
 
     # Only the formula cards are missing: the rest of the job has nothing to do.
-    monkeypatch.setattr(ahead, "needs", lambda db, book_id, start=None: {"text": [], "units": [], "pools": [], "chapter": []})
+    monkeypatch.setattr(ahead, "needs", lambda db, book_id, start=None, n=None: {"text": [], "units": [], "pools": [], "chapter": []})
     monkeypatch.setattr(sch, "stock_needs", lambda db, book_id, when=None: {"review": []})
     await Builder(JobCtx(db, None)).run_prepare_job(book_id, force=True)
     assert formula_calls(script) == 1  # one request for the chapter

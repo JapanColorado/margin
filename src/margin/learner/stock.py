@@ -22,7 +22,7 @@ def needs(db: DB, book_id: int, when: datetime | None = None, start: int | None 
 
     out = ahead.needs(db, book_id, start, n)
     pools = set(out["pools"])
-    out["review"] = [n for n in sch.stock_needs(db, book_id, when or _now())["review"] if n not in pools]  # a pool brings its review stock
+    out["review"] = [c for c in sch.stock_needs(db, book_id, when or _now())["review"] if c not in pools]  # a pool brings its review stock
     out["formulas"] = formulas.needed(db, book_id)
     return out
 
