@@ -10,7 +10,7 @@ import logging
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from .. import push
+from .. import access, push
 from ..config import get_settings
 from ..util import jload
 from .common import db
@@ -107,7 +107,7 @@ COOKIE = "margin_token"
 
 def token_ok(request: Request) -> bool:
     token = get_settings().server_token
-    if not token:
+    if not token or access.internal(request.headers):  # Claude's MCP container (access.py)
         return True
     given = request.cookies.get(COOKIE) or ""
     auth = request.headers.get("authorization") or ""

@@ -18,6 +18,9 @@ type; `web/src/api/client.ts` calls each endpoint. A change to an endpoint touch
 - **Cloudflare Access.** With `MARGIN_ACCESS_TEAM` and `MARGIN_ACCESS_AUD` set (environment only),
   every request, the page shell included, must carry Access's signed token (`access.py`); otherwise
   403 `{"detail": "Refused: <why>."}`. This check runs before the token check.
+- **Internal token.** With `MARGIN_INTERNAL_TOKEN` set (environment only, at least 32 characters),
+  a request whose `X-Margin-Internal-Token` header carries it passes both checks: Claude's MCP
+  container calls the API so. It gets nothing more than the page: the invariants below hold for it.
 - **Ambient session.** Answer endpoints take an optional `session_id`; left out, the answer is
   logged under the day's ambient session for the item's book. Practice always leaves it out.
 

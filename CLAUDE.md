@@ -25,6 +25,15 @@ Read these before non-trivial work:
 A change to an endpoint touches all of: the route in `src/margin/api/`, its row in `docs/api.md`,
 `web/src/api/types.ts`, `web/src/api/client.ts`, and the in-memory mock (`web/src/api/mock*.ts`).
 
+**Claude's MCP tools.** The `margin_*` tools of Claude's self-hosted "Knowledge" connector
+(`margin.py` in `~/Projects/claude-setup/vps/claude-mcp/claude_mcp/tools/`, container `mcp-home` on
+`edge`) read and add to Margin through this API at `http://margin-web:8000`, with
+`MARGIN_INTERNAL_TOKEN` (`access.py`; the same value as `~/claude-mcp/secrets/margin_token` on the
+VPS, made by that repo's `deploy.sh`). They rely on the API's own rules (no answer before an attempt,
+no unseen-test question, no unreached section) and never call the `offline-batch` endpoints. When an
+endpoint those tools call changes shape, change `margin.py` with it (its tests: `pixi run test
+tests/test_margin.py` there).
+
 ## Commands
 
 This repository uses **pixi** (`pixi.toml`, `pixi.lock`): Python 3.13, Node and the libraries come from

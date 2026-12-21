@@ -148,6 +148,13 @@ are in the server's `~/margin/.env` (mode 600; see `.env.example`).
   everything (`access.py`). `server.token` stays unset there. A browser signs in with the passkey;
   the Android app with the code Cloudflare emails (a passkey cannot work in a WebView). The Access
   session lasts a month; when it ends with a page open, the page offers to reload through the login.
+- **Claude's MCP tools.** The `margin_*` tools of Claude's self-hosted "Knowledge" connector
+  (`tools/margin.py` in `~/Projects/claude-setup/vps/claude-mcp/claude_mcp/`, container `mcp-home`
+  on `edge`) call the API at `http://margin-web:8000` with `MARGIN_INTERNAL_TOKEN` in the header
+  `X-Margin-Internal-Token` (`access.py`), past the Access check. That repository's `deploy.sh`
+  makes the token in `~/margin/.env` the first time, restarts Margin with it and keeps the same
+  value as its secret `margin_token`. The tools see what the page would: no problem's answer before
+  an attempt, no unseen-test question, a Study section only once reached; cards are open.
 - **Claude.** Subscription mode, `CLAUDE_CODE_OAUTH_TOKEN` in `.env`; Claude Code is installed in
   the image (`CLAUDE_CODE_VERSION` in the Dockerfile). Model calls run `limits.concurrency` at a
   time, each a Claude Code process of 200-400 MB. Chats start no process: they are HTTPS streams to

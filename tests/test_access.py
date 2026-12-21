@@ -106,3 +106,27 @@ def test_health_reports_access(env, on, monkeypatch):
     assert not half["ok"] and half["detail"].startswith("HALF SET UP")
     monkeypatch.delenv("MARGIN_ACCESS_TEAM")
     assert {c["name"]: c for c in health_checks()}["Cloudflare Access"]["detail"].startswith("off")
+
+
+INTERNAL = "i" * 40
+
+
+def test_the_internal_token_lets_claudes_mcp_container_in(env, on, monkeypatch):
+    s = env[0]
+    from margin.api.app import create_app
+
+    H = access.INTERNAL_HEADER
+    with TestClient(create_app()) as client:
+        assert client.get("/api/books", headers={H: INTERNAL}).status_code == 403, "unset: the header means nothing"
+        monkeypatch.setenv("MARGIN_INTERNAL_TOKEN", "short")
+        assert client.get("/api/books", headers={H: "short"}).status_code == 403, "too short to count"
+        monkeypatch.setenv("MARGIN_INTERNAL_TOKEN", INTERNAL)
+        assert client.get("/api/books", headers={H: INTERNAL}).status_code == 200
+        assert client.get("/api/books", headers={H: INTERNAL[:-1] + "j"}).status_code == 403
+        assert client.get("/api/books", headers={H: ""}).status_code == 403
+        s.server_token = "s3cret-token"
+        assert client.get("/api/books", headers={H: INTERNAL}).status_code == 200, "past server.token too"
+        assert client.get("/api/books", headers={access.HEADER: token()}).status_code == 401
+        assert "MARGIN_INTERNAL_TOKEN" in access.describe()
+        monkeypatch.delenv("MARGIN_ACCESS_AUD")
+        assert client.get("/api/books", headers={H: INTERNAL}).status_code == 403, "half set up still refuses everything"

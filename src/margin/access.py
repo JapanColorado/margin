@@ -11,14 +11,35 @@ is a mistake, answered by refusing every request rather than by letting every re
 MARGIN_ACCESS_EMAILS, comma separated, optionally narrows it to those accounts. These are read from the
 environment only, never from config.toml: the Settings page edits that file, and a check the page could switch
 off would protect nothing.
+
+MARGIN_INTERNAL_TOKEN (at least 32 characters; environment only too) lets in a request whose
+X-Margin-Internal-Token header carries it, past this check and past `server.token`: Claude's MCP container
+(mcp-home, on the same Docker network `edge`; its tools/margin.py) calls the API this way. A request from outside
+still passes the Access login at Cloudflare first, since the hostname's Access application stays in front. It gets
+no more than the page does: the API's own rules (no answer before an attempt, unseen tests only inside their test)
+hold for it as for any client.
 """
 
 from __future__ import annotations
 
+import hmac
 import os
 from functools import lru_cache
 
 HEADER = "Cf-Access-Jwt-Assertion"
+INTERNAL_HEADER = "X-Margin-Internal-Token"
+
+
+def internal_token() -> str | None:
+    """MARGIN_INTERNAL_TOKEN when it is long enough to count; a short one is ignored, never a way in."""
+    token = (os.environ.get("MARGIN_INTERNAL_TOKEN") or "").strip()
+    return token if len(token) >= 32 else None
+
+
+def internal(headers) -> bool:
+    """Whether the request carries the internal token (Claude's MCP container on the Docker network)."""
+    token = internal_token()
+    return bool(token) and hmac.compare_digest((headers.get(INTERNAL_HEADER) or "").encode(), token.encode())
 
 
 def team_url() -> str | None:
@@ -65,6 +86,8 @@ def check(headers) -> str | None:
         return None
     if half_set():
         return "Cloudflare Access is half set up (MARGIN_ACCESS_TEAM and MARGIN_ACCESS_AUD go together)"
+    if internal(headers):
+        return None
     token = headers.get(HEADER)
     if not token:
         return "missing Cloudflare Access token"
@@ -93,4 +116,5 @@ def describe() -> str:
     if half_set():
         return "HALF SET UP: MARGIN_ACCESS_TEAM and MARGIN_ACCESS_AUD go together; until both are set every request is refused"
     emails = allowed_emails()
-    return f"on: every request needs a valid Cloudflare Access token from {team_url()}" + (f", for {len(emails)} allowed account(s)" if emails else "")
+    return (f"on: every request needs a valid Cloudflare Access token from {team_url()}" + (f", for {len(emails)} allowed account(s)" if emails else "")
+            + ("; Claude's MCP container may call past it with MARGIN_INTERNAL_TOKEN" if internal_token() else ""))

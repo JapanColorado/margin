@@ -12,6 +12,8 @@ at all:
 - **On a real phone.** Installing the web app, offline practice and its sync, Web Push delivery of
   the daily reminder, the Android app's poll, and right-click menus as long presses (Android
   Chrome, the app's WebView, iOS Safari, which sends no `contextmenu`). Only emulation so far.
+- **Claude's MCP tools, live.** `margin_*` (claude-setup's `tools/margin.py`) were tried against a
+  local copy of the server's data and with a stand-in API, not yet from `mcp-home` on the VPS.
 - **Behind Cloudflare Access, live.** What a `fetch` gets once the Access login has expired (taken
   to be a redirect or a non-JSON 401/403), and the Android WebView keeping its login for the month.
 - **Chats on the real Messages API.** The cache and costs were measured; the refusal fallbacks, the
