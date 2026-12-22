@@ -26,7 +26,7 @@ A change to an endpoint touches all of: the route in `src/margin/api/`, its row 
 `web/src/api/types.ts`, `web/src/api/client.ts`, and the in-memory mock (`web/src/api/mock*.ts`).
 
 **Claude's MCP tools.** The `margin_*` tools of Claude's self-hosted "Knowledge" connector
-(`margin.py` in `~/Projects/claude-setup/vps/claude-mcp/claude_mcp/tools/`, container `mcp-home` on
+(`margin.py` in `~/Code/infra/claude-setup/vps/claude-mcp/claude_mcp/tools/`, container `mcp-home` on
 `edge`) read, add to and edit Margin through this API at `http://margin-web:8000`, with
 `MARGIN_INTERNAL_TOKEN` (`access.py`; the same value as `~/claude-mcp/secrets/margin_token` on the
 VPS, made by that repo's `deploy.sh`). They rely on the API's own rules (no answer before an attempt,

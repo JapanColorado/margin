@@ -27,7 +27,7 @@ pixi run logs         # logcat for the running app
 
 Android SDK: `~/Android/Sdk`.
 
-@~/Projects/Android-Apps/CLAUDE.md
+@~/Code/android/CLAUDE.md
 
 ## Testing against a throwaway server
 
