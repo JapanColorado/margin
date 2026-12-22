@@ -25,7 +25,7 @@ pixi run run-debug    # install the debug build on the adb device and launch it
 pixi run logs         # logcat for the running app
 ```
 
-Android SDK: `~/Android/Sdk`.
+Android SDK: `~/.android/sdk`.
 
 @~/Code/android/CLAUDE.md
 
