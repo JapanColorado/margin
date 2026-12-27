@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/dop251/goja"
 )
@@ -69,6 +70,7 @@ type core struct {
 	mu       sync.Mutex // the interpreter: one call at a time
 	vm       *goja.Runtime
 	md, tex  goja.Callable
+	calc     goja.Callable
 	mem      sync.Map
 	startErr error
 }
@@ -101,7 +103,8 @@ func (c *core) start() error {
 	}
 	c.md, _ = goja.AssertFunction(vm.Get("marginMarkdown"))
 	c.tex, _ = goja.AssertFunction(vm.Get("marginTex"))
-	if c.md == nil || c.tex == nil {
+	c.calc, _ = goja.AssertFunction(vm.Get("marginCalc"))
+	if c.md == nil || c.tex == nil || c.calc == nil {
 		c.startErr = errors.New("core.js defines nothing")
 		return c.startErr
 	}
@@ -219,4 +222,49 @@ func (c *core) formula(tex string, display bool) *formula {
 	}
 	c.mem.Store(kind+tex, f)
 	return f
+}
+
+type calculated struct {
+	Err  string `json:"err"`
+	Out  string `json:"out"`  // TeX
+	Frac string `json:"frac"` // TeX: the same as a fraction, where it is one
+	Text string `json:"text"` // a number, as an answer takes it
+}
+
+const calcTime = 20 * time.Second
+
+// calculate works out a line on a book's calculator (0: that of questions of no book).
+func (c *core) calculate(book int, level, line string, degrees bool) *calculated {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	r := &calculated{}
+	if err := c.start(); err != nil {
+		r.Err = err.Error()
+		return r
+	}
+	stop := time.AfterFunc(calcTime, func() { c.vm.Interrupt("slow") })
+	v, err := c.calc(goja.Undefined(), c.vm.ToValue(book), c.vm.ToValue(level), c.vm.ToValue(line), c.vm.ToValue(degrees))
+	stop.Stop()
+	c.vm.ClearInterrupt()
+	var slow *goja.InterruptedError
+	switch {
+	case errors.As(err, &slow):
+		r.Err = "That takes too long to work out"
+	case err != nil:
+		r.Err = "Couldn't work that out"
+	default:
+		json.Unmarshal([]byte(v.String()), r)
+	}
+	return r
+}
+
+// resetCalculator forgets a book's variables and functions.
+func (c *core) resetCalculator(book int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.start() == nil {
+		if f, ok := goja.AssertFunction(c.vm.Get("marginCalcReset")); ok {
+			f(goja.Undefined(), c.vm.ToValue(book))
+		}
+	}
 }

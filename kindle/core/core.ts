@@ -16,6 +16,10 @@ import { liteAdaptor } from "mathjax-full/js/adaptors/liteAdaptor.js";
 import { RegisterHTMLHandler } from "mathjax-full/js/handlers/html.js";
 import { AllPackages } from "mathjax-full/js/input/tex/AllPackages.js";
 import { FIGURE_HREF, linkFigures } from "../../web/src/lib/figureRefs";
+import { CalcError, Calculator, Fn, Formula, Roots, formatValue, nameLatex } from "../../web/src/calc/engine";
+import { LatexError, fractionLatex, fractionOf, numberLatex } from "../../web/src/calc/latex";
+import { PRIME } from "../../web/src/calc/names";
+import { OFF, offHere, stored } from "../../web/src/calc/rows";
 import { normaliseMath, richSchema, richUrl } from "../../web/src/lib/markdown";
 
 // ---------- Markdown ----------
@@ -301,4 +305,75 @@ function tex(src: string, display: boolean): string {
   }
 }
 
-Object.assign(globalThis, { marginMarkdown: markdown, marginTex: tex });
+// ---------- the calculator ----------
+
+const calcs = new Map<number, Calculator>(); // one per book, as in the web app; 0 for questions of no book
+
+function calculator(book: number, degrees: boolean): Calculator {
+  let c = calcs.get(book);
+  if (!c) calcs.set(book, (c = new Calculator()));
+  c.degrees = degrees;
+  return c;
+}
+
+/** What is typed as on paper, written out for the engine: 2x, 3(4 + 1), 10!, f'(2). (On the web the line is typed as
+ * mathematics and calc/latex.ts does this.) */
+function writtenOut(line: string): string {
+  const tokens = line.replace(/√/g, "sqrt").match(/\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+|[\p{L}_][\p{L}\d_]*'*|\s+|./gu) ?? [];
+  const out: string[] = [];
+  let last = ""; // the last thing that is not a space
+  for (const t of tokens) {
+    if (!t.trim()) {
+      out.push(t);
+      continue;
+    }
+    if (t === "!" && last) {
+      // The factorial of the number, name or brackets (with their function's name) before it.
+      let i = out.length - 1;
+      while (i > 0 && !out[i].trim()) i--;
+      if (out[i] === ")") {
+        let depth = 0;
+        for (; i >= 0; i--) {
+          if (out[i] === ")") depth++;
+          else if (out[i] === "(" && --depth === 0) break;
+        }
+        if (i > 0 && /^[\p{L}_]/u.test(out[i - 1])) i--;
+      }
+      const of = out.splice(Math.max(i, 0)).join("");
+      out.push("factorial", "(", of, ")");
+      last = ")";
+      continue;
+    }
+    const number = /^[\d.]/.test(last);
+    if ((number && /^[\p{L}_(]/u.test(t)) || (last === ")" && /^[\p{L}_(\d.]/u.test(t))) out.push("*");
+    out.push(t.replace(/'/g, PRIME));
+    last = t;
+  }
+  return out.join("");
+}
+
+/** A line worked out: {out: its result, frac?: as a fraction, text?: to put in an answer}, or {err}. */
+function calculate(book: number, level: string, typed: string, degrees = false): string {
+  const calc = calculator(book, degrees);
+  const line = writtenOut(typed);
+  try {
+    if (level !== "full" && offHere(calc, line)) throw new CalcError(OFF);
+    const [, value] = calc.evaluate(line);
+    if (value instanceof Fn) return JSON.stringify({ out: (level === "full" && calc.derivativeLatex(value)) || "" });
+    if (value instanceof Formula) return JSON.stringify({ out: value.latex });
+    if (value instanceof Roots)
+      return JSON.stringify({ out: value.values.length ? `${nameLatex(value.variable)}=` + value.values.map((v) => numberLatex(formatValue(v))).join(",\\;") + (value.more ? ",\\;\\ldots" : "") : "\\text{no solution}" });
+    const frac = fractionOf(value);
+    return JSON.stringify({ out: numberLatex(formatValue(value)), frac: frac ? fractionLatex(frac) : "", text: stored(value).result });
+  } catch (e) {
+    if (e instanceof CalcError || e instanceof LatexError) return JSON.stringify({ err: e.message });
+    throw e;
+  }
+}
+
+Object.assign(globalThis, {
+  marginMarkdown: markdown,
+  marginTex: tex,
+  marginCalc: calculate,
+  marginCalcReset: (book: number) => void calcs.delete(book),
+});

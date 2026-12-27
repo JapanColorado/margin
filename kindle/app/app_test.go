@@ -61,7 +61,7 @@ func newRig(t *testing.T, server, dir string) *rig {
 // settle waits until nothing is being fetched.
 func (r *rig) settle() {
 	r.t.Helper()
-	for end := time.After(60 * time.Second); r.busy != "" || len(r.todo) > 0; {
+	for end := time.After(60 * time.Second); r.busy != "" || r.running > 0 || len(r.todo) > 0; {
 		select {
 		case f := <-r.todo:
 			f()
@@ -77,7 +77,7 @@ func (r *rig) settle() {
 func (r *rig) shot(name string) {
 	if r.shots != "" {
 		r.n++
-		if err := r.scr.save(filepath.Join(r.shots, fmt.Sprintf("%02d-%s.png", r.n, name))); err != nil {
+		if err := r.scr.save(filepath.Join(r.shots, fmt.Sprintf("%s-%02d-%s.png", r.t.Name(), r.n, name))); err != nil {
 			r.t.Fatal(err)
 		}
 	}

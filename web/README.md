@@ -177,6 +177,7 @@ in the page and never sees an answer.
   one-letter name, `\pi` and `\tau` stay constants). `tests/test_calc_parity.py` holds the two engines
   to `tests/calc_cases.json` (regenerate with `scripts/calc_fixtures.py` after changing either).
   The `.ts` files are imported directly by node there: `.ts` import paths, erasable syntax only.
+- `calc/rows.ts`: what a row keeps, and what an "arithmetic" question leaves out (the Kindle app uses it too).
 - `calc/Panel.tsx`: history rows (decimal / fraction, a definition's derivative and plot), the
   MathLive input (`MathField.tsx`, `mathlive.ts`), RAD/DEG. History is per book in localStorage
   (`calc/history.ts`, by `ItemView.book_id`).

@@ -8,7 +8,7 @@ await build({
   bundle: true,
   minify: true,
   format: "iife",
-  target: "es2017",
+  target: "es2020",
   nodePaths: [at("../../web/node_modules")],
   // The HTML entity decoder has a browser version that wants a document; the worker one does not.
   conditions: ["worker"],

@@ -11,8 +11,6 @@ import {
   CalcError,
   Calculator,
   DEFINITION,
-  FORMULA_VALUE,
-  FUNCTION_VALUE,
   Fn,
   Formula,
   HELP,
@@ -20,19 +18,17 @@ import {
   Roots,
   formatValue,
   nameLatex,
-  rootsText,
   signatureLatex,
   valueKind,
   type Value,
 } from "./engine";
-import { parseValue, storeValue } from "./format";
+import { parseValue } from "./format";
 import { loadDegrees, loadHistory, saveDegrees, saveHistory, type Saved } from "./history";
 import { exprToLatex, fractionLatex, fractionOf, latexToExpr, LatexError, numberLatex } from "./latex";
 import MathField, { setFieldValue } from "./MathField";
 import { touchScreen, watchKeyboard, type MathfieldElement } from "./mathlive";
-import { PRIME, SPECIAL } from "./names";
 import { isQ, type Num } from "./num";
-import { walk } from "./parse";
+import { OFF, offHere, stored } from "./rows";
 import { Plot } from "./Plot";
 import { answerFor, closeCalculator, takeImports, useCalculatorState } from "./store";
 import "../styles/calculator.css";
@@ -93,34 +89,6 @@ function persist(): void {
 function replay(): void {
   calc.reset();
   for (const e of entries) restore(e);
-}
-
-/** The result and value columns for an evaluated row. */
-function stored(value: Value | Fn): { result: string; value: string } {
-  if (value instanceof Fn) return { result: value.signature, value: FUNCTION_VALUE };
-  if (value instanceof Formula) return { result: value.latex, value: FORMULA_VALUE };
-  if (value instanceof Roots) return { result: rootsText(value), value: JSON.stringify({ var: value.variable, roots: value.values.map(storeValue), more: value.more }) };
-  return { result: formatValue(value), value: storeValue(value) };
-}
-
-const OFF = "Derivatives, integrals, sums and solve are switched off for this question";
-
-/** Whether an expression uses what an "arithmetic" item leaves out: d/dx, f', ∫, Σ, Π, solve. */
-function offHere(expr: string): boolean {
-  const d = DEFINITION.exec(expr);
-  const a = d ? null : ASSIGNMENT.exec(expr);
-  let tree;
-  try {
-    tree = calc.parse(d ? d[3] : a ? a[2] : expr);
-  } catch {
-    return false; // working it out says what is wrong
-  }
-  for (const n of walk(tree)) {
-    if (n.k === "call" && n.f.k === "name" && SPECIAL.has(n.f.id)) return true;
-    if (n.k === "call" && n.f.k === "call") return true; // diff(f, x)(2)
-    if (n.k === "name" && n.id.includes(PRIME)) return true;
-  }
-  return false;
 }
 
 /** Thousands separators as Desmos shows them: 12,345 and 1,234,567.5, but 1234. */
@@ -299,7 +267,7 @@ export default function CalculatorPanel() {
     let value: Value | null = null;
     try {
       let expr = latexToExpr(latex, calc.functionNames());
-      if (!full && offHere(expr)) return setPreview({});
+      if (!full && offHere(calc, expr)) return setPreview({});
       const d = DEFINITION.exec(expr);
       if (d) {
         const fn = calc.makeFunction(d[1], d[2].split(",").map((p) => p.trim()), d[3]);
@@ -329,7 +297,7 @@ export default function CalculatorPanel() {
     let entry: Entry;
     try {
       const expr = latexToExpr(latex, calc.functionNames());
-      if (!full && offHere(expr)) throw new CalcError(OFF);
+      if (!full && offHere(calc, expr)) throw new CalcError(OFF);
       const [, value] = calc.evaluate(expr);
       entry = { key: nextKey++, expr, latex, ...stored(value), fn: value instanceof Fn ? value : undefined };
     } catch (e) {

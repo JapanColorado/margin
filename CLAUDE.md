@@ -165,8 +165,9 @@ hold across them.
   added to an existing table must also be listed in `DB._ADDED_COLUMNS` (databases are migrated in
   place, never rewritten).
 - **The Kindle app (`kindle/`, its own pixi project, Go)**: a native client of this API for a jailbroken Kindle Scribe
-  (Reader and Practice). It bundles `web/src/lib/markdown.ts` and follows the web UI's question and card screens, so a
-  change to an endpoint, a shape or the Markdown rules it uses needs `pixi run test` in `kindle/` (`kindle/README.md`).
+  (Reader with notes, Practice, chats, calculator). It bundles `web/src/lib/markdown.ts` and `web/src/calc/`, and follows the
+  web UI's question, card and chat screens, so a change to an endpoint, a shape, or the Markdown, calculator or anchor
+  rules (`anchors.py::reduce`, ported in `kindle/app/words.go`) it uses needs `pixi run test` in `kindle/` (`kindle/README.md`).
 - **`config.py`**: defaults ← `$MARGIN_HOME/config.toml` ← `MARGIN_*`. A new editable value needs a
   `Field` in `FIELDS` and a `FieldSpec` on a Settings tab. All data lives in `$MARGIN_HOME`
   (default `~/.local/share/margin/`), never in the repository.

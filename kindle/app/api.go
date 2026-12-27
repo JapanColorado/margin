@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,6 +49,7 @@ type client struct {
 	dir     string // where the login is kept
 	cookie  string // CF_Authorization
 	http    *http.Client
+	slow    *http.Client // for a chat's reply, which may take minutes
 	pending *loginForm
 }
 
@@ -57,6 +60,7 @@ func newClient(server, token, dir string) (*client, error) {
 	}
 	c := &client{base: u, token: token, dir: dir}
 	c.http = &http.Client{Timeout: 90 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	c.slow = &http.Client{CheckRedirect: c.http.CheckRedirect}
 	if b, err := os.ReadFile(c.loginFile()); err == nil {
 		c.cookie = strings.TrimSpace(string(b))
 	}
@@ -68,6 +72,10 @@ func (c *client) loginFile() string { return filepath.Join(c.dir, "login") }
 const agent = "Margin-Kindle/1.0 (Linux; armv7l)"
 
 func (c *client) send(method, path string, body any) (*http.Response, error) {
+	return c.sendBy(context.Background(), c.http, method, path, body)
+}
+
+func (c *client) sendBy(ctx context.Context, by *http.Client, method, path string, body any) (*http.Response, error) {
 	var r io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -76,7 +84,7 @@ func (c *client) send(method, path string, body any) (*http.Response, error) {
 		}
 		r = bytes.NewReader(b)
 	}
-	req, err := http.NewRequest(method, c.base.String()+path, r)
+	req, err := http.NewRequestWithContext(ctx, method, c.base.String()+path, r)
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +98,7 @@ func (c *client) send(method, path string, body any) (*http.Response, error) {
 	if c.cookie != "" {
 		req.Header.Set("Cookie", "CF_Authorization="+c.cookie)
 	}
-	res, err := c.http.Do(req)
+	res, err := by.Do(req)
 	if err != nil {
 		return nil, &apiError{0, "Cannot reach the Margin server. Check the Wi-Fi connection."}
 	}
@@ -124,6 +132,40 @@ func (c *client) send(method, path string, body any) (*http.Response, error) {
 		return nil, &apiError{res.StatusCode, detail}
 	}
 	return res, nil
+}
+
+// quiet is the longest wait for a stream's next line; the server sends one every 15 seconds.
+const quiet = 60 * time.Second
+
+// events reads what the server sends while a chat's reply is written, up to its "end". It says whether that came.
+func (c *client) events(ctx context.Context, method, path string, body any, on func(chatEvent)) (bool, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	watch := time.AfterFunc(quiet, cancel)
+	defer watch.Stop()
+	res, err := c.sendBy(ctx, c.slow, method, path, body)
+	if err != nil {
+		return false, err
+	}
+	defer res.Body.Close()
+	r := bufio.NewReader(res.Body)
+	for {
+		line, err := r.ReadBytes('\n')
+		if err != nil {
+			return false, nil
+		}
+		watch.Reset(quiet)
+		if data, ok := bytes.CutPrefix(line, []byte("data:")); ok {
+			var e chatEvent
+			if json.Unmarshal(data, &e) != nil {
+				continue
+			}
+			if e.Type == "end" {
+				return true, nil
+			}
+			on(e)
+		}
+	}
 }
 
 func call[T any](c *client, method, path string, body any) (*T, error) {

@@ -136,6 +136,8 @@ type field struct {
 	hint  string
 	enter func() // the keyboard's Done; nil only closes it
 	tall  bool
+	// The calculator's: what stands above the keys, while the page under it stays in use.
+	panel func(f *flow)
 }
 
 func (t *field) insert(s string) {
@@ -200,17 +202,29 @@ const keyH = 132
 var layouts = map[string][]string{
 	"abc":    {"q w e r t y u i o p", "a s d f g h j k l '", "SHIFT z x c v b n m , BACK", "?123 LEFT SPACE . RIGHT ENTER"},
 	"ABC":    {"Q W E R T Y U I O P", "A S D F G H J K L \"", "shift Z X C V B N M ; BACK", "?123 LEFT SPACE . RIGHT ENTER"},
-	"123":    {"1 2 3 4 5 6 7 8 9 0", "- / : ; ( ) $ % & @", "= + * ^ _ < > ? ! BACK", "abc LEFT SPACE . RIGHT ENTER"},
+	"123":    {"1 2 3 4 5 6 7 8 9 0", "- / : ; ( ) $ % & @", "= + * ^ _ < > ? ! NL BACK", "abc LEFT SPACE . RIGHT ENTER"},
 	"number": {"7 8 9 / ( )", "4 5 6 * ^ sqrt(", "1 2 3 - , %", "0 . + e pi BACK", "abc LEFT RIGHT ENTER"},
+	"calc":   {"7 8 9 / ( ) BACK", "4 5 6 * ^ sqrt( ,", "1 2 3 - = x ans", "0 . e pi + LEFT RIGHT", "abc fn ENTER"},
+	"fn":     {"sin( cos( tan( ln( log( exp(", "asin( acos( atan( abs( comb( perm(", "diff( integral( sum( prod( solve( !", "f(x)= f'(x) f(2) x y n", "abc 123 LEFT RIGHT BACK ENTER"},
 	"email":  {"1 2 3 4 5 6 7 8 9 0", "q w e r t y u i o p", "a s d f g h j k l -", "@ z x c v b n m _ BACK", "LEFT + . .com RIGHT ENTER"},
 	"code":   {"1 2 3", "4 5 6", "7 8 9", "BACK 0 ENTER"},
 }
 
-var keyNames = map[string]string{"SHIFT": "⇧", "shift": "⇧", "BACK": "⌫", "LEFT": "←", "RIGHT": "→", "ENTER": "Done", "SPACE": "", "sqrt(": "√", "pi": "π", "*": "×"}
+var keyNames = map[string]string{"SHIFT": "⇧", "shift": "⇧", "BACK": "⌫", "LEFT": "←", "RIGHT": "→", "NL": "↵", "ENTER": "Done", "SPACE": "", "sqrt(": "√", "pi": "π", "*": "×"}
 
 type keyboard struct{ layer string }
 
 func (k *keyboard) height() int { return len(layouts[k.layer])*(keyH+12) + 36 }
+
+const panelH = 600
+
+// covers is how much of the page a field's keyboard takes, with what stands above it.
+func (k *keyboard) covers(t *field) int {
+	if t.panel != nil {
+		return k.height() + panelH
+	}
+	return k.height()
+}
 
 // draw sets the keys at the foot of the page and returns what each does.
 func (k *keyboard) draw(f *fontSet, c *canvas, t *field, changed, done func()) []hit {
@@ -225,7 +239,7 @@ func (k *keyboard) draw(f *fontSet, c *canvas, t *field, changed, done func()) [
 			switch s {
 			case "SPACE":
 				return 8
-			case "ENTER", "?123", "abc", "SHIFT", "shift", "BACK":
+			case "ENTER", "?123", "abc", "123", "fn", "SHIFT", "shift", "BACK":
 				return 3
 			}
 			return 2
@@ -243,6 +257,9 @@ func (k *keyboard) draw(f *fontSet, c *canvas, t *field, changed, done func()) [
 			name, ok := keyNames[s]
 			if !ok {
 				name = s
+			}
+			if s == "ENTER" && t.panel != nil {
+				name = "Work out"
 			}
 			ink := uint8(black)
 			if s == "ENTER" || s == "shift" {
@@ -263,8 +280,16 @@ func (k *keyboard) draw(f *fontSet, c *canvas, t *field, changed, done func()) [
 					k.layer = "ABC"
 				case "shift", "abc":
 					k.layer = "abc"
-				case "?123":
-					k.layer = "123"
+				case "?123", "123":
+					if k.layer = "123"; t.panel != nil {
+						k.layer = "calc"
+					}
+				case "fn":
+					k.layer = "fn"
+				case "NL":
+					if t.tall {
+						t.insert("\n")
+					}
 				case "BACK":
 					t.back()
 				case "LEFT":

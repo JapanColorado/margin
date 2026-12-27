@@ -132,6 +132,8 @@ type item struct {
 	Options     []string   `json:"options_md"`
 	Figure      *figure    `json:"figure"`
 	Graph       *graphSpec `json:"graph"`
+	BookID      *int       `json:"book_id"`
+	Calculator  string     `json:"calculator"` // none, arithmetic, full
 	BookFigures []struct {
 		UnitID int    `json:"unit_id"`
 		Block  int    `json:"block"`
@@ -268,6 +270,7 @@ type card struct {
 	ID      int    `json:"id"`
 	Type    string `json:"type"`
 	Version string `json:"version"`
+	BookID  *int   `json:"book_id"`
 	Prompt  struct {
 		Type     string      `json:"type"`
 		Question string      `json:"question"`
@@ -304,4 +307,113 @@ type cardResult struct {
 	Schedule struct {
 		In string `json:"in"`
 	} `json:"schedule"`
+}
+
+// ---------- notes and chats ----------
+
+type note struct {
+	ID    int    `json:"id"`
+	Body  string `json:"body"`
+	Quote string `json:"quote"`
+	Page  *int   `json:"page"`
+	Unit  *int   `json:"unit_id"`
+	Where string `json:"unit_title"`
+	span
+}
+type chatMark struct {
+	ChatID int `json:"chat_id"`
+	span
+}
+type unitMarks struct {
+	Passages []chatMark `json:"passages"`
+	Notes    []note     `json:"notes"`
+}
+type bookNotes struct {
+	Title    string `json:"title"`
+	Notes    []note `json:"notes"`
+	Unplaced []note `json:"unplaced"`
+}
+
+type chatQuestion struct {
+	CardID   int    `json:"card_id,omitempty"`
+	ItemID   int    `json:"item_id,omitempty"`
+	Answered bool   `json:"answered"`
+	Version  string `json:"version,omitempty"`
+}
+type chatPassage struct {
+	Kind  string `json:"kind"`
+	Quote string `json:"quote"`
+	Page  *int   `json:"page"`
+}
+type chatMessage struct {
+	ID       int           `json:"id"`
+	Role     string        `json:"role"` // user, assistant, error
+	Text     string        `json:"text"`
+	Stopped  bool          `json:"stopped"`
+	Passages []chatPassage `json:"passages"`
+	Question *chatQuestion `json:"question"`
+}
+type chatDetail struct {
+	ID       int           `json:"id"`
+	BookID   *int          `json:"book_id"`
+	Title    string        `json:"title"`
+	N        int           `json:"n_messages"`
+	Updated  string        `json:"updated_at"`
+	Messages []chatMessage `json:"messages"`
+	Reply    *struct {
+		Text string `json:"text"`
+	} `json:"reply"`
+}
+type chatEvent struct {
+	Type    string       `json:"type"` // user, delta, done, stopped, error, title, end
+	Text    string       `json:"text"`
+	Title   string       `json:"title"`
+	Message *chatMessage `json:"message"`
+}
+type chatUsage struct {
+	HasKey bool    `json:"has_key"`
+	Over   bool    `json:"over"`
+	Spent  float64 `json:"spent_usd"`
+	Limit  float64 `json:"limit_usd"`
+}
+
+// passageIn is a passage or figure sent with a message; a note is made with the same quotation.
+type passageIn struct {
+	Kind   string `json:"kind"`
+	UnitID int    `json:"unit_id"`
+	Quote  string `json:"quote,omitempty"`
+	Before string `json:"context_before,omitempty"`
+	After  string `json:"context_after,omitempty"`
+	Page   *int   `json:"page,omitempty"`
+	Block  *int   `json:"block,omitempty"`
+	label  string
+}
+
+// ---------- what to practise ----------
+
+type practiceScopes struct {
+	All struct {
+		Due int `json:"due"`
+		New int `json:"new"`
+	} `json:"all"`
+	Decks []struct {
+		ID    int    `json:"id"`
+		Short string `json:"short"`
+		Depth int    `json:"depth"`
+		Due   int    `json:"due"`
+		New   int    `json:"new"`
+	} `json:"decks"`
+	Books []struct {
+		ID       int    `json:"id"`
+		Title    string `json:"title"`
+		Due      int    `json:"due"`
+		New      int    `json:"new"`
+		Chapters []struct {
+			ID     int    `json:"id"`
+			Number *int   `json:"number"`
+			Title  string `json:"title"`
+			Due    int    `json:"due"`
+			New    int    `json:"new"`
+		} `json:"chapters"`
+	} `json:"books"`
 }

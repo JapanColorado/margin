@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"image"
+	"log"
 	"math"
 	"net/url"
 	"regexp"
@@ -126,6 +127,8 @@ func (v *home) reload() {
 	})
 }
 
+func (v *home) resumed() { v.reload() }
+
 func (v *home) build(f *flow) {
 	if v.data == nil {
 		return
@@ -147,7 +150,7 @@ func (v *home) build(f *flow) {
 	}
 	f.small(strings.Join(parts, " · "))
 	f.gap(26)
-	f.buttons([]button{{label: "Start practice", primary: true, do: a.practise}}, false)
+	f.buttons([]button{{label: "Start practice", primary: true, do: a.practise}, {label: "What to practise", do: a.chooseScope}, {label: "Chats", do: func() { a.chats(0) }}}, false)
 	for _, b := range v.data.Books {
 		f.mark("book" + itoa(b.ID))
 		f.gap(50)
@@ -219,6 +222,9 @@ func (f *flow) entry(name, state string, do func()) {
 }
 
 func (v *bookView) build(f *flow) {
+	f.mark("do")
+	f.buttons([]button{{label: "Notes", do: func() { v.a.notes(v.b.ID) }}, {label: "Chats", do: func() { v.a.chats(v.b.ID) }}}, false)
+	f.gap(20)
 	for _, c := range v.b.Chapters {
 		if c.Matter {
 			continue
@@ -284,15 +290,54 @@ type reader struct {
 	skipped map[int]bool       // old ladder stops passed over
 	folds   map[int]bool       // folded blocks opened
 	ended   bool
+	from    string    // the row to open it at
+	marks   unitMarks // its notes, and what chats asked about
 }
 
 func (v *reader) title() string { return v.u.ChapterTitle }
 
 func (a *app) read(id int, replace bool) {
-	a.open("Opening the section…", replace, func() (view, error) {
-		u, err := call[unit](a.api, "GET", "/api/reader/units/"+itoa(id), nil)
-		return &reader{a: a, u: u, answers: map[int]*answering{}, skipped: map[int]bool{}, folds: map[int]bool{}}, err
+	a.open("Opening the section…", replace, func() (view, error) { return a.fetchUnit(id) })
+}
+
+// readAt opens a section at one of its blocks.
+func (a *app) readAt(id, block int) {
+	a.open("Opening the section…", false, func() (view, error) {
+		v, err := a.fetchUnit(id)
+		if err == nil {
+			v.from = fmt.Sprintf("b%d.0", block)
+		}
+		return v, err
 	})
+}
+
+func (v *reader) opened() {
+	if v.from != "" {
+		v.a.at[v] = v.from
+	}
+}
+
+func (a *app) fetchUnit(id int) (*reader, error) {
+	u, err := call[unit](a.api, "GET", "/api/reader/units/"+itoa(id), nil)
+	if err != nil {
+		return nil, err
+	}
+	v := &reader{a: a, u: u, answers: map[int]*answering{}, skipped: map[int]bool{}, folds: map[int]bool{}}
+	if m, err := call[unitMarks](a.api, "GET", fmt.Sprintf("/api/reader/units/%d/marks", id), nil); err == nil {
+		v.marks = *m
+	} else {
+		log.Printf("marks: %v", err) // the section reads without them
+	}
+	return v, nil
+}
+
+func (v *reader) menu() []button {
+	a, u := v.a, v.u
+	return []button{
+		{label: "Ask Claude", do: func() { a.askAbout(v) }},
+		{label: "Notes", do: func() { a.notes(u.BookID) }},
+		{label: "Chats", do: func() { a.chats(u.BookID) }},
+	}
 }
 
 func (v *reader) state(id int) *answering {
@@ -446,6 +491,10 @@ func (v *reader) block(f *flow, b *unitBlock, unitID int, o mdOpts) {
 		f.gap(f.size * 6 / 10)
 		return
 	}
+	if unitID == v.u.ID && b.Type != "figure" {
+		f.track = newTracker(b)
+		defer func() { f.track = nil }()
+	}
 	switch b.Type {
 	case "heading":
 		f.gap(f.size)
@@ -458,7 +507,11 @@ func (v *reader) block(f *flow, b *unitBlock, unitID int, o mdOpts) {
 		f.gap(f.size * 5 / 10)
 		f.keepLast()
 	case "figure":
+		from := len(f.rows)
 		drawFigure(f, b, unitID)
+		for i := from; i < len(f.rows); i++ {
+			f.rows[i].fig = &figureRef{unitID, b.I, b.Label}
+		}
 		f.gap(f.size * 8 / 10)
 	default:
 		f.md(b.MD, o)
@@ -629,6 +682,7 @@ type practice struct {
 	rating int
 	vote   string
 	in     string
+	chat   *chatView // about this question
 }
 
 func (v *practice) title() string {
@@ -638,11 +692,14 @@ func (v *practice) title() string {
 	return "Practice"
 }
 
-func (a *app) practise() { a.next(false) }
+func (a *app) practise() {
+	a.scope = scope{}
+	a.next(false)
+}
 
 func (a *app) next(replace bool) {
 	a.open("Next question…", replace, func() (view, error) {
-		p, err := call[practiceNext](a.api, "GET", "/api/practice/next", nil)
+		p, err := call[practiceNext](a.api, "GET", "/api/practice/next"+a.scope.query, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -659,7 +716,7 @@ func (v *practice) build(f *flow) {
 	if n == nil || n.Item == nil && n.Card == nil {
 		f.say("Nothing to practise right now", style{fam: 's', b: true, size: 56}, false)
 		f.gap(30)
-		f.buttons([]button{{label: "Look again", do: func() { a.next(true) }}}, false)
+		f.buttons([]button{{label: "Look again", do: func() { a.next(true) }}, {label: "What to practise", do: a.chooseScope}}, false)
 		return
 	}
 	f.mark("q")
@@ -830,7 +887,14 @@ func (v *practice) buildCard(f *flow, c *card) {
 				v.settle("Checking…", fmt.Sprintf("/api/cards/%d/answer", c.ID), map[string]any{"response": response, "confidence": s.sure, "version": c.Version, "duration_ms": s.ms()})
 			}
 		}
-		f.buttons([]button{b}, false)
+		bs := []button{b}
+		switch p.Type {
+		case "calculation":
+			bs = append(bs, a.calcButton(c.BookID, "full", &s.field)...)
+		case "short_answer":
+			bs = append(bs, a.calcButton(c.BookID, "full", nil)...)
+		}
+		f.buttons(bs, false)
 		return
 	}
 

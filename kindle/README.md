@@ -1,7 +1,7 @@
 # Margin for Kindle
 
-A native app for a jailbroken Kindle Scribe (2022, firmware 5.20, `kindlehf`): reading sections with their questions, and
-Practice. It is one static Go program that draws its own window. There is no browser engine in it. A second program,
+A native app for a jailbroken Kindle Scribe (2022, firmware 5.20, `kindlehf`): reading sections with their questions,
+highlights and notes, Practice, chats with Claude, and the calculator. It is one static Go program that draws its own window. There is no browser engine in it. A second program,
 `filter/`, is the device's web filter and has nothing to do with the app.
 
 ## Commands
@@ -22,12 +22,21 @@ are; they are Amazon's, so never commit them.
 
 ## How it works
 
-- `core/`: the text rules shared with the web app (`web/src/lib/markdown.ts`), bundled as `app/core.js` and run by goja, a
+- `core/`: the text rules (`web/src/lib/markdown.ts`) and the calculator (`web/src/calc/`) shared with the web app, bundled as `app/core.js` and run by goja, a
   JavaScript interpreter in Go. It turns Markdown into flat blocks and TeX into outlines (MathJax). Both are slow on
   the device (up to 250 ms a formula), so results are kept in the cache folder.
 - `app/layout.go`: everything on a screen is a *row* that draws itself and says what a tap does. Rows are cut into pages.
 - `app/app.go`: the stack of screens and the loop. Whatever waits runs beside the loop, through `work` or `open`.
 - `app/views.go`, `question.go`, `figure.go`: the screens, questions and cards, and graph questions.
+- `app/words.go`: finds each word laid out in its block's Markdown, reducing text as the server's `anchors.py` does, so
+  that notes and passages kept as places in the Markdown show on the page.
+- `app/notes.go`: choosing a passage (hold a word, then drag; a tap afterwards moves an end), highlights and notes. A
+  drag repaints the page as it was last laid out (`paint`), without laying it out again (`render`).
+- `app/chat.go`: chats. A reply is read as it streams and shown a paragraph at a time; one that breaks off is picked up
+  again from the server.
+- `app/calc.go`: the calculator, under the question while the page above stays in use. Each book has its own variables and
+  history, kept until the app is closed.
+- `app/scope.go`: what to practise, reporting a question, suspending a card.
 - `app/controls.go`: buttons, text fields and the on-screen keyboard.
 - `app/screen.go`: the X11 window. Its title tells the Kindle's window manager how to treat it. Only what changed is sent.
 - `app/api.go`: the server, and signing in to Cloudflare Access with an emailed code by filling in its two web forms. The
@@ -36,13 +45,17 @@ are; they are Amazon's, so never commit them.
 ## Keep in step
 
 - The answers' rules are the server's. The app sends answers and shows what comes back; it grades nothing itself.
+- A chat says whether the question was answered in this showing (`answered`) and which version of a card was shown. The
+  server decides from that what Claude is given: send neither from anywhere but the question's own screen.
+- The calculator's level is the question's (`calculator`), and it is offered only until the question is answered.
 - `types.go` follows `web/src/api/types.ts`; `question.go` and `views.go` follow `components/answer.tsx`,
-  `reader/UnitView.tsx` and `practice/CardAnswer.tsx`, wording included. `core/mock.ts` lists the endpoints used.
+  `reader/UnitView.tsx` and `practice/CardAnswer.tsx`, `chat.go` and `notes.go` follow `web/src/chat/`, wording included. `core/mock.ts` lists the endpoints used.
 
 ## Not in it
 
-Offline use, handwriting, chats, notes, read-aloud, reporting or editing a question, unseen tests, and choosing what
-Practice covers.
+Offline use, handwriting, read-aloud, editing a card, unseen tests, the calculator's plots, taking a formula from the question
+into the calculator, choosing a chat's model, editing or regenerating a message, throwaway chats, and the interactive drawings
+a reply may hold (a line says where one is).
 
 ## Testing on the device
 

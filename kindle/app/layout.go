@@ -25,6 +25,14 @@ type row struct {
 	page int  // the book's page number, 0 for none
 	draw func(c *canvas, x, y int)
 	hits []hit
+	// The book's words on it, which can be chosen and highlighted; and the book's figure it shows.
+	words []word
+	fig   *figureRef
+}
+
+type figureRef struct {
+	unit, block int
+	label       string
 }
 
 type page struct {
@@ -87,6 +95,8 @@ type flow struct {
 	n    int
 	page int
 	rows []row
+	// The block of the book's text being laid out; nil for everything else.
+	track *tracker
 }
 
 // kit is what laying out needs, shared by every flow.
@@ -134,6 +144,8 @@ type atom struct {
 	space        bool // white space before it: a line may break here
 	brk          bool // a line break before it
 	fig          string
+	src          string                    // what it says: a word, or a formula as $TeX$
+	tight        bool                      // no space before it, though the line may break there (Chinese and Japanese)
 	draw         func(c *canvas, x, y int) // y: the baseline
 }
 
@@ -202,7 +214,7 @@ func (f *flow) atoms(runs []run, st style, maxW int) []atom {
 					push(a)
 					// Chinese and Japanese may break before any character but closing marks: a break with no space's width.
 					if n := len(out) - 1; !out[n].space && !strings.ContainsRune("、。，．・：；？！」』）】〕》〉ー", ch) {
-						out[n].space = true
+						out[n].space, out[n].tight = true, true
 						d, w := out[n].draw, out[n].w
 						sp := f.fonts.width(st, " ")
 						out[n].w = w - sp
@@ -230,7 +242,7 @@ func (f *flow) word(s string, st style, r run) atom {
 		dy = st.size / 4
 	}
 	link, under := r.Fig != "", r.U == 1
-	return atom{w: w, asc: st.size*4/5 - dy, desc: st.size/4 + dy, fig: r.Fig, draw: func(c *canvas, x, y int) {
+	return atom{w: w, asc: st.size*4/5 - dy, desc: st.size/4 + dy, fig: r.Fig, src: s, draw: func(c *canvas, x, y int) {
 		f.fonts.text(c, st, s, x, y+dy, black)
 		if under || link {
 			t := max(2, st.size/20)
@@ -251,14 +263,14 @@ func (f *flow) formulaAtom(tex string, display bool, st style, maxW int) atom {
 	if m.Err != "" {
 		s := style{fam: 'm', size: st.size * 3 / 4}
 		t := f.fonts.clip(s, tex, maxW)
-		return atom{w: f.fonts.width(s, t), asc: s.size, desc: s.size / 3, draw: func(c *canvas, x, y int) { f.fonts.text(c, s, t, x, y, dark) }}
+		return atom{w: f.fonts.width(s, t), asc: s.size, desc: s.size / 3, src: "$" + tex + "$", draw: func(c *canvas, x, y int) { f.fonts.text(c, s, t, x, y, dark) }}
 	}
 	k := float64(st.size) / 1000 * 1.04
 	if w := m.W * k; w > float64(maxW) {
 		k *= float64(maxW) / w
 	}
 	up := func(v float64) int { return int(math.Ceil(v * k)) }
-	return atom{w: up(m.W), asc: max(up(m.H), 1), desc: max(up(m.D), 0), draw: func(c *canvas, x, y int) {
+	return atom{w: up(m.W), asc: max(up(m.H), 1), desc: max(up(m.D), 0), src: "$" + tex + "$", draw: func(c *canvas, x, y int) {
 		for i := range m.Ops {
 			op := &m.Ops[i]
 			at := func(px, py float64) point {
@@ -367,6 +379,7 @@ func (f *flow) para(runs []run, st style, left int, center bool, lead int, befor
 				}
 			}
 		}}
+		r.words = f.track.words(l, off, 0, h)
 		if onFig != nil {
 			for i, a := range l.atoms {
 				if a.fig != "" {
@@ -425,7 +438,6 @@ func (f *flow) md(src string, o mdOpts) {
 			f.display(b.Tex, st, left)
 		case "code":
 			for _, l := range b.Runs {
-				l := l
 				ms := style{fam: 'm', size: size * 8 / 10}
 				h := ms.size * 14 / 10
 				f.add(row{h: h, draw: func(c *canvas, x, y int) {
@@ -443,7 +455,9 @@ func (f *flow) md(src string, o mdOpts) {
 func (f *flow) display(tex string, st style, left int) {
 	a := f.formulaAtom(tex, true, st, f.w-left)
 	pad := st.size / 3
-	f.add(row{h: a.asc + a.desc + 2*pad, draw: func(c *canvas, x, y int) { a.draw(c, x+left+(f.w-left-a.w)/2, y+pad+a.asc) }})
+	h := a.asc + a.desc + 2*pad
+	f.add(row{h: h, words: f.track.words(line{atoms: []atom{a}, xs: []int{0}}, left+(f.w-left-a.w)/2, 0, h),
+		draw: func(c *canvas, x, y int) { a.draw(c, x+left+(f.w-left-a.w)/2, y+pad+a.asc) }})
 }
 
 func (f *flow) table(rows [][][]run, st style, left int) {
@@ -504,7 +518,16 @@ func (f *flow) table(rows [][][]run, st style, left int) {
 			h = max(h, ch)
 		}
 		h += pad
-		f.add(row{h: h, keep: ri == 0, draw: func(c *canvas, x, y int) {
+		var words []word
+		for i, x := 0, left; i < len(cells); i++ {
+			y := pad / 2
+			for j, l := range cells[i] {
+				words = append(words, f.track.words(l, x+pad, y, heights[i][j])...)
+				y += heights[i][j]
+			}
+			x += want[i] + 2*pad
+		}
+		f.add(row{h: h, keep: ri == 0, words: words, draw: func(c *canvas, x, y int) {
 			cx := x + left
 			for i, ls := range cells {
 				cy := y + pad/2

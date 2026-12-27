@@ -15,7 +15,7 @@ import (
 // tests use one that only keeps the picture.
 
 type event struct {
-	kind string // press, release, expose, close
+	kind string // press, move, release, expose, close
 	x, y int
 }
 
@@ -71,7 +71,7 @@ func openX() (*xScreen, error) {
 	x.maxReq = int(setup.MaximumRequestLength)*4 - 64
 	x.win, _ = xproto.NewWindowId(conn)
 	err = xproto.CreateWindowChecked(conn, s.RootDepth, x.win, s.Root, 0, 0, uint16(x.w), uint16(x.h), 0, xproto.WindowClassInputOutput, s.RootVisual,
-		xproto.CwBackPixel|xproto.CwEventMask, []uint32{x.levels[255], xproto.EventMaskExposure | xproto.EventMaskButtonPress | xproto.EventMaskButtonRelease | xproto.EventMaskStructureNotify}).Check()
+		xproto.CwBackPixel|xproto.CwEventMask, []uint32{x.levels[255], xproto.EventMaskExposure | xproto.EventMaskButtonPress | xproto.EventMaskButtonRelease | xproto.EventMaskButtonMotion | xproto.EventMaskStructureNotify}).Check()
 	if err != nil {
 		return nil, err
 	}
@@ -120,6 +120,11 @@ func (x *xScreen) loop() {
 		case xproto.ButtonPressEvent:
 			if e.Detail == 1 {
 				x.ch <- event{"press", int(e.EventX), int(e.EventY)}
+			}
+		case xproto.MotionNotifyEvent:
+			select {
+			case x.ch <- event{"move", int(e.EventX), int(e.EventY)}:
+			default: // the app is behind: the next one will do
 			}
 		case xproto.ButtonReleaseEvent:
 			if e.Detail == 1 {

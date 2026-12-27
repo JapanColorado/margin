@@ -148,7 +148,11 @@ func (a *app) ask(f *flow, it *item, s *answering, send func(body map[string]any
 	if ready {
 		check.do = func() { send(body, label) }
 	}
-	f.buttons([]button{check, {label: "I have no idea", do: func() { send(map[string]any{"unknown": true, "latency_ms": s.ms()}, "Checking…") }}}, false)
+	var into *field
+	if it.Kind != "choice" && it.Kind != "graph" && it.Kind != "free" {
+		into = &s.field
+	}
+	f.buttons(append([]button{check, {label: "I have no idea", do: func() { send(map[string]any{"unknown": true, "latency_ms": s.ms()}, "Checking…") }}}, a.calcButton(it.BookID, it.Calculator, into)...), false)
 }
 
 func (a *app) fieldRow(f *flow, t *field) {

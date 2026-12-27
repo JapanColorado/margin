@@ -17,6 +17,15 @@ type view interface {
 	build(f *flow)
 }
 
+// What a screen may also do.
+type (
+	hasMenu    interface{ menu() []button } // the head's ••• opens these
+	hasOpened  interface{ opened() }        // it has just been put on top
+	hasResumed interface{ resumed() }       // what was on top of it is gone
+	hasClosed  interface{ closed() }        // it is off the stack
+	hasLeaving interface{ leaving() bool }  // Back was tapped; true: it sees to that itself
+)
+
 const (
 	headH   = 124
 	footH   = 84
@@ -51,11 +60,50 @@ type app struct {
 	lastTap time.Time
 	active  time.Duration
 	levels  []float64
+
+	running    int   // calls whose answer is awaited without a banner
+	held       bool  // the press became a hold
+	last       event // where the finger is
+	sel        *selection
+	menu       []button
+	asking     *dialog
+	placed     []placedWord // the book's words on the page shown, in the canvas's coordinates
+	figs       []placedFigure
+	chat       *chatView // the Reader's, which the next passage asked about joins
+	marksStale bool      // notes or chats changed since the Reader read its marks
+	scope      scope
+	calcs      map[int]*calcBook
+	degrees    bool
+}
+
+type dialog struct {
+	text string
+	bs   []button
+}
+
+// confirm puts a question over the page, with a way out.
+func (a *app) confirm(text, yes string, do func()) {
+	a.asking = &dialog{text, []button{{label: yes, primary: true, do: do}, {label: "Cancel", do: func() {}}}}
+	a.paint()
+}
+
+// beside runs fn beside the loop with nothing on screen to say so, and hands back what it returns.
+func (a *app) beside(fn func() func()) {
+	a.running++
+	go func() {
+		then := fn()
+		a.todo <- func() {
+			a.running--
+			if then != nil {
+				then()
+			}
+		}
+	}()
 }
 
 func newApp(scr screen, k *kit, api *client, conf config) *app {
 	w, h := scr.size()
-	a := &app{scr: scr, c: newCanvas(w, h), kit: k, api: api, conf: conf, at: map[view]string{}, todo: make(chan func(), 64), lastTap: time.Now()}
+	a := &app{scr: scr, c: newCanvas(w, h), kit: k, api: api, conf: conf, at: map[view]string{}, todo: make(chan func(), 64), lastTap: time.Now(), calcs: map[int]*calcBook{}}
 	k.size = conf.Size
 	pics := &sync.Map{}
 	k.image = func(path string) *image.Gray {
@@ -94,7 +142,7 @@ func (a *app) lay(v view) []row {
 
 // work runs fn beside the loop, with label on screen, and then hands back what it returns. Taps wait, but Back works.
 func (a *app) work(label string, fn func() (func(), error)) {
-	a.busy, a.fault, a.focus = label, "", nil
+	a.busy, a.fault, a.focus, a.sel, a.menu, a.asking = label, "", nil, nil, nil, nil
 	origin := a.top()
 	a.render()
 	go func() {
@@ -140,28 +188,46 @@ func (a *app) open(label string, replace bool, fn func() (view, error)) {
 			log.Printf("first layout of %T: %v", v, d.Round(time.Millisecond))
 		}
 		return func() {
-			if replace && len(a.stack) > 0 {
-				delete(a.at, a.top())
-				a.stack = a.stack[:len(a.stack)-1]
+			if replace {
+				a.pop()
 			}
 			a.stack = append(a.stack, v)
 			a.active, a.lastTap = 0, time.Now()
 			a.turns = clearEvery // a new screen starts clean
+			if o, ok := v.(hasOpened); ok {
+				o.opened()
+			}
 		}, nil
 	})
 }
 
-func (a *app) back() {
-	a.busy, a.fault, a.focus = "", "", nil
-	if len(a.stack) > 1 {
-		delete(a.at, a.top())
+func (a *app) pop() {
+	if v := a.top(); v != nil {
+		delete(a.at, v)
 		a.stack = a.stack[:len(a.stack)-1]
+		if c, ok := v.(hasClosed); ok {
+			c.closed()
+		}
 	}
-	if h, ok := a.top().(*home); ok {
-		h.reload()
+}
+
+func (a *app) back() {
+	if l, ok := a.top().(hasLeaving); ok && a.busy == "" && l.leaving() {
 		return
 	}
+	a.leave()
+}
+
+// leave goes back whatever the screen holds.
+func (a *app) leave() {
+	a.busy, a.fault, a.focus, a.sel, a.menu, a.asking = "", "", nil, nil, nil, nil
+	if len(a.stack) > 1 {
+		a.pop()
+	}
 	a.turns = clearEvery
+	if r, ok := a.top().(hasResumed); ok {
+		r.resumed()
+	}
 	a.render()
 }
 
@@ -204,15 +270,14 @@ func (a *app) render() {
 		return
 	}
 	from := time.Now()
-	w, h := a.c.Rect.Dx(), a.c.Rect.Dy()
-	bodyTop, bodyH := headH+padY, h-headH-footH-2*padY
+	h := a.c.Rect.Dy()
+	bodyH := h - headH - footH - 2*padY
 	if a.focus != nil {
-		bodyH = h - headH - a.kb.height() - 2*padY
+		bodyH = h - headH - a.kb.covers(a.focus) - 2*padY
 	}
-	a.hits = nil
 	a.pages = paginate(a.lay(v), bodyH)
 	a.n = max(0, find(a.pages, a.at[v]))
-	if a.focus != nil {
+	if a.focus != nil && a.focus.panel == nil {
 		for n, p := range a.pages {
 			for _, r := range p.rows {
 				if r.id == "field.0" {
@@ -222,11 +287,38 @@ func (a *app) render() {
 		}
 	}
 	laid := time.Now()
+	a.paint()
+	if d := time.Since(from); d > 250*time.Millisecond {
+		log.Printf("a slow page (%T): layout %v, drawing and sending %v", v, laid.Sub(from).Round(time.Millisecond), time.Since(laid).Round(time.Millisecond))
+	}
+}
+
+// paint draws the pages as they were last laid out, with whatever lies over them.
+func (a *app) paint() {
+	v := a.top()
+	if v == nil || len(a.pages) == 0 {
+		return
+	}
+	a.hits, a.placed, a.figs = nil, nil, nil
+	w, h := a.c.Rect.Dx(), a.c.Rect.Dy()
+	bodyTop := headH + padY
 	c := a.c
 	c.fill(0, 0, w, h, white)
 
 	// ---- the page
 	y := bodyTop
+	for i := range a.pages[a.n].rows {
+		r := &a.pages[a.n].rows[i]
+		for k := range r.words {
+			a.placed = append(a.placed, placedWord{&r.words[k], r.words[k].r.Add(image.Pt(marginX, y))})
+		}
+		if r.fig != nil {
+			a.figs = append(a.figs, placedFigure{r.fig, image.Rect(marginX, y, w-marginX, y+r.h)})
+		}
+		y += r.h
+	}
+	marked := a.shade(c)
+	y = bodyTop
 	pageNo := 0
 	for _, r := range a.pages[a.n].rows {
 		if r.draw != nil {
@@ -241,6 +333,11 @@ func (a *app) render() {
 			pageNo = r.page
 		}
 		y += r.h
+	}
+
+	a.hits = append(a.hits, marked...)
+	if a.sel != nil { // taps on the page choose words now
+		a.hits = nil
 	}
 
 	// ---- the head
@@ -262,6 +359,13 @@ func (a *app) render() {
 		a.hits = append([]hit{{image.Rect(x, 0, x+140, headH), tap(func() { a.resize(by) }), s}}, a.hits...)
 		right = x
 	}
+	if m, ok := v.(hasMenu); ok {
+		right -= 150
+		for i := 0; i < 3; i++ {
+			c.fill(right+46+i*26, 58, 12, 12, black)
+		}
+		a.hits = append([]hit{{image.Rect(right, 0, right+150, headH), tap(func() { a.menu = m.menu(); a.paint() }), "menu"}}, a.hits...)
+	}
 	t := a.fonts().clip(bar, v.title(), right-left-40)
 	a.fonts().text(c, bar, t, left+(right-left-a.fonts().width(bar, t))/2, 76, dark)
 	c.fill(0, headH-3, w, 3, mid)
@@ -276,6 +380,9 @@ func (a *app) render() {
 			}
 			a.render()
 		}), a.hits...)
+		if t.panel != nil {
+			a.hits = append(a.panel(t), a.hits...)
+		}
 	} else {
 		foot := itoa(a.n+1) + " of " + itoa(len(a.pages))
 		if len(a.pages) > 1 {
@@ -285,7 +392,22 @@ func (a *app) render() {
 			a.fonts().text(c, bar, "p. "+itoa(pageNo), marginX, h-34, dark)
 		}
 	}
+	if a.sel != nil && !a.sel.drag && a.busy == "" && a.fault == "" {
+		a.selectionBar()
+	}
 	switch {
+	case a.asking != nil:
+		a.hits = nil
+		a.banner(a.asking.text, a.once(a.asking.bs))
+	case a.menu != nil:
+		f := a.kit.flow(700)
+		for i, b := range a.once(a.menu) {
+			if i > 0 {
+				f.gap(16)
+			}
+			f.buttons([]button{b}, true)
+		}
+		a.hits = a.box(f, w-700-2*40-60, headH-3, 40)
 	case a.busy != "":
 		a.banner(a.busy, nil)
 	case a.fault != "":
@@ -299,11 +421,60 @@ func (a *app) render() {
 		a.turns = 0
 		a.scr.redraw()
 	}
-	drawn := time.Now()
 	a.scr.show(c)
-	if d := time.Since(from); d > 250*time.Millisecond {
-		log.Printf("a slow page (%T): layout %v, drawing %v, sending %v", v, laid.Sub(from).Round(time.Millisecond), drawn.Sub(laid).Round(time.Millisecond), time.Since(drawn).Round(time.Millisecond))
+}
+
+// once makes each button put away what it stands in before it does its work.
+func (a *app) once(bs []button) []button {
+	out := make([]button, len(bs))
+	for i, b := range bs {
+		out[i] = b
+		if b.do != nil {
+			out[i].do = func() {
+				a.menu, a.asking = nil, nil
+				b.do()
+				if a.menu == nil && a.asking == nil {
+					a.render()
+				}
+			}
+		}
 	}
+	return out
+}
+
+// box draws rows in a frame at a place of the page and returns what taps on them do.
+func (a *app) box(f *flow, x, y, pad int) []hit {
+	h := 2 * pad
+	for _, r := range f.rows {
+		h += r.h
+	}
+	a.c.fill(x-8, y-8, f.w+2*pad+16, h+16, white)
+	a.c.frame(x, y, f.w+2*pad, h, 6, black)
+	return a.place(f, x+pad, y+pad)
+}
+
+func (a *app) place(f *flow, x, y int) []hit {
+	var hits []hit
+	for _, r := range f.rows {
+		if r.draw != nil {
+			r.draw(a.c, x, y)
+		}
+		for _, t := range r.hits {
+			hits = append(hits, hit{t.r.Add(image.Pt(x, y)), t.do, t.name})
+		}
+		y += r.h
+	}
+	return hits
+}
+
+// panel sets what stands above the keys of a field that has one.
+func (a *app) panel(t *field) []hit {
+	top := a.c.Rect.Dy() - a.kb.covers(t)
+	a.c.fill(0, top, a.c.Rect.Dx(), panelH, white)
+	a.c.fill(0, top, a.c.Rect.Dx(), 6, black)
+	f := a.kit.flow(a.width())
+	t.panel(f)
+	return a.place(f, marginX, top+20)
 }
 
 // banner is a box over the page's foot: what is being waited for, or what went wrong.
@@ -318,21 +489,7 @@ func (a *app) banner(s string, bs []button) {
 	for _, r := range f.rows {
 		h += r.h
 	}
-	x, y := marginX, a.c.Rect.Dy()-h-footH-20
-	a.c.fill(x-8, y-8, a.width()+16, h+16, white)
-	a.c.frame(x, y, a.width(), h, 6, black)
-	at := y + 40
-	var hits []hit
-	for _, r := range f.rows {
-		if r.draw != nil {
-			r.draw(a.c, x+40, at)
-		}
-		for _, t := range r.hits {
-			hits = append(hits, hit{t.r.Add(image.Pt(x+40, at)), t.do, t.name})
-		}
-		at += r.h
-	}
-	if bs != nil {
+	if hits := a.box(f, marginX, a.c.Rect.Dy()-h-footH-20, 40); bs != nil {
 		a.hits = append(hits, a.hits...)
 	}
 }
@@ -375,8 +532,19 @@ func (a *app) tapped(x, y int) {
 	if a.hitAt(p) {
 		return
 	}
+	if a.menu != nil || a.asking != nil {
+		a.menu, a.asking = nil, nil
+		a.render()
+		return
+	}
+	if a.sel != nil && a.choose(p) {
+		return
+	}
 	w, h := a.c.Rect.Dx(), a.c.Rect.Dy()
-	if a.focus != nil { // a tap off the keyboard puts it away
+	if a.focus != nil && y >= h-a.kb.covers(a.focus) {
+		return
+	}
+	if a.focus != nil && a.focus.panel == nil { // a tap off the keyboard puts it away
 		if y < h-a.kb.height() {
 			a.focus = nil
 			a.render()
@@ -411,11 +579,30 @@ func (a *app) handle(e event) {
 		a.scr.redraw()
 		a.scr.show(a.c)
 	case "press":
-		a.down = &e
+		a.down, a.last, a.held = &e, e, false
+		time.AfterFunc(holdTime, func() {
+			a.todo <- func() {
+				if a.down == &e && !a.held && abs(a.last.x-e.x) < 50 && abs(a.last.y-e.y) < 50 {
+					a.hold(image.Pt(e.x, e.y))
+				}
+			}
+		})
+	case "move":
+		if a.last = e; a.down != nil && a.sel != nil && a.sel.drag {
+			a.drag(image.Pt(e.x, e.y))
+		}
 	case "release":
 		d := a.down
 		a.down = nil
 		if d == nil {
+			return
+		}
+		if a.held {
+			if a.sel != nil && a.sel.drag {
+				a.drag(image.Pt(e.x, e.y))
+				a.sel.drag = false
+				a.paint()
+			}
 			return
 		}
 		now := time.Now()
@@ -423,7 +610,7 @@ func (a *app) handle(e event) {
 		a.lastTap = now
 		dx, dy := e.x-d.x, e.y-d.y
 		if abs(dx) > 180 && abs(dx) > 2*abs(dy) {
-			if a.busy == "" && a.focus == nil {
+			if a.busy == "" && (a.focus == nil || a.focus.panel != nil) && a.menu == nil && a.asking == nil {
 				if dx < 0 {
 					a.turn(1)
 				} else {
@@ -443,6 +630,14 @@ func (a *app) run() {
 	for !a.done {
 		select {
 		case e := <-a.scr.events():
+			// Of a finger's movements only the latest counts.
+			for e.kind == "move" && len(a.scr.events()) > 0 {
+				next := <-a.scr.events()
+				if next.kind != "move" {
+					a.handle(e)
+				}
+				e = next
+			}
 			a.handle(e)
 		case f := <-a.todo:
 			f()
