@@ -65,6 +65,7 @@ Setup: [`docs/reference.md`](docs/reference.md), section 5.
 src/margin/   Python backend: ingest → pipeline (authoring + the Verifier) → learner → api
 web/          React + Vite + TypeScript UI
 android/      Kotlin shell around the web UI
+kindle/       Native app for a jailbroken Kindle Scribe (Go)
 starters/     bundled builds of openly licensed textbooks
 tests/        offline suite: a generated fixture book and a scripted model
 ```

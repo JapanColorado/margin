@@ -17,6 +17,9 @@ at all:
   Claude conversation through the connector; the write tools only against a local copy.
 - **Behind Cloudflare Access, live.** What a `fetch` gets once the Access login has expired (taken
   to be a redirect or a non-JSON 401/403), and the Android WebView keeping its login for the month.
+- **The Kindle app against the live server.** Reading and Practice were run on the Scribe against the web
+  UI's mock (27 December 2026), with simulated taps. Not yet tried: signing in with a real emailed code, the
+  real books, a finger on the glass, and how the e-ink refreshes (ghosting, speed).
 - **Chats on the real Messages API.** The cache and costs were measured; the refusal fallbacks, the
   error bodies for spent credits and a spend limit, and how well replies keep to the instructions
   (no quizzing, no answer before an attempt) were not.

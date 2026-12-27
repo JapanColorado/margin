@@ -1,0 +1,4 @@
+build/
+.pixi/
+core/node_modules/
+app/core.js

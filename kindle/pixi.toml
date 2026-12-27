@@ -1,0 +1,20 @@
+# Margin for Kindle: the device programs, cross-compiled here as static ARM binaries (CLAUDE.md).
+[workspace]
+name = "margin-kindle"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+[dependencies]
+go = ">=1.27,<2"
+
+[activation.env]
+CGO_ENABLED = "0"  # static binaries: nothing of the Kindle's libraries is linked
+
+[tasks]
+# The script library the app carries (app/core.js) and the tests' server (build/mock.cjs), from the web app's code; Node
+# is the main project's, and web/node_modules must be there (pixi run web-install in the repository).
+core = { cmd = "pixi run --manifest-path ../../pixi.toml npm install --silent && pixi run --manifest-path ../../pixi.toml node build.mjs", cwd = "core" }
+test = { cmd = "go vet ./... && go test ./...", depends-on = ["core"] }
+build-app = { cmd = "go build -trimpath -ldflags='-s -w' -o build/margin ./app", depends-on = ["core"], env = { GOOS = "linux", GOARCH = "arm", GOARM = "7" } }
+install-app = { cmd = "device/install.sh", depends-on = ["build-app"] }
+build-filter = { cmd = "go build -trimpath -ldflags='-s -w' -o build/margin-filter ./filter", env = { GOOS = "linux", GOARCH = "arm", GOARM = "7" } }
