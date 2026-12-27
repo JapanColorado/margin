@@ -77,3 +77,9 @@ pixi run web-mock    # the UI on fixtures, no backend
 
 Your books, database and generated material live in `~/.local/share/margin/`, never in the
 repository.
+
+## Licence
+
+Margin's code is under the GNU Affero General Public License, version 3 ([`LICENSE`](LICENSE)). The
+bundles in `starters/` are adaptations of openly licensed textbooks and keep those books' Creative
+Commons licences, four of them non-commercial: see [`starters/README.md`](starters/README.md).

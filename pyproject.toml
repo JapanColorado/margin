@@ -3,6 +3,7 @@ name = "margin"
 version = "0.1.0"
 description = "A personal learning tool that turns a textbook into verified practice, built on the Claude Agent SDK."
 requires-python = ">=3.13"
+license = "AGPL-3.0-only"
 dependencies = [
     "anthropic>=1.17,<2",
     "beautifulsoup4>=4.15.0",

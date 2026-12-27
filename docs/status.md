@@ -128,9 +128,6 @@ at all:
   built.
 - **Verification left open**: a real phone; chats on the real API; Make a deck with a real model;
   Anki with real files (section 1).
-- **Before the repository is made public.** Its history holds a commercial textbook PDF, a database,
-  and a withdrawn starter bundle without a licence (`starters/odds.json.gz`, commit 208c501). There
-  is no licence file for the code.
 
 ## 4. Vestigial code and data to remove
 
