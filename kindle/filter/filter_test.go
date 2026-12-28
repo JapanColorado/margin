@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
 )
@@ -83,5 +84,65 @@ func TestAnswer(t *testing.T) {
 	}
 	if answer([]byte("junk"), up) != nil {
 		t.Error("answered junk")
+	}
+}
+
+// A lookup made while the network is still coming up waits for it, and has the way out seen to.
+func TestPersists(t *testing.T) {
+	defer func(p, q time.Duration) { patience, pause = p, q }(patience, pause)
+	patience, pause = 400*time.Millisecond, 10*time.Millisecond
+	open, asked := false, map[string]bool{}
+	up := func(addr string, q []byte) ([]byte, error) {
+		asked[addr] = true
+		if !open {
+			return nil, errors.New("network is unreachable")
+		}
+		return q, nil
+	}
+	if r, err := persist([]byte("q"), up, func() { open = true }); err != nil || string(r) != "q" {
+		t.Errorf("the way was opened, and still: %v", err)
+	}
+	open = false
+	from := time.Now()
+	if _, err := persist([]byte("q"), up, func() {}); err == nil || time.Since(from) > time.Second {
+		t.Errorf("did not give up in time: %v after %v", err, time.Since(from))
+	}
+	for a := range asked {
+		if a != "1.1.1.3:53" && a != "1.0.0.3:53" {
+			t.Errorf("asked %s", a)
+		}
+	}
+}
+
+func TestWayOut(t *testing.T) {
+	const (
+		head   = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+		lan    = "wlan0\t0000A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0\n" // 192.168.0.0/24
+		amazon = "wlan0\tFCC1FBCD\t0100A8C0\t0007\t0\t0\t0\tFFFFFFFF\t0\t0\t0\n" // 205.251.193.252 via 192.168.0.1
+		own    = "wlan0\t03010101\t0900A8C0\t0007\t0\t0\t0\tFFFFFFFF\t0\t0\t0\n" // 1.1.1.3 via 192.168.0.9
+		all    = "wlan0\t00000000\t0100A8C0\t0003\t0\t0\t0\t00000000\t0\t0\t0\n"
+		usb    = "usb0\t000FA8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0\n"
+	)
+	for _, c := range []struct {
+		name, table, resolv, want string
+		ours                      bool
+	}{
+		{"no network", head, "nameserver 192.168.0.1", "", false},
+		{"only a cable", head + usb, "nameserver 192.168.15.1", "", false},
+		{"just joined", head + lan, "nameserver 192.168.0.1\n", "192.168.0.1", false},
+		{"a resolver that is not the router", head + lan + amazon, "nameserver 192.168.0.53", "192.168.0.1", false},
+		{"a resolver left from another network", head + lan, "nameserver 10.0.0.7", "192.168.0.1", false},
+		{"the filter's own route says nothing of the router", head + lan + own, "nameserver 192.168.0.1", "192.168.0.1", true},
+		{"a way out", head + all + lan, "nameserver 192.168.0.1", "", false},
+		{"a way out, and the filter's route still there", head + all + lan + own, "nameserver 192.168.0.1", "", true},
+	} {
+		got, ours := wayOut(routesOf(c.table), c.resolv)
+		s := ""
+		if got.IsValid() {
+			s = got.String()
+		}
+		if s != c.want || ours != c.ours {
+			t.Errorf("%s: %q %v, want %q %v", c.name, s, ours, c.want, c.ours)
+		}
 	}
 }

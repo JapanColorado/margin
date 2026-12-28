@@ -105,6 +105,7 @@ func main() {
 				log.Print(now)
 			}
 			last = now
+			openWay()
 		}
 	}()
 	log.Fatal(serve("127.0.0.1:" + port))

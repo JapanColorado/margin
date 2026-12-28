@@ -4,9 +4,11 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"log"
 	"math/rand/v2"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
@@ -102,21 +104,45 @@ func lookup(host string, t dnsmessage.Type, ask func([]byte) ([]byte, error)) ([
 	return out, nil
 }
 
-// askUpstream sends a query to the family resolver, over UDP and, for a cut-off answer, TCP.
-func askUpstream(q []byte) ([]byte, error) {
-	var last error
-	for try := 0; try < 4; try++ {
-		addr := upstreams[try%len(upstreams)]
-		r, err := exchangeUDP(addr, q)
-		if err == nil && len(r) > 2 && r[2]&0x02 != 0 {
-			r, err = exchangeTCP(addr, q)
-		}
+// How long to go on asking, just under the 5 seconds a program's own resolver waits, and the pause between tries.
+var patience, pause = 4500 * time.Millisecond, 100 * time.Millisecond
+
+// askUpstream sends a query to the family resolver, over UDP and, for a cut-off answer, TCP. It goes on trying for a
+// while, for a network that is still coming up, and after a failure sees to the way there (route.go).
+func askUpstream(q []byte) ([]byte, error) { return persist(q, exchange, openWay) }
+
+func persist(q []byte, exchange func(addr string, q []byte) ([]byte, error), mend func()) ([]byte, error) {
+	from := time.Now()
+	for try := 0; ; try++ {
+		r, err := exchange(upstreams[try%len(upstreams)], q)
 		if err == nil {
 			return r, nil
 		}
-		last = err
+		if time.Since(from)+pause > patience {
+			failed(err)
+			return nil, err
+		}
+		mend()
+		time.Sleep(pause)
 	}
-	return nil, last
+}
+
+func exchange(addr string, q []byte) ([]byte, error) {
+	r, err := exchangeUDP(addr, q)
+	if err == nil && len(r) > 2 && r[2]&0x02 != 0 {
+		return exchangeTCP(addr, q)
+	}
+	return r, err
+}
+
+var lastFailed atomic.Int64
+
+// failed notes why no answer came, once a minute at most and without the name asked for.
+func failed(err error) {
+	now := time.Now().Unix()
+	if was := lastFailed.Load(); now-was >= 60 && lastFailed.CompareAndSwap(was, now) {
+		log.Printf("no answer from the resolver: %v", err)
+	}
 }
 
 func exchangeUDP(addr string, q []byte) ([]byte, error) {
