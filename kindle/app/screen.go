@@ -11,11 +11,11 @@ import (
 )
 
 // Where the canvas is shown. On the Kindle an X window: the window manager reads what kind of window it is from its
-// title (application layer, no system bars), and X sends the e-ink controller whatever part of it changes. The
-// tests use one that only keeps the picture.
+// title (application layer, no system bars), and X sends the e-ink controller whatever part of it changes. Inside
+// KOReader, a page KOReader shows (embed.go). The tests use one that only keeps the picture.
 
 type event struct {
-	kind string // press, move, release, expose, close
+	kind string // press, move, release, cancel (the touch came to nothing), expose, close
 	x, y int
 }
 

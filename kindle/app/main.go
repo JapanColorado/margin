@@ -1,4 +1,4 @@
-// Margin on a Kindle: the book's sections with their questions, and Practice, in a window of its own.
+// Margin on a Kindle: the book's sections with their questions, and Practice, in a window of its own or inside KOReader.
 package main
 
 import (
@@ -16,6 +16,8 @@ func main() {
 	home := flag.String("home", "/mnt/us/margin", "settings and cache")
 	private := flag.String("private", "/var/local/margin", "where the login is kept (not on the USB drive)")
 	fonts := flag.String("fonts", "/usr/java/lib/fonts", "font folders, separated by colons")
+	embed := flag.String("embed", "", "draw for KOReader's plugin, on a page of this size (1860x2480), instead of in a window")
+	page := flag.String("page", "", "with -embed: the file to make for the page")
 	flag.Parse()
 	log.SetFlags(log.LstdFlags)
 	debug.SetMemoryLimit(180 << 20)
@@ -31,7 +33,12 @@ func main() {
 	api, err := newClient(conf.Server, conf.Token, *private)
 	if err == nil {
 		var scr screen
-		if scr, err = openX(); err == nil {
+		if *embed != "" {
+			scr, err = openShared(*embed, *page, os.Stdin, os.Stdout)
+		} else {
+			scr, err = openX()
+		}
+		if err == nil {
 			k := &kit{fonts: newFonts(strings.Split(*fonts, ":")...), core: newCore(filepath.Join(*home, "cache"))}
 			go k.core.warm()
 			a := newApp(scr, k, api, conf)

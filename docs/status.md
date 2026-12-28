@@ -22,6 +22,9 @@ at all:
   were added the same day and tested on a computer only. Not yet tried: signing in with a real emailed code, the
   real books, a real chat reply, a finger on the glass (holding a word and dragging above all), and how the e-ink
   refreshes (ghosting, speed).
+- **Margin inside KOReader on the Scribe.** `kindle/koreader/margin.koplugin` was run in KOReader's desktop build with ZenOS
+  against the mock (opening, reading, highlighting, typing, practice, closing, either side being killed). Not yet on the
+  device: speed, ghosting, dragging a finger, sleep and waking, ZenOS's own launcher.
 - **Chats on the real Messages API.** The cache and costs were measured; the refusal fallbacks, the
   error bodies for spent credits and a spend limit, and how well replies keep to the instructions
   (no quizzing, no answer before an attempt) were not.

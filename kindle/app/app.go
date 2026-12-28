@@ -591,6 +591,11 @@ func (a *app) handle(e event) {
 		if a.last = e; a.down != nil && a.sel != nil && a.sel.drag {
 			a.drag(image.Pt(e.x, e.y))
 		}
+	case "cancel": // a second finger: what was being chosen stands, and nothing is tapped
+		if a.down != nil && a.held {
+			a.handle(event{"release", a.last.x, a.last.y})
+		}
+		a.down = nil
 	case "release":
 		d := a.down
 		a.down = nil
