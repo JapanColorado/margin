@@ -63,6 +63,7 @@ class DB:
         ("sealed_tests", "chapter_ids", "TEXT"),  # JSON: the chapters an unseen test of kind span covers (learner/unseen.py)
         ("card_groups", "note_type_id", "INTEGER REFERENCES note_types(id)"),  # kind 'custom': its note type (cards/notetypes.py)
         ("nodes", "practice_declined", "TEXT"),  # why no practice is written for it (pipeline/build.py::build_concept); NULL: practised
+        ("card_reschedules", "state", "TEXT"),  # kind 'start': the schedule an imported card came with (cards/schedule.py)
     ]
 
     def _migrate(self, con: sqlite3.Connection) -> None:
@@ -100,6 +101,27 @@ class DB:
                 raise
         self._price_chat_turns(con)
         self._drop_unread_ladders(con)
+        self._record_card_starts(con)
+
+    def _record_card_starts(self, con: sqlite3.Connection) -> None:
+        """Imported schedules a replay can't give were not logged before 31 December 2026, so a
+        changed rating lost them: record those still untouched (schedule.backfill_starts). Done
+        once, in one transaction; the importers have recorded them since."""
+        done = "SELECT 1 FROM kv WHERE key = 'migrated:card_starts'"
+        if con.execute(done).fetchone() is not None:
+            return
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            if con.execute(done).fetchone() is None:  # not done by another process meanwhile
+                if con.execute("SELECT 1 FROM cards LIMIT 1").fetchone() is not None:
+                    from .cards.schedule import backfill_starts
+
+                    backfill_starts(self, con)
+                con.execute("INSERT INTO kv (key, value) VALUES ('migrated:card_starts', '1')")
+            con.execute("COMMIT")
+        except BaseException:
+            con.execute("ROLLBACK")
+            raise
 
     @staticmethod
     def _drop_unread_ladders(con: sqlite3.Connection) -> None:

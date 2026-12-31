@@ -16,8 +16,9 @@ It reads a pack made on the laptop (study_reader_pack.py) and brings over, as of
 - attempts as card reviews (source "import": they count for streaks and the calendar, not XP), then
   every card's schedule: replayed from its reviews (schedule.replay) and compared with what Study
   Reader stored; where they differ (history from Anki, attempts made before Study Reader seeded its
-  fuzz, an older FSRS) Study Reader's is kept and the difference reported. A card that also has
-  Margin's own reviews is replayed from the merged log;
+  fuzz, an older FSRS) Study Reader's is kept, recorded as what later replays start from
+  (schedule.set_start), and the difference reported. A card that also has Margin's own reviews is
+  replayed from the merged log (and the starting state recorded before them);
 - the rewards (XP, freezes, frozen days, achievements, goals met) as the rewards baseline;
 - chats as transcripts (no Claude session carries over), their messages, and the passages they
   quoted (image ones copied), anchored to the book's Reader units where it has any (anchors.py),
@@ -71,7 +72,6 @@ from .study_reader_pack import DB_NAME, PackError, backup_db, sha256_file, unpac
 log = logging.getLogger(__name__)
 
 SOURCE = "study-reader"
-SCHEDULE = ("fsrs", "stage", "due", "reps", "lapses", "stability", "difficulty", "last_review")
 SAFE_MEDIA = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$")  # what GET /api/media/{name} serves
 DUE_TOLERANCE = 1.0  # seconds within which a replayed due date is Study Reader's
 REQUIRED = {
@@ -644,20 +644,24 @@ class Importer:
             sources[r["question_id"]].add(r["source"])
         own = {r["card_id"] for r in self.db.all("SELECT DISTINCT card_id FROM card_reviews WHERE source != 'import'")}
         reviewed = {r["card_id"] for r in self.db.all("SELECT DISTINCT card_id FROM card_reviews")}
+        started = {r["card_id"] for r in self.db.all("SELECT card_id FROM card_reschedules WHERE kind = 'start'")}
         for q in self.rows("SELECT * FROM questions ORDER BY id"):
             card_id = self.card_ids.get(q["id"])
             if card_id is None:
                 continue
             stored = self.stored_schedule(q)
+            kept = False  # the stored schedule is kept though the log doesn't give it
             if card_id not in reviewed:
                 target = stored
+                kept = q["stage"] != 0
                 s["new" if q["stage"] == 0 else "copied"] += 1
             elif card_id in own:
                 target = schedule.replay(self.db, card_id)
                 s["replayed"] += 1
                 s["merged"] += 1
             else:
-                replayed = schedule.replay(self.db, card_id)
+                events = [e for e in schedule.reschedules(self.db, card_id) if e["kind"] != "start"]
+                replayed = schedule.replay_log(self.db, card_id, store.reviews(self.db, card_id), events)
                 s["replayed"] += 1
                 readable = True
                 if stored["fsrs"]:
@@ -673,6 +677,7 @@ class Importer:
                     s["unreadable"] += 1
                 else:
                     target = stored
+                    kept = True
                     s["differ"] += 1
                     anki = "anki" in sources[q["id"]]
                     s["differ_anki" if anki else "differ_other"] += 1
@@ -681,9 +686,15 @@ class Importer:
                         "days": round((replayed["due"] - stored["due"]) / 86400, 2), "stage": stored["stage"], "replayed_stage": replayed["stage"],
                         "cause": "history from Anki" if anki else "replay differs",
                     })  # fmt: skip
+            if kept or (card_id in started and card_id not in own):
+                with self.db.tx() as con:
+                    if kept:
+                        schedule.set_start(con, card_id, stored)
+                    else:
+                        schedule.clear_start(con, card_id)
             row = store.card(self.db, card_id)
-            if any(row[k] != target[k] for k in SCHEDULE):
-                store.update_card(self.db, card_id, **{k: target[k] for k in SCHEDULE}, updated_at=store.clock())
+            if any(row[k] != target[k] for k in schedule.SCHEDULE):
+                store.update_card(self.db, card_id, **{k: target[k] for k in schedule.SCHEDULE}, updated_at=store.clock())
         for k in ("new", "copied", "replayed", "same", "differ", "differ_anki", "differ_other", "merged"):
             s.setdefault(k, 0)
         # The check that matters for the move: every card due when Study Reader has it due.

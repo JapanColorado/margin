@@ -591,15 +591,18 @@ CREATE TABLE IF NOT EXISTS card_reports (
 CREATE INDEX IF NOT EXISTS card_reports_card ON card_reports(card_id, resolved_at);
 
 -- Rescheduling by hand (Forget, Set due date), logged so that replaying a card's reviews
--- (schedule.replay, rebuild_card) keeps it.
+-- (schedule.replay, rebuild_card) keeps it; and the schedule an imported card came with where its
+-- reviews don't give it (schedule.set_start, at most one a card), which a replay starts from.
 CREATE TABLE IF NOT EXISTS card_reschedules (
   id INTEGER PRIMARY KEY,
   card_id INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
-  kind TEXT NOT NULL,                -- forget (new again) | due (a date set)
+  kind TEXT NOT NULL,                -- forget (new again) | due (a date set) | start (an imported schedule)
   due REAL,                          -- kind due: the date it was given
-  at REAL NOT NULL
+  at REAL NOT NULL,                  -- kind start: the last review it takes in
+  state TEXT                         -- kind start: JSON, the cards-table columns schedule.SCHEDULE
 );
 CREATE INDEX IF NOT EXISTS card_reschedules_card ON card_reschedules(card_id, at);
+CREATE UNIQUE INDEX IF NOT EXISTS card_reschedules_start ON card_reschedules(card_id) WHERE kind = 'start';
 
 -- Formula cards (pipeline/formulas.py): for each concept read, whether its key formula has a
 -- card. A row with status card or none is final (a card deleted by the learner is not written

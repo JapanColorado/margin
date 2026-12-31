@@ -43,6 +43,28 @@ def self_check_cards(db, now: float = NOW, deck: str = "Facts") -> list[int]:
     return ids
 
 
+def expected_after(db, card_id: int, rating: int, at: float) -> dict:
+    """The schedule a card's rating at `at` should give: the stored one, reviewed once."""
+    from margin.cards import schedule
+
+    row = store.card(db, card_id)
+    after = schedule._review(schedule.scheduler(db), schedule._fsrs_card(row, at), card_id, row["reps"], rating, at)
+    return {**schedule.schedule_columns(after), "reps": row["reps"] + 1, "lapses": row["lapses"] + (rating == 1 and row["stage"] == 2)}
+
+
+def assert_reveal_then_rate(db, card_id: int, at: float) -> None:
+    """Revealing a card (a provisional Missed) and then rating it, any way and more than once, gives
+    what rating the schedule it had would have."""
+    from margin.cards import schedule
+
+    expected = {rating: expected_after(db, card_id, rating, at) for rating in (1, 2, 3, 4)}
+    rid = schedule.review(db, card_id, 1, now=at)
+    for rating in (3, 1, 4, 2):
+        schedule.rerate(db, rid, rating)
+        row = store.card(db, card_id)
+        assert {k: row[k] for k in expected[rating]} == expected[rating], rating
+
+
 def _ids(v) -> list:
     return [] if v is None else list(v) if isinstance(v, (list, tuple)) else [v]
 

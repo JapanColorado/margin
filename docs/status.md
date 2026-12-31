@@ -110,7 +110,11 @@ at all:
   before: new notes fill its fields by name, so a field renamed here since stays empty. A note
   brought as a self-check card before is moved to its note type only if it was not edited here.
 - **Study Reader's import kept Study Reader's schedule** where a replay disagreed (most cards with
-  reviews); Margin's FSRS carries on from the next review.
+  reviews); Margin's FSRS carries on from the next review. Since 31 December 2026 that schedule is
+  recorded as the card's starting state (`schedule.set_start`), as is Anki's for a learned card
+  without a log. Before, changing a rating (which every reveal, then rating, does) replayed the log
+  alone and lost it: imported cards reviewed here by then keep the schedule that gave them. Changing
+  the rating of a review from before the starting state changes the log but not the schedule.
 - **Chats.** A reply can still guess an answer. Passages are anchored by text, so one whose words
   the transcription changed has no highlight. The whole transcript goes with every turn. The
   request that crosses the monthly limit is served. Highlights need the CSS Custom Highlight API.

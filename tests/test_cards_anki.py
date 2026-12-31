@@ -19,6 +19,8 @@ from fastapi.testclient import TestClient
 from margin.cards import anki, notetypes, schedule, store
 from margin.config import get_settings
 
+from .cards_util import assert_reveal_then_rate
+
 PNG = b"\x89PNG\r\n\x1a\n" + b"wave-image-bytes"
 EYE = b"\x89PNG\r\n\x1a\n" + b"eye-diagram-bytes"
 H2O = b"\x89PNG\r\n\x1a\n" + b"h2o-bytes"
@@ -325,7 +327,9 @@ def test_a_modern_package_imported_twice_and_with_more_decks(client, tmp_path):
     c4, c9 = by_ref(db, C["c4"]), by_ref(db, C["c9"])
     assert store.deck(db, c4["deck_id"])["name"] == "From Anki::Physics::Waves" and c4["stage"] == 2 and c4["stability"] == 9.5
     assert schedule.day_of(c4["due"]) == schedule.day_of(CRT + (TODAY + 7) * 86400 + 12 * 3600)
-    assert c9["stage"] == 2 and c9["stability"] == 12.0 and not schedule.rebuild_card(db, c9["id"])
+    assert c9["stage"] == 2 and c9["stability"] == 12.0
+    assert schedule.rebuild_card(db, c9["id"])  # from the starting state the import recorded
+    assert {k: c9[k] for k in SCHEDULE_COLUMNS} == {k: store.card(db, c9["id"])[k] for k in SCHEDULE_COLUMNS}
     c5 = by_ref(db, C["c5"])
     assert c5["stage"] == 0 and c5["group_id"] == c4["group_id"] and fields_of(db, c5)["text"] == "{{c1::Frequency}} is cycles per {{c2::second}}"
     # The reversed note came with its front side only (the back is in Languages).
@@ -358,6 +362,11 @@ def test_a_modern_package_imported_twice_and_with_more_decks(client, tmp_path):
     report = run_import(c, newer["id"], [d["id"] for d in newer["summary"]["decks"]])
     assert (report["cards"], report["already"], report["from_study_reader"]) == (1, 8, 1)
     assert db.val("SELECT COUNT(*) FROM cards") == 10 and db.val("SELECT COUNT(*) FROM card_reviews") == 7
+
+    # A card learned in Anki with no log is scheduled from Anki's state by a review here, also once
+    # the review's rating is changed (a reveal, then the learner's rating).
+    for cid in ("c4", "c9"):
+        assert_reveal_then_rate(db, by_ref(db, C[cid])["id"], NOW + 86400)
     assert len(c.get("/api/anki/imports").json()) == 3
     assert c.delete(f"/api/anki/imports/{newer['id']}").json() == {"deleted": True} and c.get(f"/api/anki/imports/{newer['id']}").status_code == 404
 

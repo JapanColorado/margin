@@ -8,10 +8,12 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 import pytest
+from fsrs import Card, State
 
 from margin.cards import schedule, store
+from margin.db import DB
 
-from .cards_util import NOW, add_book, quiz_cards, self_check_cards
+from .cards_util import NOW, add_book, assert_reveal_then_rate, quiz_cards, self_check_cards
 
 
 def test_ratings_space_reviews_out(env):
@@ -89,6 +91,113 @@ def test_a_late_review_goes_into_its_place(env):
     # One older than every other becomes the introduction.
     schedule.review(db, card_id, 3, now=NOW - 86400, source="offline")
     assert [r["was_new"] for r in store.reviews(db, card_id)] == [1, 0, 0, 0] and store.card(db, card_id)["reps"] == 4
+
+
+DAY = 86400
+
+
+def imported(db, card_id: int, reviews=((3, -60), (3, -50)), **stored) -> dict:
+    """Make a card one an importer brought over: these reviews (rating, days from NOW) in its log
+    and, beside them, another app's schedule for it. Returns that schedule."""
+    for i, (rating, days) in enumerate(reviews):
+        db.insert("card_reviews", card_id=card_id, rating=rating, source="import", reviewed_at=NOW + days * DAY, was_new=int(i == 0), source_ref=f"study-reader:attempt:{card_id}{i}")
+    last = NOW - 50 * DAY
+    card = Card(card_id=card_id, state=State.Review, step=None, stability=90.0, difficulty=4.0, due=schedule.dt(NOW - DAY), last_review=schedule.dt(last))
+    cols = {**schedule.schedule_columns(card), "reps": 7, "lapses": 1, **stored}
+    store.update_card(db, card_id, **cols, created_at=NOW - 70 * DAY)
+    return cols
+
+
+def columns(db, card_id: int) -> dict:
+    row = store.card(db, card_id)
+    return {k: row[k] for k in schedule.SCHEDULE}
+
+
+def starts(db) -> dict[int, tuple]:
+    return {r["card_id"]: (r["at"], r["state"]) for r in db.all("SELECT * FROM card_reschedules WHERE kind = 'start'")}
+
+
+def before_starts(db) -> None:
+    """The database as it was before starting states were recorded."""
+    db.run("DELETE FROM card_reschedules WHERE kind = 'start'")
+    db.run("DROP INDEX card_reschedules_start")
+    db.run("ALTER TABLE card_reschedules DROP COLUMN state")
+    db.run("DELETE FROM kv WHERE key = 'migrated:card_starts'")
+
+
+def test_starting_states_are_backfilled_once(env, monkeypatch):
+    _, db, _ = env
+    differs, no_log, moved, forgotten, reviewed, native = [self_check_cards(db, deck=f"D{i}")[0] for i in range(6)]
+    fresh = self_check_cards(db, deck="Fresh")[0]
+    imported(db, differs)
+    imported(db, no_log, reviews=())
+    imported(db, moved)
+    schedule.set_due(db, [moved], 3, now=NOW - 2 * DAY)
+    imported(db, forgotten)
+    schedule.forget(db, [forgotten], now=NOW - 2 * DAY)
+    imported(db, reviewed)
+    schedule.review(db, reviewed, 3, now=NOW - DAY)
+    for days in (-20, -17, -9):
+        schedule.review(db, native, 3, now=NOW + days * DAY)
+    replays = self_check_cards(db, deck="Replays")[0]
+    imported(db, replays)
+    schedule.rebuild_card(db, replays)
+    before_starts(db)
+    everything = lambda d: [tuple(r) for r in d.all("SELECT * FROM cards ORDER BY id")]  # noqa: E731
+    before = everything(db)
+
+    # Stopped half way (the container restarted): nothing is kept, and the next start does it all.
+    real, calls = schedule.set_start, []
+
+    def stop(*a, **kw):
+        calls.append(1)
+        if len(calls) == 2:
+            raise KeyboardInterrupt
+        return real(*a, **kw)
+
+    monkeypatch.setattr(schedule, "set_start", stop)
+    with pytest.raises(KeyboardInterrupt):
+        DB(db.path)
+    monkeypatch.setattr(schedule, "set_start", real)
+    assert starts(db) == {} and db.kv_get("migrated:card_starts") is None and everything(db) == before
+
+    db = DB(db.path)
+    made = starts(db)
+    assert set(made) == {differs, no_log, moved} and everything(db) == before
+    assert made[differs][0] == NOW - 50 * DAY
+    DB(db.path)
+    assert starts(db) == made and everything(db) == before
+    for card_id in (differs, no_log, moved, forgotten, native, replays):
+        was = columns(db, card_id)
+        schedule.rebuild_card(db, card_id)
+        assert columns(db, card_id) == was, card_id
+    for card_id in (differs, no_log, moved, forgotten, native, replays, fresh):
+        assert_reveal_then_rate(db, card_id, NOW)
+
+
+def test_a_starting_state_with_late_reviews_forget_and_a_date(env):
+    _, db, _ = env
+    a, b = self_check_cards(db)
+    for card_id in (a, b):  # b has no log: its first review here is not an introduction
+        cols = imported(db, card_id, reviews=((3, -60), (3, -50)) if card_id == a else ())
+        with db.tx() as con:
+            schedule.set_start(con, card_id, cols)
+        schedule.review(db, card_id, 3, now=NOW)
+        schedule.review(db, card_id, 2, now=NOW - 5 * DAY, source="offline")  # synced late
+        assert columns(db, card_id)["reps"] == 9 and columns(db, card_id)["lapses"] == 1
+        assert [r["was_new"] for r in store.reviews(db, card_id) if r["source"] != "import"] == [0, 0]
+        first = schedule._review(schedule.scheduler(db), Card.from_json(cols["fsrs"]), card_id, 7, 2, NOW - 5 * DAY)
+        second = schedule._review(schedule.scheduler(db), first, card_id, 8, 3, NOW)
+        assert columns(db, card_id) == {**schedule.schedule_columns(second), "reps": 9, "lapses": 1}
+        schedule.set_due(db, [card_id], 12, now=NOW + DAY)
+        was = columns(db, card_id)
+        schedule.rebuild_card(db, card_id)
+        assert columns(db, card_id) == was
+        # Forgotten, it starts afresh: nothing of the starting state is left.
+        schedule.forget(db, [card_id], now=NOW + 2 * DAY)
+        rid = schedule.review(db, card_id, 1, now=NOW + 3 * DAY)
+        schedule.rerate(db, rid, 3)
+        assert columns(db, card_id)["reps"] == 1 and store.reviews(db, card_id)[-1]["was_new"] == 1
 
 
 def test_queue_order_new_card_allowance_and_suspension(env):

@@ -33,7 +33,8 @@ With the history option, Anki's reviews become card_reviews (source 'import'), i
 due date entries card_reschedules, and each card's schedule is replayed from them, so
 `rebuild_card` gives it back. Where Anki holds a learned card due on another day than the replay
 gives (its intervals came from SM-2, or other parameters), one rescheduling to Anki's date is
-logged at the import, so the card keeps Anki's due date and the replay still reproduces it.
+logged at the import, so the card keeps Anki's due date and the replay still reproduces it. A learned
+card without a log has Anki's schedule recorded as what its replays start from (schedule.set_start).
 """
 
 from __future__ import annotations
@@ -1380,7 +1381,9 @@ def migrate(
                 cols = _history(db, con, card_id, c, revlog.get(c["id"], []), col.crt, now, report) if history else None
                 if cols is None and history:
                     cols = _stored_schedule(c, col.crt, card_id, created)
-                    report.schedule_only += cols is not None
+                    if cols is not None:  # nothing in the log gives it: recorded, so that a replay keeps it
+                        schedule.set_start(con, card_id, cols)
+                        report.schedule_only += 1
                 cols = {**(cols or {}), "updated_at": float(c["mod"])}
                 con.execute(f"UPDATE cards SET {', '.join(f'{k} = ?' for k in cols)} WHERE id = ?", [*cols.values(), card_id])
                 known.cards[c["id"]] = card_id

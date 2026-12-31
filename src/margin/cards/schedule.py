@@ -6,6 +6,8 @@ concept model in learner/.
 - py-fsrs fuzzes a learned card's interval with the global `random`. Here that draw is seeded
   from the card and its review count, so `previews` shows the interval a review then gives, and
   replaying a card's reviews (`rebuild_card`) gives back the schedule they made.
+- An imported card whose log can't give the schedule it came with has that schedule recorded as its
+  starting state (`set_start`), and a replay applies only what came after it.
 - The scheduler uses the stored FSRS weights (kv `cards_fsrs_parameters`: fitted, or imported
   from Study Reader or Anki; FSRS-5's 19 are extended) and `cards.desired_retention`.
 - A practice day runs from 4 am to 4 am in the learner's time zone (the `timezone` setting, else
@@ -35,6 +37,8 @@ from ..db import DB
 from . import store
 from .store import EVERYTHING, Scope, clock
 
+# The cards-table columns that make up a card's schedule.
+SCHEDULE = ("fsrs", "stage", "due", "reps", "lapses", "stability", "difficulty", "last_review")
 PARAMETERS_KEY = "cards_fsrs_parameters"  # kv: list of FSRS-6 weights; absent or [] for the defaults
 DAY_STARTS_AT_HOUR = 4
 # With nothing else left, cards in learning this soon are shown early rather than waited for.
@@ -305,9 +309,14 @@ def review(
 def _introduced(db: DB, card_id: int, at: float, new: bool) -> bool:
     """Whether a review at `at`, older than the card's last review, introduced the card (was_new:
     its first review, or its first after a Forget), so that an introduction is marked once: the
-    first review in the log always is one, and a review made while the card was new (`new`) is
-    one if the next review was. That next review then loses its mark."""
-    earlier = db.one("SELECT 1 FROM card_reviews WHERE card_id = ? AND reviewed_at <= ? LIMIT 1", [card_id, at])
+    first review in the log always is one (unless the card came already learned: `set_start`), and
+    a review made while the card was new (`new`) is one if the next review was. That next review
+    then loses its mark."""
+    earlier = db.one(
+        "SELECT 1 FROM card_reviews WHERE card_id = ? AND reviewed_at <= ? "
+        "UNION ALL SELECT 1 FROM card_reschedules WHERE card_id = ? AND kind = 'start' AND at <= ? AND json_extract(state, '$.stage') > 0 LIMIT 1",
+        [card_id, at, card_id, at],
+    )
     after = db.one("SELECT id, was_new FROM card_reviews WHERE card_id = ? AND reviewed_at > ? ORDER BY reviewed_at, id LIMIT 1", [card_id, at])
     if earlier is not None and not (new and after is not None and after["was_new"]):
         return False
@@ -317,15 +326,70 @@ def _introduced(db: DB, card_id: int, at: float, new: bool) -> bool:
 
 
 def reschedules(db: DB, card_id: int) -> list:
-    """A card's rescheduling by hand (Forget, Set due date), in time order."""
+    """A card's rescheduling by hand (Forget, Set due date) and its starting state (`set_start`),
+    in time order."""
     return db.all("SELECT * FROM card_reschedules WHERE card_id = ? ORDER BY at, id", [card_id])
+
+
+def set_start(con, card_id: int, cols, *, over_events: bool = True) -> None:
+    """Record the schedule an imported card came with (the SCHEDULE columns of cols) as what its
+    replays start from, in place of any recorded before. It takes in every review logged so far
+    and, with over_events, every rescheduling; what comes later is applied on top."""
+    at = con.execute(
+        "SELECT COALESCE(MAX(t), (SELECT created_at FROM cards WHERE id = ?)) FROM (SELECT reviewed_at AS t FROM card_reviews WHERE card_id = ? "
+        "UNION ALL SELECT at FROM card_reschedules WHERE card_id = ? AND kind != 'start' AND ?)",
+        (card_id, card_id, card_id, int(over_events)),
+    ).fetchone()[0]
+    con.execute(
+        "INSERT INTO card_reschedules (card_id, kind, due, at, state) VALUES (?, 'start', NULL, ?, ?) "
+        "ON CONFLICT (card_id) WHERE kind = 'start' DO UPDATE SET at = excluded.at, state = excluded.state",
+        (card_id, at, json.dumps({k: cols[k] for k in SCHEDULE})),
+    )
+
+
+def clear_start(con, card_id: int) -> None:
+    """Drop a card's starting state: its log gives its schedule."""
+    con.execute("DELETE FROM card_reschedules WHERE card_id = ? AND kind = 'start'", (card_id,))
+
+
+def _same_schedule(a, b) -> bool:
+    def near(x, y, within: float) -> bool:
+        return x == y or (x is not None and y is not None and abs(x - y) <= within)
+
+    return (
+        all(a[k] == b[k] for k in ("stage", "reps", "lapses"))
+        and all(near(a[k], b[k], 1.0) for k in ("due", "last_review"))
+        and all(near(a[k], b[k], 1e-6 * abs(b[k] or 0)) for k in ("stability", "difficulty"))
+    )
+
+
+def backfill_starts(db: DB, con) -> int:
+    """Record the starting state (`set_start`) of the imported cards that lack one: those with a
+    schedule their log does not give and no review made here, so that what is stored is still what
+    was imported (or a date set by hand since, whose event is replayed on it). No card's schedule
+    is changed. Returns how many. For DB._record_card_starts, in its transaction `con`."""
+    made = 0
+    for c in con.execute(
+        "SELECT * FROM cards c WHERE NOT EXISTS (SELECT 1 FROM card_reviews r WHERE r.card_id = c.id AND r.source != 'import') "
+        "AND NOT EXISTS (SELECT 1 FROM card_reschedules e WHERE e.card_id = c.id AND e.kind = 'start')"
+    ).fetchall():
+        rows = con.execute("SELECT * FROM card_reviews WHERE card_id = ?", (c["id"],)).fetchall()
+        if not rows and c["stage"] == 0:
+            continue
+        events = con.execute("SELECT * FROM card_reschedules WHERE card_id = ?", (c["id"],)).fetchall()
+        cols = replay_log(db, c["id"], rows, events)
+        if cols is None or not _same_schedule(cols, c):
+            set_start(con, c["id"], c, over_events=False)
+            made += 1
+    return made
 
 
 def replay(db: DB, card_id: int) -> dict | None:
     """The schedule a card's reviews give, replayed in time order from its last introduction (a
     review while it was new, or a Forget; the first review if none is marked) with the parameters
     in use, as cards-table columns (schedule_columns, reps, lapses); None if it has no reviews and
-    was never rescheduled. Rescheduling by hand (`card_reschedules`) is replayed in its place: a
+    was never rescheduled. An imported card's starting state (`set_start`) stands for everything up
+    to it. Rescheduling by hand (`card_reschedules`) is replayed in its place: a
     Forget makes it new, a due date set moves it as `set_due` did. Nothing is stored:
     `rebuild_card` stores it, and the import compares it with the state another app kept. The
     fuzz is seeded as `review` seeds it, so a card whose reviews were all made here gets back
@@ -335,22 +399,33 @@ def replay(db: DB, card_id: int) -> dict | None:
 
 def replay_log(db: DB | None, card_id: int, rows, events=()) -> dict | None:
     """`replay` on a log given rather than read: reviews and reschedulings as rows or dicts
-    ({id, reviewed_at, rating, was_new} and {id, kind, due, at}), e.g. an importer's before it
-    writes them."""
+    ({id, reviewed_at, rating, was_new} and {id, kind, due, at, state for a start}), e.g. an
+    importer's before it writes them."""
     events = list(events)
     if not rows and not events:
         return None
-    # A rescheduling and a review at the same moment: the rescheduling first (Forget, then practise).
-    timeline = sorted([(r["reviewed_at"], 1, r["id"], r) for r in rows] + [(e["at"], 0, e["id"], e) for e in events], key=lambda x: x[:3])
-    starts = [i for i, (_, review, _, x) in enumerate(timeline) if (review and x["was_new"]) or (not review and x["kind"] == "forget")]
+    # At the same moment: a rescheduling, then a review (Forget, then practise), then a starting
+    # state, which takes in the review it was stored after.
+    timeline = sorted(
+        [(r["reviewed_at"], 1, r["id"], "review", r) for r in rows] + [(e["at"], 2 if e["kind"] == "start" else 0, e["id"], e["kind"], e) for e in events],
+        key=lambda x: x[:3],
+    )
+    starts = [i for i, (*_, kind, x) in enumerate(timeline) if kind in ("forget", "start") or (kind == "review" and x["was_new"])]
+    timeline = timeline[starts[-1] if starts else 0 :]
     sched = scheduler(db)
     fsrs_card: Card | None = None
     new_since = timeline[0][0]
     reps = lapses = 0
-    for t, review, _, x in timeline[starts[-1] if starts else 0 :]:
-        if not review and x["kind"] == "forget":
+    for t, _, _, kind, x in timeline:
+        if kind == "start":
+            state = json.loads(x["state"])
+            if len(timeline) == 1:
+                return state
+            fsrs_card = Card.from_json(state["fsrs"]) if state["fsrs"] else None
+            new_since, reps, lapses = state["due"], state["reps"], state["lapses"]
+        elif kind == "forget":
             fsrs_card, new_since, reps, lapses = None, t, 0, 0
-        elif not review:
+        elif kind == "due":
             if fsrs_card is not None and x["due"] is not None:  # a new card stays new (set_due skips it)
                 _move(fsrs_card, x["due"])
         else:

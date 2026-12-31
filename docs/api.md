@@ -316,7 +316,8 @@ Self-check, fill-in and image-label cards are revealed, then rated. Short answer
 an attempt on a calculation or choice card a new version may be written in the background
 (`cards/variants.py`, kept only if the Verifier passes it); each practice view carries a
 `version`, which the answer sends back: 409 if it is neither the card nor its waiting version.
-`forget` and `set_due` are logged in `card_reschedules`, so replaying a card keeps them.
+`forget` and `set_due` are logged in `card_reschedules`, so replaying a card keeps them; so is the
+schedule an imported card came with where its log doesn't give it (kind `start`).
 
 ## Note types
 

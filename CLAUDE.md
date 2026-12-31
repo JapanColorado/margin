@@ -139,7 +139,8 @@ hold across them.
 - **Cards (`cards/`)**: their own FSRS beside the concepts. Card tables keep REAL Unix seconds from
   `store.clock()`; the API shows ISO times. A card's state must stay reconstructible by replay of
   `card_reviews` (`rebuild_card`); Forget and Set due date are rows in `card_reschedules`, merged by
-  `schedule.replay`, so new rescheduling code must log there. `rewards.py` replays `card_reviews`
+  `schedule.replay`, so new rescheduling code must log there, and an importer that stores a schedule
+  its reviews don't give must record it there (`schedule.set_start`). `rewards.py` replays `card_reviews`
   and `attempts` past a checkpoint: new attempt-recording code needs no hook. Card jobs use book id
   0, so they run one at a time.
 - **Imports (`imports/`, `cards/anki.py`) and anchors (`anchors.py`)**: every imported row has a

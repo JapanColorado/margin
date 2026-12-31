@@ -24,6 +24,7 @@ from margin.imports import study_reader as sr
 from margin.imports import study_reader_pack as pk
 from margin.util import now_iso
 
+from .cards_util import assert_reveal_then_rate
 from .conftest import make_pdf
 
 SCHEMA = (Path(__file__).parent / "fixtures" / "study_reader_schema.sql").read_text()
@@ -348,6 +349,34 @@ def test_running_again_adds_only_what_is_new(world):
     again = pack_and_import(w, "third.tar.gz")
     assert again.ok
     assert all(k.new == 0 and k.updated == 0 for k in again.counts.values()), again.text()
+
+
+def test_a_kept_schedule_survives_reveal_then_rate(world):
+    db, w = world["db"], world
+    # One learned with no attempts (copied as it is), beside the two whose replay differs (2, 4).
+    w["sr"].group(30, "self_check", {"front": "Copied", "back": "Yes"}, "", w["t0"])
+    w["sr"].question(30, 30, 1, state=sr_schedule(30, [(3, w["t0"]), (3, w["t0"] + 2 * DAY)]), t=w["t0"])
+    report = pack_and_import(w)
+    assert (report.schedules["copied"], report.schedules["differ"], report.schedules["same"]) == (1, 2, 1)
+    columns = ("fsrs", "stage", "due", "stability", "difficulty", "last_review", "reps", "lapses")
+    for qid in (1, 2, 4, 30):
+        before = card_of(db, qid)
+        schedule.rebuild_card(db, before["id"])
+        after = card_of(db, qid)
+        assert {k: before[k] for k in columns} == {k: after[k] for k in columns}, qid
+    # Imported again before any review here: the same report, and one starting state a card.
+    starts = "SELECT card_id, state, at FROM card_reschedules WHERE kind = 'start' ORDER BY card_id"
+    first = [tuple(r) for r in db.all(starts)]
+    assert [r[0] for r in first] == [2, 4, 30]
+    again = pack_and_import(w, "again.tar.gz")
+    assert (again.schedules["copied"], again.schedules["differ"], again.schedules["same"]) == (1, 2, 1)
+    assert [tuple(r) for r in db.all(starts)] == first
+    for qid in (1, 2, 4, 30):
+        assert_reveal_then_rate(db, card_of(db, qid)["id"], w["now"])
+    # And again after Margin's own reviews: the merged replay starts from it too.
+    due = card_of(db, 2)["due"]
+    pack_and_import(w, "third.tar.gz")
+    assert card_of(db, 2)["due"] == due
 
 
 def test_dry_run_keeps_nothing(world):
