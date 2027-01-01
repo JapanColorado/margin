@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -493,19 +494,15 @@ CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT NOT NULL, author TEXT, fo
 
 
 def test_migration_keeps_the_rows_and_backfills_modes_once(tmp_path):
-    """A database made by the schema before this change (taken from git) gains books.mode and
+    """A database made by the schema before this change (tests/fixtures/schema_before_phase8.sql) gains books.mode and
     reader_units.opened_at; the books Study Reader's import added become Read only, once; Perloff
     (matched to a book already here) stays Study; every row is kept."""
-    import subprocess
-
     from margin.db import DB
 
-    old = subprocess.run(["git", "show", "d0d1544:src/margin/schema.sql"], capture_output=True, text=True, cwd=__import__("pathlib").Path(__file__).parent.parent)
-    if old.returncode != 0:
-        pytest.skip("the schema before this change is not in this checkout's history")
+    old = (Path(__file__).parent / "fixtures" / "schema_before_phase8.sql").read_text()
     path = tmp_path / "live.db"
     con = sqlite3.connect(path)
-    con.executescript(old.stdout)
+    con.executescript(old)
     have = {r[1] for r in con.execute("PRAGMA table_info(books)")}
     assert "mode" not in have
     now = "2026-12-01T00:00:00+00:00"

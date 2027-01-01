@@ -10,10 +10,10 @@ import asyncio
 import json
 import shutil
 import sqlite3
-import subprocess
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import anthropic
 import httpx2
@@ -356,11 +356,11 @@ def predict_stop(db, unit):
 # ---------------------------------------------------------------------- the database
 
 
-@pytest.mark.parametrize("made_by", ["d0d1544", "28856a6"])
+@pytest.mark.parametrize("made_by", ["schema_before_phase8.sql", "schema_before_chat_bases.sql"])
 def test_a_database_made_before_chats_keeps_its_rows(tmp_path, made_by):
     """A database made by the schema before live chats (imported chats in it), or before chats
-    kept their bases, opens, gains the new columns and tables, and keeps every row."""
-    old = subprocess.run(["git", "show", f"{made_by}:src/margin/schema.sql"], capture_output=True, text=True, check=True).stdout
+    kept their bases (both in tests/fixtures), opens, gains the new columns and tables, and keeps every row."""
+    old = (Path(__file__).parent / "fixtures" / made_by).read_text()
     path = tmp_path / "old.db"
     con = sqlite3.connect(path)
     con.executescript(old)
